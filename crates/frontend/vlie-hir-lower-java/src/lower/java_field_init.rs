@@ -35,8 +35,6 @@ pub struct FieldInitBody<'db> {
     /// from the opening brace to the end of its explicit invocation, where
     /// reading a field is an error whatever it holds.
     pub early: Option<rowan::TextRange>,
-    /// The ranges of the initializer blocks the body runs.
-    pub initializers: Box<[rowan::TextRange]>,
 }
 
 /// Lowers the field initializations of one Java file using its declaration table.
@@ -271,6 +269,5 @@ fn lower_field_init_body<'db>(
         compact: lowered.compact,
         end: lowered.end,
         early: lowered.early,
-        initializers: lowered.initializers.into_boxed_slice(),
     })
 }

@@ -112,12 +112,15 @@ fn pattern_variables<'db>(
     bindings.sort_by_key(|&(b, _)| written_at(b));
     for (binding, declaring) in bindings {
         let name = &bwsm.body.bindings[binding].name;
-        if name == "_" || name.starts_with('$') {
+        let written = written_at(binding);
+        if name == "_" || written.0.is_none() {
             continue;
         }
-        // Only a binding declared earlier can be in scope where this one is.
+        // Only a source name declared earlier can be in scope where this
+        // one is.
         let named_alike = |other: BindingId<'db>| {
-            written_at(other) < written_at(binding) && bwsm.body.bindings[other].name == *name
+            let earlier = written_at(other);
+            earlier.0.is_some() && earlier < written && bwsm.body.bindings[other].name == *name
         };
         let Some(own) = scopes.get(declaring) else {
             continue;

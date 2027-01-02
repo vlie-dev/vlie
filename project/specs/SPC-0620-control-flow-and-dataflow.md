@@ -99,15 +99,15 @@ analysis. Inference nodes hold persistent `FlowFacts`, mark incoming
 edges dead and derive joins from graph points. The graph owns pending
 branch, loop and exception edges and the safe-call result node pairs.
 The flow diagnostic builder reads the attributed edges published by
-inference through `typed_successors`. A Kotlin expression producing its
-own non-null `Nothing` value evaluates its operands, emits its operation
-and ends the block with a throw edge to the active handler or exit.
-Control wrappers and structural jumps already own their exits, so they
-add no further typed throw. Its lexical successor is dead, preserving
-Kotlin's assignment state for unreachable code. The typed exit set
-excludes calls with unresolved receiver types and calls with resolved
-non-local loop jumps through their lambdas. The latter retain their jump
-routes. A do-while loop uses the generic loop body and step
+inference through `TypedFlow::successors`. A Kotlin expression producing
+its own non-null `Nothing` value evaluates its operands, emits its
+operation and ends the block with a throw edge to the active handler or
+exit. Control wrappers and structural jumps already own their exits, so
+they add no further typed throw. Its lexical successor is dead,
+preserving Kotlin's assignment state for unreachable code. The typed
+exit set excludes calls with unresolved receiver types and calls with
+resolved non-local loop jumps through their lambdas. The latter retain
+their jump routes. A do-while loop uses the generic loop body and step
 representation, so it accepts a recovered or non-block body without
 requiring a specific synthetic block shape.
 
@@ -645,24 +645,34 @@ Java flow reads `InferenceResult::java_exhaustive_switches`,
 `vlie_resolve::constant::body_constants_with` (using `SwitchFacts` over
 those switches so pattern variables introduced after enhanced switch
 statements shadow constant fields), and
-`vlie_resolve::completion::scopes_in_force` (parameterized by the same
-switch set so pattern introductions after enhanced switch statements
-match inference and name resolution), reporting all findings in a body
-(`REQ-7555`). Blank `final` field initialization (`field_init.rs`) maps
-switches in each synthetic initialization body back to their original
-inferred bodies by `CstPtr` and feeds the resulting exhaustive switch
-set into `constants_of_body_with`, `scopes_in_force`, and `cfg`, which
-also gets the switch expressions whose groups miss a value, mapped back
-the same way. Java flow reads `vlie_resolve::completion::body_walks`.
-The completion reader shares the structural HIR graph for the body and
-each statement root (a lambda body or a switch-expression arm) and
-computes the JLS 14.22 completion, unreachable-statement and switch-arm
-judgments from its control regions.
+`vlie_name_resolution::completion::scopes_in_force` (parameterized by
+the same switch set so pattern introductions after enhanced switch
+statements match inference and name resolution), reporting all findings
+in a body (`REQ-7555`). Blank `final` field initialization
+(`field_init.rs`) maps switches in each synthetic initialization body
+back to their original inferred bodies by `CstPtr` and feeds the
+resulting exhaustive switch set into `constants_of_body_with`,
+`scopes_in_force`, and `cfg`, which also gets the switch expressions
+whose groups miss a value, mapped back the same way. Java flow reads
+`vlie_name_resolution::completion::body_walks`. `vlie-statement-flow`
+owns `CompletionReader`, which the name-resolution completion queries
+use. It shares the structural HIR graph for the body and each statement
+root (a lambda body or a switch-expression arm) and computes the JLS
+14.22 completion, unreachable-statement and switch-arm judgments from
+its control regions. Graph block sequences omit unallocated statements
+and tail expressions. The reader guards its active expression regions
+against malformed back edges. A shared region can be read again after
+its prior read exits. Enhanced switch labels are read from the graph's
+flattened pattern alternatives, which omit dangling and repeated pattern
+IDs and dangling literal operands. An unresolved literal operand
+supplies no enhanced-label evidence. Resource initializers are evaluated
+in their preceding `Let` statements. The try region reads its protected
+body, catch bodies and cleanup region separately.
 
 **Java reachability and assignment policies**: `J20001`, `J20002`,
 `J20003`, `J19007`, `J22009`, `J20008`, and `J20006` arm completion
-(`BodyWalks::of_root`) read `vlie_resolve::completion`, whereas `J20007`
-(`cfg.switch_no_result`), `J20006` arm collection
+(`BodyWalks::of_root`) read `vlie_name_resolution::completion`, whereas
+`J20007` (`cfg.switch_no_result`), `J20006` arm collection
 (`cfg.switch_arm_blocks`), and definite assignment read
 `vlie-cfg-queries`'s graph (definite assignment remains on the CFG
 because it needs per-path assignment state).
@@ -722,14 +732,14 @@ comparison.
 **Unconditional (even when the body contains `Expr::Missing`,
 `REQ-2722`)**:
 
-| Code                                              | Condition                                                                                                                                                                                                                                                                                                                                                             | Source                                    |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `J21001 VariableMightNotBeInitialized`            | Local or blank `final` field read not definitely assigned on all paths, including inside lambdas (`definite_assignment_with_lambdas`) and `field_init`.                                                                                                                                                                                                               | `definite_assignment.rs`, `field_init.rs` |
-| `J21002` / `J21003` / `J21005` / `J21006`         | Single-assignment violations on `final` locals, parameters, Lombok `val` (`infer.is_final_binding`), or blank `final` fields (`FinalViolation::{MightAlreadyBeAssigned, AssignedInLoop, Param, Initialized}`).                                                                                                                                                        | `definite_assignment.rs`, `field_init.rs` |
-| `J21007 NonEffectivelyFinalCapture`               | Capture of a non-effectively-final enclosing local in a lambda body, local/anonymous class body (`collect_inner_class_captures`, `REQ-9732`), or switch guard.                                                                                                                                                                                                        | `flow_diagnostics.rs`                     |
-| `FinalFieldNotInitializedInDefaultConstructor`    | Blank `final` field left unassigned by an implicit default constructor.                                                                                                                                                                                                                                                                                               | `field_init.rs`                           |
-| `TryResourceNotEffectivelyFinal`                  | Try-with-resources expression resource that is not final or effectively final (`collect_resource_variables`), plus unreferenced-resource lint (`collect_unreferenced_resources`).                                                                                                                                                                                     | `flow_diagnostics.rs`                     |
-| `J19007`, `J22009 FallthroughToPattern`, `J20008` | Switch group / `finally` normal-completion checks (`collect_completion_diagnostics` via `vlie_resolve::completion`). Runs unconditionally without the `clean_parse` gate and walks unreachable code (`walk_dead_code = true`) so fall-throughs inside unreachable switch statements and after parse errors report, matching javac's `Flow.AliveAnalyzer.visitSwitch`. | `flow_diagnostics.rs`                     |
+| Code                                              | Condition                                                                                                                                                                                                                                                                                                                                                                     | Source                                    |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `J21001 VariableMightNotBeInitialized`            | Local or blank `final` field read not definitely assigned on all paths, including inside lambdas (`definite_assignment_with_lambdas`) and `field_init`.                                                                                                                                                                                                                       | `definite_assignment.rs`, `field_init.rs` |
+| `J21002` / `J21003` / `J21005` / `J21006`         | Single-assignment violations on `final` locals, parameters, Lombok `val` (`infer.is_final_binding`), or blank `final` fields (`FinalViolation::{MightAlreadyBeAssigned, AssignedInLoop, Param, Initialized}`).                                                                                                                                                                | `definite_assignment.rs`, `field_init.rs` |
+| `J21007 NonEffectivelyFinalCapture`               | Capture of a non-effectively-final enclosing local in a lambda body, local/anonymous class body (`collect_inner_class_captures`, `REQ-9732`), or switch guard.                                                                                                                                                                                                                | `flow_diagnostics.rs`                     |
+| `FinalFieldNotInitializedInDefaultConstructor`    | Blank `final` field left unassigned by an implicit default constructor.                                                                                                                                                                                                                                                                                                       | `field_init.rs`                           |
+| `TryResourceNotEffectivelyFinal`                  | Try-with-resources expression resource that is not final or effectively final (`collect_resource_variables`), plus unreferenced-resource lint (`collect_unreferenced_resources`).                                                                                                                                                                                             | `flow_diagnostics.rs`                     |
+| `J19007`, `J22009 FallthroughToPattern`, `J20008` | Switch group / `finally` normal-completion checks (`collect_completion_diagnostics` via `vlie_name_resolution::completion`). Runs unconditionally without the `clean_parse` gate and walks unreachable code (`walk_dead_code = true`) so fall-throughs inside unreachable switch statements and after parse errors report, matching javac's `Flow.AliveAnalyzer.visitSwitch`. | `flow_diagnostics.rs`                     |
 
 - **Java capture traversal**. A heap task stack visits HIR expressions
   in capture-check order and brackets lambda bodies and switch guards
@@ -743,16 +753,16 @@ comparison.
 **Clean-parse gated (suppressed when any `Expr::Missing` exists in the
 body, `REQ-2723`)**:
 
-| Code                                              | Condition                                                                                                                                                                                                                                    | Source                            |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                                                                                                          | `unused_locals.rs`, `liveness.rs` |
-| `J20001 UnreachableStatement`                     | Each statement javac reports as unreachable in a body or lambda (`BodyReachability::reported_unreachable`): the first after a dead end, whose report makes the statements after it reachable again (`vlie_resolve::completion::body_walks`). | `flow_diagnostics.rs`             |
-| `J20002 InitializerCannotCompleteNormally`        | Initializer block after which javac's liveness is dead (`completion::body_ends_alive`), judged class by class in javac's initializer order.                                                                                                  | `initializers.rs`                 |
-| `J20003 MissingReturnStatement`                   | Value-returning method whose body's end javac finds alive (`reach.reaches_end`), also after an unreachable statement it reported, reported at the closing brace.                                                                             | `flow_diagnostics.rs`             |
-| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`).                                                                                         | `flow_diagnostics.rs`             |
-| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no result expression, whether or not an arm completes normally (`cfg.switch_no_result`).                                                                                                                              | `flow_diagnostics.rs`             |
-| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over a resolved selector, using the pattern-set coverage computation (`collect_exhaustiveness`, SPC-1400).                                                                     | `exhaustiveness.rs`               |
-| `J32003` / `J32004`                               | Explicit `close()` on a try-with-resources variable and unreferenced try-with-resources variables (`try_resources.rs`, `SPC-1832`).                                                                                                          | `try_resources.rs`                |
+| Code                                              | Condition                                                                                                                                                                                                                                            | Source                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                                                                                                                  | `unused_locals.rs`, `liveness.rs` |
+| `J20001 UnreachableStatement`                     | Each statement javac reports as unreachable in a body or lambda (`BodyReachability::reported_unreachable`): the first after a dead end, whose report makes the statements after it reachable again (`vlie_name_resolution::completion::body_walks`). | `flow_diagnostics.rs`             |
+| `J20002 InitializerCannotCompleteNormally`        | Initializer block after which javac's liveness is dead (`completion::body_ends_alive`), judged class by class in javac's initializer order.                                                                                                          | `initializers.rs`                 |
+| `J20003 MissingReturnStatement`                   | Value-returning method whose body's end javac finds alive (`reach.reaches_end`), also after an unreachable statement it reported, reported at the closing brace.                                                                                     | `flow_diagnostics.rs`             |
+| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`).                                                                                                 | `flow_diagnostics.rs`             |
+| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no result expression, whether or not an arm completes normally (`cfg.switch_no_result`).                                                                                                                                      | `flow_diagnostics.rs`             |
+| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over a resolved selector, using the pattern-set coverage computation (`collect_exhaustiveness`, SPC-1400).                                                                             | `exhaustiveness.rs`               |
+| `J32003` / `J32004`                               | Explicit `close()` on a try-with-resources variable and unreferenced try-with-resources variables (`try_resources.rs`, `SPC-1832`).                                                                                                                  | `try_resources.rs`                |
 
 ### Kotlin flow diagnostics
 
@@ -932,12 +942,12 @@ stack, and times four passes over each body: `FlowBody::graph` (the Java
 bodies for Java), `liveness` over every local, and `unreachable_code`.
 Those four run over every local and graph, where the diagnostics query
 reads Java's unreachable statements from
-`vlie_resolve::completion::body_walks` and runs liveness only for the
-locals its codes report. It reports each pass's median, 95th percentile,
-99th percentile and slowest body beside the budget, with the body count.
-Every figure is the minimum over `--runs` timed passes, reported with
-its spread. A statement that a budget is met cites such a run on a
-`--profile dist` build.
+`vlie_name_resolution::completion::body_walks` and runs liveness only
+for the locals its codes report. It reports each pass's median, 95th
+percentile, 99th percentile and slowest body beside the budget, with the
+body count. Every figure is the minimum over `--runs` timed passes,
+reported with its spread. A statement that a budget is met cites such a
+run on a `--profile dist` build.
 
 Measured with `cargo xtask bench flow --runs 5` on a `--profile dist`
 build, on Linux aarch64 with 6 cores and a warm stub cache. Each cell is

@@ -25,22 +25,6 @@ use crate::lower::{child_node, node_ident_range, node_ident_text, ptr_of};
 use crate::{Binding, BindingId, ConventionSiteKind, Expr, ExprId, Pat, Stmt, StmtId};
 
 impl<'db> KtLowerDriver<'_, 'db> {
-    pub(super) fn step_stmt_or_expr(&mut self, node: SyntaxNode) {
-        match node.kind() {
-            SyntaxKind::KT_FOR_STMT => self.start_for_stmt(&node),
-            SyntaxKind::KT_WHILE_STMT => self.start_while_stmt(&node),
-            SyntaxKind::KT_DO_WHILE_STMT => self.start_do_while_stmt(node),
-            SyntaxKind::KT_ASSIGNMENT_STMT => self.start_assign_stmt(&node),
-            SyntaxKind::KT_IF_EXPR => self.start_if_expr(&node),
-            SyntaxKind::KT_WHEN_EXPR => self.start_when_expr(node),
-            SyntaxKind::KT_TRY_EXPR => self.start_try_expr(node),
-            SyntaxKind::KT_JUMP_EXPR => self.start_jump_expr(node),
-            SyntaxKind::KT_LABELED_EXPR => self.start_labeled_expr(node),
-            SyntaxKind::KT_BLOCK => self.start_block(node, true, None),
-            _ => self.step_expr(node),
-        }
-    }
-
     pub(super) fn start_block(
         &mut self,
         node: SyntaxNode,
@@ -106,7 +90,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                         child: child.clone(),
                         is_last,
                     });
-                    self.tasks.push(KtLowerTask::StmtOrExpr(child));
+                    self.tasks.push(KtLowerTask::Expr(child));
                     return;
                 }
             }
@@ -664,7 +648,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     fn enter_for_body(&mut self, mut state: Box<KtForState<'db>>) {
         if let Some(body) = state.body_node.take() {
             self.tasks.push(KtLowerTask::ForAfterBody(state));
-            self.tasks.push(KtLowerTask::StmtOrBlock(body));
+            self.tasks.push(KtLowerTask::Expr(body));
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);
@@ -730,7 +714,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         state.cond = Some(self.pop_expr());
         if let Some(body) = state.body_node.take() {
             self.tasks.push(KtLowerTask::WhileAfterBody(state));
-            self.tasks.push(KtLowerTask::StmtOrBlock(body));
+            self.tasks.push(KtLowerTask::Expr(body));
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);

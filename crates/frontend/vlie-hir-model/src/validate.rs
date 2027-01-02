@@ -99,8 +99,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     for (i, &binding) in body.properties.iter().enumerate() {
         check_binding!(binding, format!("properties[{i}]"));
     }
-    for (i, pair) in body.properties.windows(2).enumerate() {
-        let [a, b] = pair else { continue };
+    for (i, [a, b]) in body.properties.array_windows::<2>().enumerate() {
         let len = body.bindings.len();
         if (a.into_raw().into_u32() as usize) < len && (b.into_raw().into_u32() as usize) < len {
             let key_a = (body.bindings[*a].name.as_str(), *a);
@@ -133,6 +132,9 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     }
     for (i, expr_id) in body.statement_exprs.iter().enumerate() {
         check_expr!(expr_id, format!("statement_exprs[{i}]"));
+    }
+    for (i, expr_id) in body.overflowing_literals.iter().enumerate() {
+        check_expr!(expr_id, format!("overflowing_literals[{i}]"));
     }
     for (binding, &stmt_id) in body.local_declarations.iter() {
         check_binding!(binding, format!("local_declarations[{binding:?}]"));
@@ -202,6 +204,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                 check_expr!(*receiver, ctx);
                 check_expr!(*call, ctx);
                 if (call.into_raw().into_u32() as usize) < body.exprs.len()
+                    && (receiver.into_raw().into_u32() as usize) < body.exprs.len()
                     && body.safe_selector(*receiver, *call).is_none()
                 {
                     violations.push(format!(

@@ -46,7 +46,7 @@ pub enum FieldInit {
 
 /// A constructor a plugin added, as its field initialization reads it: the
 /// fields it assigns, and the node its assignments are reported at.
-pub struct PluginConstructorBody<'a> {
+pub(crate) struct PluginConstructorBody<'a> {
     /// Fields assigned by this constructor.
     pub assigns: &'a [SmolStr],
     /// Syntax site of the added constructor.
@@ -54,7 +54,7 @@ pub struct PluginConstructorBody<'a> {
 }
 
 /// The lowered parts of a field-initialization body.
-pub struct LoweredFieldInit<'db> {
+pub(crate) struct LoweredFieldInit<'db> {
     /// The lowered initialization body.
     pub body: Option<ExprId<'db>>,
     /// Blank final field bindings and source ranges.
@@ -69,9 +69,6 @@ pub struct LoweredFieldInit<'db> {
     /// The constructor's early construction context (JLS 8.8.7.1): its body
     /// from the opening brace to the end of its explicit invocation.
     pub early: Option<TextRange>,
-    /// The ranges of the initializer blocks the body runs, whose own
-    /// reachability is checked here (JLS 14.22): no other body holds them.
-    pub initializers: Vec<TextRange>,
 }
 
 fn has_modifier(node: &SyntaxNode, kw: SyntaxKind) -> bool {
@@ -99,7 +96,7 @@ fn fields_of(class_body: &SyntaxNode, is_static: bool) -> impl Iterator<Item = S
 /// name: the fields a plugin makes final (`@Value`, `@FieldDefaults`), and
 /// the fields whose written initializer a plugin moves out of construction
 /// (`@Getter(lazy = true)`), which construction then doesn't run.
-pub struct FieldInitOverrides<'a> {
+pub(crate) struct FieldInitOverrides<'a> {
     /// Fields a plugin makes final.
     pub made_final: &'a FxHashSet<SmolStr>,
     /// Fields a plugin initializes outside construction.
@@ -174,7 +171,7 @@ fn declare_field<'db>(
 /// assigns each field it names once, each assignment reported at its site,
 /// and its end is that site, where javac reports for the constructor a
 /// processor writes.
-pub fn lower_field_init<'db>(
+pub(crate) fn lower_field_init<'db>(
     ctx: &mut LoweringCtx<'db>,
     class_body: &SyntaxNode,
     kind: FieldInit,
@@ -243,19 +240,12 @@ pub fn lower_field_init<'db>(
 
     // The initializer blocks of this kind, which a constructor that calls
     // `this(...)` doesn't run.
-    let initializers: Vec<TextRange> = if delegates {
-        Vec::new()
-    } else {
-        class_body
-            .children()
-            .filter(|m| {
-                m.kind() == SyntaxKind::INITIALIZER_BLOCK
-                    && has_token(m, SyntaxKind::STATIC_KW) == is_static
-            })
-            .map(|m| m.text_range())
-            .collect()
-    };
-    if fields.is_empty() && initializers.is_empty() {
+    let has_initializers = !delegates
+        && class_body.children().any(|m| {
+            m.kind() == SyntaxKind::INITIALIZER_BLOCK
+                && has_token(&m, SyntaxKind::STATIC_KW) == is_static
+        });
+    if fields.is_empty() && !has_initializers {
         ctx.pop_scope();
         return LoweredFieldInit {
             body: None,
@@ -264,7 +254,6 @@ pub fn lower_field_init<'db>(
             compact,
             end: None,
             early,
-            initializers,
         };
     }
 
@@ -393,12 +382,9 @@ pub fn lower_field_init<'db>(
             .last()
             .map(|t| t.text_range())
             .or_else(|| {
-                let r = block.text_range();
-                let start = r
-                    .end()
-                    .checked_sub(rowan::TextSize::from(1))
-                    .map_or(r.start(), |s| s.max(r.start()));
-                Some(TextRange::new(start, r.end()))
+                Some(vlie_hir_model::source_map::last_byte_range(
+                    block.text_range(),
+                ))
             });
     }
 
@@ -418,6 +404,5 @@ pub fn lower_field_init<'db>(
         compact,
         end,
         early,
-        initializers,
     }
 }

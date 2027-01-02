@@ -284,14 +284,7 @@ pub(crate) fn lower_enum_entry<'db>(
     let args = child_node(entry, SyntaxKind::KT_VALUE_ARG_LIST);
     let class = class_named(enum_name);
     if let Some(class_body) = child_node(entry, SyntaxKind::KT_CLASS_BODY) {
-        return expr::lower_anonymous_class(
-            ctx,
-            entry,
-            Some(&class_body),
-            class,
-            Box::new([]),
-            args.as_ref(),
-        );
+        return expr::lower_anonymous_class(ctx, entry, &class_body, class, args.as_ref());
     }
     constructor_delegation(ctx, &class, args.as_ref(), args.as_ref().unwrap_or(entry))
 }
@@ -451,9 +444,7 @@ pub(super) fn register_local_class(
     while let Some((node, parent, anonymous)) = stack.pop() {
         ann_args.extend(annotations::kotlin_args_on(&node));
         let file = ctx.func.file(ctx.db);
-        let Some(item) =
-            vlie_item_tree::class_item_from_node(file, &node, vlie_core::Language::Kotlin)
-        else {
+        let Some(item) = vlie_item_tree::kotlin_class_header_from_node(file, &node) else {
             continue;
         };
         let class_body = child_node(&node, SyntaxKind::KT_CLASS_BODY);

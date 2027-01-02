@@ -959,16 +959,18 @@ fn report_unresolved_deferred_params<'db>(
         let Some(ty) = ctx.binding_types.get(&binding).cloned() else {
             continue;
         };
-        let name = ctx.bwsm.body.bindings[binding].name.clone();
-        // A destructuring lambda parameter (`{ (a, b) -> ... }`) lowers to a
-        // synthetic `$destructuredN` binding (see `lower_kt_lambda_param`) —
-        // never a name the source actually spells, so it must not leak into a
-        // user-facing message. Its individual components (`a`, `b`) are
-        // themselves plain `Stmt::Let` bindings, not lambda parameters, so
-        // they are out of this check's scope entirely.
-        if name.starts_with('$') {
+        // Only a source identifier names a parameter that can receive
+        // this diagnostic. A destructuring lambda's synthetic parameter
+        // has a declaration pointer but no identifier of its own.
+        if ctx
+            .bwsm
+            .source_map
+            .binding_name_range_in_body(binding)
+            .is_none()
+        {
             continue;
         }
+        let name = ctx.bwsm.body.bindings[binding].name.clone();
         let range = ctx.pat_range(pat_id);
         // A parameter the parser made up in recovery has no text.
         if ctx.table.is_wholly_unconstrained(&ty) && !range.is_empty() {

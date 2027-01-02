@@ -256,6 +256,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   constructor calls, bare names, property or field accesses, callable
   references, and plain-assignment setter writes) and one pass over the
   walk's result (operators).
+- A destructuring lambda's compiler-generated parameter is absent from
+  the lexical scope. A backticked identifier with its generated name
+  resolves only to a written declaration visible at that use, or reports
+  `K06004` (`SPC-0610`).
 - Callee (`infer_call`): receiver member lookup followed by scope
   resolution yields no candidate. On a compiled Kotlin class, member
   lookup uses Kotlin-visible metadata names (`members_named_in`),
@@ -1278,6 +1282,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `pcla-value-parameter-resolves-receiver`                     | `near-miss` | A callback value parameter gives the receiver a member-bearing type.                                                                                      |
 | `K06004` | `for-iterator-report-site`                                   | `fires`     | A `for`-loop iterable without an `iterator()` convention reports at the iterable expression via `report_sites`.                                           |
 | `K06004` | `lambda-destructuring-comment-newline`                       | `fires`     | A destructured lambda parameter with comments and newlines in its type annotation reports a missing component convention at the parameter span.           |
+| `K06004` | `destructured-lambda-synthetic-parameter`                    | `fires`     | A written identifier cannot resolve to a synthetic destructuring parameter.                                                                               |
 | `K06006` | `classifier-in-parentheses-is-a-qualifier`                   | `near-miss` | The classifier in parentheses is a qualifier access uses a valid classifier qualifier.                                                                    |
 | `K06006` | `nested-class-constructor-calls`                             | `recovery`  | Nested class constructor calls preserves analysis of the other sites.                                                                                     |
 | `K06006` | `nested-class-static-chain`                                  | `near-miss` | The nested class static chain access uses a valid classifier qualifier.                                                                                   |

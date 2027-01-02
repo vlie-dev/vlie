@@ -166,6 +166,7 @@ pub(crate) fn attributed_types<'db>(
         .iter()
         .map(|(id, expr)| {
             let ty = match expr {
+                Expr::Missing => Type::new_error(db),
                 Expr::Literal(literal) => match literal.kind {
                     LiteralKind::Bool(_) => Type::new_primitive(db, PrimitiveType::Boolean),
                     LiteralKind::Null => Type::new_never(db, Nullability::Unknown),

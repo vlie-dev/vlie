@@ -191,7 +191,8 @@ Kotlin's `dollar_count` and comment-nesting stack).
   11), preserving the lossless invariant (`REQ-1500`), and exposes
   `JavaLexerState { was_backslash, was_unicode_escape, in_escape_tail }`
   at token boundaries for incremental restart. Numeric consumers reuse
-  translated token text, borrowing ordinary spellings without escapes.
+  `java_cursor::translated_token_text`, borrowing ordinary spellings
+  without escapes. The original CST token provides source coordinates.
   Two consecutive literal backslashes cancel escape eligibility
   (`JDK-8269150`), whereas a backslash produced by `\u005c` does not
   pair (`REQ-1511`). Every malformed `\u` escape is recorded wherever it

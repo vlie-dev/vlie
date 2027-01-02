@@ -149,10 +149,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .collect();
         state.cur_type_ref = type_ref;
         if declarators.is_empty() {
-            let init_node = resource.children().find(|c| {
-                !matches!(c.kind(), SyntaxKind::MODIFIER_LIST | SyntaxKind::ANNOTATION)
-                    && !is_java_type(c.kind())
-            });
+            let init_node = declarator_initializer(&resource);
             if let Some(init) = init_node {
                 self.tasks.push(JavaLowerTask::TryResourcesAfterDeclInit {
                     state,

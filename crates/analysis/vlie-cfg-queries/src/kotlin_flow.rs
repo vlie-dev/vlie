@@ -439,7 +439,7 @@ fn missing_returns<'db>(
         if let Some(range) = expr_range(&bwsm.source_map, block) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KNoReturnInFunctionWithBlockBody,
-                closing_brace_range(range),
+                vlie_hir_queries::source_map::last_byte_range(range),
                 [
                     smol_str::SmolStr::new(name),
                     smol_str::SmolStr::new(written_type(ty)),
@@ -554,17 +554,6 @@ fn written_type_bounded(ty: &TypeRef, depth: usize) -> String {
             format!("{} & Any", written_type_bounded(inner, depth + 1))
         }
         _ => "value".to_owned(),
-    }
-}
-
-/// Narrow a block's full source range down to its closing brace (the last
-/// character), the missing-return site K20001 points at.
-fn closing_brace_range(r: rowan::TextRange) -> rowan::TextRange {
-    let one = rowan::TextSize::from(1);
-    if r.len() > one {
-        rowan::TextRange::new(r.end() - one, r.end())
-    } else {
-        r
     }
 }
 

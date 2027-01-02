@@ -141,7 +141,7 @@ fn render_flow_stages<'db>(
     }
     let _ = writeln!(output, "\n## Typed flow ({label})");
     for (name, point) in points {
-        for edge in infer.typed_successors(&skeleton, point) {
+        for edge in vlie_hir_queries::TypedFlow::new(&skeleton, &infer).successors(point) {
             let _ = writeln!(
                 output,
                 "{name} --{:?}--> {}",

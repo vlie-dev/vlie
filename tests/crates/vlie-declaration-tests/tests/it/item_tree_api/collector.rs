@@ -494,3 +494,142 @@ fn kotlin_inline_function_with_local_properties_diet_equals_full() {
     };
     assert_eq!(function(&diet), function(&full));
 }
+
+#[test]
+fn deeply_nested_member_classes_extract_full_item_on_default_stack() {
+    use rowan::GreenNodeBuilder;
+    use vlie_parse_queries::SyntaxNode;
+    use vlie_syntax_kind::SyntaxKind;
+    let raw = |kind| rowan::SyntaxKind(kind as u16);
+    let count = vlie_runtime::depth::MAX_DEPTH as usize + 100;
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let mut builder = GreenNodeBuilder::new();
+            for index in 0..count {
+                let (kind, keyword, text) = if index % 2 == 1 {
+                    (
+                        SyntaxKind::KT_OBJECT_DECL,
+                        SyntaxKind::KT_OBJECT_KW,
+                        "object",
+                    )
+                } else {
+                    (SyntaxKind::KT_CLASS_DECL, SyntaxKind::KT_CLASS_KW, "class")
+                };
+                builder.start_node(raw(kind));
+                builder.token(raw(keyword), text);
+                builder.start_node(raw(SyntaxKind::KT_NAME));
+                builder.token(raw(SyntaxKind::IDENT), &format!("C{index}"));
+                builder.finish_node();
+                builder.start_node(raw(SyntaxKind::KT_CLASS_BODY));
+                builder.token(raw(SyntaxKind::L_BRACE), "{");
+            }
+            for _ in 0..count {
+                builder.token(raw(SyntaxKind::R_BRACE), "}");
+                builder.finish_node();
+                builder.finish_node();
+            }
+            let root = SyntaxNode::new_root(builder.finish());
+            let item =
+                vlie_item_tree::class_item_from_node(FileId::new(0), &root, Language::Kotlin)
+                    .expect("class item");
+            let mut current = &item;
+            for index in 0..count {
+                assert_eq!(current.name.as_ref().unwrap().as_str(), format!("C{index}"));
+                assert_eq!(current.ast_id.0, index as u32);
+                let kind = if index % 2 == 0 {
+                    ClassKind::Class
+                } else {
+                    ClassKind::Object
+                };
+                assert_eq!(current.kind, kind);
+                if index + 1 == count {
+                    assert!(current.members.is_empty());
+                } else {
+                    let [MemberItem::Nested(child)] = &*current.members else {
+                        panic!("one nested member at class {index}");
+                    };
+                    current = child;
+                }
+            }
+        })
+        .expect("spawn deep item extraction thread")
+        .join()
+        .expect("full class item extraction completed without stack overflow");
+}
+
+#[test]
+fn kotlin_nested_class_extraction_preserves_constructor_enum_and_member_ids() {
+    use vlie_syntax_kind::SyntaxKind;
+    let source = r#"
+        class Outer(val x: Int) {
+            val first = 1
+            enum class Choice {
+                A { class Inner { val value = 2 } }, B;
+                fun marker() {}
+            }
+            object Named { val inside = 3 }
+            fun after() {}
+        }
+    "#;
+    let tree = parse_kotlin(source, ParseMode::Full);
+    let node = tree
+        .tree()
+        .syntax()
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_CLASS_DECL)
+        .expect("outer class");
+    let item = vlie_item_tree::class_item_from_node(FileId::new(0), &node, Language::Kotlin)
+        .expect("outer item");
+    assert_eq!(item.ast_id.0, 0);
+    let [
+        MemberItem::Constructor(ctor),
+        MemberItem::Property(x),
+        MemberItem::Property(first),
+        MemberItem::Nested(choice),
+        MemberItem::Nested(named),
+        MemberItem::Method(after),
+    ] = &*item.members
+    else {
+        panic!("outer members")
+    };
+    assert_eq!(ctor.ast_id.0, 1);
+    assert_eq!((x.name.as_str(), x.ast_id.0), ("x", 2));
+    assert_eq!((first.name.as_str(), first.ast_id.0), ("first", 3));
+    assert_eq!(choice.ast_id.0, 4);
+    let [
+        MemberItem::EnumConstant(a),
+        MemberItem::EnumConstant(b),
+        MemberItem::Method(marker),
+        MemberItem::Method(values),
+        MemberItem::Method(value_of),
+        MemberItem::Property(entries),
+    ] = &*choice.members
+    else {
+        panic!("enum members")
+    };
+    assert_eq!((a.name.as_str(), a.ast_id.0), ("A", 5));
+    assert!(a.has_body);
+    let [MemberItem::Nested(inner)] = &*a.body_members else {
+        panic!("enum entry body")
+    };
+    assert_eq!(inner.ast_id.0, 6);
+    let [MemberItem::Property(value)] = &*inner.members else {
+        panic!("inner value")
+    };
+    assert_eq!((value.name.as_str(), value.ast_id.0), ("value", 7));
+    assert_eq!((b.name.as_str(), b.ast_id.0), ("B", 8));
+    assert!(!b.has_body);
+    assert!(b.body_members.is_empty());
+    assert_eq!((marker.name.as_str(), marker.ast_id.0), ("marker", 9));
+    assert_eq!((values.name.as_str(), values.ast_id.0), ("values", 4));
+    assert_eq!((value_of.name.as_str(), value_of.ast_id.0), ("valueOf", 4));
+    assert_eq!((entries.name.as_str(), entries.ast_id.0), ("entries", 4));
+    assert_eq!(named.name.as_ref().unwrap().as_str(), "Named");
+    assert_eq!(named.ast_id.0, 10);
+    let [MemberItem::Property(inside)] = &*named.members else {
+        panic!("object property")
+    };
+    assert_eq!((inside.name.as_str(), inside.ast_id.0), ("inside", 11));
+    assert_eq!((after.name.as_str(), after.ast_id.0), ("after", 12));
+}

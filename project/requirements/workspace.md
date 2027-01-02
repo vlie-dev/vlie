@@ -44,8 +44,7 @@ workspace-root catch-all without a module in `ModuleAssignments`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs]
 
 When either file a module-dependent check compares has an unknown

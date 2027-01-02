@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+rowan = "0.17"
 serde_json = { workspace = true }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 rkyv.workspace = true
@@ -44,6 +45,7 @@ vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
+vlie-test-mocks = { path = "../vlie-test-mocks" }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 zip = { workspace = true }

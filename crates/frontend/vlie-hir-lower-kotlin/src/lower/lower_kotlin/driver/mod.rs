@@ -303,8 +303,6 @@ pub(super) enum KtLowerTask<'db> {
     FinishObjectLiteral(Box<KtObjectLiteralState>),
 
     // ── Statements, blocks, control flow ──────────────────────────────────
-    StmtOrExpr(SyntaxNode),
-    StmtOrBlock(SyntaxNode),
     Block(SyntaxNode),
     BlockContents(SyntaxNode),
     BlockStep(Box<KtBlockState<'db>>),
@@ -545,14 +543,6 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                 KtLowerTask::FinishFun(state) => self.step_finish_fun(*state),
                 KtLowerTask::FinishObjectLiteral(state) => self.step_finish_object_literal(*state),
 
-                KtLowerTask::StmtOrExpr(node) => self.step_stmt_or_expr(node),
-                KtLowerTask::StmtOrBlock(node) => {
-                    if node.kind() == SyntaxKind::KT_BLOCK {
-                        self.start_block(node, true, None);
-                    } else {
-                        self.step_stmt_or_expr(node);
-                    }
-                }
                 KtLowerTask::Block(node) => self.start_block(node, true, None),
                 KtLowerTask::BlockContents(node) => self.start_block(node, false, None),
                 KtLowerTask::BlockStep(state) => self.step_block_loop(state),
@@ -654,14 +644,7 @@ pub(crate) fn run_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     d.pop_expr()
 }
 
-pub fn run_stmt_or_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let mut d = KtLowerDriver::new(ctx);
-    d.tasks.push(KtLowerTask::StmtOrExpr(node.clone()));
-    d.run();
-    d.pop_expr()
-}
-
-pub fn run_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+pub(crate) fn run_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     let mut d = KtLowerDriver::new(ctx);
     d.tasks.push(KtLowerTask::Block(node.clone()));
     d.run();

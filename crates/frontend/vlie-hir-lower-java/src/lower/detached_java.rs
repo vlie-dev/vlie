@@ -20,7 +20,7 @@ pub fn lower_detached_java_expression<'db>(
     value: &SyntaxNode,
 ) -> DetachedBody<'db> {
     let mut ctx = LoweringCtx::new(db, func);
-    let lowered = lower_java::expr::lower_expr(&mut ctx, value);
+    let lowered = lower_java::lower_expr(&mut ctx, value);
     let body = ctx.finish(Box::new([]), Some(lowered));
     let root = value.ancestors().last().unwrap_or_else(|| value.clone());
     let java = lower_java::sites::record(

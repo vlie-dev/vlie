@@ -5609,6 +5609,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
  "rkyv",
+ "rowan",
  "salsa",
  "serde_json",
  "smol_str",
@@ -5635,6 +5636,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "vlie-workspace-type-index",
@@ -6010,6 +6012,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-hir-lower-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "text-size",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-extension-abi",
+ "vlie-hir-lower-java",
+ "vlie-hir-model",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-hir-lower-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -6019,7 +6041,6 @@ dependencies = [
  "smallvec",
  "smol_str",
  "text-size",
- "vlie-core",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-hir-model",
@@ -6029,6 +6050,22 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-hir-lower-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "text-size",
+ "vlie-hir-lower-kotlin",
+ "vlie-hir-model",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6053,6 +6090,27 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-hir-model-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smallvec",
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-model",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6085,15 +6143,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-hir-tests"
+name = "vlie-hir-queries-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "inventory",
  "la-arena",
+ "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
- "smallvec",
  "smol_str",
  "text-size",
  "vlie-binary-declarations",
@@ -9091,6 +9148,20 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-statement-flow-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-core",
+ "vlie-hir-model",
+ "vlie-hir-queries",
+ "vlie-salsa",
+ "vlie-statement-flow",
+ "vlie-syntax-kind",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 

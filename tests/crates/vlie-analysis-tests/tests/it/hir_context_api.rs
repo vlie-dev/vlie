@@ -14,66 +14,141 @@ use vlie_hir_queries::{HirNode, InferenceResult, file_functions, function_body};
 use vlie_inference_bodies::inference;
 use vlie_type_model::Type;
 
-/// A toy check that counts how many nodes the walk enters, proving the
-/// framework wires a visitor through the non-recursive walk end to end.
-struct CountingCheck;
+/// Record the public visitor callbacks with body-local identities.
+#[derive(Debug, PartialEq, Eq)]
+enum Event {
+    EnterExpr(u32),
+    ExitExpr(u32),
+    EnterStmt(u32),
+    ExitStmt(u32),
+    Finish,
+}
 
 thread_local! {
-    static ENTERED: Cell<usize> = const { Cell::new(0) };
+    static EVENTS: std::cell::RefCell<Vec<Event>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-struct CountingVisitor;
-impl HirVisitor for CountingVisitor {
-    fn enter<'db>(
-        &mut self,
-        _node: HirNode<'db>,
-        _cx: &HirContext<'_, 'db>,
-        _out: &mut Vec<Diagnostic>,
-    ) {
-        ENTERED.with(|c| c.set(c.get() + 1));
+struct TracingCheck;
+struct TracingVisitor;
+impl HirVisitor for TracingVisitor {
+    fn enter<'db>(&mut self, node: HirNode<'db>, _: &HirContext<'_, 'db>, _: &mut Vec<Diagnostic>) {
+        let event = match node {
+            HirNode::Expr(id) => Event::EnterExpr(id.into_raw().into_u32()),
+            HirNode::Stmt(id) => Event::EnterStmt(id.into_raw().into_u32()),
+        };
+        EVENTS.with(|events| events.borrow_mut().push(event));
+    }
+
+    fn exit<'db>(&mut self, node: HirNode<'db>, _: &HirContext<'_, 'db>, _: &mut Vec<Diagnostic>) {
+        let event = match node {
+            HirNode::Expr(id) => Event::ExitExpr(id.into_raw().into_u32()),
+            HirNode::Stmt(id) => Event::ExitStmt(id.into_raw().into_u32()),
+        };
+        EVENTS.with(|events| events.borrow_mut().push(event));
+    }
+
+    fn finish(&mut self, _: &HirContext<'_, '_>, _: &mut Vec<Diagnostic>) {
+        EVENTS.with(|events| events.borrow_mut().push(Event::Finish));
     }
 }
-impl HirCheck for CountingCheck {
+impl HirCheck for TracingCheck {
     fn name(&self) -> &'static str {
-        "counting"
+        "tracing"
     }
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::DivisionByConstantZero]
     }
     fn visitor(&self) -> Box<dyn HirVisitor> {
-        Box::new(CountingVisitor)
+        Box::new(TracingVisitor)
     }
 }
 
 #[test]
 fn walk_visits_every_node_of_a_body() {
+    use Event::*;
+    use vlie_hir_queries::{BodyOwner, Expr, Stmt};
+
     let (mut db, sf) = TestDb::single_java("class T { int f() { int x = 1 + 2; return x; } }");
     db.seal_workspace();
-    let checks: [&dyn HirCheck; 1] = [&CountingCheck];
-    ENTERED.with(|c| c.set(0));
-    let mut total = 0usize;
-    for func in file_functions(db.db(), sf) {
-        let bwsm = function_body(db.db(), func);
-        let infer = inference(db.db(), func);
-        let shared = HirFileContext::new(db.db(), sf);
-        let cx = HirContext::new(
-            db.db(),
-            func,
-            &shared,
-            &bwsm,
-            &infer,
-            HirContext::cached_graph,
-        );
-        let mut out = Vec::new();
-        run_checks_on_body(&cx, &checks, &mut out);
-        total += ENTERED.with(|c| c.get());
-        ENTERED.with(|c| c.set(0));
-    }
-    // Block, Let, `1+2`, `1`, `2`, Return, `x` — the body has several nodes;
-    // the exact count is not the point, only that the walk drove the visitor.
-    assert!(
-        total >= 5,
-        "walk should have entered several nodes, got {total}"
+    let func = file_functions(db.db(), sf)
+        .into_iter()
+        .find(|f| f.owner(db.db()) == BodyOwner::Member(0))
+        .expect("the declared method");
+    let bwsm = function_body(db.db(), func);
+    let body = &bwsm.body;
+    let root = body.body_expr.expect("method block");
+    let Expr::Block {
+        stmts, tail: None, ..
+    } = &body.exprs[root]
+    else {
+        panic!("expected a block")
+    };
+    let [decl, ret_stmt] = stmts.as_ref() else {
+        panic!("expected declaration and return statement")
+    };
+    let Stmt::Let {
+        initializer: Some(sum),
+        ..
+    } = body.stmts[*decl]
+    else {
+        panic!("expected initialized local")
+    };
+    let Expr::BinaryOp { lhs, rhs, .. } = body.exprs[sum] else {
+        panic!("expected binary initializer")
+    };
+    let Stmt::Expr(ret) = body.stmts[*ret_stmt] else {
+        panic!("expected expression statement")
+    };
+    let Expr::Return {
+        value: Some(value), ..
+    } = body.exprs[ret]
+    else {
+        panic!("expected return value")
+    };
+    let raw = |id: vlie_hir_queries::ExprId<'_>| id.into_raw().into_u32();
+    let root = raw(root);
+    let sum = raw(sum);
+    let lhs = raw(lhs);
+    let rhs = raw(rhs);
+    let ret = raw(ret);
+    let value = raw(value);
+    let decl = decl.into_raw().into_u32();
+    let ret_stmt = ret_stmt.into_raw().into_u32();
+
+    EVENTS.with(|events| events.borrow_mut().clear());
+    let infer = inference(db.db(), func);
+    let shared = HirFileContext::new(db.db(), sf);
+    let cx = HirContext::new(
+        db.db(),
+        func,
+        &shared,
+        &bwsm,
+        &infer,
+        HirContext::cached_graph,
+    );
+    run_checks_on_body(&cx, &[&TracingCheck], &mut Vec::new());
+    let actual = EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+    assert_eq!(
+        actual,
+        [
+            EnterExpr(root),
+            EnterStmt(decl),
+            EnterExpr(sum),
+            EnterExpr(lhs),
+            ExitExpr(lhs),
+            EnterExpr(rhs),
+            ExitExpr(rhs),
+            ExitExpr(sum),
+            ExitStmt(decl),
+            EnterStmt(ret_stmt),
+            EnterExpr(ret),
+            EnterExpr(value),
+            ExitExpr(value),
+            ExitExpr(ret),
+            ExitStmt(ret_stmt),
+            ExitExpr(root),
+            Finish,
+        ]
     );
 }
 

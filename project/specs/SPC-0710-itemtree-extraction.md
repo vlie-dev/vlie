@@ -187,11 +187,16 @@ Additional Java and Kotlin rules applied during extraction:
   query does. The tree's `file` names no file.
 - **On-demand body-local extraction helpers:** Because `ItemTree` never
   descends into method bodies, `collector/mod.rs` also exposes
-  single-node extraction helpers (`class_item_from_node` for Java,
-  `method_item_from_node`, `java_constructor_item_from_node`,
-  `java_field_items_from_node`, `java_anonymous_class_members`, and
-  `kotlin_object_literal_members`) reused by `vlie-hir-queries` and
-  `vlie-inference-bodies` for local and anonymous classes.
+  single-node extraction helpers (`class_item_from_node` for named Java
+  and Kotlin types, `method_item_from_node`,
+  `java_constructor_item_from_node`, `java_field_items_from_node`,
+  `java_anonymous_class_members`, `kotlin_object_literal_members`, and
+  `kotlin_class_header_from_node`) reused by HIR lowering,
+  `vlie-hir-queries` and `vlie-inference-bodies` for local and anonymous
+  classes. `kotlin_class_header_from_node` reads the same class or
+  object header as the full collector with an empty member list. HIR
+  registration walks the nested member classes on its own worklist, so
+  reading their headers never recursively collects their bodies.
   `java_anonymous_class_members` takes the `CLASS_BODY` of a Java
   anonymous class creation. `kotlin_object_literal_members` takes the
   `KT_CLASS_BODY` of a Kotlin object expression (`KT_OBJECT_LITERAL`)
@@ -224,11 +229,18 @@ pre-order to each declaration node (skipping bodies). A Java
 multi-declarator field (`int a, b;`) allocates one ID per declared
 variable. Both the collector and the declaration-node walk enumerate the
 same named field declarators, including when a type or name is missing
-during parser recovery.
+during parser recovery. Java and Kotlin member collection uses an
+explicit worklist of declarations and completed member groups. The
+collector allocates each declaration's ID before entering its members,
+closes nested type and enum-entry bodies in member order, and appends
+synthetic members after written members.
 
-`vlie_def::declaration_nodes` replays the collector's order over the
-current CST (`REQ-3004`). `declaration_node` runs this walk for a single
-ID. A consumer that resolves several IDs in the same root builds one
+`vlie_item_tree::declaration_nodes` replays the collector's order over
+the current CST (`REQ-3004`) with a heap worklist of active sibling
+iterators. It visits each nested class or enum-entry body after its own
+declaration and any constructor or accessor prefixes. `declaration_node`
+stops the traversal as soon as its requested ID is emitted. A consumer
+that resolves several IDs in the same root builds one
 `DeclarationNodeTable` from the walk and borrows each node by its
 `FileAstId` index. Each variable in a Java multi-declarator field maps
 to the same field node. An ID outside the table returns no node.

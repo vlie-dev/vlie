@@ -7,7 +7,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
 
-use crate::source_map::{to_file_offset, to_file_range};
 use crate::{BindingId, ExprId, PatId};
 
 /// The syntax of one body the inference walk reads, recorded from the tree
@@ -189,16 +188,6 @@ impl JavacSite {
         self.at
     }
 
-    /// The construct's range in the current file.
-    pub fn file_range(self, base: TextSize) -> TextRange {
-        self.range + base
-    }
-
-    /// The javac position in the current file.
-    pub fn file_offset(self, base: TextSize) -> TextSize {
-        self.at + base
-    }
-
     fn make_relative(&mut self, base: TextSize) {
         self.range -= base;
         self.at -= base;
@@ -304,11 +293,6 @@ impl CaseLabelRange {
     /// The range relative to the owning declaration.
     pub fn range_in_body(self) -> TextRange {
         self.0
-    }
-
-    /// The range in the current file.
-    pub fn file_range(self, body_base: TextSize) -> TextRange {
-        self.0 + body_base
     }
 }
 
@@ -577,12 +561,6 @@ impl<'db> JavaSites<'db> {
         self.member_selections.get(id)
     }
 
-    /// The selected member range in the current file.
-    pub fn member_selection_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
-        self.member_selection_in_body(id)
-            .map(|range| to_file_range(*range, body_base))
-    }
-
     /// The sites of a class instance creation.
     pub fn creation(&self, id: &ExprId<'db>) -> Option<&CreationSite> {
         self.creations.get(id)
@@ -591,16 +569,6 @@ impl<'db> JavaSites<'db> {
     /// The reported offset of an invocation.
     pub fn invocation_position_in_body(&self, id: &ExprId<'db>) -> Option<&TextSize> {
         self.invocation_positions.get(id)
-    }
-
-    /// The reported offset of an invocation in the current file.
-    pub fn invocation_position_at(
-        &self,
-        id: &ExprId<'db>,
-        body_base: TextSize,
-    ) -> Option<TextSize> {
-        self.invocation_position_in_body(id)
-            .map(|at| to_file_offset(*at, body_base))
     }
 
     /// The diagnostic site of an argument.
@@ -681,11 +649,6 @@ impl<'db> JavaSites<'db> {
     /// Whether the lambda is an argument of an invocation.
     pub fn is_argument_lambda(&self, id: &ExprId<'db>) -> bool {
         self.argument_lambdas.contains(id)
-    }
-
-    /// Whether any lambda in the body is written as an invocation argument.
-    pub fn has_argument_lambdas(&self) -> bool {
-        !self.argument_lambdas.is_empty()
     }
 
     /// Whether a lambda body is a conditional or switch expression.

@@ -3147,6 +3147,29 @@ fn cannot_infer_parameter_type_flags_ek1006() {
 }
 
 #[test]
+fn cannot_infer_parameter_type_for_written_dollar_parameter() {
+    let source = "fun f() { val deferred = { `$destructured0`, other -> `$destructured0` }; \
+                  val known: (Int) -> Int = { `$destructured0` -> `$destructured0` } }";
+    let (mut db, sf) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let diags = type_diagnostics(db.db(), sf);
+    let diagnostics: Vec<_> = diags
+        .iter()
+        .filter(|d| d.kind == vlie_diagnostics::DiagnosticKind::KCannotInferParameterType)
+        .collect();
+    let [first, second] = diagnostics.as_slice() else {
+        panic!("expected exactly the two unconstrained parameter diagnostics, got {diagnostics:?}");
+    };
+    assert_eq!(first.args[0].as_str(), "$destructured0");
+    assert_eq!(second.args[0].as_str(), "other");
+    let range = |d: &vlie_diagnostics::Diagnostic| {
+        u32::from(d.range.start()) as usize..u32::from(d.range.end()) as usize
+    };
+    assert_eq!(source[range(first)].trim(), "`$destructured0`");
+    assert_eq!(source[range(second)].trim(), "other");
+}
+
+#[test]
 fn cannot_infer_parameter_type_case_b_lambda_no_diagnostic() {
     // The lambda's param type comes from the expected function-type context
     // (case B) — never deferred, so K10006 must not fire.

@@ -178,12 +178,13 @@ impl<'db> FunctionLoc<'db> {
         if self.inner_path(db).is_some() {
             return None;
         }
+        let member = self.member(db)?;
         let loc = self.item_loc(db)?;
         if loc.nesting.is_empty()
             && let Some(vlie_item_tree::Item::Property(property)) =
                 tree.items.get(loc.top_level as usize)
         {
-            return Some(property);
+            return (member == 0).then_some(property);
         }
         match self.class_member(db, tree)? {
             vlie_item_tree::MemberItem::Property(property) => Some(property),
@@ -223,7 +224,10 @@ impl<'db> FunctionLoc<'db> {
         db: &'db dyn vlie_salsa::Db,
         tree: &'t vlie_item_tree::ItemTree,
     ) -> Option<&'t vlie_item_tree::FunctionItem> {
-        vlie_declaration_index::function_item(tree, self.item_loc(db)?, self.member(db)?)
+        let BodyOwner::Member(index) = self.owner(db) else {
+            return None;
+        };
+        vlie_declaration_index::function_item(tree, self.item_loc(db)?, index)
     }
 
     /// The declaration of the function whose body this is: the item tree's

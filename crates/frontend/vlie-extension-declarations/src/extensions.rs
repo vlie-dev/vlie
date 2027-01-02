@@ -233,15 +233,15 @@ pub fn source_declarations(db: &dyn Db, file: SourceFile) -> &Arc<ItemTree> {
 /// takes, so a class whose only constructors a plugin adds has none
 /// (REQ-1491).
 pub fn has_default_constructor(db: &dyn Db, file: SourceFile, loc: &ItemLoc) -> bool {
-    vlie_declaration_index::navigate_class_item(source_declarations(db, file), loc).is_some_and(
-        |class| {
-            class.kind == ClassKind::Class
-                && !class
-                    .members
-                    .iter()
-                    .any(|m| matches!(m, MemberItem::Constructor(_)))
-        },
-    )
+    file.language(db) == vlie_salsa::Language::Java
+        && vlie_declaration_index::navigate_class_item(source_declarations(db, file), loc)
+            .is_some_and(|class| {
+                class.kind == ClassKind::Class
+                    && !class
+                        .members
+                        .iter()
+                        .any(|m| matches!(m, MemberItem::Constructor(_)))
+            })
 }
 
 /// `file`'s declarations with each enabled plugin's members appended to

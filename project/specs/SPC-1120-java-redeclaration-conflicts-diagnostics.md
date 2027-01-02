@@ -173,13 +173,16 @@ outside the resources' scope (REQ-6865, JLS 14.20.3).
 `MemberRedeclarationCheck` checks CST scopes for ordinary variables;
 when either variable is a pattern variable, `PatternRedeclarationCheck`
 reads the scopes lowering builds for the method under JLS 6.3.1 and
-6.3.2, skipping any scope a statement does not introduce (SPC-0610).
-Whether it introduces reads the switches inference finds must be
-exhaustive, so a switch statement enhanced only by its selector's type,
-such as one over a sealed interface with qualified enum constant labels,
-can't complete normally by matching no label (JLS 14.11.2, 14.22). An
-arm that completes normally or a reachable `break` still completes it.
-javac ref: `compiler.err.already.defined` and
+6.3.2, skipping any scope a statement does not introduce (SPC-0610). A
+conflict requires two source identifiers with the same spelling,
+including a spelling that starts with a dollar sign. A synthetic binding
+with no source name cannot conflict. Whether it introduces reads the
+switches inference finds must be exhaustive, so a switch statement
+enhanced only by its selector's type, such as one over a sealed
+interface with qualified enum constant labels, can't complete normally
+by matching no label (JLS 14.11.2, 14.22). An arm that completes
+normally or a reachable `break` still completes it. javac ref:
+`compiler.err.already.defined` and
 `compiler.err.already.defined.in.clinit`. Message:
 `"A variable named '{0}' is already in scope here. Rename this one."`
 
@@ -368,6 +371,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05005` | `local-named-as-a-parameter`                        | a local named like a parameter of its method                                                                                                                                                                                                                           |
 | `J05005` | `lambda-parameter-named-as-a-local`                 | a lambda parameter named like a local in scope                                                                                                                                                                                                                         |
 | `J05005` | `same-name-in-sibling-scopes`                       | near miss: one name in sibling blocks and loops, and a local named like a field                                                                                                                                                                                        |
+| `J05005` | `dollar-pattern-variables`                          | A dollar-prefixed pattern variable conflicts with an earlier local of the same name.                                                                                                                                                                                   |
 | `J05005` | `local-redeclares-pattern-variable`                 | a local is declared after an `if` that introduces a pattern variable of its name, and inside the branch that sees one (JLS 6.3.2, 6.4)                                                                                                                                 |
 | `J05005` | `catch-parameter-redeclares-pattern-variable`       | an exception parameter is declared inside the branch that sees a pattern variable of its name, and after an `if` that introduces one                                                                                                                                   |
 | `J05005` | `for-each-variable-redeclares-pattern-variable`     | an enhanced `for` variable is declared inside the branch that sees a pattern variable of its name, and after an `if` that introduces one                                                                                                                               |
@@ -407,6 +411,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05010` | `compact-file-named-by-a-non-identifier`            | a compact source file named `my-script.java`                                                                                                                                                                                                                           |
 | `J05010` | `compact-file-named-by-an-identifier`               | near miss: a compact source file named `MyScript.java`                                                                                                                                                                                                                 |
 | `J05010` | `compact-file-named-by-a-keyword`                   | a compact source file named `switch.java`                                                                                                                                                                                                                              |
+| `J05011` | `dollar-pattern-variables`                          | A dollar-prefixed pattern variable conflicts with an earlier pattern of the same name in scope; reuse in sibling scopes is valid.                                                                                                                                      |
 | `J05011` | `operand-redeclares-pattern-variable`               | a pattern variable is declared in the right operand of `&&` or `\|\|`, a branch of `?:`, or a branch or loop body that isn't a block, where an earlier one of its name is in scope (JLS 6.3.1)                                                                         |
 | `J05011` | `case-label-variable-redeclared`                    | a pattern variable is declared in a case's guard, rule expression or group statement, outside any block, with its label's pattern variable's name (JLS 6.3.3)                                                                                                          |
 | `J05011` | `record-pattern-declares-name-twice`                | a record pattern declares one name twice, flat or nested, in `instanceof` and in a case label (JLS 14.30.1)                                                                                                                                                            |

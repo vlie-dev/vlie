@@ -1618,8 +1618,9 @@ the Java 25 preview of primitive types in patterns specifies.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/crates/vlie-hir-tests/tests/it/java_field_init_context.rs,
+- tests:
+  [tests/crates/vlie-hir-lower-java-tests/tests/it/java_field_init_context.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
 
 When a Java blank final instance field isn't definitely assigned at the
@@ -2110,7 +2111,10 @@ must be accepted, and `byte b = 100 + 100;` rejected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-hir-queries-tests/tests/it/local_class_lookup.rs,
+  tests/crates/vlie-statement-flow-tests/tests/it/reader.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Vlie MUST apply the reachability, return and exception-checking rules of
 JLS 14.22, 8.4.7 and 11.2 to every Java method, constructor, initializer

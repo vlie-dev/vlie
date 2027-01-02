@@ -120,21 +120,23 @@ pub fn declared_bodies<'db>(
 /// name, so the property declaration anchors it. Scripts start at zero.
 /// A missing declaration has no source positions and uses zero.
 pub fn body_base_offset(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> rowan::TextSize {
-    body_base_offset_value(db, func).into()
+    body_base_offset_value(db, func).unwrap_or_default().into()
 }
 
 #[salsa::tracked(lru = 128, returns(copy))]
-fn body_base_offset_value(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> u32 {
-    body_base(db, func).unwrap_or_default().into()
+fn body_base_offset_value(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<u32> {
+    body_base(db, func).map(Into::into)
 }
 
 fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::TextSize> {
     if func.inner_step(db).is_some() {
-        return Some(body_base_offset(db, func.parent(db)) + inner_anchor_start(db, func)?);
+        let parent_base = rowan::TextSize::from(body_base_offset_value(db, func.parent(db))?);
+        return parent_base.checked_add(inner_anchor_start(db, func)?);
     }
     let file = db.lookup_file(func.file(db))?;
     if func.owner(db) == BodyOwner::Script {
-        return Some(rowan::TextSize::default());
+        return (file.language(db) == Language::KotlinScript && func.item_loc(db).is_none())
+            .then(rowan::TextSize::default);
     }
     if let Some(annotated) = func.annotated(db) {
         return annotation_base(db, file, func, annotated);
@@ -143,7 +145,9 @@ fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::Te
     let loc = func.item_loc(db)?;
     let class = vlie_declaration_index::navigate_class_item(tree, loc);
     let id = match func.owner(db) {
-        BodyOwner::DefaultConstructor | BodyOwner::ClassInit => class?.ast_id,
+        BodyOwner::DefaultConstructor if crate::is_default_constructor(db, func) => class?.ast_id,
+        BodyOwner::ClassInit if file.language(db).is_kotlin() => class?.ast_id,
+        BodyOwner::DefaultConstructor | BodyOwner::ClassInit => return None,
         BodyOwner::Accessor { .. } => func.property_item(db, tree)?.ast_id,
         BodyOwner::Member(_) => {
             if let Some(member) = func.class_member(db, tree) {
@@ -157,10 +161,10 @@ fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::Te
                     _ => crate::lower::member_ast_id(member)?.0,
                 }
             } else if loc.nesting.is_empty() {
-                match tree.items.get(loc.top_level as usize)? {
-                    Item::Function(function) => function.ast_id,
-                    Item::Property(property) => property.ast_id,
-                    _ => return None,
+                if let Some(function) = func.function_item(db, tree) {
+                    function.ast_id
+                } else {
+                    func.property_item(db, tree)?.ast_id
                 }
             } else {
                 return None;
@@ -177,6 +181,7 @@ fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::Te
 /// The anchor of an inner body relative to its immediate parent body.
 fn inner_anchor_start(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::TextSize> {
     let step = func.inner_step(db)?;
+    let language = db.lookup_file(func.file(db))?.language(db);
     let parent = func.parent(db);
     let lowered = function_body(db, parent);
     let (methods, bodies) = crate::lower::inner_class_members(&lowered.body, step.class)?;
@@ -208,15 +213,29 @@ fn inner_anchor_start(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<
                 _ => method,
             }
         }
-        InnerMember::Field(index) => &bodies.fields.get(index as usize)?.cst_ptr,
-        InnerMember::Initializer(index) => bodies.initializers.get(index as usize)?,
-        InnerMember::Accessor { property, .. } => {
-            &bodies.properties.get(property as usize)?.cst_ptr
+        InnerMember::Field(index) if language == Language::Java => {
+            &bodies.fields.get(index as usize)?.cst_ptr
         }
-        InnerMember::Property(_)
-        | InnerMember::ClassInit
-        | InnerMember::DefaultConstructor
-        | InnerMember::Annotations => class_site()?,
+        InnerMember::Initializer(index) if language == Language::Java => {
+            bodies.initializers.get(index as usize)?
+        }
+        InnerMember::Accessor { property, setter } if language.is_kotlin() => {
+            let property = bodies.properties.get(property as usize)?;
+            if setter {
+                property.setter?;
+            } else {
+                property.getter?;
+            }
+            &property.cst_ptr
+        }
+        InnerMember::Property(index) if language.is_kotlin() => {
+            bodies.properties.get(index as usize)?;
+            class_site()?
+        }
+        InnerMember::ClassInit if language.is_kotlin() => class_site()?,
+        InnerMember::DefaultConstructor if crate::is_default_constructor(db, func) => class_site()?,
+        InnerMember::Annotations => class_site()?,
+        _ => return None,
     };
     Some(ptr.start_in_body())
 }
@@ -230,7 +249,7 @@ pub fn body_offset_in_ancestor<'db>(
 ) -> Option<rowan::TextSize> {
     let mut offset = rowan::TextSize::default();
     while body != ancestor {
-        offset += inner_anchor_start(db, body)?;
+        offset = offset.checked_add(inner_anchor_start(db, body)?)?;
         body = body.parent(db);
     }
     Some(offset)
@@ -285,35 +304,20 @@ fn annotation_base(
 
 /// Cached declaration syntax pointers for `file`, indexed by [`FileAstId`].
 #[salsa::tracked(lru = 128, returns(clone))]
-pub fn declaration_ptrs(
+fn declaration_ptrs(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> std::sync::Arc<[crate::CstPtr]> {
     let root = vlie_parse_queries::queries::full_cst(db, file).cst();
-    let ptrs: std::sync::Arc<[crate::CstPtr]> =
-        vlie_item_tree::declaration_nodes(&root, file.language(db))
-            .iter()
-            .map(|node| crate::CstPtr::new(node.text_range(), node.kind()))
-            .collect();
-    #[cfg(feature = "test-utils")]
-    {
-        DECLARATION_PTRS_BUILDS.with(|c| c.set(c.get() + 1));
-        DECLARATION_PTRS_VISITS.with(|c| c.set(c.get() + ptrs.len()));
-    }
-    ptrs
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Declaration pointer table builds on this thread.
-    pub static DECLARATION_PTRS_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Declaration pointer entries visited on this thread.
-    pub static DECLARATION_PTRS_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    vlie_item_tree::declaration_nodes(&root, file.language(db))
+        .iter()
+        .map(|node| crate::CstPtr::new(node.text_range(), node.kind()))
+        .collect()
 }
 
 /// Resolve the declaration node for `id` in `root` via the cached per-file
-/// [`declaration_ptrs`] query in `O(depth)`.
-pub fn declaration_node_in_file(
+/// `declaration_ptrs` query in `O(depth)`.
+pub(crate) fn declaration_node_in_file(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
     root: &SyntaxNode,
@@ -342,13 +346,13 @@ fn declaration_starts(
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn body_syntax(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::GreenNode> {
     let file = db.lookup_file(func.file(db))?;
-    let base = body_base_offset(db, func);
+    let base: rowan::TextSize = body_base_offset_value(db, func)?.into();
     let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     let body = function_body(db, func);
     let map = &body.source_map;
     let end = map
         .expr_sources()
-        .map(|(ptr, _)| ptr.file_range(base).end())
+        .filter_map(|(ptr, _)| Some(ptr.range_in_body().checked_add(base)?.end()))
         .chain(
             map.binding_name_ranges_at(base)
                 .map(|(_, range)| range.end()),

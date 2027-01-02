@@ -142,7 +142,8 @@ When a character cannot begin any token, the lexer MUST emit it as an
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
+  [tests/crates/vlie-hir-queries-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
   tests/layers/lexer/java/lex_unicode_escapes.java]
 
 The Java lexer MUST decode `\uXXXX` escapes, including forms with

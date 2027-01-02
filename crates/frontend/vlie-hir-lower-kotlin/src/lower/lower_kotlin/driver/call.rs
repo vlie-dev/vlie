@@ -15,7 +15,8 @@ use super::{
     KtObjectLiteralState,
 };
 use crate::lower::lower_kotlin::expr::{
-    call_type_args, lower_kt_lambda_param, record_member_name, record_supertype_name, selector_name,
+    bare_type_argument_call, call_type_args, lower_kt_lambda_param, record_member_name,
+    record_supertype_name, selector_name, trailing_lambda,
 };
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
 use crate::lower::lower_kotlin::{
@@ -30,29 +31,14 @@ use crate::{ConventionSiteKind, Expr, ExprId, PatId, StmtId};
 impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
         let callee_node = node.children().next();
-        let find_trailing_lambda = |n: &SyntaxNode| {
-            n.children().skip(1).find(|c| {
-                let mut lambda = c.clone();
-                while matches!(
-                    lambda.kind(),
-                    SyntaxKind::KT_ANNOTATED_EXPR | SyntaxKind::KT_LABELED_EXPR
-                ) {
-                    let Some(inner) = lambda.last_child() else {
-                        return false;
-                    };
-                    lambda = inner;
-                }
-                lambda.kind() == SyntaxKind::KT_LAMBDA_EXPR
-            })
-        };
         let own_arg_list = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST);
-        let own_lambda = find_trailing_lambda(node);
+        let own_lambda = trailing_lambda(node);
         let flattened_inner = callee_node.as_ref().filter(|callee| {
             own_arg_list.is_none()
                 && own_lambda.is_some()
                 && callee.kind() == SyntaxKind::KT_CALL_EXPR
                 && child_node(callee, SyntaxKind::KT_VALUE_ARG_LIST).is_some()
-                && find_trailing_lambda(callee).is_none()
+                && trailing_lambda(callee).is_none()
         });
         let (target_node, arg_list_node) = match flattened_inner {
             Some(inner) => (
@@ -66,9 +52,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         // Iteratively unwrap bare type-arg `KT_CALL_EXPR`s (`f<T> { }`).
         let mut unwrapped = target_node.clone();
         while let Some(callee) = unwrapped.as_ref() {
-            if callee.kind() == SyntaxKind::KT_CALL_EXPR
-                && child_node(callee, SyntaxKind::KT_VALUE_ARG_LIST).is_none()
-            {
+            if bare_type_argument_call(callee) {
                 unwrapped = callee.children().next();
             } else {
                 break;

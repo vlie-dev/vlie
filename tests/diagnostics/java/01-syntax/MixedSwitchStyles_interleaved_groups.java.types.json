@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4233ae234769a601",
+"files":["MixedSwitchStyles_interleaved_groups.java"],
+"records":[
+["7:16-19","e",":int"],
+["7:17-18","e",":int"],
+["8:18-19","e",":int"],
+["9:18-19","e",":int"],
+["11:18-19","e",":int"]
+]
+}

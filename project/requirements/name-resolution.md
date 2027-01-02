@@ -615,6 +615,7 @@ visible to sibling statements.
 - tests:
   [tests/crates/vlie-name-resolution-tests/tests/it/java_statement_completion.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
+  tests/crates/vlie-hir-lower-java-tests/tests/it/statements.rs,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
@@ -835,8 +836,12 @@ with the highest-priority layer winning for a repeated name.
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_name_in_member_delegate.kt,
-  tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
-  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/body_members.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/local_class_lookup.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/scope_index_algorithm.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/model_api.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/model.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Name resolution MUST read a scope index against the same function body

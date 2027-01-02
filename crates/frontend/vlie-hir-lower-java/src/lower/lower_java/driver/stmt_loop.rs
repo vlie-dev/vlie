@@ -161,7 +161,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.tasks.push(JavaLowerTask::ForAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
         } else {
-            let absent = self.ctx.alloc_expr(Expr::Missing, None);
+            let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
             self.step_for_after_body(&state);
         }
@@ -283,7 +283,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             iterable_node: iterable_node.clone(),
             iterable_expr: None,
             body_node,
-            binding_pat: None,
+            iteration_binding: None,
         });
         if let Some(iterable) = iterable_node {
             self.tasks.push(JavaLowerTask::ForEachAfterIterable(state));
@@ -333,7 +333,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             },
             None,
         );
-        state.binding_pat = Some(binding_pat);
+        state.iteration_binding = Some((binding, binding_pat));
         if let Some(body) = state.body_node.take() {
             self.tasks.push(JavaLowerTask::ForEachAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
@@ -346,13 +346,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn step_for_each_after_body(&mut self, state: &ForEachLowerState<'db>) {
         let body_expr = self.pop_expr();
-        let binding_pat = state
-            .binding_pat
-            .expect("invariant: binding_pat set in enter_for_each_body");
-        let is_mutable = match self.ctx.pats[binding_pat] {
-            Pat::Bind { binding, .. } => self.ctx.bindings[binding].is_mutable,
-            _ => false,
-        };
+        let (binding, binding_pat) = state
+            .iteration_binding
+            .expect("invariant: iteration_binding set in enter_for_each_body");
+        let is_mutable = self.ctx.bindings[binding].is_mutable;
         let start = if let Some(source) = state.iterable_expr {
             self.ctx.alloc_expr(
                 Expr::ForEach {

@@ -469,8 +469,8 @@ normally.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
-  tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
+  [tests/crates/vlie-hir-queries-tests/tests/it/contract_scope_shadowing.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/contracts.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/getters.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/receiver_substitution.rs,
@@ -2511,10 +2511,11 @@ class-level return type.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/scope_index_algorithm.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Repeated uses of a name in one scope SHOULD retrieve the reusable answer

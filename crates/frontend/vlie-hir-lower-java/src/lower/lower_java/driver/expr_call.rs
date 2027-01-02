@@ -20,7 +20,7 @@ use crate::lower::annotations;
 use crate::lower::lower_java::expr::{
     alloc_anonymous_creation_with_anns, call_type_args, has_diamond, is_pure_name_chain,
     lambda_param_has_type, lambda_params_are_mixed, primitive_name_expr_type_ref,
-    record_selection_site,
+    record_selection_site, selection_qualifier,
 };
 use crate::lower::lower_java::{
     is_java_type, java_type_ref, lower_param, node_ident_range, node_ident_text,
@@ -30,22 +30,28 @@ use crate::{Expr, ExprId, PatId};
 
 impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
-        let mut children = node.children();
-        let first = children.next();
-
         let has_dot = node
             .children_with_tokens()
             .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::DOT));
+        let first = if has_dot {
+            selection_qualifier(node, SyntaxKind::DOT)
+        } else {
+            node.children()
+                .next()
+                .filter(|child| child.kind() != SyntaxKind::ARG_LIST)
+        };
         let has_super = node.children_with_tokens().any(
             |it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::SUPER_KW),
-        ) || first
-            .as_ref()
-            .is_some_and(|f| f.kind() == SyntaxKind::SUPER_EXPR);
+        ) || !has_dot
+            && first
+                .as_ref()
+                .is_some_and(|f| f.kind() == SyntaxKind::SUPER_EXPR);
         let has_this = node.children_with_tokens().any(
             |it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::THIS_KW),
-        ) || first
-            .as_ref()
-            .is_some_and(|f| f.kind() == SyntaxKind::THIS_EXPR);
+        ) || !has_dot
+            && first
+                .as_ref()
+                .is_some_and(|f| f.kind() == SyntaxKind::THIS_EXPR);
 
         let super_or_this_name = || {
             if has_super {
@@ -108,7 +114,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             (RecvPlan::None, super_or_this_name())
         } else if let Some(first) = first {
             if first.kind() == SyntaxKind::FIELD_ACCESS_EXPR {
-                let recv = first.children().next();
+                let recv = selection_qualifier(&first, SyntaxKind::DOT);
                 let plan = recv.map_or(RecvPlan::Absent, RecvPlan::Node);
                 let name = node_ident_text(&first)
                     .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
@@ -122,7 +128,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
                 (RecvPlan::None, name)
             } else {
-                (RecvPlan::Node(first), SmolStr::new_inline("invoke"))
+                (
+                    RecvPlan::Node(first),
+                    SmolStr::new_static(crate::MISSING_NAME),
+                )
             }
         } else {
             (RecvPlan::None, super_or_this_name())
@@ -205,8 +214,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn start_field_access_expr(&mut self, node: SyntaxNode) {
+        let receiver = selection_qualifier(&node, SyntaxKind::DOT);
         if !self.ctx.this_fields.is_empty()
-            && let Some(first) = node.children().next()
+            && let Some(first) = receiver.as_ref()
             && first.kind() == SyntaxKind::THIS_EXPR
             && first.children().next().is_none()
             && let Some(name) = node_ident_text(&node)
@@ -217,7 +227,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.exprs.push(id);
             return;
         }
-        if let Some(recv) = node.children().next() {
+        if let Some(recv) = receiver {
             self.tasks.push(JavaLowerTask::FinishFieldAccess { node });
             self.tasks.push(JavaLowerTask::Expr(recv));
         } else {
@@ -534,7 +544,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn start_method_ref_expr(&mut self, node: SyntaxNode) {
-        let first = node.children().find(|c| c.kind() != SyntaxKind::ANNOTATION);
+        let first = selection_qualifier(&node, SyntaxKind::COLON_COLON);
         let is_ctor = node
             .children_with_tokens()
             .skip_while(|c| c.kind() != SyntaxKind::COLON_COLON)

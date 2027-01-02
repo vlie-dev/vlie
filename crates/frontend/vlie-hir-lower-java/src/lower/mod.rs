@@ -4,26 +4,25 @@
 //! Java lowering modules and re-exports of shared lowering utilities from
 //! `vlie-hir-model`.
 
-pub mod detached_java;
-pub mod java_field_init;
+pub(crate) mod detached_java;
+pub(crate) mod java_field_init;
 pub mod lower_java;
 
-pub use vlie_hir_model::DetachedBody;
-pub use vlie_hir_model::lower::ancestors_in_body;
-pub use vlie_hir_model::lower::ctx::{self, Introduced, LoweringCtx};
-pub use vlie_hir_model::lower::util::{
-    self, child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, left_spine,
-    node_ident_range, node_ident_text, parse_java_int_literal, parse_kotlin_int_literal_checked,
-    parse_kotlin_unsigned_literal_checked, pattern_is_final, ptr_of,
+pub(crate) use vlie_hir_model::DetachedBody;
+pub(crate) use vlie_hir_model::lower::ancestors_in_body;
+pub(crate) use vlie_hir_model::lower::ctx::{self, LoweringCtx};
+pub(crate) use vlie_hir_model::lower::util::{
+    self, child_node, child_nodes, left_spine, node_ident_range, node_ident_text,
+    parse_java_int_literal, ptr_of,
 };
 
 /// Java annotation value collectors and lowering helper.
-pub mod annotations {
-    pub use vlie_hir_model::lower::annotations::*;
+pub(crate) mod annotations {
+    pub(crate) use vlie_hir_model::lower::annotations::{java_exprs_on, on_inner_class_parts};
 
     /// Lowers the values of the annotations on `decl`, a Java declaration in
     /// an inner class member body. Active lowering drivers push annotations
-    /// onto their own worklist instead via [`java_exprs_on`].
+    /// onto their own worklist instead via `java_exprs_on`.
     pub fn lower_on_java(
         ctx: &mut crate::lower::LoweringCtx<'_>,
         decl: &vlie_parse_queries::SyntaxNode,

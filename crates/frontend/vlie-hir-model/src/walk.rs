@@ -40,14 +40,29 @@ impl<'db> HirNode<'db> {
     }
 }
 
+fn in_body(body: &Body<'_>, node: HirNode<'_>) -> bool {
+    match node {
+        HirNode::Expr(id) => (id.into_raw().into_u32() as usize) < body.exprs.len(),
+        HirNode::Stmt(id) => (id.into_raw().into_u32() as usize) < body.stmts.len(),
+    }
+}
+
 /// Invoke `f` for each direct child of `node`, in source order.
 ///
 /// Exhaustive over every [`Expr`] and [`Stmt`] variant so the walk visits every
 /// reachable expression and statement in the body. A `Block`'s statements are
 /// yielded as [`HirNode::Stmt`]s before its tail expression; a `Let`'s
 /// initializer and a statement-expression's expression are yielded as
-/// [`HirNode::Expr`]s.
+/// [`HirNode::Expr`]s. Edges outside the owning arenas are ignored.
 pub fn each_child<'db>(body: &Body<'db>, node: HirNode<'db>, mut f: impl FnMut(HirNode<'db>)) {
+    if !in_body(body, node) {
+        return;
+    }
+    let mut visit = |child| {
+        if in_body(body, child) {
+            f(child);
+        }
+    };
     match node {
         HirNode::Stmt(stmt_id) => match &body.stmts[stmt_id] {
             Stmt::Let {
@@ -56,27 +71,33 @@ pub fn each_child<'db>(body: &Body<'db>, node: HirNode<'db>, mut f: impl FnMut(H
                 ..
             } => {
                 if let Some(init) = initializer {
-                    f(HirNode::Expr(*init));
+                    visit(HirNode::Expr(*init));
                 }
                 if let Some(d) = delegate {
-                    f(HirNode::Expr(*d));
+                    visit(HirNode::Expr(*d));
                 }
             }
-            Stmt::Expr(expr) => f(HirNode::Expr(*expr)),
+            Stmt::Expr(expr) => visit(HirNode::Expr(*expr)),
         },
-        HirNode::Expr(expr_id) => each_expr_child(body, expr_id, f),
+        HirNode::Expr(expr_id) => each_expr_child(body, expr_id, visit),
     }
 }
 
 /// Invoke `f` for each expression embedded inside `pat` (such as
 /// [`Pat::Literal`] arm conditions), in source order without call recursion.
+/// Pattern or expression IDs outside their owning arenas are ignored.
 pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(ExprId<'db>)) {
     if (pat.into_raw().into_u32() as usize) >= body.pats.len() {
         return;
     }
+    let mut visit = |expr| {
+        if in_body(body, HirNode::Expr(expr)) {
+            f(expr);
+        }
+    };
     match &body.pats[pat] {
         Pat::Literal(expr) => {
-            f(*expr);
+            visit(*expr);
             return;
         }
         Pat::Missing | Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::TypeTest { .. } => return,
@@ -93,7 +114,7 @@ pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(E
             continue;
         }
         match &body.pats[id] {
-            Pat::Literal(expr) => f(*expr),
+            Pat::Literal(expr) => visit(*expr),
             Pat::Bind {
                 subpat: Some(sub), ..
             } => stack.push(*sub),
@@ -256,10 +277,14 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
         }
         // The `when` that holds the condition holds its subject.
         Expr::WhenIn { container, .. } => e(*container),
-        // The selector holds the receiver, as its own or in the first argument
-        // of `x?.(f)()`. Yielding it here too would double a walk's visits
-        // with each link of a chain.
-        Expr::SafeCall { call, .. } => e(*call),
+        // A valid selector holds the receiver, as its own or in the first
+        // argument of `x?.(f)()`. A malformed selector may lose that edge.
+        Expr::SafeCall { receiver, call } => {
+            if body.safe_selector(*receiver, *call).is_none() {
+                e(*receiver);
+            }
+            e(*call);
+        }
         Expr::Elvis { expr, fallback } => {
             e(*expr);
             e(*fallback);
@@ -313,7 +338,9 @@ pub enum WalkStep<'db> {
 /// `on_step` fires once with [`WalkStep::Enter`] before a node's children and
 /// once with [`WalkStep::Exit`] after them. `enter` gives pre-order (top-down);
 /// `exit` gives post-order (bottom-up), at which point every child has been
-/// visited. A body with no root (abstract / declaration-only) yields no steps.
+/// visited. Invalid IDs and edges to a node already on the active path are
+/// ignored. Shared children on separate paths retain their source-order
+/// visits. A body with no root (abstract / declaration-only) yields no steps.
 pub fn walk_body<'db>(body: &Body<'db>, mut on_step: impl FnMut(WalkStep<'db>)) {
     let mut stack: Vec<_> = body
         .roots()
@@ -321,10 +348,17 @@ pub fn walk_body<'db>(body: &Body<'db>, mut on_step: impl FnMut(WalkStep<'db>)) 
         .collect();
     stack.reverse();
     let mut children = Vec::new();
+    let mut active = FxHashSet::default();
     while let Some(step) = stack.pop() {
         match step {
-            WalkStep::Exit(node) => on_step(WalkStep::Exit(node)),
+            WalkStep::Exit(node) => {
+                active.remove(&node);
+                on_step(WalkStep::Exit(node));
+            }
             WalkStep::Enter(node) => {
+                if !in_body(body, node) || !active.insert(node) {
+                    continue;
+                }
                 on_step(WalkStep::Enter(node));
                 stack.push(WalkStep::Exit(node));
                 // Push children in reverse so they are entered in source order,

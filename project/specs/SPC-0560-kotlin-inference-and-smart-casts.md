@@ -436,18 +436,21 @@ return the property's type with receiver arguments substituted.
 - **Lambda inference cases (callback attribution, body entry)**:
 - **Case A**: Every parameter type is explicit in source (including
   zero-parameter lambdas and lambdas written without a parameter list);
-  the body is inferred immediately. A lambda without a parameter list
-  whose expected type is a function type of one parameter records the
-  function type with that parameter, whether or not its body reads `it`.
-  The lambda records the interface type when it is a Kotlin lambda whose
-  expected type is a functional interface of its arity, or of one
-  parameter for a lambda written without a parameter list. Otherwise it
-  records `TypeKind::Function`, whose result is a written return type or
-  else the body's type (`kotlin_literal_result` for a numeric literal
-  result: the expected function type's result when the literal fits it,
-  `Long` for `{ 1 }` passed as a `() -> Long`, and else the Kotlin class
-  of the literal's own type, `Int` for `{ other: Int -> 0 }`). A Kotlin
-  lambda literal is `suspend` when its expected function type is, so
+  the body is inferred immediately. A type written after a Kotlin lambda
+  parameter's destructuring list types its synthetic parameter,
+  supplying the component receiver even without an expected callable
+  type. A lambda without a parameter list whose expected type is a
+  function type of one parameter records the function type with that
+  parameter, whether or not its body reads `it`. The lambda records the
+  interface type when it is a Kotlin lambda whose expected type is a
+  functional interface of its arity, or of one parameter for a lambda
+  written without a parameter list. Otherwise it records
+  `TypeKind::Function`, whose result is a written return type or else
+  the body's type (`kotlin_literal_result` for a numeric literal result:
+  the expected function type's result when the literal fits it, `Long`
+  for `{ 1 }` passed as a `() -> Long`, and else the Kotlin class of the
+  literal's own type, `Int` for `{ other: Int -> 0 }`). A Kotlin lambda
+  literal is `suspend` when its expected function type is, so
   `val s: suspend () -> Int = { 1 }` is clean; an anonymous `fun` never
   is.
 - **Case B**: Parameter types come from an expected `TypeKind::Function`

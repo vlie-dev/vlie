@@ -1,0 +1,32 @@
+[package]
+name = "vlie-hir-lower-java-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Java HIR lowering unit tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+text-size = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-hir-model = { path = "../../../crates/frontend/vlie-hir-model" }
+vlie-hir-lower-java = { path = "../../../crates/frontend/vlie-hir-lower-java" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

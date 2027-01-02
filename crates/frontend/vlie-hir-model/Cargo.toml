@@ -11,9 +11,6 @@ description = "Owned HIR arenas, scopes, source maps, and lowering context."
 [lints]
 workspace = true
 
-[features]
-test-utils = ["vlie-salsa/test-utils"]
-
 [dependencies]
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-core = { path = "../../base/vlie-core" }

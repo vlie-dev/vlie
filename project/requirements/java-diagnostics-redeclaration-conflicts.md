@@ -86,10 +86,12 @@ J05004 DuplicateLabel, as JLS section 14.7 allows.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
+  [tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_case_label_redeclares_group_local.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_catch_parameter_redeclares_pattern_variable.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_completing_exhaustive_switch_negative.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_dollar_pattern_variables.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_else_switch_introduces_nothing.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_switch_before_unreachable_break.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_local_redeclares_pattern_after_exhaustive_switch.java,
@@ -189,6 +191,9 @@ implicitly declared class (JLS 7.3), and javac 25 rejects it with
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_dollar_pattern_variables.java]
 
 When a pattern variable is declared where a pattern variable of its name
 is in scope through the operands of one condition, a branch or loop body

@@ -272,7 +272,7 @@ pub fn function_contract<'db>(
 /// `kotlin.contracts.contract` in `tree` at `loc`. Aliased imports (`import
 /// kotlin.contracts.contract as c`) are ignored to match kotlinc, which
 /// recognizes only a call named `contract`.
-pub fn allows_unqualified_contract(
+fn allows_unqualified_contract(
     tree: &ItemTree,
     loc: Option<&vlie_declaration_types::ItemLoc>,
 ) -> bool {
@@ -327,12 +327,7 @@ fn params_accept_one_arg(params: &[vlie_item_tree::ParamItem]) -> bool {
         .iter()
         .filter(|p| !p.has_default() && !p.modifiers.contains(vlie_item_tree::Modifiers::VARARG))
         .count();
-    let accepts_one = !params.is_empty()
-        || params
-            .iter()
-            .any(|p| p.modifiers.contains(vlie_item_tree::Modifiers::VARARG));
     required <= 1
-        && accepts_one
         && params.first().is_some_and(|p| {
             !matches!(
                 p.type_ref.unannotated(),
@@ -574,29 +569,13 @@ impl<'a, 'db> ContractReader<'a, 'db> {
         let mut lambda_expr = None;
         let mut kind_expr = None;
         for (idx, &arg) in args.iter().enumerate() {
-            match arg_names.get(idx).and_then(|n| n.as_deref()) {
-                Some("lambda") => {
-                    if lambda_expr.replace(arg).is_some() {
-                        return None;
-                    }
-                }
-                Some("kind") => {
-                    if kind_expr.replace(arg).is_some() {
-                        return None;
-                    }
-                }
-                Some(_) => return None,
-                None if idx == 0 => {
-                    if lambda_expr.replace(arg).is_some() {
-                        return None;
-                    }
-                }
-                None if idx == 1 => {
-                    if kind_expr.replace(arg).is_some() {
-                        return None;
-                    }
-                }
-                None => return None,
+            let slot = match (arg_names.get(idx).and_then(|n| n.as_deref()), idx) {
+                (Some("lambda"), _) | (None, 0) => &mut lambda_expr,
+                (Some("kind"), _) | (None, 1) => &mut kind_expr,
+                _ => return None,
+            };
+            if slot.replace(arg).is_some() {
+                return None;
             }
         }
         let param = self.parse_param(lambda_expr?)?;

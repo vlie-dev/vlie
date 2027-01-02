@@ -893,11 +893,7 @@ mod hir {
     use vlie_syntax_kind::SyntaxKind;
 
     fn ptr(kind: SyntaxKind) -> vlie_hir_queries::CstPtr {
-        vlie_hir_queries::CstPtr::from_file_range(
-            text_size::TextRange::new(0.into(), 1.into()),
-            kind,
-            0.into(),
-        )
+        vlie_hir_queries::CstPtr::new(text_size::TextRange::new(0.into(), 1.into()), kind)
     }
 
     #[test]
