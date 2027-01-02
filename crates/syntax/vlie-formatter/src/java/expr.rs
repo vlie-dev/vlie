@@ -9,7 +9,7 @@ use vlie_syntax_kind::SyntaxKind;
 
 use crate::cst::{
     CallChain, Frontend, Gap, SyntaxElement, argument_list, call_chain, delimited_list,
-    last_sig_token, operator_chain, spaced_edge,
+    first_sig_token, last_sig_token, operator_chain, spaced_edge,
 };
 use crate::ir::{FormatElement, group, indent, list};
 
@@ -85,6 +85,17 @@ impl JavaCtx<'_> {
         })
     }
 
+    /// Spaces array dimension annotations in both type and allocation syntax.
+    pub(super) fn format_array_dimensions(&self, node: &SyntaxNode, depth: usize) -> FormatElement {
+        self.format_sequence(node, depth, |prev, next| {
+            if prev.kind() == SyntaxKind::ANNOTATION || next.kind() == SyntaxKind::ANNOTATION {
+                Gap::Space
+            } else {
+                self.spacing(prev, next)
+            }
+        })
+    }
+
     pub(super) fn format_tight_type_or_ref(
         &self,
         node: &SyntaxNode,
@@ -93,6 +104,9 @@ impl JavaCtx<'_> {
         self.format_sequence(node, depth, |prev, next| {
             Gap::space_if(
                 prev.kind() == SyntaxKind::ANNOTATION
+                    || (next.kind() == SyntaxKind::DIMENSIONS
+                        && first_sig_token(next)
+                            .is_some_and(|token| token.kind() == SyntaxKind::AT))
                     || (next.kind() == SyntaxKind::ANNOTATION
                         && last_sig_token(prev).is_some_and(|token| {
                             matches!(token.kind(), SyntaxKind::IDENT | SyntaxKind::R_BRACKET)

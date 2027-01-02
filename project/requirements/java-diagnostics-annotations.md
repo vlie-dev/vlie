@@ -292,6 +292,8 @@ category `deprecation`, off by default, because javac 25 reports
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When `@SafeVarargs` annotates a method or constructor whose varargs
@@ -585,6 +587,8 @@ interface inherits from `Object` or `Annotation` (JLS 9.7.1).
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When an annotation interface declaration has an `extends` clause, the
@@ -598,6 +602,8 @@ type, because javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When a method of a class, an enum, a record or an interface that is no
@@ -613,6 +619,8 @@ name, because javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When an annotation stands ahead of a record pattern, the CST validator
@@ -723,6 +731,8 @@ J15008 alone, because javac attributes no annotation there.
 - status: approved
 - revised: 2026-12-04
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When a doc comment before a class, interface, enum, record, annotation
@@ -773,6 +783,8 @@ declaration's whole body, initializer, and nested classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 The CST validator MUST report J15039 SafeVarargsOnNonVarargs at the
@@ -788,6 +800,8 @@ it annotates a varargs method that is neither `static`, `final`, nor
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 The CST validator MUST report J15044 SafeVarargsOnRecordComponent at the

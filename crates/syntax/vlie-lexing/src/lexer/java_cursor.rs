@@ -12,6 +12,8 @@
 //! The lexer operates on decoded chars, but token lengths are computed from the
 //! original byte offsets (preserving losslessness in the green tree).
 
+use std::borrow::Cow;
+
 /// Complete Java lexer restart state at a token boundary.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct JavaLexerState {
@@ -390,6 +392,17 @@ pub fn translate_unicode_escapes(text: &str) -> (Vec<char>, Vec<u32>) {
     let mut cursor = JavaCursor::new(text);
     while cursor.decode_one() {}
     (cursor.chars, cursor.byte_offsets)
+}
+
+/// Translates a Java token's Unicode escapes, borrowing ordinary spellings.
+/// The caller retains the original token to report source ranges.
+pub fn translated_token_text(text: &str) -> Cow<'_, str> {
+    if text.as_bytes().contains(&b'\\') {
+        let (chars, _) = translate_unicode_escapes(text);
+        Cow::Owned(chars.into_iter().collect())
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 /// Try to decode a `\uXXXX` escape at position `i` in the byte slice.

@@ -13,10 +13,11 @@ revised: 2026-12-31
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_recovery.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_non-inline-function.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_inline-reified.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_non-inline-function.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_recovery.kt]
 
 When a Kotlin type parameter is marked reified and its enclosing
 function is not inline, the syntax analysis MUST report K09001
@@ -94,7 +95,8 @@ analysis MUST report K09004 VarianceOnTypeParameterNotAllowed.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParameters_local-val-type-parameter.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParameters_local-val-type-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParameters_local-var-with-multiple-type-parameters.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParameters_recovery.kt]
 

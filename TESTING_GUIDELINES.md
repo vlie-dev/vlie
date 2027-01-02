@@ -10,8 +10,8 @@ The verification tiers are in [WORKFLOW.md](WORKFLOW.md).
 Issue #82 sets these rules. Test the observable pipeline behavior a
 source file can show with a gold fixture in the tree of the layer that
 owns it, because a fixture can carry a compiler verdict. A crate's own
-unit tests also cover the public decisions made for the same source
-input.
+unit tests independently cover the public decisions made for the same
+source input, including boundaries and near misses, with small inputs.
 
 - Put a diagnostics fixture in `tests/diagnostics/<lang>/<MM-slug>/`,
   and a layer fixture in `tests/layers/<layer>/<lang>/`, where it

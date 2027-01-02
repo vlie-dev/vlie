@@ -6,7 +6,7 @@
 //!
 //! Keeps token emission, verbatim slicing, comment wrapping, delimited lists,
 //! and block-body layout uniform across languages without leaking any language
-//! knowledge into [`crate::printer`].
+//! knowledge into `vlie_format_document::printer`.
 
 mod chains;
 mod lists;
@@ -34,7 +34,7 @@ pub(crate) use self::sequence::{Frontend, Gap, ItemRules, recovery_runs};
 pub(crate) const MAX_FORMAT_DEPTH: usize = 256;
 
 /// Returns whether `token` is non-trivia, non-EOF content.
-pub fn is_significant_token(token: &SyntaxToken) -> bool {
+pub(crate) fn is_significant_token(token: &SyntaxToken) -> bool {
     let kind = token.kind();
     !kind.is_trivia() && kind != SyntaxKind::EOF
 }
@@ -303,7 +303,7 @@ pub(crate) fn last_token_of(root: &SyntaxNode) -> Option<SyntaxToken> {
 }
 
 /// Returns the next token after `token` in document order, skipping empty nodes.
-pub fn next_token_of(token: &SyntaxToken) -> Option<SyntaxToken> {
+pub(crate) fn next_token_of(token: &SyntaxToken) -> Option<SyntaxToken> {
     let mut cur: SyntaxElement = NodeOrToken::Token(token.clone());
     loop {
         if let Some(next) = cur.next_sibling_or_token() {

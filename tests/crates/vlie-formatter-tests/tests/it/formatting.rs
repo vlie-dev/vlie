@@ -328,35 +328,6 @@ fn other_languages_are_an_error() {
     );
 }
 
-/// `SPC-0340`: the formatter is a plain function over a CST. It has no Salsa
-/// dependency and defines no tracked query, so `rowan` nodes never cross a
-/// query boundary.
-#[test]
-fn formatter_defines_no_salsa_query() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../crates/syntax/vlie-formatter");
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
-    assert!(
-        !manifest.contains("salsa"),
-        "vlie-formatter must not depend on Salsa"
-    );
-
-    let mut pending = vec![root.join("src")];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read dir") {
-            let path = entry.expect("entry").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                let text = std::fs::read_to_string(&path).expect("source");
-                for needle in ["salsa::tracked", "salsa::input", "salsa::interned"] {
-                    assert!(!text.contains(needle), "{} uses {needle}", path.display());
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn whole_document_whitespace_options_preserve_layout_trivia() {
     for language in [Language::Java, Language::Kotlin] {
@@ -532,4 +503,68 @@ fn whitespace_options_preserve_literal_comment_and_recovery_spans() {
             assert!(printed.code.ends_with(protected), "{:?}", printed.code);
         }
     }
+}
+
+#[test]
+fn empty_input_has_no_text_or_mapping_in_both_languages() {
+    for language in [Language::Java, Language::Kotlin, Language::KotlinScript] {
+        let printed =
+            vlie_formatter::format_source("", language, &FormatOptions::default()).unwrap();
+        assert_eq!(printed.code, "");
+        assert!(printed.source_map.is_empty());
+    }
+}
+
+#[test]
+fn whitespace_only_input_keeps_unterminated_trivia_when_configured() {
+    let options = FormatOptions {
+        trim_trailing_whitespace: false,
+        insert_final_newline: false,
+        trim_final_newlines: false,
+        ..FormatOptions::default()
+    };
+    for language in [Language::Java, Language::Kotlin] {
+        assert_eq!(
+            vlie_formatter::format_source(" \t\r\n\t ", language, &options)
+                .unwrap()
+                .code,
+            " \t\n\t "
+        );
+        assert_eq!(
+            vlie_formatter::format_source(" \t\r\n\t ", language, &FormatOptions::default())
+                .unwrap()
+                .code,
+            ""
+        );
+    }
+}
+
+#[test]
+fn line_ending_detection_and_conversion_use_crlf_when_present() {
+    use vlie_formatter::{line_ending, with_line_ending};
+
+    assert_eq!(line_ending(""), "\n");
+    assert_eq!(line_ending("a\rb\nc"), "\n");
+    assert_eq!(line_ending("a\nb\r\nc"), "\r\n");
+    assert_eq!(
+        with_line_ending("a\nb\r\nc\r".into(), "\r\n"),
+        "a\r\nb\r\nc\r"
+    );
+    assert_eq!(with_line_ending("a\r\nb\n".into(), "\n"), "a\r\nb\n");
+}
+
+#[test]
+fn parser_entry_point_rejects_unsupported_language() {
+    let source = "class A {}";
+    let options = FormatOptions::default();
+    assert_eq!(
+        vlie_formatter::format_source_at("A.scala", source, Language::Scala, &options),
+        Err(FormatError::UnsupportedLanguage(Language::Scala))
+    );
+    assert_eq!(
+        vlie_formatter::format_source_at("A.java", source, Language::Java, &options)
+            .unwrap()
+            .code,
+        "class A {}\n"
+    );
 }

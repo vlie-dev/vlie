@@ -426,3 +426,37 @@ fn a_line_inside_an_error_region_has_no_target_indentation() {
         None
     );
 }
+
+#[test]
+fn overlapping_range_requests_merge_to_one_edit() {
+    let source = "class A {\nint  x;\nint  y;\n}";
+    let root = parse("A.java", source);
+    let requests = [at(source, "int  x"), at(source, "x;")];
+    let edits = vlie_formatter::range::format_ranges(
+        &root,
+        source,
+        &requests,
+        Language::Java,
+        &FormatOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(replaced(source, &edits[0]), "int  x;");
+    assert_eq!(edits[0].new_text, "    int x;");
+}
+
+#[test]
+fn line_indentation_rejects_an_offset_inside_a_utf8_character() {
+    let source = "class A { String s=\"é\"; }";
+    let root = parse("A.java", source);
+    let options = FormatOptions::default();
+    let byte = source.find('é').unwrap();
+    assert_eq!(
+        vlie_formatter::line_indentation(&root, source, size(byte + 1), Language::Java, &options),
+        None
+    );
+    assert_eq!(
+        vlie_formatter::line_indentation(&root, source, size(byte), Language::Java, &options),
+        Some(String::new())
+    );
+}

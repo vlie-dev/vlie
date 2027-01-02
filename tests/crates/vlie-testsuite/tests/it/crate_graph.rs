@@ -61,6 +61,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-type-model", 6),
     ("vlie-workspace-writes", 6),
     // Layer 7.
+    ("vlie-format-document", 7),
     ("vlie-library-index", 7),
     ("vlie-parser-java", 7),
     ("vlie-parser-kotlin", 7),
@@ -269,6 +270,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-extension-abi-tests", 61),
     ("vlie-extension-starlark-tests", 61),
     ("vlie-extension-wasm-tests", 61),
+    ("vlie-format-document-tests", 61),
     ("vlie-formatter-tests", 61),
     ("vlie-hir-tests", 61),
     ("vlie-ide-tests", 61),
@@ -292,6 +294,8 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-script-tests", 61),
     ("vlie-store-tests", 61),
     ("vlie-sync-inputs-tests", 61),
+    ("vlie-syntax-check-java-tests", 61),
+    ("vlie-syntax-check-kotlin-tests", 61),
     ("vlie-syntax-kind-tests", 61),
     ("vlie-tests", 61),
     ("vlie-type-tests", 61),
@@ -1116,4 +1120,23 @@ fn every_crate_has_one_responsibility_description() {
         descriptions.is_empty(),
         "SPC-0100 names absent crates: {descriptions:?}"
     );
+}
+
+/// SPC-0340: formatting reads a CST outside Salsa and defines no queries.
+#[test]
+fn formatter_defines_no_salsa_query() {
+    for name in ["vlie-formatter", "vlie-format-document"] {
+        let root = workspace_root().join("crates/syntax").join(name);
+        let manifest = sources::read(&root.join("Cargo.toml"));
+        assert!(
+            !manifest.contains("salsa"),
+            "{name} must not depend on Salsa"
+        );
+        for path in sources::rust_files(&root.join("src"), |_| false) {
+            let text = sources::read(&path);
+            for needle in ["salsa::tracked", "salsa::input", "salsa::interned"] {
+                assert!(!text.contains(needle), "{} uses {needle}", path.display());
+            }
+        }
+    }
 }

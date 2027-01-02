@@ -223,15 +223,18 @@ and accepts companion objects inside interfaces at every Kotlin target
 
 ### Testing and fixture coverage (`REQ-9414`)
 
-- **Java**: Java version gates (`J27001`–`J27014`) carry gold fixtures
+- **Java**: Boundary unit tests in
+  `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs`
+  exercise release and preview decisions through the public check
+  registry. Java version gates (`J27001`–`J27014`) carry gold fixtures
   under `tests/diagnostics/java/27-version-gates/` at both rejecting and
   accepting target levels.
-- **Kotlin**: Kotlin version gates carry boundary integration tests
-  using `check_kotlin_with_version`
-  (`tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/mod.rs`)
-  in `version_gates.rs` and `feature_gates.rs` of the same test module,
-  and gold fixtures under `tests/diagnostics/kotlin/27-version-gates/`,
-  a rejecting and an accepting one for each of `K27005`, `K27006`,
+- **Kotlin**: Kotlin version gates carry boundary unit tests using
+  `check_kotlin_with_version`
+  (`tests/crates/vlie-syntax-check-kotlin-tests/src/lib.rs`) in
+  `version_gates.rs` and `feature_gates.rs` of the same test module, and
+  gold fixtures under `tests/diagnostics/kotlin/27-version-gates/`, a
+  rejecting and an accepting one for each of `K27005`, `K27006`,
   `K27009`, `K27011`, `K27013`, `K27014`, and `K27018` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at the
   recorded javac’s feature version when a javac verdict is present,

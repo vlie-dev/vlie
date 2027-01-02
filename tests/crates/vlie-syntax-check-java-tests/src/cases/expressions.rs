@@ -1,0 +1,356 @@
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_diagnostics::DiagnosticKind::*;
+
+use super::{count, pair};
+
+#[test]
+fn lambda_parameter_styles_cannot_mix() {
+    for rejected in ["(int x, y) -> x", "(var x, int y) -> x", "(x, var y) -> x"] {
+        let source = format!("class A {{ Object f = {rejected}; }}");
+        count(
+            &source,
+            "MixedLambdaParameterTypes",
+            JMixedLambdaParameterTypes,
+            1,
+        );
+    }
+    for accepted in [
+        "(int x, int y) -> x",
+        "(var x, var y) -> x",
+        "(x, y) -> x",
+        "() -> 1",
+        "x -> x",
+    ] {
+        let source = format!("class A {{ Object f = {accepted}; }}");
+        count(
+            &source,
+            "MixedLambdaParameterTypes",
+            JMixedLambdaParameterTypes,
+            0,
+        );
+    }
+}
+
+#[test]
+fn functional_expressions_require_target_type_context() {
+    pair(
+        "UnexpectedFunctionalExpression",
+        UnexpectedLambda,
+        "class A { Object f = ((x) -> x) + 1; }",
+        "class A { Object f = (x) -> x; }",
+    );
+    pair(
+        "UnexpectedFunctionalExpression",
+        UnexpectedMethodReference,
+        "class A { Object f = (String::new) + 1; }",
+        "class A { Object f = String::new; }",
+    );
+    count(
+        "class A { Object f = (((x) -> x)).field; }",
+        "UnexpectedFunctionalExpression",
+        UnexpectedLambda,
+        1,
+    );
+}
+
+#[test]
+fn declarations_cannot_be_unbraced_statements() {
+    pair(
+        "TypeDeclInStatementPosition",
+        JStatementNotExpected,
+        "class A { void m() { if (true) class B {} } }",
+        "class A { void m() { if (true) { class B {} } } }",
+    );
+    pair(
+        "TypeDeclInStatementPosition",
+        JVariableNotAllowed,
+        "class A { void m() { while (true) int n = 0; } }",
+        "class A { void m() { while (true) { int n = 0; } } }",
+    );
+    count(
+        "class A { void m() { for (int i = 0; i < 1; i++) {} } }",
+        "TypeDeclInStatementPosition",
+        JVariableNotAllowed,
+        0,
+    );
+}
+
+#[test]
+fn void_belongs_only_to_method_returns_and_class_literals() {
+    pair(
+        "VoidNotAllowedHere",
+        JVoidNotAllowedHere,
+        "class A { void m(void x) {} }",
+        "class A { void m(int x) {} }",
+    );
+    count(
+        "class A { Object x = void.class; }",
+        "VoidNotAllowedHere",
+        JVoidNotAllowedHere,
+        0,
+    );
+    count(
+        "class A { void x() {} }",
+        "VoidNotAllowedHere",
+        JVoidNotAllowedHere,
+        0,
+    );
+    count(
+        "class A { void m(void[] x) {} }",
+        "VoidNotAllowedHere",
+        JVoidNotAllowedHere,
+        1,
+    );
+}
+
+#[test]
+fn array_creation_needs_dimensions_or_initializer_and_never_both() {
+    pair(
+        "JStructureCheck",
+        JArrayCreationDimensionAndInitializer,
+        "class A { int[] a = new int[1] {1}; }",
+        "class A { int[] a = new int[] {1}; }",
+    );
+    pair(
+        "JStructureCheck",
+        JArrayDimensionMissing,
+        "class A { int[] a = new int[]; }",
+        "class A { int[] a = new int[1]; }",
+    );
+    pair(
+        "JStructureCheck",
+        JDimensionAfterEmptyBrackets,
+        "class A { int[][] a = new int[][1]; }",
+        "class A { int[][] a = new int[1][]; }",
+    );
+    pair(
+        "JStructureCheck",
+        JArrayCreationWithDiamond,
+        "class A { Object a = new Box<>[1]; }",
+        "class A { Object a = new Box<?>[1]; }",
+    );
+}
+
+#[test]
+fn declaration_shape_forbids_old_array_notation_on_varargs_and_record_components() {
+    pair(
+        "JStructureCheck",
+        JVarargsAndOldArraySyntax,
+        "class A { void m(int... x[]) {} }",
+        "class A { void m(int[]... x) {} }",
+    );
+    pair(
+        "JStructureCheck",
+        JRecordComponentOldArraySyntax,
+        "record A(int x[]) {}",
+        "record A(int[] x) {}",
+    );
+}
+
+#[test]
+fn annotation_values_must_use_names_when_multiple() {
+    pair(
+        "JStructureCheck",
+        JAnnotationValueMustBeNameValue,
+        "@A(1, y = 2) class B {}",
+        "@A(x = 1, y = 2) class B {}",
+    );
+    count(
+        "@A(1) class B {}",
+        "JStructureCheck",
+        JAnnotationValueMustBeNameValue,
+        0,
+    );
+    count(
+        "@A(1, 2) class B {}",
+        "JStructureCheck",
+        JAnnotationValueMustBeNameValue,
+        2,
+    );
+}
+
+#[test]
+fn interface_initializers_are_rejected() {
+    pair(
+        "JStructureCheck",
+        JInitializerInInterface,
+        "interface A { static {} }",
+        "class A { static {} }",
+    );
+}
+
+#[test]
+fn switch_default_and_guards_must_have_legal_label_shapes() {
+    pair(
+        "JStructureCheck",
+        JDefaultLabelNotAllowed,
+        "class A { void m(int n) { switch (n) { case default -> {} } } }",
+        "class A { void m(int n) { switch (n) { default -> {} } } }",
+    );
+    pair(
+        "JStructureCheck",
+        JGuardNotAllowed,
+        "class A { void m(int n) { switch (n) { case 1 when true -> {} } } }",
+        "class A { void m(Object n) { switch (n) { case String s when true -> {} } } }",
+    );
+}
+
+#[test]
+fn creation_needs_arguments_or_dimensions() {
+    pair(
+        "JStructureCheck",
+        JCreationArgumentsExpected,
+        "class A { Object x = new Box; }",
+        "class A { Object x = new Box(); }",
+    );
+    pair(
+        "JStructureCheck",
+        JCreationArgumentsExpected,
+        "class A { Object x = new int; }",
+        "class A { Object x = new int[1]; }",
+    );
+}
+
+#[test]
+fn constructor_name_matches_its_owner() {
+    pair(
+        "JStructureCheck",
+        JInvalidMethodDeclaration,
+        "class A { B() {} }",
+        "class A { A() {} }",
+    );
+    count(
+        "interface A { B() {} }",
+        "JStructureCheck",
+        JInvalidMethodDeclaration,
+        0,
+    );
+}
+
+#[test]
+fn receiver_cannot_have_variable_arity() {
+    pair(
+        "JStructureCheck",
+        JReceiverArrayOrVarargs,
+        "class A { void m(A... this) {} }",
+        "class A { void m(A this) {} }",
+    );
+}
+
+#[test]
+fn record_components_have_no_modifiers() {
+    pair(
+        "JStructureCheck",
+        JRecordComponentModifier,
+        "record A(final int x) {}",
+        "record A(int x) {}",
+    );
+    pair(
+        "JStructureCheck",
+        JRecordComponentModifier,
+        "record A(static int x) {}",
+        "record A(@Ann int x) {}",
+    );
+}
+
+#[test]
+fn restricted_type_names_and_var_uses_are_rejected() {
+    for name in ["var", "yield", "record", "sealed", "permits"] {
+        let source = format!("class {name} {{}}");
+        count(&source, "JStructureCheck", JRestrictedTypeNotAllowed, 1);
+    }
+    pair(
+        "JStructureCheck",
+        JRestrictedTypeNotAllowed,
+        "class A { var x; }",
+        "class A { void m() { var x = 1; } }",
+    );
+    pair(
+        "JStructureCheck",
+        JRestrictedTypeNotAllowed,
+        "class A { void m(var x) {} }",
+        "class A { Object f = (var x) -> x; }",
+    );
+}
+
+#[test]
+fn class_literals_and_constructor_references_have_type_shape_rules() {
+    pair(
+        "JStructureCheck",
+        JAnnotationOnClassLiteral,
+        "class A { Object x = @Ann String.class; }",
+        "class A { Object x = String.class; }",
+    );
+    pair(
+        "JStructureCheck",
+        ReferenceTypeRequired,
+        "class A { Object x = int::new; }",
+        "class A { Object x = int[]::new; }",
+    );
+    for ty in ["int", "int[]", "String[]"] {
+        let source = format!("class A {{ Object x = {ty}; }}");
+        count(&source, "JStructureCheck", JDotClassExpected, 1);
+        count(&source, "JStructureCheck", UnexpectedType, 1);
+        let source = format!("class A {{ Object x = {ty}.class; }}");
+        count(&source, "JStructureCheck", JDotClassExpected, 0);
+        count(&source, "JStructureCheck", UnexpectedType, 0);
+    }
+}
+
+#[test]
+fn unqualified_type_arguments_and_yield_calls_are_invalid() {
+    pair(
+        "JStructureCheck",
+        JTypeArgumentsWithoutQualifier,
+        "class A { void m() { <String>call(); } }",
+        "class A { void m() { this.<String>call(); } }",
+    );
+    pair(
+        "JStructureCheck",
+        JInvalidYield,
+        "class A { Object x = yield(1); }",
+        "class A { Object x = this.yield(1); }",
+    );
+}
+
+#[test]
+fn non_sealed_is_one_contiguous_keyword() {
+    for spaced in ["non -sealed", "non- sealed", "non - sealed"] {
+        let source = format!("{spaced} class A {{}}");
+        count(&source, "JStructureCheck", JNonSealedSpelling, 1);
+    }
+    count(
+        "non-sealed class A {}",
+        "JStructureCheck",
+        JNonSealedSpelling,
+        0,
+    );
+}
+
+#[test]
+fn compact_source_and_unnamed_local_shape() {
+    pair(
+        "JStructureCheck",
+        JCompactSourceFileWithPackage,
+        "package p; void main() {}",
+        "void main() {}",
+    );
+    pair(
+        "JStructureCheck",
+        JUnnamedVariableWithoutInitializer,
+        "class A { void m() { int _; } }",
+        "class A { void m() { int _ = 1; } }",
+    );
+}
+
+#[test]
+fn final_on_pattern_requires_a_variable() {
+    pair(
+        "JStructureCheck",
+        JModifierNotAllowed,
+        "class A { boolean m(Object x) { return x instanceof final String; } }",
+        "class A { boolean m(Object x) { return x instanceof final String s; } }",
+    );
+}

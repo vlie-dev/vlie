@@ -124,6 +124,9 @@ impl Frontend for JavaCtx<'_> {
                 return self.format_call_chain(node, depth);
             }
             SyntaxKind::ANNOTATION => self.format_annotation(node, depth),
+            SyntaxKind::DIMENSIONS | SyntaxKind::NEW_ARRAY_EXPR => {
+                self.format_array_dimensions(node, depth)
+            }
             SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE | SyntaxKind::METHOD_REF_EXPR => {
                 self.format_tight_type_or_ref(node, depth)
             }

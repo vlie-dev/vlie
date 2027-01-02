@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=9160ce632cb24a95 compiler.err.fp.number.too.large@3:16 compiler.err.fp.number.too.small@5:16 compiler.err.fp.number.too.small@7:16 compiler.err.fp.number.too.small@9:15
+class A {
+    double a = 0x1.fffffffffffff8p1023;
+    //         ^^^^^^^^^^^^^^^^^^^^^^^ J00029 hex-double-above-max
+    double b = 0x1p-1075;
+    //         ^^^^^^^^^ J00030 hex-double-rounds-to-zero
+    double c = 0x0.ep-2000;
+    //         ^^^^^^^^^^^ J00030 hex-letter-significand
+    float d = 0X0.EP-2000F;
+    //        ^^^^^^^^^^^^ J00030 hex-letter-significand
+}
+
+## Diagnostics
+  (count: 4)
+J00029    JFloatOverflow                       This floating-point literal is too large for its type and would round to infinity. Use a smaller magnitude.  3:16..3:39    "0x1.fffffffffffff8p1023"
+J00030    JFloatUnderflow                      This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero.  5:16..5:25    "0x1p-1075"
+J00030    JFloatUnderflow                      This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero.  7:16..7:27    "0x0.ep-2000"
+J00030    JFloatUnderflow                      This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero.  9:15..9:27    "0X0.EP-2000F"

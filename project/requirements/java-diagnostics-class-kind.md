@@ -22,6 +22,8 @@ syntax analysis MUST report J14001 EnumWithExtendsClause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 
 When a record declaration carries an explicit `extends` clause, the
 syntax analysis MUST report J14002 RecordWithExtendsClause.
@@ -32,6 +34,8 @@ syntax analysis MUST report J14002 RecordWithExtendsClause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 
 When a constructor is declared directly in an interface body, and not in
 a class nested inside it, the syntax analysis MUST report J14003
@@ -43,6 +47,8 @@ InterfaceWithConstructor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 
 When an annotation-type element declaration has a method body, the
 syntax analysis MUST report J14004 AnnotationTypeWithBody over the body.
@@ -53,6 +59,8 @@ syntax analysis MUST report J14004 AnnotationTypeWithBody over the body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 
 When a record body contains a non-static initializer block, the syntax
 analysis MUST report J14005 RecordWithInstanceInitializer.
@@ -64,7 +72,8 @@ analysis MUST report J14005 RecordWithInstanceInitializer.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_later_stage_errors.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_beside_static_field.java,
   tests/diagnostics/java/14-class-kind-semantics/RecordInstanceField_ok.java,
@@ -196,7 +205,8 @@ report J14016 IllegalSealedSubtype.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/InitializerInInterface.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/14-class-kind-semantics/InitializerInInterface.java,
   tests/diagnostics/java/14-class-kind-semantics/InitializerInInterface_class_initializers_negative.java]
 
 An instance or static initializer block declared as a member of an
@@ -211,9 +221,10 @@ one with `compiler.err.initializer.not.allowed`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier.java,
-  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_non_sealed.java,
-  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_annotated_component_negative.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_annotated_component_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordComponentModifier_non_sealed.java]
 
 A record component carrying a modifier other than an annotation MUST
 report J14020 RecordComponentModifier at the modifier, because JLS
@@ -347,6 +358,8 @@ for it.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 
 When a Java enum declaration writes type parameters after its name, the
 parser MUST read them as a type parameter list and the syntax analysis
@@ -361,7 +374,8 @@ generic (JLS 8.9) and javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/SealedLocalClass_enum_and_interface.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/14-class-kind-semantics/SealedLocalClass_enum_and_interface.java]
 
 When a Java local class or interface is declared `sealed` or
 `non-sealed`, the parser MUST read the declaration as a local type

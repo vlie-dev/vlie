@@ -203,7 +203,7 @@ pub fn line_indentation(
         probed.push_str(INDENT_PROBE);
         probed.push_str(&source[line_start..]);
 
-        let probe_root = crate::parse_cst("", &probed, language);
+        let probe_root = crate::parse_cst("", &probed, language).ok()?;
         if inside_error_node(&probe_root, line_start_ts) {
             return None;
         }

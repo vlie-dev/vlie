@@ -104,8 +104,11 @@ clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration]
 
 When a modifier keyword appears more than once in one Kotlin modifier
 list, the syntax analysis MUST report K02009 DuplicateModifier at the
@@ -118,9 +121,13 @@ under the order of REQ-5660.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/compatibility.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/diagnostics/kotlin/02-modifiers-and-declaration]
 
 When one Kotlin modifier list holds two modifiers that kotlinc rejects
 together, the syntax analysis MUST report K02010 ConflictingModifiers at
@@ -134,8 +141,11 @@ error, the first found, as kotlinc does.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration]
 
 When a Kotlin modifier is applied to a declaration kind it does not
 apply to, the syntax analysis MUST report K02011 ModifierNotApplicable.
@@ -174,7 +184,8 @@ ConstWithoutInitializer. The delegated condition belongs to K16011
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConstValInObjectAccessorIsFlagged.kt]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConstValInObjectAccessorIsFlagged.kt]
 
 When a Kotlin const val's innermost declaration frame is a class body,
 function body, accessor, secondary constructor, lambda, or statement
@@ -188,7 +199,8 @@ MUST report K02014 ConstInWrongScope.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/02-modifiers-and-declaration/PropertyInitializerOwnership.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/PropertyInitializerOwnership.kt,
   tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
 
 When an abstract Kotlin property without a delegate has an initializer
@@ -277,6 +289,8 @@ report K02022 AbstractFunctionInNonAbstractClass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin function, secondary-constructor, or primary-constructor
 parameter list holds more than one vararg parameter, the syntax analysis
@@ -308,8 +322,10 @@ context are exempt.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration]
 
 When a Kotlin destructuring declaration has no equals-sign initializer,
 including one that uses by delegation instead, the syntax analysis MUST
@@ -321,6 +337,8 @@ report K02025 InitializerRequiredForDestructuringDeclaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin local or property val or var has neither a declared type
 nor an initializer, the syntax analysis MUST report K02026
@@ -332,10 +350,12 @@ VariableWithNoTypeNoInitializer.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfaceAccessorLocalPropertiesAreClean.kt,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt]
 
 When a Kotlin direct interface member property, a property with no
 backing field, or a property with a conflicting explicit field
@@ -349,7 +369,8 @@ PropertyInitializerError.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_on_function_parameter.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_on_function_parameter.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_var_on_secondary_constructor_parameter.kt]
 
 When a Kotlin function or secondary-constructor parameter carries val or
@@ -361,6 +382,8 @@ var, the syntax analysis MUST report K02028 ValOrVarOnParameter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When noinline or crossinline marks a value parameter of a Kotlin
 function that is not inline, the syntax analysis MUST report K02029

@@ -228,3 +228,66 @@ fn texts_glue_when_they_would_read_as_one_token() {
         assert_eq!(glues(left, right), glued, "{left:?} {right:?}");
     }
 }
+
+#[test]
+fn splice_keeps_region_order_and_an_unisolatable_region_has_its_own_none() {
+    let source = "class A {\nint  x;\nint  y;\n}";
+    let root = parse("A.java", source);
+    let range = |needle: &str| {
+        TextRange::at(
+            TextSize::try_from(source.find(needle).unwrap()).unwrap(),
+            TextSize::try_from(needle.len()).unwrap(),
+        )
+    };
+    let last = range("int  y;");
+    let first = range("int  x;");
+    let invalid = TextRange::empty(TextSize::try_from(source.len() + 1).unwrap());
+    let regions = [last, invalid, first].map(|range| SplicedRegion {
+        range,
+        insertion: false,
+    });
+    let edits = format_splices(
+        &root,
+        source,
+        &regions,
+        Language::Java,
+        &FormatOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(edits.len(), 3);
+    let last_edit = edits[0].as_ref().unwrap();
+    assert_eq!(last_edit.range, last);
+    assert_eq!(last_edit.new_text, "int y;");
+    assert_eq!(edits[1], None);
+    let first_edit = edits[2].as_ref().unwrap();
+    assert_eq!(first_edit.range, first);
+    assert_eq!(first_edit.new_text, "int x;");
+}
+
+#[test]
+fn splice_gluing_distinguishes_token_seams_from_safe_punctuation() {
+    for (left, right, expected) in [
+        ("é", "x", true),
+        ("_", "a", true),
+        ("$", "\"", true),
+        ("1", ".2", true),
+        ("1", ".x", false),
+        (".", "2", true),
+        ("..", "2", false),
+        ("/", "*", true),
+        ("/", "/", true),
+        ("*", "/", false),
+        ("?", ":", true),
+        ("?", ".", true),
+        ("!", "=", true),
+        ("!", "x", false),
+        ("x", "@label", false),
+        ("\\", "z", true),
+        ("`", "`", true),
+        ("\"", "\"", true),
+        ("'", "'", true),
+        ("a", ";", false),
+    ] {
+        assert_eq!(glues(left, right), expected, "{left:?} + {right:?}");
+    }
+}

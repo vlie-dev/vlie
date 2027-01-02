@@ -596,7 +596,9 @@ receive a recorded compiler verdict.
 
 A property of the complete compiler or service pipeline that a source
 file can show MUST be tested by a gold fixture in the gold tree of the
-layer that owns it. Its crate-level unit tests remain independent.
+layer that owns it. Its crate-level unit tests remain independent. The
+owning crate MUST also have focused unit tests for its own decisions
+under REQ-9419 and REQ-9420.
 
 One form per layer lets a fixture receive a compiler verdict, which a
 source held in a Rust string can't, and lets a catalog row land as one
@@ -634,7 +636,8 @@ API, invariants, incremental recomputation, concurrency or cancellation,
 generated-input properties, pure algorithms, parsing or configuration,
 bytecode decoding, error paths, and port contracts using shared
 substitutes from `tests/crates/vlie-test-mocks/` without relying on live
-disks, processes, or servers.
+disks, processes, or servers. Test-only production exports MUST NOT be
+added.
 
 Independent crate-level unit tests catch regressions immediately at the
 owning crate boundary and keep every port contract verifiable without

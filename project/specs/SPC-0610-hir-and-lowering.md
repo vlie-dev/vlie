@@ -509,14 +509,16 @@ invalid modifiers (SPC-1720). Member properties do not enter this list.
 
 ### Expressions, operators, and literals
 
-Java integer literals retain their two's-complement bits at the declared
-width. The decimal magnitude `9223372036854775808L` is legal only under
-unary minus (JLS 3.10.1). Lowering preserves its high bit so wrapping
-negation produces `Long.MIN_VALUE` during constant evaluation. In
-Kotlin, `parse_kotlin_int_literal` saturates any literal past `Long`'s
-range (including `9223372036854775808`, which `kotlinc` rejects with
-`K00016` even under unary minus) to `i64::MAX` so no downstream check
-reads an overflowed literal as zero.
+Java numeric and boolean literal lowering uses Unicode-translated token
+text, preserving the original source ranges. Java integer literals
+retain their two's-complement bits at the declared width. The decimal
+magnitude `9223372036854775808L` is legal only under unary minus (JLS
+3.10.1). Lowering preserves its high bit so wrapping negation produces
+`Long.MIN_VALUE` during constant evaluation. In Kotlin,
+`parse_kotlin_int_literal` saturates any literal past `Long`'s range
+(including `9223372036854775808`, which `kotlinc` rejects with `K00016`
+even under unary minus) to `i64::MAX` so no downstream check reads an
+overflowed literal as zero.
 
 Defined in `crates/frontend/vlie-hir-model/src/expr.rs`:
 

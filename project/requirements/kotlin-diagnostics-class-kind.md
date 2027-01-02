@@ -59,6 +59,8 @@ DataClassWithoutPrimaryConstructor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin object or interface declares a primary or secondary
 constructor, the syntax analysis MUST report K14005
@@ -70,6 +72,8 @@ ConstructorInObjectOrInterface.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin data class primary-constructor parameter is vararg or is
 not a val or var property, the syntax analysis MUST report K14006
@@ -91,7 +95,7 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
-  tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/class_object.rs]
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
 method — either directly in syntax analysis (more than one own abstract
@@ -147,6 +151,8 @@ report K14010 ValueClassInvalidParameters.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin enum class constructor carries a public, protected, or
 internal modifier, the syntax analysis MUST report K14011
@@ -158,6 +164,8 @@ NonPrivateConstructorInEnum.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin annotation class lists any explicit supertype, the syntax
 analysis MUST report K14012 AnnotationClassSupertype.
@@ -168,6 +176,8 @@ analysis MUST report K14012 AnnotationClassSupertype.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin sealed class constructor carries an explicit public or
 internal modifier, the syntax analysis MUST report K14013
@@ -190,6 +200,8 @@ TypeParametersInObject.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin fun interface declares an abstract property, the syntax
 analysis MUST report K14015 FunInterfaceAbstractProperty at that
@@ -201,6 +213,8 @@ property.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When the abstract method of a Kotlin fun interface declares type
 parameters, the syntax analysis MUST report K14016
@@ -212,6 +226,8 @@ FunInterfaceAbstractMethodWithTypeParameters.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a parameter of the abstract method of a Kotlin fun interface has a
 default value, the syntax analysis MUST report K14017
@@ -311,10 +327,11 @@ syntax analysis MUST report K14023 InnerValueClass.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedProperty_delegate.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_initializer.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_init_block.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_initializer.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedProperty_delegate.kt]
 
 When a Kotlin value or inline class body declares a property with a
 backing-field initializer, the syntax analysis MUST report K14024
@@ -360,7 +377,8 @@ K14026 ValueClassIllegalSupertype.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructor.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructor.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructors_only.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_too_few_arguments.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_too_many_arguments.kt]

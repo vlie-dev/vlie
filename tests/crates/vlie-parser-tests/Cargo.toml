@@ -32,8 +32,6 @@ vlie-parser-kotlin = { path = "../../../crates/syntax/vlie-parser-kotlin" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-syntax = { path = "../../../crates/syntax/vlie-syntax" }
-vlie-syntax-check-java = { path = "../../../crates/syntax/vlie-syntax-check-java" }
-vlie-syntax-check-kotlin = { path = "../../../crates/syntax/vlie-syntax-check-kotlin" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 

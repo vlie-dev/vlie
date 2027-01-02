@@ -43,9 +43,9 @@ states:
 
 ## Status
 
-| Aspect        | Current state                                                                                                                                                                                                                                                                                                                                |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates | `crates/syntax/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-ide-edit`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-format/src/lib.rs` |
+| Aspect        | Current state                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates | `crates/syntax/vlie-format-document` (`ir.rs`, `printer.rs`, `lib.rs`), `crates/syntax/vlie-formatter` (`comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-ide-edit`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-format/src/lib.rs` |
 
 `vlie-formatter` implements per-file Java and Kotlin formatting outside
 Salsa using a Biome-style `FormatElement` IR, lossless CST comment
@@ -87,9 +87,10 @@ stop at the attached workspace root. Confined workers refuse
 
 - **Strictly outside Salsa (`SPC-0110`)**:
   `crates/syntax/vlie-formatter` depends only on `vlie-core`,
-  `vlie-parse-queries`, `rowan`, `rustc-hash`, `smol_str`, `text-size`,
-  and `thiserror`. It defines no Salsa queries and never stores `rowan`
-  nodes across query boundaries.
+  `vlie-format-document`, `vlie-lexing`, `vlie-parser-java`,
+  `vlie-parser-kotlin`, `vlie-syntax`, `vlie-syntax-kind`, `rowan`,
+  `rustc-hash`, `smol_str`, `text-size`, and `thiserror`. It defines no
+  Salsa queries and never stores `rowan` nodes across query boundaries.
 - **CST input from a snapshot**: `vlie-ide-edit` builds the root from
   the tracked `vlie_parse_queries::queries::full_cst` result of a
   database snapshot and passes it to the formatter, a plain function.
@@ -98,12 +99,15 @@ stop at the attached workspace root. Confined workers refuse
   (`REQ-1425`). Formatting has no semantic information, so it makes no
   type-aware layout choices.
 - **Language-agnostic printer
-  (`crates/syntax/vlie-formatter/src/printer.rs`)**: The printer module
-  contains no `SyntaxKind`, `Language::Java`, or `Language::Kotlin`
-  imports or branches. It consumes only `FormatElement` trees and
-  `FormatOptions`.
+  (`crates/syntax/vlie-format-document/src/printer.rs`)**: The printer
+  module contains no `SyntaxKind`, `Language::Java`, or
+  `Language::Kotlin` imports or branches. It consumes only
+  `FormatElement` trees and `LayoutOptions`, containing only indentation
+  style, indentation width, and line width. The formatter derives these
+  from its `FormatOptions`.
 - **Rust-only formatter rules (`SPC-0330`)**: Starlark extensions do not
-  drive the printer; all layout rules live in `vlie-formatter`.
+  drive the printer; syntax-specific rules live in `vlie-formatter` and
+  document layout rules live in `vlie-format-document`.
 - **Protocol-agnostic service boundary (`SPC-0220`, `REQ-8751`)**:
   `crates/ide/vlie-ide-edit/src/formatting.rs` wraps `vlie-formatter`
   over `SyntaxDocument` and byte ranges with zero LSP or CLI types.
@@ -111,7 +115,7 @@ stop at the attached workspace root. Confined workers refuse
 
 ## Behavior
 
-### Document IR (`crates/syntax/vlie-formatter/src/ir.rs`)
+### Document IR (`crates/syntax/vlie-format-document/src/ir.rs`)
 
 Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 `FormatElement` nodes (`size_of::<FormatElement>() <= 48`):
@@ -130,17 +134,17 @@ Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 | `Verbatim`           | Source slice reproduced byte-for-byte without reflowing whitespace (`ERROR`, multi-line literals)                                                                                        |
 | `List`               | Ordered sequence of child elements                                                                                                                                                       |
 
-### Language-agnostic Wadler-Lindig printer (`crates/syntax/vlie-formatter/src/printer.rs`)
+### Language-agnostic Wadler-Lindig printer (`crates/syntax/vlie-format-document/src/printer.rs`)
 
-`printer::print(root: &FormatElement, options: &FormatOptions) -> Printed`
+`printer::print(root: &FormatElement, options: &LayoutOptions) -> Printed`
 renders the IR iteratively on an explicit work stack without recursion
 limits:
 
-- `FormatOptions` configures `indent_style` (`IndentStyle::Spaces` or
+- `LayoutOptions` configures `indent_style` (`IndentStyle::Spaces` or
   `IndentStyle::Tabs`), `indent_width` (default `4`), and `line_width`
-  (default `120`), and the whole-document boolean properties
-  `trim_trailing_whitespace`, `insert_final_newline`, and
-  `trim_final_newlines` (all default to true).
+  (default `120`). Whole-document boolean settings in the formatter
+  `FormatOptions` control `trim_trailing_whitespace`,
+  `insert_final_newline`, and `trim_final_newlines` (all default true).
 - Greedy flat-width measurement (`fits`) checks each `Group` against
   remaining line width together with its same-line continuation
   (`REQ-8207`).
@@ -214,12 +218,17 @@ token, even when multiple pairs share a node.
 
 ### Java and Kotlin frontends (`crates/syntax/vlie-formatter/src/java/`, `kotlin/`)
 
-Both frontends implement the `Frontend` trait (`cst/sequence.rs`) and
-lay out every list of siblings through one of its two functions:
-`push_sequence` puts elements beside each other and `push_items` one per
-line. `cst/lists.rs` builds brace bodies, delimited lists and argument
-lists on them, and `cst/chains.rs` operator chains, call chains and
-`else if` ladders. A frontend supplies the gap between two siblings.
+The document IR and printer are public components of
+`vlie-format-document`, a dependency of the formatter, which uses them
+to render each lowered CST. The comment attachment index, CST token
+traversal, parser selection, and lowering helpers are internal to the
+formatter. Both frontends implement the `Frontend` trait
+(`cst/sequence.rs`) and lay out every list of siblings through one of
+its two functions: `push_sequence` puts elements beside each other and
+`push_items` one per line. `cst/lists.rs` builds brace bodies, delimited
+lists and argument lists on them, and `cst/chains.rs` operator chains,
+call chains and `else if` ladders. A frontend supplies the gap between
+two siblings.
 
 A leading byte order mark stays at byte zero, outside declaration
 spacing and comment attachment. The formatter retains its source span
@@ -240,7 +249,10 @@ even when the parser wraps it in an `ERROR` node.
   `String.<T>valueOf(1)` and `new <T>A()`. A Kotlin `super<A>` holds no
   spaces, and `catch` stands apart from its parenthesis.
 - Java keeps the three tokens of the contextual modifier `non-sealed`
-  adjacent.
+  adjacent. Array dimension annotations are separated from both their
+  preceding type or dimension and their following brackets by spaces, in
+  declared array types, declarator suffixes and array creation
+  expressions. Unannotated adjacent dimensions remain tight.
 - Kotlin spaces the colon on both sides in supertype and constructor
   delegation lists and only after the colon in type annotations.
   Destructuring declarations keep their original parentheses or brackets
@@ -470,6 +482,18 @@ current entries (`SPC-0770`).
 | `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_ide_edit::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                                                     |
 | `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_ide_edit::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                                              |
 | `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_ide_edit::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                                                        |
+
+## Testing
+
+The document companion `tests/crates/vlie-format-document-tests/` tests
+construction and rendering in memory. The formatter companion
+`tests/crates/vlie-formatter-tests/` tests the public source, import,
+range, splice and indentation APIs, including the output and source maps
+of comment attachment. Generated-source properties guard idempotence,
+tokens and comment preservation. Small exact-layout and range tests
+exercise individual decisions, and fixture pairs guard full-file and
+range rendering. The formatter reads no project configuration or disk
+state.
 
 ## Failure paths
 

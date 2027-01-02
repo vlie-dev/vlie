@@ -232,6 +232,7 @@ Language Specification 14.20).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a try-with-resources resource neither declares a variable nor is a
 name or a field access whose qualifier is a name, `this` or another such

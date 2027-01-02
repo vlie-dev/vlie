@@ -27,7 +27,6 @@ mod kotlin_label_targets;
 mod kotlin_lexer_errors;
 mod kotlin_make;
 mod kotlin_stub_expansion;
-mod kotlin_syntax_checks;
 mod lexer_properties;
 mod lexing_api;
 mod line_positions;

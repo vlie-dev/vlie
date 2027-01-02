@@ -10,6 +10,8 @@ use std::num::IntErrorKind;
 
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_lexing::lexer::float_literal::{double_literal_value, float_literal_value};
+use vlie_lexing::lexer::java_cursor::translated_token_text;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
@@ -121,30 +123,18 @@ fn without_underscores(text: &str) -> Cow<'_, str> {
     }
 }
 
-fn strip_float_suffix(text: &str) -> &str {
-    if let Some((index, suffix)) = text.char_indices().next_back()
-        && matches!(suffix, 'f' | 'F' | 'd' | 'D')
-    {
-        return &text[..index];
-    }
-    text
-}
-
-fn has_float_suffix(text: &str) -> bool {
-    text.char_indices()
-        .next_back()
-        .is_some_and(|(_, suffix)| matches!(suffix, 'f' | 'F'))
-}
-
 fn has_non_zero_significand_digit(text: &str) -> bool {
-    strip_float_suffix(text)
-        .split(['e', 'E', 'p', 'P'])
-        .next()
-        .is_some_and(|significand| {
+    let text = text.trim_end_matches(['f', 'F', 'd', 'D']);
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        return hex.split(['p', 'P']).next().is_some_and(|significand| {
             significand
                 .chars()
                 .any(|ch| matches!(ch, '1'..='9' | 'a'..='f' | 'A'..='F'))
-        })
+        });
+    }
+    text.split(['e', 'E'])
+        .next()
+        .is_some_and(|significand| significand.chars().any(|ch| matches!(ch, '1'..='9')))
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -153,32 +143,17 @@ struct FloatRange {
     underflow: bool,
 }
 
-fn java_float_range(text: &str) -> FloatRange {
-    let normalized = without_underscores(text);
-    let parse_text = strip_float_suffix(normalized.as_ref());
-    let has_non_zero_significand = has_non_zero_significand_digit(normalized.as_ref());
-    if has_float_suffix(normalized.as_ref()) {
-        return match parse_text.parse::<f32>() {
-            Ok(value) => FloatRange {
-                overflow: value.is_infinite(),
-                underflow: has_non_zero_significand && value == 0.0,
-            },
-            Err(_) => FloatRange {
-                overflow: false,
-                underflow: false,
-            },
-        };
-    }
-
-    match parse_text.parse::<f64>() {
-        Ok(value) => FloatRange {
-            overflow: value.is_infinite(),
-            underflow: has_non_zero_significand && value == 0.0,
-        },
-        Err(_) => FloatRange {
-            overflow: false,
-            underflow: false,
-        },
+fn java_float_range(text: &str, kind: SyntaxKind) -> FloatRange {
+    let has_non_zero_significand = has_non_zero_significand_digit(text);
+    // Read the literal using the same correctly rounded decoder as constant
+    // evaluation, including hexadecimal floating-point literals.
+    let value = match kind {
+        SyntaxKind::FLOAT_LITERAL => float_literal_value(text).map(f64::from),
+        _ => double_literal_value(text),
+    };
+    FloatRange {
+        overflow: value.is_some_and(f64::is_infinite),
+        underflow: has_non_zero_significand && value == Some(0.0),
     }
 }
 
@@ -218,8 +193,9 @@ impl SyntaxCheck for IntegerOverflow {
             ) {
                 continue;
             }
-            if integer_overflow(token.text(), token.kind())
-                && !unary_minus_min_value_literal(node, token.text(), token.kind())
+            let spelling = translated_token_text(token.text());
+            if integer_overflow(&spelling, token.kind())
+                && !unary_minus_min_value_literal(node, &spelling, token.kind())
             {
                 out.push(Diagnostic::new(
                     DiagnosticKind::JIntegerOverflow,
@@ -269,7 +245,8 @@ impl SyntaxCheck for FloatRangeCheck {
             ) {
                 continue;
             }
-            let range = java_float_range(token.text());
+            let spelling = translated_token_text(token.text());
+            let range = java_float_range(&spelling, token.kind());
             if range.overflow {
                 out.push(Diagnostic::new(
                     DiagnosticKind::JFloatOverflow,

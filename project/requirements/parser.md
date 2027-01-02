@@ -1875,6 +1875,16 @@ The formatter MUST format `.kts` script files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/01-syntax/CatchWithoutTry_catch_as_statement.java,
+  tests/diagnostics/java/01-syntax/ElseWithoutIf_else_starts_block.java,
+  tests/diagnostics/java/01-syntax/FinallyWithoutTry_finally_as_statement.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_binary_expression.java,
+  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_case_in_block.java,
+  tests/diagnostics/java/01-syntax/OrphanedCaseOrDefault_default_in_block.java]
 
 The CST validator MUST report the Java structural errors for mixed
 switch styles, mixed lambda parameter types, `var` without initializer
@@ -1890,6 +1900,11 @@ labels.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modifier.rs]
 
 The CST validator MUST report duplicate, conflicting, and misplaced Java
 modifiers, `break`, `continue`, `yield`, and `return` outside their
@@ -1902,6 +1917,14 @@ out of range.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs]
 
 The CST validator MUST report the Kotlin structural errors for modifier
 violations, `break`, `continue`, and `return` outside their construct,
@@ -2053,6 +2076,7 @@ version-gate specifications (`SPC-0180`, `SPC-0490`, `SPC-1480`,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a `return` statement appears inside a Java switch expression, the
 validator MUST report an error, as `javac` does with
@@ -2064,6 +2088,8 @@ validator MUST report an error, as `javac` does with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
 
 The Java syntax stages MUST report an array creation with a missing
 dimension, with both dimensions and an initializer, with type arguments,
@@ -2100,7 +2126,7 @@ the glued identifier run without an unrelated cascade.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,

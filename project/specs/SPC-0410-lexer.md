@@ -190,15 +190,16 @@ Kotlin's `dollar_count` and comment-nesting stack).
   -> `PUBLIC_KW`) measure token lengths in original source bytes (length
   11), preserving the lossless invariant (`REQ-1500`), and exposes
   `JavaLexerState { was_backslash, was_unicode_escape, in_escape_tail }`
-  at token boundaries for incremental restart. Two consecutive literal
-  backslashes cancel escape eligibility (`JDK-8269150`), whereas a
-  backslash produced by `\u005c` does not pair (`REQ-1511`). Every
-  malformed `\u` escape is recorded wherever it appears (including
-  inside comments) and finalized as `J00007` or `J00027` in
-  `crates/syntax/vlie-lexing/src/lexer/java/mod.rs`; tokens wholly
-  inside a malformed escape emit no duplicate fault. Lone surrogate
-  escapes stay in the stream as written so literal lexers read them as
-  one UTF-16 code unit.
+  at token boundaries for incremental restart. Numeric consumers reuse
+  translated token text, borrowing ordinary spellings without escapes.
+  Two consecutive literal backslashes cancel escape eligibility
+  (`JDK-8269150`), whereas a backslash produced by `\u005c` does not
+  pair (`REQ-1511`). Every malformed `\u` escape is recorded wherever it
+  appears (including inside comments) and finalized as `J00007` or
+  `J00027` in `crates/syntax/vlie-lexing/src/lexer/java/mod.rs`; tokens
+  wholly inside a malformed escape emit no duplicate fault. Lone
+  surrogate escapes stay in the stream as written so literal lexers read
+  them as one UTF-16 code unit.
 - **Keywords**: `operator::java_keyword` maps the 50 reserved keywords
   on decoded text (`token_decoded_text`); `true`/`false` become
   `BOOL_LITERAL` and `null` becomes `NULL_LITERAL`. Contextual keywords

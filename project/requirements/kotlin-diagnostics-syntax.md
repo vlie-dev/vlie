@@ -861,8 +861,9 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
 receiver of a qualified access or of an operator that calls a member on
@@ -875,7 +876,8 @@ it, the syntax analysis MUST report K01064 SuperIsNotAnExpression.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/AnnotatedAssignmentStatementIsClean.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs,
+  tests/diagnostics/kotlin/01-syntax/AnnotatedAssignmentStatementIsClean.kt,
   tests/diagnostics/kotlin/01-syntax/AssignmentInIfConditionIsFlagged.kt,
   tests/diagnostics/kotlin/01-syntax/AssignmentInWhileConditionIsFlagged.kt]
 
@@ -904,6 +906,8 @@ K01066 WrappedLhsInAssignment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs]
 
 When a Kotlin if with no else branch appears in a value-required
 position, the syntax analysis MUST report K01067 InvalidIfAsExpression.

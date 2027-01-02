@@ -94,8 +94,8 @@ switch.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_case_default_before_release_21.java,
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_case_default_before_release_21.java,
   tests/diagnostics/java/22-exhaustiveness/DuplicateDefaultLabel.java,
   tests/diagnostics/java/22-exhaustiveness/DuplicateDefaultLabel_second_default_release_17.java]
 
@@ -153,6 +153,7 @@ Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a case whose first label is a pattern has more labels and one of
 its patterns declares a variable, or a colon-form group whose first
@@ -168,8 +169,8 @@ Language Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_constant_default_before_release_21.java,
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_constant_default_before_release_21.java,
   tests/diagnostics/java/22-exhaustiveness/InvalidCaseLabelCombination.java,
   tests/diagnostics/java/22-exhaustiveness/InvalidCaseLabelCombination_negative.java]
 
@@ -245,6 +246,7 @@ Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a switch expression has no case at all, the syntax analysis MUST
 report J22016 EmptySwitchExpression at its `switch`, because javac 25

@@ -73,7 +73,7 @@ K27004 is retired and MUST NOT be reused.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_early_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_unguarded_when.kt,
@@ -91,7 +91,7 @@ WhenGuardBelowMinVersion.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_early_opt_in.kt,
@@ -148,7 +148,7 @@ feature. K27008 is retired and MUST NOT be reused.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_early_opt_in.kt,
@@ -203,7 +203,7 @@ K27010 is retired and MUST NOT be reused.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/feature_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_early_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
@@ -239,7 +239,7 @@ retired and MUST NOT be reused.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/feature_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_backing_field_without_opt_in.kt,
@@ -258,7 +258,8 @@ compiler options enable `-Xexplicit-backing-fields`.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/feature_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/LocalTypeAliasOptIn.kt,
   tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_feature_enabled.kt,
@@ -277,7 +278,8 @@ enable `-Xlocal-type-aliases`.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/feature_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/CollectionLiteralOptIn.kt,
   tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_annotation_literal.kt,
@@ -296,7 +298,8 @@ compiler options enable `-Xcollection-literals`.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/feature_gates.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/ContractClausesAreClean.kt,
   tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_body_contract.kt,

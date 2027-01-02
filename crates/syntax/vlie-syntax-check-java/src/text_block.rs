@@ -84,7 +84,7 @@ fn text_blocks(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + '_ {
 /// Whether a line keeps text past the stripped indentation that ends with
 /// whitespace. javac compares the indentation with the line's length in
 /// UTF-16 units; the indentation is whitespace, one unit a character.
-pub fn has_trailing_whitespace(content: &str) -> bool {
+fn has_trailing_whitespace(content: &str) -> bool {
     let lines = split_lines(content);
     let outdent = outdent(content, &lines);
     lines.iter().any(|line| {
@@ -94,7 +94,7 @@ pub fn has_trailing_whitespace(content: &str) -> bool {
 
 /// Whether a non-blank line doesn't start with the last line's first
 /// `outdent` characters.
-pub fn has_inconsistent_indentation(content: &str) -> bool {
+fn has_inconsistent_indentation(content: &str) -> bool {
     let lines = split_lines(content);
     let outdent = outdent(content, &lines);
     let start: String = lines
