@@ -87,6 +87,7 @@ runs for each project and warn when a project's spread exceeds 5%.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-runtime-tests/tests/allocations.rs]
 
 An `alloc-stats` span MUST count only the allocations of the threads
 that entered it, so a phase's figure is the same at `--jobs 1` and
@@ -169,8 +170,10 @@ difference.
 - verification: behavioural
 - tests:
   [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
+  tests/crates/vlie-analysis-tests/tests/doclint_package_gate.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
+  tests/crates/vlie-salsa-tests/tests/it/diagnostic_policy_contract.rs,
   tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 A diagnostic check that configuration turns off MUST NOT run, so its

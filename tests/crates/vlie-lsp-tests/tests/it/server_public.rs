@@ -439,6 +439,14 @@ async fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots(
     assert_eq!(router.state().roots, vec![root.path().to_path_buf()]);
 }
 
+/// Whether some process has the store at `dir` open. An open store shares the
+/// lock that a recovery takes alone.
+fn store_is_open(dir: &std::path::Path) -> bool {
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    std::fs::File::open(dir.join(format).join("recovery.lock"))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 /// Reloading and tearing down an LSP `ServerState` releases workspace store
 /// leases, persisted `ReaderLease` handles on `SourceFile`s, and the session's
 /// library cache lease so idle environments retire cleanly.
@@ -482,8 +490,8 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
 
     assert!(ws_weak.upgrade().is_some());
     assert!(lib_weak.upgrade().is_some());
-    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_some());
-    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_some());
+    assert!(store_is_open(&ws_store_dir));
+    assert!(store_is_open(&lib_cache_dir));
 
     // Reloading replaces the database and clears workspace usages, retiring
     // both persisted ReaderLeases, the CheckoutStore lease, and the library lease.
@@ -496,8 +504,8 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
         ws_weak.upgrade().is_none(),
         "reload must retire the previous workspace store and persisted reader leases"
     );
-    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
-    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_none());
+    assert!(!store_is_open(&lib_cache_dir));
+    assert!(!store_is_open(&ws_store_dir));
 
     // Re-attach a fresh library lease and verify teardown/drop retires it.
     let lib_lease2 = vlie_library_index::open_stub_cache_at(&lib_cache_dir).unwrap();
@@ -521,7 +529,7 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
         lib_weak2.upgrade().is_none(),
         "dropping ServerState must retire the library cache store"
     );
-    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
+    assert!(!store_is_open(&lib_cache_dir));
 }
 
 #[test]

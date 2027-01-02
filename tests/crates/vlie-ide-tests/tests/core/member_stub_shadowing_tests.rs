@@ -6,7 +6,7 @@
 
 use rowan::TextSize;
 use vlie_core::Language::{self, Java, Kotlin};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_completion::completion::completion;
 

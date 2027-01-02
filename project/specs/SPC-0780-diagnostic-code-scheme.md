@@ -50,10 +50,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                                                                                                              |
-| Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
+| Field                   | Value                                                                                                                                                                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                                                                            |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
 `ThemeKind`), single-source `diagnostics!` descriptor table, severity
@@ -116,10 +116,14 @@ surface:
 
 `Category` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`)
 identifies the subject used for configuration. By default,
-`DiagnosticKind::category` looks up the code’s original `MM` in
-`Category::from_mm`. A descriptor can name a different current theme
-with `theme = ...` while preserving the original identifier (`REQ-3416`,
-`REQ-9202`). The `themes!` table defines the following bands.
+`DiagnosticKind::category` is the theme that the code’s original `MM`
+names, which the descriptor table looks up at compile time, so a code of
+another form or whose digits name no theme fails the build. A descriptor
+can name a different current theme with `theme = ...` while preserving
+the original identifier (`REQ-3416`, `REQ-9202`). The `themes!` table
+defines the following bands. Whether a theme holds compiler rules or
+advisories is internal to the crate, and its public form is the groups
+of `DiagnosticGroup` (`all-advisories`, `compiler-warnings`).
 
 | `MM` band                      | `ThemeKind`                          | Defined themes in `Category::ALL`                                        | Purpose                                                                                                                                        |
 | ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -151,15 +155,17 @@ subject themes.
 ### Severity levels and consumer mappings
 
 Default severity is a descriptor field (`LevelRule`), never encoded in
-the code string (`REQ-3416`), so correcting a level renames no code;
-`changing_a_level_changes_no_code` builds the same descriptor at `Error`
-and at `Warning` with the `diagnostics!` macro and checks that every
-other field, the code included, is unchanged. A level may depend on a
-Kotlin language feature the file enables (`LevelRule::Gated`,
-`REQ-3418`), resolved per file by `vlie_salsa::diagnostic_level`
-(`SPC-0230`). A condition reported by `javac` or `kotlinc` as a warning
-defaults to `Warning`, never `Error` (`REQ-9200`): `K03006`
-(`OPERATOR_RENAMED_ON_IMPORT`) and `K11010`
+the code string (`REQ-3416`), so correcting a level renames no code.
+`the_level_of_a_diagnostic_is_no_part_of_its_code` and
+`changing_a_theme_preserves_the_assigned_code` hold the table to it: two
+codes of one theme differ in level, and changing a diagnostic's current
+theme preserves its assigned code. `DiagnosticIdentity` derives the
+original theme from the code and applies the descriptor's optional theme
+override. A level may depend on a Kotlin language feature the file
+enables (`LevelRule::Gated`, `REQ-3418`), resolved per file by
+`vlie_salsa::diagnostic_level` (`SPC-0230`). A condition reported by
+`javac` or `kotlinc` as a warning defaults to `Warning`, never `Error`
+(`REQ-9200`): `K03006` (`OPERATOR_RENAMED_ON_IMPORT`) and `K11010`
 (`TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`) are warnings, and `K01066`
 (`WRAPPED_LHS_IN_ASSIGNMENT`) is a warning until the file enables
 `ForbidParenthesizedLhsInAssignments`. Every consumer maps the four
@@ -208,30 +214,33 @@ table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
   `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`,
   `tag`, `javac_lint`, `javac_stage`, `suppression_names`, `params`,
   `category`, and `from_code`.
-- `crates/base/vlie-diagnostics/src/diagnostics/suppression_index.rs`
-  builds a static `LazyLock` reverse index (`SuppressionIndex`) from
-  `DiagnosticKind::ALL` on first lookup so files without suppressions do
-  no work.
+- `crates/base/vlie-diagnostics/src/diagnostics/suppression.rs` holds
+  `SuppressionName`, a declared name with the tool that owns it, and
+  decides which spellings in an annotation (`matches_annotation`) or a
+  comment marker (`matches_marker`) stand for it. A diagnostic asks only
+  the few names its own descriptor declares.
 - `crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs` provides
   derived methods (`language`, `default_severity`, `level`,
   `kotlinc_extra_warning`, `kotlinc_experimental_checker`,
   `configurable`, `configurable_at`, `suppressed_by_lint_or_code`,
   `suppressed_by_kotlinc_or_code`, `suppressed_by_comment`,
   `suppressed_by_android_lint`, `suppressed_by_marker`).
-- Unit tests in `tests/crates/vlie-diagnostics-tests/tests/it/model.rs`
-  enforce that every descriptor states every field with a non-empty,
-  language-appropriate counterpart, code uniqueness, theme/language
-  agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`,
-  `J33062`, and `J33063`, Vlie-only compilation advisories and notices
-  in theme `33`, as exceptions), advisory-theme isolation from compiler
-  mirrors, Java warning lint-category requirements, default state,
-  mandatory and doclint agreement with `javac`, that no Kotlin
-  counterpart names a retired K1 diagnostic (`REQ-7710`), that every
-  gated level names a known Kotlin feature, that every declared
-  suppression name is non-empty ASCII without whitespace or commas, does
-  not collide with a Vlie code, javac lint category, or kotlinc name of
-  a different kind, and resolves through `SuppressionIndex`, and the
-  999-code-per-theme ceiling.
+- Unit tests in
+  `tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs`,
+  `defaults.rs` and `suppression.rs` beside it enforce that every
+  descriptor states every field with a non-empty, language-appropriate
+  counterpart, code uniqueness, theme/language agreement,
+  counterpart/theme-kind agreement (with `J33058`, `J33061`, `J33062`,
+  and `J33063`, Vlie-only compilation advisories and notices in theme
+  `33`, as exceptions), advisory-theme isolation from compiler mirrors,
+  Java warning lint-category requirements, default state, mandatory and
+  doclint agreement with `javac`, that no Kotlin counterpart names a
+  retired K1 diagnostic (`REQ-7710`), that every gated level names a
+  known Kotlin feature, that every declared suppression name is
+  non-empty ASCII without whitespace or commas, does not collide with a
+  Vlie code, javac lint category, or kotlinc name of a different kind,
+  and silences its own kind, that no descriptor names a compiler key
+  twice, and the 999-code-per-theme ceiling.
 
 Catalog cards in the Java and Kotlin theme specifications follow a
 uniform contract:

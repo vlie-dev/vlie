@@ -8,7 +8,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_formatter::{FormatOptions, imports::ImportLayout};
 use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::transaction::TransactionError;
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {

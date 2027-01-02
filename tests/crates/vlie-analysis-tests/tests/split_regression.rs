@@ -10,7 +10,8 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::ContentHash;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{ClasspathCompleteness, ExternalDiagnostic, Producer, TestDb};
+use vlie_salsa::{ClasspathCompleteness, ExternalDiagnostic, Producer};
+use vlie_test_mocks::TestDb;
 use vlie_test_support as _;
 
 #[test]

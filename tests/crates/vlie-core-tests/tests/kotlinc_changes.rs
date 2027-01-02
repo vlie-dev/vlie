@@ -86,3 +86,108 @@ fn an_unknown_compiler_accepts_the_language_version() {
         assert!(versions.kotlinc_has(KotlincChange::TypeParameterEquality));
     }
 }
+
+/// The release that the specification of the target versions gives each
+/// change, with the newest version that lacks it.
+#[test]
+fn each_change_holds_from_its_own_release() {
+    use KotlincChange as C;
+    for (changes, before, since) in [
+        (&[C::UpdateNeedsSetter][..], "2.0.0", "2.0.10"),
+        (
+            &[
+                C::DestructuringInWhenSubject,
+                C::RedundantProjectionInAnyType,
+                C::SamConstructorResult,
+                C::JavaScopeDefaults,
+            ],
+            "2.0.10",
+            "2.0.20",
+        ),
+        (
+            &[
+                C::WhenOverCompoundType,
+                C::InlineValueConflict,
+                C::SuperCallInheritedDefault,
+            ],
+            "2.1.10",
+            "2.1.20",
+        ),
+        (
+            &[
+                C::RepeatedSuspendInType,
+                C::ReturnInInlinedDefault,
+                C::CalledLocalIsRead,
+                C::WhenSubjectAssignedInCondition,
+                C::JakartaAnnotations,
+                C::JavaNullabilityOfReturnedValue,
+                C::ExplicitNullableJavaTypeArgument,
+            ],
+            "2.1.21",
+            "2.2.0",
+        ),
+        (
+            &[C::RedundantNullable, C::ContextSensitiveAmbiguity],
+            "2.2.21",
+            "2.3.0",
+        ),
+        (
+            &[C::JavaMutabilityAnnotations, C::VertxAnnotations],
+            "2.3.10",
+            "2.3.20",
+        ),
+        (&[C::TypeParameterEquality], "2.3.21", "2.4.0"),
+        (&[C::NoSamConversionToSealedJava], "2.4.20", "2.5.0"),
+    ] {
+        let compiler = |text: &str| KotlinCompilerVersion::of_release(text).unwrap();
+        let with = |compiler| TargetVersions {
+            kotlin_compiler: Some(compiler),
+            ..TargetVersions::default()
+        };
+        for &change in changes {
+            assert_eq!(change.since(), compiler(since), "{change:?}");
+            assert!(!with(compiler(before)).kotlinc_has(change), "{change:?}");
+            assert!(with(compiler(since)).kotlinc_has(change), "{change:?}");
+            let candidate = compiler(&format!("{since}-RC"));
+            assert!(!with(candidate).kotlinc_has(change), "{change:?}");
+        }
+    }
+}
+
+/// A compiler applies the language version of its own numbers, and one older
+/// than the oldest supported one is raised to that.
+#[test]
+fn a_compiler_applies_its_own_language_version() {
+    for (release, language) in [
+        ("2.4.20", KotlinVersion::V2_4),
+        ("2.5.0-RC", KotlinVersion::V2_5),
+        ("2.0", KotlinVersion::V2_0),
+        ("1.9.25", KotlinVersion::V2_0),
+    ] {
+        let compiler = KotlinCompilerVersion::of_release(release).unwrap();
+        assert_eq!(compiler.language_version(), language, "{release}");
+    }
+}
+
+/// A number has digits alone and fits its part.
+#[test]
+fn a_compiler_version_refuses_a_number_no_release_has() {
+    for text in [
+        ".",
+        ".4",
+        "2.",
+        "+2.4.0",
+        "2.-4",
+        "256.0.0",
+        "2.256.0",
+        "2.4.65536",
+        " 2.4",
+        "2..0",
+    ] {
+        assert_eq!(KotlinCompilerVersion::of_release(text), None, "{text:?}");
+    }
+    assert_eq!(
+        KotlinCompilerVersion::of_release("2.255.65535"),
+        Some(KotlinCompilerVersion::new(2, 255, 65535))
+    );
+}

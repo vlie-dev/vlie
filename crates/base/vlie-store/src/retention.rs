@@ -6,14 +6,13 @@
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::lease::{PUBLISHERS_DIR, RecoveryLease, is_publisher_lease_file};
-use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, lock_until};
-use crate::{Checkout, LeaseKind, Store, StoreError, StoreLease};
+use crate::lock::{LockError, lock_until};
+use crate::{Checkout, LeaseKind, Store, StoreError, StoreLease, StoreOptions};
 
 /// How many recently opened stores each checkout keeps, one per toolchain
 /// and project model. A store beyond them that a peer has open stays until a
@@ -107,29 +106,53 @@ fn retained(stores: &[(PathBuf, Vec<Opening>)]) -> FxHashSet<PathBuf> {
 
 impl Store {
     /// Open the salted store at `dir`, `<group>/<salt>`, for `checkout` as a
-    /// [`LeaseKind::Worktree`] [`StoreLease`], pruning unused stores of the
-    /// group that no live checkout opened recently.
-    ///
-    /// # Errors
-    /// Returns an error if the directory, group lock, or store cannot be opened.
-    pub fn open_worktree(dir: &Path, checkout: &Checkout) -> Result<StoreLease, StoreError> {
-        let store = Self::shared_retained(dir, checkout)?;
-        Ok(store.lease(LeaseKind::Worktree))
-    }
-
-    /// Open the salted store at `dir`, `<group>/<salt>`, for `checkout`, and
-    /// prune the unused stores of the group that no live checkout opened
-    /// recently.
+    /// [`LeaseKind::Worktree`] [`StoreLease`], and prune the unused stores of
+    /// the group that no live checkout opened recently.
     ///
     /// Each live checkout keeps the four stores it opened last, this one
     /// included, so worktrees on different project models never evict each
     /// other's, and what a deleted one opened counts for nothing.
     ///
     /// # Errors
-    /// Returns an error if the directory or group lock cannot be opened, or
-    /// the store itself cannot be opened.
-    pub fn shared_retained(dir: &Path, checkout: &Checkout) -> Result<Arc<Self>, StoreError> {
+    /// Returns an error for invalid limits, if the directory or group lock
+    /// cannot be opened, or if the store itself cannot be opened.
+    pub fn open_worktree(dir: &Path, checkout: &Checkout) -> Result<StoreLease, StoreError> {
+        StoreOptions::default().open_worktree(dir, checkout)
+    }
+
+    /// Discard the unused stores under `cache` that are keyed by the
+    /// directory `project_root` alone, which no build of this format opens,
+    /// once nothing has opened or written one for `idle`: a build of an
+    /// earlier format may run beside this one and keeps its store
+    /// (REQ-0772). Refuse redirected paths and preserve files that do not
+    /// belong to a store.
+    pub fn remove_project_keyed_stores(cache: &Path, project_root: &Path, idle: Duration) {
+        if let Err(error) = remove_project_keyed(cache, project_root, idle) {
+            tracing::trace!(%error, "kept the stores keyed by a project");
+        }
+    }
+
+    /// Discard recognized, unused project-local workspace formats. Refuse
+    /// redirected paths and preserve files that do not belong to the store.
+    pub fn remove_legacy_workspace_store(project_root: &Path) {
+        if let Err(error) = remove_project_local(project_root) {
+            tracing::trace!(%error, "kept the store of a project directory");
+        }
+    }
+}
+
+impl StoreOptions {
+    /// The store at `dir` as [`Store::open_worktree`] opens it, within these
+    /// limits. Another opening of the group is waited for as long as a write
+    /// waits for its lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid limits, if the directory or group lock
+    /// cannot be opened, or if the store itself cannot be opened.
+    pub fn open_worktree(self, dir: &Path, checkout: &Checkout) -> Result<StoreLease, StoreError> {
         crate::require_unconfined()?;
+        self.validate()?;
         let group = dir
             .parent()
             .ok_or_else(|| io::Error::other("missing cache parent"))?;
@@ -151,13 +174,15 @@ impl Store {
         // Serialize opens and pruning so a peer cannot enter a candidate
         // between checking its recovery leases and removing it.
         let gate = lock_file(&group.join(RETENTION_LOCK))?;
-        lock_until(&gate, Instant::now() + WRITE_LOCK_TIMEOUT).map_err(|error| match error {
-            LockError::Contended => {
-                io::Error::new(io::ErrorKind::TimedOut, "workspace retention lock is busy")
-            }
-            LockError::Io(error) => error,
-        })?;
-        let store = Self::shared(&dir)?;
+        lock_until(&gate, crate::lock::deadline(self.writer_wait)?).map_err(
+            |error| match error {
+                LockError::Contended => {
+                    io::Error::new(io::ErrorKind::TimedOut, "workspace retention lock is busy")
+                }
+                LockError::Io(error) => error,
+            },
+        )?;
+        let store = self.open(&dir)?;
         let mut stores = Vec::new();
         for entry in fs::read_dir(&group)?.flatten() {
             let salted = entry
@@ -198,79 +223,57 @@ impl Store {
         for (path, _) in &stores {
             // This one is open, whatever the listing found.
             if *path != dir && !retained.contains(path) {
-                remove_unused(path, true);
+                discard(path, true);
             }
         }
-        Ok(store)
+        Ok(store.lease(LeaseKind::Worktree))
     }
+}
 
-    /// Discard the unused stores under `cache` that are keyed by the
-    /// directory `project_root` alone, which no build of this format opens,
-    /// once nothing has opened or written one for `idle`: a build of an
-    /// earlier format may run beside this one and keeps its store
-    /// (REQ-0772). Refuse redirected paths and preserve files that do not
-    /// belong to a store.
-    pub fn remove_project_keyed_stores(cache: &Path, project_root: &Path, idle: Duration) {
-        if crate::require_unconfined().is_err() {
-            return;
-        }
-        let (Ok(cache), Ok(root)) = (cache.canonicalize(), project_root.canonicalize()) else {
-            return;
-        };
-        let index = cache.join("index");
-        if !real_directory(&index) {
-            return;
-        }
-        let key = xxhash_rust::xxh3::xxh3_64(root.as_os_str().as_encoded_bytes());
-        let key = format!("{key:016x}");
-        let gate_path = index.join(format!("{key}.lock"));
-        let Ok(gate) = OpenOptions::new().read(true).write(true).open(&gate_path) else {
-            return;
-        };
-        // A peer that holds the gate is opening one of these stores.
-        if gate.try_lock().is_err() {
-            return;
-        }
-        let Ok(entries) = fs::read_dir(&index) else {
-            return;
-        };
-        let mut emptied = true;
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let salted = name
-                .to_str()
-                .and_then(|name| name.split_once('-'))
-                .is_some_and(|(project, salt)| project == key && is_digest(salt, 16));
-            if salted {
-                let store = entry.path();
-                emptied &= is_idle(&store, idle) && remove_unused(&store, true);
-            }
-        }
-        if emptied {
-            let _ = fs::remove_file(gate_path);
-            // Fails while another project still has a store here.
-            let _ = fs::remove_dir(index);
+fn remove_project_keyed(
+    cache: &Path,
+    project_root: &Path,
+    idle: Duration,
+) -> Result<(), StoreError> {
+    crate::require_unconfined()?;
+    let index = cache.canonicalize()?.join("index");
+    let root = project_root.canonicalize()?;
+    unredirected(&index)?;
+    let key = xxhash_rust::xxh3::xxh3_64(root.as_os_str().as_encoded_bytes());
+    let key = format!("{key:016x}");
+    let gate_path = index.join(format!("{key}.lock"));
+    let gate = OpenOptions::new().read(true).write(true).open(&gate_path)?;
+    // A peer that holds the gate is opening one of these stores.
+    gate.try_lock().map_err(io::Error::from)?;
+    let mut emptied = true;
+    for entry in fs::read_dir(&index)?.flatten() {
+        let name = entry.file_name();
+        let salted = name
+            .to_str()
+            .and_then(|name| name.split_once('-'))
+            .is_some_and(|(project, salt)| project == key && is_digest(salt, 16));
+        if salted {
+            let store = entry.path();
+            emptied &= is_idle(&store, idle) && discard(&store, true);
         }
     }
+    if emptied {
+        fs::remove_file(gate_path)?;
+        // Fails while another project still has a store here.
+        fs::remove_dir(index)?;
+    }
+    Ok(())
+}
 
-    /// Discard recognized, unused project-local workspace formats. Refuse
-    /// redirected paths and preserve files that do not belong to the store.
-    pub fn remove_legacy_workspace_store(project_root: &Path) {
-        if crate::require_unconfined().is_err() {
-            return;
-        }
-        let Ok(root) = project_root.canonicalize() else {
-            return;
-        };
-        let mut dir = root;
-        for component in [".vlie", "cache", "index"] {
-            dir = dir.join(component);
-            if !real_directory(&dir) {
-                return;
-            }
-        }
-        remove_unused(&dir, false);
+fn remove_project_local(project_root: &Path) -> Result<(), StoreError> {
+    crate::require_unconfined()?;
+    let mut dir = project_root.canonicalize()?;
+    for component in [".vlie", "cache", "index"] {
+        dir = dir.join(component);
+        unredirected(&dir)?;
     }
+    discard(&dir, false);
+    Ok(())
 }
 
 /// The exact directory must exist and must resolve without following a link
@@ -278,6 +281,15 @@ impl Store {
 fn real_directory(dir: &Path) -> bool {
     fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.is_dir())
         && dir.canonicalize().is_ok_and(|canonical| canonical == dir)
+}
+
+/// Fails unless `dir` is a [`real_directory`].
+fn unredirected(dir: &Path) -> io::Result<()> {
+    if real_directory(dir) {
+        Ok(())
+    } else {
+        Err(io::Error::other("the store directory is missing or a link"))
+    }
 }
 
 /// Whether nothing has changed a file of the store directory `dir` for
@@ -302,16 +314,17 @@ fn is_idle(dir: &Path, limit: Duration) -> bool {
         })
 }
 
-/// Files in an LMDB format. A directory with extra entries is left alone,
-/// even if its name looks like a format directory.
+/// Files in an LMDB format, in the order they are removed. A directory with
+/// extra entries is left alone, even if its name looks like a format
+/// directory. `recovery.lock` goes last, because it is locked meanwhile.
 const FORMAT_FILES: &[&str] = &[
     "data.mdb",
     "lock.mdb",
-    "recovery.lock",
     "writer.lock",
     "turnstile.lock",
     "waiters.lock",
     "corrupt",
+    "recovery.lock",
 ];
 
 fn regular_file(path: &Path) -> bool {
@@ -364,89 +377,67 @@ fn is_format(dir: &Path) -> bool {
         })
 }
 
-fn remove_format(dir: &Path) {
-    if !is_format(dir) {
-        return;
-    }
+/// Remove the format directory `dir` if nothing has it open. Anything that
+/// isn't one stays as it is.
+fn remove_format(dir: &Path) -> io::Result<()> {
     let Some(lease) = RecoveryLease::try_lock_existing_exclusive(dir) else {
-        return;
+        return Ok(());
     };
+    // Checked with the lease held, so no build is opening it now.
     if !is_format(dir) {
-        return;
+        return Ok(());
     }
     let publishers = dir.join(PUBLISHERS_DIR);
-    if is_publishers_dir(&publishers) {
-        let Ok(entries) = fs::read_dir(&publishers) else {
-            return;
-        };
-        for entry in entries {
-            let Ok(entry) = entry else {
-                return;
-            };
-            if fs::remove_file(entry.path()).is_err() {
-                return;
-            }
+    if real_directory(&publishers) {
+        for entry in fs::read_dir(&publishers)? {
+            fs::remove_file(entry?.path())?;
         }
-        if fs::remove_dir(&publishers).is_err() {
-            return;
+        fs::remove_dir(&publishers)?;
+    }
+    // Remove only the known files. Never recursively delete contents
+    // supplied by a workspace or cache user.
+    for name in FORMAT_FILES {
+        unredirected(dir)?;
+        match fs::remove_file(dir.join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
         }
     }
-    let lease_path = dir.join("recovery.lock");
-    // Remove only the known files, with the recovery lease held. Never
-    // recursively delete contents supplied by a workspace or cache user.
-    for name in FORMAT_FILES
-        .iter()
-        .copied()
-        .filter(|name| *name != "recovery.lock")
-    {
-        if !real_directory(dir) {
-            return;
-        }
-        let path = dir.join(name);
-        match fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return,
-        }
-    }
-    if real_directory(dir) && fs::remove_file(lease_path).is_ok() {
-        drop(lease);
-        if real_directory(dir) {
-            let _ = fs::remove_dir(dir);
-        }
-    }
+    drop(lease);
+    unredirected(dir)?;
+    fs::remove_dir(dir)
 }
 
-fn remove_unused(dir: &Path, salted: bool) -> bool {
-    if !real_directory(dir) {
-        return false;
+/// Remove the unused formats of the store directory `dir`, and the directory
+/// with its records of openings once no format remains. Returns whether the
+/// directory is gone.
+fn discard(dir: &Path, salted: bool) -> bool {
+    remove_unused(dir, salted)
+        .inspect_err(|error| tracing::trace!(%error, path = %dir.display(), "kept a store"))
+        .is_ok()
+}
+
+fn remove_unused(dir: &Path, salted: bool) -> io::Result<()> {
+    unredirected(dir)?;
+    for entry in fs::read_dir(dir)?.flatten() {
+        // A format that stays keeps the directory below.
+        let _ = remove_format(&entry.path());
     }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        remove_format(&entry.path());
-    }
-    if !real_directory(dir) {
-        return false;
-    }
+    unredirected(dir)?;
     if salted {
         // Keep the opening order if an active or unrecognized format remains.
-        let Ok(entries) = fs::read_dir(dir) else {
-            return false;
-        };
         let mut records = Vec::new();
-        for entry in entries.flatten() {
+        for entry in fs::read_dir(dir)?.flatten() {
             let recognized = entry.file_name().to_str().is_some_and(is_opening)
                 && entry.file_type().is_ok_and(|kind| kind.is_file());
             if !recognized {
-                return false;
+                return Err(io::Error::other("the directory holds more than a store"));
             }
             records.push(entry.path());
         }
         for record in records {
-            let _ = fs::remove_file(record);
+            fs::remove_file(record)?;
         }
     }
-    fs::remove_dir(dir).is_ok()
+    fs::remove_dir(dir)
 }

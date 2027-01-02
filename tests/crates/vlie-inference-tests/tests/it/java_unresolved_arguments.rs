@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use vlie_hir_queries::Expr;
 use vlie_inference_bodies::TypePrinter;
-use vlie_salsa::{ClasspathInput, TestDb, WellKnownType};
+use vlie_salsa::{ClasspathInput, WellKnownType};
+use vlie_test_mocks::TestDb;
 
 /// The type of each call of a method `name` in `source`, in source order, as
 /// Java spells it, `None` for the error type. `None` for all of them without a

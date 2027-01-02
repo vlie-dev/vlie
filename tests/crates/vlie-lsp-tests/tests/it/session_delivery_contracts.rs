@@ -10,6 +10,7 @@ use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::{router::Router, uri};
 use vlie_lsp_tests::report;
 use vlie_salsa::Db as _;
+use vlie_test_mocks::database_with_logs;
 
 #[tokio::test]
 async fn review_sync_debounce_owns_one_resettable_timer() {
@@ -301,7 +302,7 @@ async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
         }
         state.client.filter().set_client(capabilities);
         let logs = Arc::new(Mutex::new(Some(Vec::new())));
-        state.workspace.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
+        state.workspace.db = database_with_logs(logs.clone());
         state
             .delivery
             .configure(state.client.filter(), state.encoding);

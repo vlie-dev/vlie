@@ -5,7 +5,8 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::FunctionLoc;
 use vlie_item_tree::TypeRef;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_hierarchy::declared_bounds::{
     bound_is_cyclic, bound_is_erroneous, declared_bounds_as_written, function_type_params,
 };

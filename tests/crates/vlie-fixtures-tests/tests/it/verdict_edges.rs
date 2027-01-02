@@ -220,7 +220,7 @@ fn kotlin_fixture_options_accept_opt_in_feature_flags_and_plugin_prefixes() {
         "-P=plugin:org.jetbrains.kotlin.noarg:annotation=p.NoArg",
     ] {
         assert!(
-            vlie_fixtures::is_kotlin_fixture_option(flag),
+            vlie_fixtures::kotlin_fixture_option(&[flag]).is_some(),
             "expected Kotlin fixture option: {flag:?}"
         );
     }
@@ -232,7 +232,7 @@ fn kotlin_fixture_options_accept_opt_in_feature_flags_and_plugin_prefixes() {
         "-proc:none",
     ] {
         assert!(
-            !vlie_fixtures::is_kotlin_fixture_option(rejected),
+            vlie_fixtures::kotlin_fixture_option(&[rejected]).is_none(),
             "unexpected Kotlin fixture option: {rejected:?}"
         );
     }

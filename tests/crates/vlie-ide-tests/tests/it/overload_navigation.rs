@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 use {
     vlie_ide_navigation_targets::navigation_ext::definition, vlie_ide_symbol_queries::Destination,
 };

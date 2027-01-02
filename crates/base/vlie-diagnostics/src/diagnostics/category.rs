@@ -15,8 +15,8 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 
 /// Whether a theme mirrors the compilers or gives advice (ADR-0399).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ThemeKind {
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ThemeKind {
     /// Mirrors a javac or kotlinc error or warning; numbered `00` to `39`.
     CompilerRule,
     /// Advice no compiler gives; numbered from `40` up.
@@ -45,20 +45,25 @@ macro_rules! themes {
 
             /// The theme's two-digit number, or `None` for `Internal` and
             /// `Custom`.
-            pub fn as_mm(&self) -> Option<u8> {
+            fn as_mm(&self) -> Option<u8> {
                 match self {
                     $( Category::$variant => Some($mm), )*
                     Category::Internal | Category::Custom(_) => None,
                 }
             }
 
-            /// The theme numbered `mm`, [`Category::Internal`] for the `90` to
-            /// `99` band, or `None` where no theme has that number.
-            pub fn from_mm(mm: u8) -> Option<Category> {
+            /// The theme numbered `mm`, or [`Category::Internal`] for the `90`
+            /// to `99` band.
+            ///
+            /// # Panics
+            ///
+            /// Panics where no theme has that number. Every caller runs it at
+            /// compile time, so such a number fails the build.
+            const fn numbered(mm: u8) -> Category {
                 match mm {
-                    $( $mm => Some(Category::$variant), )*
-                    90..=99 => Some(Category::Internal),
-                    _ => None,
+                    $( $mm => Category::$variant, )*
+                    90..=99 => Category::Internal,
+                    _ => panic!("no theme has this number"),
                 }
             }
 
@@ -84,7 +89,7 @@ macro_rules! themes {
 
             /// Whether the theme mirrors the compilers or gives advice.
             /// `None` for `Internal` and `Custom`.
-            pub fn kind(&self) -> Option<ThemeKind> {
+            pub(crate) fn kind(&self) -> Option<ThemeKind> {
                 match self {
                     $( Category::$variant => Some(ThemeKind::$kind), )*
                     Category::Internal | Category::Custom(_) => None,
@@ -170,9 +175,77 @@ themes! {
 }
 
 impl Category {
+    /// The theme that the two digits after `code`'s language letter name, which
+    /// is the one the code was filed under (REQ-3416).
+    ///
+    /// # Panics
+    ///
+    /// Panics on a code of another form than a letter and five digits, or
+    /// whose first two digits name no theme. The descriptor table calls it at
+    /// compile time, so such a code fails the build.
+    const fn of_code(code: &str) -> Category {
+        let [
+            b'J' | b'K',
+            tens @ b'0'..=b'9',
+            ones @ b'0'..=b'9',
+            b'0'..=b'9',
+            b'0'..=b'9',
+            b'0'..=b'9',
+        ] = code.as_bytes()
+        else {
+            panic!("a diagnostic code is J or K and five digits");
+        };
+        Self::numbered((*tens - b'0') * 10 + (*ones - b'0'))
+    }
+
     /// The reference and gold-test directory name, `MM-slug`, such as
     /// `14-class-kind-semantics`. `None` for `Internal` and `Custom`.
     pub fn dir_name(&self) -> Option<String> {
         Some(format!("{:02}-{}", self.as_mm()?, self.slug()?))
+    }
+}
+
+/// A built-in diagnostic's assigned code and its current theme. Assigning a
+/// different theme changes the category used for configuration and never
+/// the identifier used in configuration or suppression (REQ-3416).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DiagnosticIdentity {
+    code: &'static str,
+    theme: Category,
+}
+
+impl DiagnosticIdentity {
+    /// Assigns a diagnostic's initial theme from its stable code.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the code is malformed or names an undefined theme. The
+    /// built-in descriptor table constructs the initial identity at compile
+    /// time, so such a declaration fails the build.
+    #[inline]
+    pub const fn assigned(code: &'static str) -> Self {
+        Self {
+            code,
+            theme: Category::of_code(code),
+        }
+    }
+
+    /// Assigns a new current theme while retaining the original code.
+    #[inline]
+    pub fn with_theme(mut self, theme: Category) -> Self {
+        self.theme = theme;
+        self
+    }
+
+    /// The stable machine-readable identifier of the diagnostic.
+    #[inline]
+    pub const fn code(&self) -> &'static str {
+        self.code
+    }
+
+    /// The current configuration theme of the diagnostic.
+    #[inline]
+    pub fn theme(self) -> Category {
+        self.theme
     }
 }

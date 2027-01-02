@@ -21,10 +21,10 @@ use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 /// A database whose classpath is the detected JDK's `ct.sym` at release
 /// 17, as a project with a build model reads it, or `None` on a machine
 /// without one.
-fn ct_sym_db(text: &str) -> Option<(vlie_salsa::TestDb, vlie_salsa::SourceFile)> {
+fn ct_sym_db(text: &str) -> Option<(vlie_test_mocks::TestDb, vlie_salsa::SourceFile)> {
     let image = vlie_binary_archives::detect_jdk().path()?.to_path_buf();
     let ct_sym = vlie_library_index::jdk_release_view(&image, 17)?;
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (file, _) = db.add_java(text);
     let entry = vlie_salsa::JarEntry::at_release(ct_sym, [7u8; 16], 17);
     let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![entry]);
@@ -277,7 +277,8 @@ fn field_class(name: &str, descriptor: &str) -> Vec<u8> {
 fn the_member_index_belongs_to_the_selected_archive() {
     use std::collections::BTreeMap;
     use std::io::Write;
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+    use vlie_test_mocks::TestDb;
 
     let dir = tempfile::tempdir().unwrap();
     let mut entries = Vec::new();
@@ -370,7 +371,7 @@ fn a_multi_release_definition_opens_its_compilations_view() {
     }
     zip.finish().unwrap();
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let old_text = "class A { p.Gate g; }";
     let new_text = "class B { p.Gate g; p.Only o; }";
     let (old, old_id) = db.add_file_at("/w/old/A.java", old_text, Language::Java);
@@ -438,7 +439,7 @@ fn a_multi_release_definition_opens_its_compilations_view() {
 fn a_composite_source_set_definition_opens_its_own_document() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures/kmplib-metadata-1.0.jar");
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
     let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
     db.seal_workspace();
@@ -500,7 +501,7 @@ fn a_composite_source_set_definition_opens_its_own_document() {
 fn a_changed_source_set_selection_is_read_again() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures/kmplib-metadata-1.0.jar");
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let text = "import fixture.lib.CommonApi\nimport fixture.lib.WebApi\n\nfun f(a: CommonApi, b: WebApi) {}\n";
     let (file, file_id) = db.add_file_at("/w/common/A.kt", text, Language::Kotlin);
     db.seal_workspace();
@@ -508,7 +509,7 @@ fn a_changed_source_set_selection_is_read_again() {
         module: ":app".into(),
         name: "commonMain".into(),
     };
-    let reads = |db: &mut vlie_salsa::TestDb, sets: &[&str]| {
+    let reads = |db: &mut vlie_test_mocks::TestDb, sets: &[&str]| {
         let sets: Arc<[SmolStr]> = sets.iter().map(|s| SmolStr::new(*s)).collect();
         let compilation = vlie_salsa::Compilation {
             target_platform: vlie_core::TargetPlatform::Common,
@@ -523,7 +524,7 @@ fn a_changed_source_set_selection_is_read_again() {
         .new(db.db());
         db.db_mut().set_file_compilations(compilations);
     };
-    let pool = |db: &mut vlie_salsa::TestDb, sets: &[&str]| {
+    let pool = |db: &mut vlie_test_mocks::TestDb, sets: &[&str]| {
         let jars: Arc<[vlie_salsa::JarEntry]> = sets
             .iter()
             .map(|set| vlie_salsa::JarEntry::source_set_of(jar.clone(), [9u8; 16], (*set).into()))
@@ -531,7 +532,7 @@ fn a_changed_source_set_selection_is_read_again() {
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
         db.db_mut().set_classpath(classpath);
     };
-    let opens = |db: &vlie_salsa::TestDb, needle: &str| {
+    let opens = |db: &vlie_test_mocks::TestDb, needle: &str| {
         let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
         matches!(
             vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
@@ -589,7 +590,7 @@ fn a_facade_declaration_goes_to_its_attached_source() {
             zip.write_all(text.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let file = db.add_kotlin(user).0;
         db.seal_workspace();
         vlie_ide_tests::test_fixtures::use_archives(
@@ -636,15 +637,20 @@ fn a_facade_declaration_goes_to_its_attached_source() {
 /// and a rendered library document, without JVM continuation parameters.
 #[test]
 fn kotlin_metadata_signatures_are_shared_by_editor_services() {
-    use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+    use vlie_salsa::{ClasspathInput, JarEntry};
+    use vlie_test_mocks::TestDb;
 
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/rendered-signatures.jar");
     let mut db = TestDb::new();
-    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
+        .unwrap()
+        .as_bytes();
     let mut jars = vec![JarEntry::new(jar, hash)];
     if let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() {
-        let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
+        let hash = *vlie_runtime::hash_classpath_entry_cached(&stdlib)
+            .unwrap()
+            .as_bytes();
         jars.push(JarEntry::new(stdlib, hash));
     }
     let classpath = ClasspathInput::new(db.db(), jars.into());
@@ -736,8 +742,10 @@ fn kotlin_metadata_signatures_are_shared_by_editor_services() {
 fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/rendered-signatures.jar");
-    let mut db = vlie_salsa::TestDb::new();
-    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
+    let mut db = vlie_test_mocks::TestDb::new();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
+        .unwrap()
+        .as_bytes();
     let classpath =
         vlie_salsa::ClasspathInput::new(db.db(), vec![vlie_salsa::JarEntry::new(jar, hash)].into());
     db.db_mut().set_classpath(classpath);
@@ -796,7 +804,7 @@ fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
 fn a_nested_library_type_alias_has_a_location_and_target() {
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
-    let mut fixture = vlie_salsa::TestDb::new();
+    let mut fixture = vlie_test_mocks::TestDb::new();
     fixture.add_kotlin("package p\nval n = 1\n");
     fixture.seal_workspace();
     vlie_ide_tests::test_fixtures::use_archives(
@@ -967,7 +975,7 @@ fn declaration_symbols_follow_the_text() {
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar = fixtures.join("kotlin-callables.jar");
-    let hash = vlie_runtime::hash_archive(&jar).unwrap();
+    let hash = vlie_runtime::hash_classpath_entry_cached(&jar).unwrap();
     let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));
     for (class, name) in [
         ("lib.calls.CallablesKt", "shout"),
@@ -1006,7 +1014,7 @@ fn a_memo_flush_evicts_source_parameter_names() {
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
     let entry = jar_of(dir.path().join("boxes.jar"), &entries);
-    let mut db = vlie_salsa::TestDb::with_logs(logs.clone());
+    let mut db = vlie_test_mocks::TestDb::with_logs(logs.clone());
     let edited = db.add_java("class User {}").0;
     db.seal_workspace();
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
@@ -1018,7 +1026,7 @@ fn a_memo_flush_evicts_source_parameter_names() {
                 vlie_core::MemoBudget::Flush,
             );
         }
-        let read = |db: &vlie_salsa::TestDb, class: &str| {
+        let read = |db: &vlie_test_mocks::TestDb, class: &str| {
             source_parameter_names(db.db(), 0, &SmolStr::new(class)).unwrap()
         };
         read(&db, "p/Box.class");

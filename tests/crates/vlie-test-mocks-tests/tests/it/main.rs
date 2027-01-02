@@ -7,3 +7,4 @@ use vlie_test_support as _;
 
 mod mocks_unit;
 mod ports;
+mod test_db;

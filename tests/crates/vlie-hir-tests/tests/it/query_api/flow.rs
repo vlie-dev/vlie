@@ -20,7 +20,7 @@ fn outcome<'db>(expr: ExprId<'db>, value: bool) -> FlowPoint<'db> {
 
 #[test]
 fn safe_selector_does_not_evaluate_its_receiver_twice() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(p: String?, transform: String.() -> Int) { p?.length; p?.trim(); p?.(transform)() }",
     );
     fixture.seal_workspace();
@@ -44,7 +44,7 @@ fn safe_selector_does_not_evaluate_its_receiver_twice() {
 
 #[test]
 fn when_tests_are_reached_from_the_previous_failed_alternative() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun probe(x: Int): Int = x; fun f(x: Int) = when(x) { probe(1), probe(2) -> 0; probe(3) -> 1; else -> 2 }",
     );
     fixture.seal_workspace();
@@ -84,7 +84,7 @@ fn when_tests_are_reached_from_the_previous_failed_alternative() {
 
 #[test]
 fn local_function_default_value_is_part_of_its_invocation_flow() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun outer() { fun inner(x: Int = 1): Int = x; inner() }",
     );
     fixture.seal_workspace();
@@ -125,7 +125,7 @@ fn local_function_default_value_is_part_of_its_invocation_flow() {
 
 #[test]
 fn java_break_does_not_cross_a_lambda_boundary() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(
         "class A { void f(boolean b) { while (b) { Runnable r = () -> { break; }; } } }",
     );
     fixture.seal_workspace();
@@ -150,7 +150,7 @@ fn java_break_does_not_cross_a_lambda_boundary() {
 
 #[test]
 fn java_switch_expression_retains_enclosing_recovery_jump_targets() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(
         "class A { int f(int n) { do { int r = switch (n) { \
          case 0 -> { break; } case 1 -> { continue; } default -> 0; }; \
          return r; } while (false); } }",
@@ -203,7 +203,7 @@ fn java_switch_expression_retains_enclosing_recovery_jump_targets() {
 
 #[test]
 fn short_circuit_false_path_skips_operand_and_true_branch() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(a: Boolean, b: Boolean): Int { if (a && b) return 1; return 0 }",
     );
     fixture.seal_workspace();
@@ -247,7 +247,7 @@ fn short_circuit_false_path_skips_operand_and_true_branch() {
 
 #[test]
 fn merged_default_label_has_no_unmatched_continuation() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(
         "class A { void f(int n) { switch(n) { case 0: default: return; } } }",
     );
     fixture.seal_workspace();
@@ -270,7 +270,7 @@ fn merged_default_label_has_no_unmatched_continuation() {
 
 #[test]
 fn a_break_through_finally_cannot_resume_the_normal_loop_path() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(b: Boolean) { while (b) { try { break } finally { println() } } println() }",
     );
     fixture.seal_workspace();
@@ -317,7 +317,7 @@ fn a_break_through_finally_cannot_resume_the_normal_loop_path() {
 
 #[test]
 fn typed_exception_route_is_reserved_before_attribution() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(stop: Nothing) { try { stop } finally { println() }; println() }",
     );
     fixture.seal_workspace();
@@ -359,7 +359,7 @@ fn typed_exception_route_is_reserved_before_attribution() {
 
 #[test]
 fn kotlin_local_return_reaches_the_literal_continuation() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(flag: Boolean) { run action@{ if (flag) return@action; println() }; println() }",
     );
     fixture.seal_workspace();
@@ -389,7 +389,7 @@ fn kotlin_local_return_reaches_the_literal_continuation() {
 
 #[test]
 fn kotlin_loop_jump_candidates_stop_at_local_function_boundary() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(flag: Boolean) { outer@ while (flag) { run { break@outer }; fun local() { break@outer }; local() } }",
     );
     fixture.seal_workspace();
@@ -419,7 +419,7 @@ fn kotlin_loop_jump_candidates_stop_at_local_function_boundary() {
 #[test]
 fn invocation_occurs_after_all_call_arguments() {
     let (mut fixture, file) =
-        vlie_salsa::TestDb::single_kotlin("fun f() { consume({ println() }, sideEffect()) }");
+        vlie_test_mocks::TestDb::single_kotlin("fun f() { consume({ println() }, sideEffect()) }");
     fixture.seal_workspace();
     let db = fixture.db();
     let func = vlie_hir_queries::file_functions(db, file)[0];
@@ -475,7 +475,7 @@ fn invocation_occurs_after_all_call_arguments() {
 
 #[test]
 fn java_selected_label_group_has_only_its_guard_as_a_failure_path() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(
         "class A { int f(int n) { switch(n) { case 1: case 2: return 1; default: return 0; } } }",
     );
     fixture.seal_workspace();
@@ -515,7 +515,7 @@ fn java_selected_label_group_has_only_its_guard_as_a_failure_path() {
 
 #[test]
 fn flow_skeleton_of_body_includes_local_class_points() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(
         "class A { void f() { class Local {} Object o = new Object() {}; } }",
     );
     fixture.seal_workspace();
@@ -550,7 +550,7 @@ fn flow_skeleton_of_body_includes_local_class_points() {
 
 #[test]
 fn flow_plan_blocks_jumps_across_plain_kotlin_local_function() {
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(flag: Boolean) { \
          outer@ while (flag) { \
              fun local() { if (flag) return; break@outer }; \
@@ -702,7 +702,7 @@ fn switch_group_local_class_placement_matches_cached_and_synthetic() {
         "class A { void f(int k) { switch (k) { case 1: class L {} break; } } }",
         "class A { void f(int k) { switch (k) { case 1: case 2: class L {} break; } } }",
     ] {
-        let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+        let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(source);
         fixture.seal_workspace();
         let db = fixture.db();
         let tree = vlie_item_tree::queries::item_tree(db, file);

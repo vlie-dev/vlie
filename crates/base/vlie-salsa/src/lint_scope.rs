@@ -100,7 +100,7 @@ impl FileDiagnosticsConfig {
 
     /// Resolves the effective severity of `kind` in a file of `origin` where
     /// its level before any override is `base` ([`crate::diagnostic_level`]).
-    /// See [`SeverityOverrides::resolve_in`] for the precedence rules.
+    /// See [`SeverityOverrides::decide_in`] for the precedence rules.
     pub fn resolve(
         &self,
         db: &dyn Db,
@@ -226,10 +226,11 @@ fn checked_buckets(db: &dyn Db) -> CheckedBuckets {
     let assignments = db.module_assignments().map(|a| a.by_file(db));
     let compilations = db.file_compilations().map(|c| c.by_file(db));
     let options = db.compiler_options();
-    for &file in workspace.files(db).iter() {
-        let Some(bucket) = diagnostics_config_for_file(db, file) else {
-            continue;
-        };
+    let configured = workspace
+        .files(db)
+        .iter()
+        .filter_map(|&file| Some((file, diagnostics_config_for_file(db, file)?)));
+    for (file, bucket) in configured {
         add_bucket(&mut buckets.workspace, &bucket);
         if let Some(module) = assignments.and_then(|by_file| by_file.get(&file)) {
             add_bucket(

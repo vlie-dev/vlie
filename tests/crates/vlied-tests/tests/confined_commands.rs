@@ -80,7 +80,6 @@ mod unix {
         assert_ne!(fs::read_to_string(&source).unwrap(), UNFORMATTED);
         assert!(format(&parent));
         assert!(format(&parent.join("*.java")));
-        filesystem::rewrite_workspace_file(&source, b"class A {}\n").unwrap();
         assert!(script(&root, &starlark).contains("isn't trusted"));
 
         // A file replaced by a FIFO is refused without waiting for a peer.
@@ -96,7 +95,6 @@ mod unix {
         assert!(overlay(&root, "sub/input").is_err());
         assert!(write_report(&report, "newer").is_err());
         assert!(!format(&source));
-        assert!(filesystem::rewrite_workspace_file(&source, b"new").is_err());
         assert!(script(&root, &starlark).contains("can't read the script"));
 
         // A file replaced by a link is refused, and its target keeps its text.
@@ -108,7 +106,6 @@ mod unix {
         assert!(overlay(&root, "sub/input").is_err());
         assert!(write_report(&report, "newer").is_err());
         assert!(!format(&source));
-        assert!(filesystem::rewrite_workspace_file(&source, b"new").is_err());
         assert!(script(&root, &starlark).contains("can't read the script"));
 
         // So is a parent component replaced by a link.
@@ -118,7 +115,6 @@ mod unix {
         assert!(write_report(&report, "newer").is_err());
         assert!(write_report(&parent.join("new"), "newer").is_err());
         assert!(!format(&source));
-        assert!(filesystem::rewrite_workspace_file(&source, b"new").is_err());
         assert!(script(&root, &starlark).contains("can't read the script"));
         // A directory or glob operand through the link names nothing.
         assert!(!format(&parent));

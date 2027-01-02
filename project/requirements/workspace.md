@@ -184,7 +184,7 @@ class into an error.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/base/vlie-core/src/path.rs,
+- tests: [tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
@@ -195,12 +195,11 @@ class into an error.
   tests/crates/vlie-project-tests/tests/it/model_api/cache_identity.rs,
   tests/crates/vlie-project-tests/tests/it/project_model_relocation.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-store-tests/tests/it/reclaim.rs,
-  tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/reclaim_schedule.rs,
+  tests/crates/vlie-store-tests/tests/it/reclaim_steps.rs,
   tests/crates/vlie-store-tests/tests/it/references.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/retention.rs,
   tests/crates/vlie-tests/tests/it/base_overlay.rs,
   tests/crates/vlie-tests/tests/it/daemon/worktrees.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,

@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
+proptest = "1"
 smol_str = { workspace = true }
 vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
 vlie-core = { path = "../../../crates/base/vlie-core" }

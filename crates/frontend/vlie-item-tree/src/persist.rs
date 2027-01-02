@@ -319,7 +319,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 25: constructor-property setters, type annotations, and shared
     /// trees use the current declaration and parser-entry invariants.
     /// 26: distinguish declaration annotations from type annotations.
-    const FORMAT_VERSION: u32 = 26;
+    /// 27: canonicalize Java names with Unicode escapes and ignorable characters.
+    const FORMAT_VERSION: u32 = 27;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {

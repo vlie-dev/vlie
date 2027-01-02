@@ -10,7 +10,8 @@ use vlie_hir_queries::{BodyWithSourceMap, FunctionLoc, Path, ScopeKind, function
 use vlie_item_tree::Visibility;
 use vlie_name_completion::CompletionCandidateKind;
 use vlie_name_resolution::*;
-use vlie_salsa::{Db, DeclOrigin, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_test_mocks::TestDb;
 
 /// Build a `FunctionLoc` for the `member_idx`-th member of the file's first
 /// top-level class.

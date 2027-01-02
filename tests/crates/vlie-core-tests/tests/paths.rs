@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use vlie_core::{
     Backslash, RootSpelling, below_logical_root, canonical_target, join_path, logical_path,
-    path_from_logical, replace_root, repo_group_cache_dir, user_cache_dir,
+    path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir, require_under,
+    user_cache_dir,
 };
 
 #[test]
@@ -269,4 +270,192 @@ fn join_path_preserves_symlink_parent_traversal() {
         joined.canonicalize().unwrap(),
         sibling.canonicalize().unwrap()
     );
+}
+
+/// Windows opens a verbatim path as it stands, so the join resolves each
+/// `..`, and at the root one has no directory to take away.
+#[cfg(windows)]
+#[test]
+fn join_path_never_climbs_above_a_verbatim_root() {
+    for (base, sub, joined) in [
+        (r"\\?\C:\", "../x", r"\\?\C:\x"),
+        (r"\\?\C:\", "../../x/../y", r"\\?\C:\y"),
+        (r"\\?\C:\a", "../../x", r"\\?\C:\x"),
+        (r"\\?\UNC\server\share\", "../x", r"\\?\UNC\server\share\x"),
+        (r"\\?\C:\a\b", "..", r"\\?\C:\a"),
+    ] {
+        assert_eq!(
+            join_path(Path::new(base), Path::new(sub)).as_os_str(),
+            joined,
+            "{sub} at {base}"
+        );
+    }
+}
+
+/// A canonical path holds neither component, so a logical path has no place
+/// for one.
+#[test]
+fn a_logical_path_drops_the_components_that_name_no_directory() {
+    for (path, logical) in [
+        ("/w/./src/../A.java", "/w/src/A.java"),
+        ("./A.java", "A.java"),
+        ("../A.java", "A.java"),
+        ("/w//src/", "/w/src"),
+        ("/", "/"),
+        ("", ""),
+    ] {
+        assert_eq!(logical_path(Path::new(path)), logical, "{path:?}");
+    }
+}
+
+/// Two names that aren't Unicode keep their places, and a path from bytes is
+/// the path they came from.
+#[cfg(unix)]
+#[test]
+fn a_name_that_is_not_unicode_survives_as_bytes_and_is_replaced_as_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = b"/w/a\xFFb/\xC3/A.java";
+    let path = path_from_bytes(bytes);
+    assert_eq!(path.as_os_str().as_bytes(), bytes);
+    assert_eq!(path.components().count(), 5);
+    assert_eq!(logical_path(&path), "/w/a\u{FFFD}b/\u{FFFD}/A.java");
+}
+
+#[test]
+fn a_path_from_the_bytes_of_text_is_that_text() {
+    for text in ["", "/w/A.java", "\u{e9}/\u{1F600}.kt"] {
+        assert_eq!(path_from_bytes(text.as_bytes()), Path::new(text));
+    }
+}
+
+#[test]
+fn only_an_absolute_path_has_a_canonical_target() {
+    for path in ["", "A.java", "./A.java", "../A.java"] {
+        let error = canonical_target(Path::new(path)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{path:?}");
+        assert_eq!(error.to_string(), format!("invalid absolute path {path}"));
+    }
+}
+
+/// A link gives its target's name, also where the rest is missing.
+#[cfg(unix)]
+#[test]
+fn a_canonical_target_follows_links_and_refuses_a_dangling_one() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("real")).unwrap();
+    symlink("real", root.join("link")).unwrap();
+    symlink("absent", root.join("dangling")).unwrap();
+    for (path, target) in [
+        ("link", "real"),
+        ("link/new/A.java", "real/new/A.java"),
+        ("link/../real/A.java", "real/A.java"),
+    ] {
+        assert_eq!(
+            canonical_target(&root.join(path)).unwrap(),
+            root.join(target),
+            "{path}"
+        );
+    }
+    // Creating either would create a file at a place its name doesn't tell.
+    for path in ["dangling", "dangling/A.java"] {
+        let error = canonical_target(&root.join(path)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound, "{path}");
+    }
+}
+
+/// A symlink resolution error cannot be mistaken for an absent suffix.
+#[cfg(unix)]
+#[test]
+fn a_canonical_target_preserves_link_resolution_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("loop", dir.path().join("loop")).unwrap();
+    for path in [dir.path().join("loop"), dir.path().join("loop/A.java")] {
+        let native = path.canonicalize().unwrap_err();
+        let actual = canonical_target(&path).unwrap_err();
+        assert_eq!(actual.raw_os_error(), native.raw_os_error());
+        assert_ne!(actual.kind(), io::ErrorKind::NotFound);
+    }
+}
+
+/// A file holds no directory to create a target in.
+#[cfg(unix)]
+#[test]
+fn a_target_below_a_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("A.java");
+    std::fs::write(&file, "").unwrap();
+    let error = canonical_target(&file.join("B.java")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotADirectory);
+}
+
+/// The roots bound whole names, and no root allows nothing.
+#[test]
+fn a_path_has_to_lie_under_one_of_the_roots() {
+    let roots = [Path::new("/w/a"), Path::new("/w/b")];
+    for path in ["/w/a", "/w/a/A.java", "/w/b/c/B.java"] {
+        require_under(Path::new(path), roots).unwrap();
+    }
+    for path in ["/w", "/w/ab/A.java", "/w/c", "w/a/A.java", ""] {
+        let error = require_under(Path::new(path), roots).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{path:?}");
+        assert_eq!(
+            error.to_string(),
+            format!("path {path} is outside the allowed roots")
+        );
+    }
+    assert!(require_under(Path::new("/w/a"), []).is_err());
+}
+
+#[test]
+fn only_a_drive_or_a_share_is_a_windows_root() {
+    for (root, windows) in [
+        ("/w", false),
+        ("/", false),
+        ("w", false),
+        ("1:/w", false),
+        ("C:/w", true),
+        (r"\\?\c:\w", true),
+        (r"\\host\share", true),
+        (r"\\?\UNC\host\share", true),
+    ] {
+        assert_eq!(
+            RootSpelling::of(root).unwrap().is_windows(),
+            windows,
+            "{root}"
+        );
+    }
+    for root in ["C:", r"\\?\C:", "C:w"] {
+        assert!(RootSpelling::of(root).is_none(), "{root}");
+    }
+    assert_eq!(Backslash::Plain.text(), r"\");
+    assert_eq!(Backslash::Escaped.text(), r"\\");
+}
+
+/// Text without the root is given back as it is, and each of several roots in
+/// a row is replaced.
+#[test]
+fn a_replacement_copies_the_text_around_it() {
+    use std::borrow::Cow;
+    assert!(matches!(
+        replace_root("nothing here", "/w/main", "@"),
+        Cow::Borrowed("nothing here")
+    ));
+    for (text, expected) in [
+        ("", ""),
+        ("/w/main /w/main", "/w/main @"),
+        ("/w/main:/w/main", "@:@"),
+        ("\u{e9} /w/main/\u{e9}", "\u{e9} @/\u{e9}"),
+        ("/w/main-2:/w/main.old:/w/main", "/w/main-2:/w/main.old:@"),
+        ("a/w/main", "a/w/main"),
+        ("_/w/main", "_/w/main"),
+        ("\u{e9}/w/main", "\u{e9}/w/main"),
+        ("=/w/main;", "=@;"),
+        ("'/w/main',", "'/w/main',"),
+        ("\"/w/main\",", "\"@\","),
+    ] {
+        assert_eq!(replace_root(text, "/w/main", "@"), expected, "{text}");
+    }
+    assert_eq!(replace_root("a", "", "@"), "a", "an empty root");
 }

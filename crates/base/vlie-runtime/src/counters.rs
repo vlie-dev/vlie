@@ -109,11 +109,6 @@ impl AnalysisPhase {
             AnalysisPhase::Collection => "collection",
         }
     }
-
-    /// The phase named `name`, as [`Self::name`] spells it.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|phase| phase.name() == name)
-    }
 }
 
 /// One named count of a phase's work, read from a [`Counter`].
@@ -192,23 +187,18 @@ pub fn record_check(kind: DiagnosticKind) {
     CHECK_EXECUTIONS[kind as usize].fetch_add(1, Ordering::Relaxed);
 }
 
-/// Count `count` executions of the check that reports `kind` at once.
-#[inline]
-fn record_checks(kind: DiagnosticKind, count: u64) {
-    if count > 0 {
-        CHECK_EXECUTIONS[kind as usize].fetch_add(count, Ordering::Relaxed);
-    }
-}
-
 /// Count `constructs` executions of every check in `codes`, for a stage whose
 /// checks all inspect the same constructs: tokens for a lexer, parse events
 /// for a parser, bodies for inference and flow (REQ-3916). A configurable code
 /// is left out, because its check raises its own counter after configuration
 /// lets it run, so a check that is off counts zero (REQ-3915).
 pub fn record_stage(codes: &[DiagnosticKind], constructs: u64) {
+    if constructs == 0 {
+        return;
+    }
     for &kind in codes {
         if !kind.configurable() {
-            record_checks(kind, constructs);
+            CHECK_EXECUTIONS[kind as usize].fetch_add(constructs, Ordering::Relaxed);
         }
     }
 }

@@ -32,7 +32,8 @@ vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark"
 vlie-extension-wasm = { path = "../../../crates/ext/vlie-extension-wasm" }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }

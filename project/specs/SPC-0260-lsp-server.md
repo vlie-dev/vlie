@@ -258,6 +258,11 @@ the same two (`SPC-0755`).
   with the bytes that arrive, never with the declared length. The
   blocking development-tool LSP subprocess reader and writer in
   `vlie-xtask-core::rpc` use the same framing limits.
+- The decoder uses `HeaderScanner` to consume each header byte once,
+  resumes at its consumed position, and parses and drops the header when
+  the delimiter arrives. A header error ends the stream. It moves the
+  rest of a chunk once for all the messages before it, so its work is
+  linear in the stream, however that is split.
 - Header names are case-insensitive. A frame has exactly one
   `Content-Length`, in decimal digits. `Content-Type` may name the
   charset `utf-8`, or `utf8` for older clients.
@@ -277,13 +282,14 @@ taken is logged and answered, and the session goes on:
 | A response without exactly one of a result and a valid error             | `-32600 InvalidRequest`, ID `null`         |
 | A response to no open request, or an error response with ID `null`       | None, because it could be answered in turn |
 
-The answer carries the ID of the request when that can be read. An
-invalid response also fails the server's request that it names, which
-gets no other answer. Broken framing leaves no place to go on from: a
-malformed or too large header, a missing or invalid length, a length
-past the limit, or a stream that ends inside a message. The session
-answers what came before, ends with `ServerError::Framing`, which names
-the reason on standard error, and exits with code 1.
+The answer carries the ID of the request when it is a decodable string
+or a number representable as a finite double. An invalid response also
+fails the server's request that it names, which gets no other answer.
+Broken framing leaves no place to go on from: a malformed or too large
+header, a missing or invalid length, a length past the limit, or a
+stream that ends inside a message. The session answers what came before,
+ends with `ServerError::Framing`, which names the reason on standard
+error, and exits with code 1.
 
 **Admission.** Messages wait in the order they came. The transport stops
 reading at 256 waiting messages or 16 MiB of them, so the client's pipe
@@ -1052,21 +1058,20 @@ standalone server owns a private scheduler and transport runtime:
   VFS disk boundary and checks `vlie_workspace::PendingChanges::writes`
   across every compilation view and the workspace file list before it
   advances `internal_changes`. A change that leaves every view's text
-  hash and `undecodable` record as they are, and supplies no
-  `new_language`, writes nothing once the input already holds loaded
-  text, so it neither cancels snapshots nor reaches the guard; a
-  `VfsChange::Modify` with `new_language: Some(_)` or one transitioning
-  a `Lazy` input to `Loaded` (including `didOpen` over a lazy file)
-  always writes so overlay text and cleared `undecodable` metadata reach
-  Salsa without forcing a disk read. A `didChange` of ranged changes
-  calls `vlie_parse_queries::queries::edit_open_document` only when they
-  change the text; changes that leave it as it was take the whole-text
-  path, which writes nothing and records no `ReparseBase`. Each call
-  names the write it guards with a `guard::Update`: a document change
-  (`didOpen`, `didChange`, `didClose` and the open documents put back
-  after an index install or a reload), a disk change (watcher reports,
-  the scanner, rescans, membership changes and
-  `workspace::replay::sync_sources`), an index install, a classpath
+  hash and `undecodable` record as they are writes nothing once the
+  input already holds loaded text at that durability, so it neither
+  cancels snapshots nor reaches the guard; a `VfsChange::Modify`
+  transitioning a `Lazy` input to `Loaded` (including `didOpen` over a
+  lazy file) always writes so overlay text and cleared `undecodable`
+  metadata reach Salsa without forcing a disk read. A `didChange` of
+  ranged changes calls `vlie_parse_queries::queries::edit_open_document`
+  only when they change the text; changes that leave it as it was take
+  the whole-text path, which writes nothing and records no
+  `ReparseBase`. Each call names the write it guards with a
+  `guard::Update`: a document change (`didOpen`, `didChange`, `didClose`
+  and the open documents put back after an index install or a reload), a
+  disk change (watcher reports, the scanner, rescans, membership changes
+  and `workspace::replay::sync_sources`), an index install, a classpath
   install, a configuration change, a reload, a usage count update, a or
   a memo sweep. The guard logs each breach at `Warning` through
   `window/logMessage`, naming the live snapshot count, the update, the

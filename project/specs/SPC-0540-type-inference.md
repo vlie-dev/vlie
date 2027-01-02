@@ -279,7 +279,7 @@ mutable state created at the start of `inference_inner` and consumed by
 
 Inference intentionally avoids a per-body bump or scratch arena because
 `InferenceResult` outlives the body walk (REQ-8556); allocation work
-attributes hot paths via `vlie_core::alloc_stats::measure_allocs` and
+attributes hot paths via `vlie_runtime::alloc_stats::measure_allocs` and
 fixes concentrated allocation sources first.
 
 `InferenceTable<'db>`

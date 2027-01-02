@@ -259,12 +259,12 @@ allocation counter (`CountingAlloc`) as its global allocator, resets
 `SIGPIPE` to `SIG_DFL` on Unix so piping output into tools such as
 `head` terminates cleanly, parses and validates the command line,
 installs its process-wide logging subscriber, and emits any
-`vlie_diagnostics::depth::stack_size_warning` as a warning event
-regardless of the log filter. It runs work on a dedicated worker thread
-sized by `vlie_runtime::depth::stack_size` (`REQ-9954`) whose
-`run_command` return value supplies the process exit code to `fn main`.
-A result that can't be written to stdout is reported on stderr and exits
-`2`; a status line that can't be written to stderr is dropped
+`vlie_runtime::depth::stack_size_warning` as a warning event regardless
+of the log filter. It runs work on a dedicated worker thread sized by
+`vlie_runtime::depth::stack_size` (`REQ-9954`) whose `run_command`
+return value supplies the process exit code to `fn main`. A result that
+can't be written to stdout is reported on stderr and exits `2`; a status
+line that can't be written to stderr is dropped
 (`crates/app/vlied-output/src/streams.rs`). Configuration loading, file
 discovery, and output formatting run in pure Rust without starting a JVM
 (`REQ-3201`).

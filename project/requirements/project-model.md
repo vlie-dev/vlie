@@ -135,7 +135,7 @@ the refusal; on the CLI, this refusal exits with code 2.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/base/vlie-core/src/path.rs,
+- tests: [tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -964,8 +964,9 @@ or copied tree can mislead.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/compilations.rs,
+  tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,

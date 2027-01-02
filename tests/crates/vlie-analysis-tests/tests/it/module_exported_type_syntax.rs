@@ -71,7 +71,7 @@ fn deep_class_type_qualifiers_use_a_worklist() {
 fn deep_nested_type_arguments_preserve_emission_order() {
     use vlie_core::Language;
     use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     use vlie_analysis_modules::module_graph::module_graph;
 

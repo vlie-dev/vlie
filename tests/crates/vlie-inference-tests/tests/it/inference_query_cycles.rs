@@ -6,7 +6,7 @@ use vlie_inference_bodies::{
     ImplicitReturn, body_may_cycle, fn_inferred_return_type, implicit_declaration_name, inference,
 };
 use vlie_salsa::Db;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn func_loc<'db>(db: &'db dyn Db, sf: vlie_salsa::SourceFile) -> FunctionLoc<'db> {
     FunctionLoc::of_member(

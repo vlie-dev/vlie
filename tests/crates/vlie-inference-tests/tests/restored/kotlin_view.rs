@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/kotlin_view.rs`.
 
 use crate::prelude::*;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::kotlin_view::*;
 

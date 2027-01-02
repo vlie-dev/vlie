@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_analysis_suppression::suppression::suppressions;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Java reads `\u000a` as a line end, so one line of the text can hold
 /// two comments, and a range that ends on the line it starts on covers

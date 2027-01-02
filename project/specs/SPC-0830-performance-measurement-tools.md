@@ -105,7 +105,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 | Surface                                                | Owning location                                                                                                         | What it reports                                                                                                                                                                                                                        |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vlie check` timing lines                              | `crates/app/vlied/src/command.rs`, `crates/app/vlied-check/src/check.rs`, `crates/app/vlied-check/src/check/metrics.rs` | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
-| `VLIE_PHASES=1`                                        | `vlie-diagnostics::phase_spans`, `crates/app/vlied/src/timings.rs`, `vlie-analysis::driver`                             | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
+| `VLIE_PHASES=1`                                        | `vlie-runtime::phase_spans`, `crates/app/vlied/src/timings.rs`, `vlie-analysis::driver`                                 | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
 | `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/app/vlied/src/command.rs`                                                             | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
 | `VLIE_TIMINGS=1` / `<path>`                            | `crates/app/vlied/src/timings.rs`, `crates/app/vlied-check/src/check.rs`, `crates/app/vlied-check/src/check/metrics.rs` | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-runtime::alloc_stats`, `crates/app/vlied/src/allocator.rs`                                                        | Process allocation totals and per-thread attributed spans (11 `Phase` variants) when built with `--features alloc-stats`                                                                                                               |
@@ -629,12 +629,16 @@ arm of `run_command` in `crates/app/vlied/src/command.rs`):
 
 #### `VLIE_PHASES=1`
 
-Setting `VLIE_PHASES` enables `vlie_core::phase_spans` before the first
-query runs (the `Check` and `Lsp` arms of `run_command` in
+Setting `VLIE_PHASES` enables `vlie_runtime::phase_spans` before the
+first query runs (the `Check` and `Lsp` arms of `run_command` in
 `crates/app/vlied/src/command.rs`). Each thread maintains a span stack
-(`STACK`) that subtracts nested child span durations from parent frames
-so interleaved Salsa queries never double-count time. When off, `enter`
-executes a single relaxed atomic load.
+(`PhaseTimeline`) that subtracts nested child span durations from parent
+frames so interleaved Salsa queries never double-count time. Each frame
+has an identity independent of its depth, and a guard stays on the
+thread that opens it. An early outer close discards its unfinished
+children; a late child cannot close a new frame at the same depth. A
+frame from another timeline or one that already closed returns no
+charge. When off, `enter` executes a single relaxed atomic load.
 
 Under `VLIE_PHASES=1`:
 
@@ -703,11 +707,11 @@ without emitting a successful completion.
   `256 MiB` by default, configurable via `VLIE_STACK_SIZE` in the range
   `64`–`4096 MiB` (committed lazily by the OS). Out-of-range or
   non-numeric values record a warning retrievable through
-  `vlie_diagnostics::depth::stack_size_warning`. Standalone engine
-  commands emit it once via `tracing::warn!` after subscriber setup. The
-  daemon reports it through the subscriber to each affected session
-  regardless of the log filter, and `vlie-corpus` and `vlie-bench` print
-  it once to stderr (`REQ-9954`).
+  `vlie_runtime::depth::stack_size_warning`. Standalone engine commands
+  emit it once via `tracing::warn!` after subscriber setup. The daemon
+  reports it through the subscriber to each affected session regardless
+  of the log filter, and `vlie-corpus` and `vlie-bench` print it once to
+  stderr (`REQ-9954`).
 - The engine initializes one subscriber before command execution,
   filtered by `VLIE_LOG` / `RUST_LOG` (default `warn`, raised to at
   least `info` under `--verbose`). The finite-command layer preserves
@@ -747,7 +751,7 @@ When built with `--features alloc-stats` (~2.7% overhead):
   requests change live bytes or the thread-local counts. A successful
   reallocation counts as one allocation and one deallocation, because it
   releases the old block, and a failed one leaves the old block live.
-- `vlie_core::alloc_stats::measure_allocs(Phase, f)` attributes gross
+- `vlie_runtime::alloc_stats::measure_allocs(Phase, f)` attributes gross
   allocations, entry count, and retained allocations (`gross - freed` on
   the calling thread, so cross-thread deallocations are not reflected in
   the allocating thread's span) from the calling thread's local counters
@@ -757,7 +761,7 @@ When built with `--features alloc-stats` (~2.7% overhead):
   `ResolveNameInBody`.
 - `VLIE_ALLOC_STATS=1` prints process allocation totals and non-empty
   spans on `vlie check` exit.
-- `vlie_core::alloc_stats::live_bytes` exposes `Some(LIVE_BYTES)` for
+- `vlie_runtime::alloc_stats::live_bytes` exposes `Some(LIVE_BYTES)` for
   `vlie bench workspace`'s retained-memory mode (`REQ-9885`).
 
 ### Local benchmark suite (`vlie-bench` and `vlie bench workspace`)

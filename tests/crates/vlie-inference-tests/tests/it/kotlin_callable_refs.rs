@@ -3,7 +3,7 @@
 
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::Expr;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::TypeKind;
 
 fn infer_function(source: &str, name: &str) -> (Vec<DiagnosticKind>, Vec<String>) {

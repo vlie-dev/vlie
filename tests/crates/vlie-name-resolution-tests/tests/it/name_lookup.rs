@@ -18,7 +18,8 @@ use vlie_name_resolution::{
     resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_class, resolve_path,
     resolve_type_ref_to_id,
 };
-use vlie_salsa::{DeclOrigin, SourceFile, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
 
 fn func_loc(db: &TestDb, sf: SourceFile, item: u32, member: u32) -> FunctionLoc<'_> {
     FunctionLoc::of_member(

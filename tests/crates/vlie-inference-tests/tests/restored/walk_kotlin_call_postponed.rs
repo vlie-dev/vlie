@@ -9,7 +9,8 @@ use vlie_binary_declarations::InvocationKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, SchemaSources, TypeName};
 use vlie_name_resolution::ResolvedName;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use crate::infer_compat::context::{

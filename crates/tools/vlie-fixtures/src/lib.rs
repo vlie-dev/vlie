@@ -45,5 +45,5 @@ pub use reference::{
 };
 pub use verdict::{
     FixtureHeaderEncoding, FixtureHeaderSplit, Verdict, VerdictDiagnostic, fixture_header_line,
-    fixture_source_hash, is_kotlin_fixture_option, javac_column_offset,
+    fixture_source_hash, javac_column_offset, kotlin_fixture_option,
 };

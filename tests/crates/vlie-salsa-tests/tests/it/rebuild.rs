@@ -14,6 +14,7 @@ use vlie_salsa::{
     LanguageVersions, ModuleAssignments, ModulePlacements, SourceFile, SourcePaths, VlieDatabase,
     Workspace,
 };
+use vlie_test_mocks::{database_with_logs, database_with_validation_count};
 
 #[salsa::tracked(returns(copy))]
 fn workspace_bytes(db: &dyn Db) -> usize {
@@ -124,7 +125,7 @@ fn a_rebuild_keeps_the_event_callback_of_its_target() {
     let db = database();
     let logs: Arc<parking_lot::Mutex<Option<Vec<String>>>> =
         Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let rebuilt = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
+    let rebuilt = db.rebuild_into(database_with_logs(logs.clone()));
     workspace_bytes(&rebuilt);
     let ran = logs.lock().take().unwrap();
     assert!(
@@ -436,7 +437,7 @@ fn rebuilt_singleton_inputs_keep_durability_fast_path() {
     db.set_completion_stats(CompletionStats::new(&db, Arc::default()));
 
     let validated = Arc::new(AtomicUsize::new(0));
-    let mut rebuilt = db.rebuild_into(VlieDatabase::with_validation_count(validated.clone()));
+    let mut rebuilt = db.rebuild_into(database_with_validation_count(validated.clone()));
     assert_eq!(read_rebuilt_high_singletons(&rebuilt), 2);
     assert_eq!(read_rebuilt_medium_singletons(&rebuilt), 0);
 

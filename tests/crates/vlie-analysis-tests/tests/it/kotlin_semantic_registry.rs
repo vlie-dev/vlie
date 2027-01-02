@@ -23,7 +23,7 @@ fn kotlin_semantic_codes_have_unique_owners() {
 #[test]
 fn companion_receiver_diagnostics_share_classifier_resolution() {
     use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let source = r#"
 class Container<T> {

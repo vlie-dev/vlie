@@ -7,7 +7,8 @@
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::AnalysisDraft;
-use vlie_salsa::{AvailabilityLevel, TestDb};
+use vlie_salsa::AvailabilityLevel;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;

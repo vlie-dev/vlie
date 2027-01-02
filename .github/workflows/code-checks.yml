@@ -62,6 +62,9 @@ jobs:
       - name: Check the alloc-stats feature
         if: ${{ !cancelled() }}
         run: cargo check --locked -p vlied --all-targets --features alloc-stats
+      - name: Test the alloc-stats feature
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p vlie-runtime-tests --features alloc-stats --test allocations
 
   docs:
     name: API docs

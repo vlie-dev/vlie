@@ -91,11 +91,17 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   enabled when the compilation's `-Xdoclint` options enable its doclint
   group (`syntax` for `J28001`–`J28018`, `missing` for
   `J28019`–`J28022`, `reference` for `J28023`–`J28033`) for declarations
-  of every access level, or when configuration names the code directly
-  (REQ-1293). Plain `-Xdoclint` in javac 25 checks declarations of every
-  access level (equivalent to `-Xdoclint:all/private`), so no code
-  filters by access, and a group enabled only for selected access levels
-  stays off.
+  of every access level in the file's declared package, or when
+  configuration names the code directly (REQ-1293). Plain `-Xdoclint` in
+  javac 25 checks declarations of every access level (equivalent to
+  `-Xdoclint:all/private`), so no code filters by access, and a group
+  enabled only for selected access levels stays off.
+  `-Xdoclint/package:` includes package names and descendant wildcards,
+  with exclusions taking precedence (SPC-0250). Javac leaves dollar
+  signs in the selector as regex end anchors, so `p$` selects `p` and
+  `p$.*` selects no package. The selected package is the semantic Java
+  package name after Unicode escape translation and removal of
+  identifier-ignorable characters.
 - **Warning suppression:** `-nowarn` suppresses the warnings
   (`J28019`–`J28022` and `J28033`), which javac reports as ordinary
   warnings (REQ-1292). `@SuppressWarnings("doclint")`, and
@@ -616,6 +622,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28001` | `off-by-default`                          | near miss: `Fish & chips` with no `-Xdoclint`                                                                                                                       |
 | `J28001` | `ampersand-starts-no-entity`              | under the build's `-Xdoclint:all -Xdoclint:-missing`, on a public and a private field, with no missing comment reported                                             |
 | `J28001` | `ampersand-starts-no-entity`              | near miss: `-Xdoclint:all/protected` and a private field's comment                                                                                                  |
+| `J28001` | `ampersand-starts-no-entity`              | included and excluded packages under `-Xdoclint/package:p.*,-p.excluded`, together with the missing and reference groups                                            |
 | `J28002` | `inline-tag-as-block-tag`                 | `@code value` and `@inheritDoc` at the start of a line                                                                                                              |
 | `J28003` | `type-parameter-name-unclosed`            | `@param <T the type`                                                                                                                                                |
 | `J28004` | `param-name-missing`                      | `@param 123` and `@param <>`                                                                                                                                        |
@@ -693,7 +700,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28023` | `group-enabled-for-some-access-levels`    | near miss: `-Xdoclint:reference/protected`                                                                                                                          |
 | `J28025` | `type-variable-chain-not-declared`        | a type variable bounded through another by a checked exception                                                                                                      |
 | `J28025` | `type-variable-chain-declared`            | near miss: it declared, and one unchecked through its bounds                                                                                                        |
-| `J28033` | `other-names-do-not-suppress`             | `@SuppressWarnings("all")` and another group's name                                                                                                                 |
+| `J28033` | `other-names-do-not-suppress`             | `@SuppressWarnings("all")`, another group's name, and the compiler option `-Xdoclint`                                                                               |
 | `J28033` | `suppressed-by-doclint-name`              | near miss: `@SuppressWarnings("doclint")` and a list naming `reference`                                                                                             |
 | `J28033` | `nowarn`                                  | near miss: a missing module under `-nowarn`                                                                                                                         |
 | `J28033` | `module-of-the-workspace`                 | near miss: a module the workspace declares                                                                                                                          |

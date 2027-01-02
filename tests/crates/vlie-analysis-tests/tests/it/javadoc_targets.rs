@@ -4,7 +4,8 @@
 use vlie_analysis_documentation::documentation::java::{JavaDocTarget, doc_reference_targets};
 use vlie_core::Language;
 use vlie_hir_queries::CstPtr;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 /// What each reference of `file` names, by its text, in source order.
 fn named(db: &TestDb, file: SourceFile) -> Vec<(String, &'static str)> {

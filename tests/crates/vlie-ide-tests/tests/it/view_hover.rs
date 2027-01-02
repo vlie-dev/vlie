@@ -8,7 +8,8 @@ use vlie_core::Language;
 use vlie_ide_declaration_rendering::hover::*;
 use vlie_ide_declaration_rendering::render::{library_signature, type_ref_text};
 use vlie_item_tree::TypeRef;
-use vlie_salsa::{AvailabilityLevel, TestDb};
+use vlie_salsa::AvailabilityLevel;
+use vlie_test_mocks::TestDb;
 
 /// REQ-8706: hover on a library method shows its parameters by the
 /// names its source archive gives, else by type, never `argN`.

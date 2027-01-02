@@ -5,7 +5,7 @@ use std::sync::Arc;
 use vlie_extension_declarations::extensions::source_declarations as kotlin_declarations;
 use vlie_item_tree::queries::item_tree;
 use vlie_item_tree::{ClassItem, Item, MemberItem};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn add_serialization_runtime(db: &mut TestDb) {
     db.add_kotlin(

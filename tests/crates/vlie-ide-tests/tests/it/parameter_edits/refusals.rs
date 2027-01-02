@@ -616,14 +616,14 @@ fun g() {{ f({argument}) }}"
 #[test]
 fn a_changed_declaration_makes_the_action_stale() {
     let source = "class A { void f(int a, int b) {} }";
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (file, id) = db.add_java(source);
     db.seal_workspace();
     let at = TextRange::empty((source.find("a, ").unwrap() as u32).into());
     let mut offered = RemoveParameter.offer_range(db.db(), file, at);
     offered.extend(MoveParameter.offer_range(db.db(), file, at));
     assert_eq!(offered.len(), 2);
-    let compute = |db: &vlie_salsa::TestDb, data| {
+    let compute = |db: &vlie_test_mocks::TestDb, data| {
         compute_code_action(db.db(), file, data, &FormatOptions::default()).map(|_| ())
     };
     for (_, data) in &offered {

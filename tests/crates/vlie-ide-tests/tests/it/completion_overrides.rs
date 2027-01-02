@@ -4,7 +4,8 @@
 use rowan::TextSize;
 use vlie_core::Language;
 use vlie_formatter::FormatOptions;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_completion::completion::{
     CompletionItem, CompletionKind, Completions, completion, override_insertion,

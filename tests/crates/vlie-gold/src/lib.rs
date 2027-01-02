@@ -104,7 +104,8 @@ use rowan::TokenAtOffset;
 use vlie_core::{FileId, Language, TargetVersions};
 use vlie_diagnostics::Diagnostic;
 use vlie_fixtures::{FixtureFile, split_multi_file_fixture};
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 pub use agreement::{Agreement, LocatedDiagnostic, compare_with_verdict};
 pub use annotations::{AnnotationError, Expectation};
@@ -752,7 +753,7 @@ impl GoldWriter {
             let paths = vlie_salsa::SourcePaths::builder(by_module, Some(entries), on_source_path)
                 .by_compilation(own_source_paths.clone())
                 .new(db.db());
-            vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+            db.db_mut().set_source_paths(paths);
         }
         // A `source:` fixture compiles with `-source` and no `--release`, so
         // javac reads the runtime image itself, every package of it.
@@ -939,8 +940,6 @@ impl GoldWriter {
             kotlin_args.push("-nowarn".to_string());
         }
         let kotlinc = (header.kotlin_module_name.is_some()
-            || vlie_core::kotlinc_extra_warnings(&kotlin_args)
-            || vlie_core::kotlinc_experimental_checkers(&kotlin_args)
             || header.kotlin_compiler.is_some()
             || !kotlin_args.is_empty())
         .then(|| {
@@ -966,7 +965,7 @@ impl GoldWriter {
             BTreeMap::new(),
             std::sync::Arc::default(),
         );
-        vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
+        db.db_mut().set_compiler_options(options);
         db.seal_workspace();
         let patches: std::sync::Arc<[vlie_salsa::PatchArchive]> = patch_archives
             .iter()
@@ -1044,7 +1043,7 @@ impl GoldWriter {
             let table = vlie_salsa::FileCompilations::builder(by_file, compilations)
                 .tests(tests)
                 .new(db.db());
-            vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+            db.db_mut().set_file_compilations(table);
         } else if header.no_module_source_path
             || !patches.is_empty()
             || class_output_dir.is_some()
@@ -1066,11 +1065,11 @@ impl GoldWriter {
             };
             let compilations = BTreeMap::from([(id, compilation)]);
             let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
-            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+            db.db_mut().set_file_compilations(compilations);
         }
         if !placements.is_empty() {
             let placements = vlie_salsa::ModulePlacements::new(db.db(), placements);
-            vlie_salsa::Db::set_module_placements(db.db_mut(), placements);
+            db.db_mut().set_module_placements(placements);
         }
         if !module_assignments.is_empty() {
             let assignments = vlie_salsa::ModuleAssignments::new(

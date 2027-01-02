@@ -5,7 +5,7 @@
 //! closed.
 
 use vlie_core::Language::{self, Java, Kotlin};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::completion_public::labels;
 use vlie_ide_completion::completion::completion;

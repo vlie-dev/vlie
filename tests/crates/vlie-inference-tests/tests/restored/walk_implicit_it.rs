@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 use vlie_hir_queries::{Expr, FunctionLoc, Literal, LiteralKind};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::context::InferenceContext;
 use crate::infer_compat::walk::implicit_it::informs_target;

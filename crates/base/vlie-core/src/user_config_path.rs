@@ -1,25 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+//! The user-level configuration directory.
 
-/// Platform environment rules for resolving the user's home directory.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum HomePlatform {
-    Unix,
-    Windows,
-}
+use std::ffi::OsString;
+use std::path::PathBuf;
 
-impl HomePlatform {
-    const fn current() -> Self {
-        if cfg!(windows) {
-            Self::Windows
-        } else {
-            Self::Unix
-        }
-    }
-}
+use crate::path::Platform;
 
 /// Vlie's directory in the user's configuration root: `$XDG_CONFIG_HOME/vlie`,
 /// or `~/.config/vlie` when `XDG_CONFIG_HOME` is unset, empty or relative
@@ -28,27 +15,26 @@ impl HomePlatform {
 /// Returns `None` when no home directory is known, because a relative fallback
 /// would land inside the workspace being checked.
 pub fn user_config_dir() -> Option<PathBuf> {
-    resolve_user_config_dir(
-        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
-        std::env::var_os("USERPROFILE").as_deref(),
-        HomePlatform::current(),
-    )
+    user_config_dir_in(Platform::current(), |key| std::env::var_os(key))
 }
 
-pub fn resolve_user_config_dir(
-    xdg_config_home: Option<&OsStr>,
-    home: Option<&OsStr>,
-    userprofile: Option<&OsStr>,
-    platform: HomePlatform,
+/// The configuration directory `platform`'s conventions give for the
+/// environment `var` reads, as [`user_config_dir`] gives it for the process.
+pub fn user_config_dir_in(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
-    fn absolute(value: Option<&OsStr>) -> Option<&Path> {
-        value.map(Path::new).filter(|path| path.is_absolute())
-    }
-    if let Some(xdg) = absolute(xdg_config_home) {
-        return Some(xdg.join("vlie"));
-    }
-    let home = absolute(home)
-        .or_else(|| (platform == HomePlatform::Windows).then(|| absolute(userprofile))?)?;
-    Some(home.join(".config").join("vlie"))
+    let set = |key: &str| {
+        var(key)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let root = set("XDG_CONFIG_HOME").or_else(|| {
+        let home = match platform {
+            Platform::Windows => set("HOME").or_else(|| set("USERPROFILE")),
+            Platform::Unix => set("HOME"),
+        };
+        home.map(|home| home.join(".config"))
+    })?;
+    Some(root.join("vlie"))
 }

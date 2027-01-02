@@ -6,8 +6,9 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::DefKind;
 use vlie_salsa::{
     ClassOutputDirectory, ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry,
-    Language, SourceFile, TestDb,
+    Language, SourceFile,
 };
+use vlie_test_mocks::TestDb;
 use vlie_type_model::constant::{Constant, UnsignedType};
 
 fn setup_with_fixture_jar(

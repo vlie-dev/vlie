@@ -47,36 +47,17 @@ impl FileId {
         Self(id)
     }
 
-    /// Construct a [`FileId`] when `id` lies within the valid non-reserved
-    /// namespace (`0..=FileId::MAX_INDEX`).
-    #[inline]
-    #[must_use]
-    pub const fn try_new(id: u32) -> Option<Self> {
-        if id <= Self::MAX_INDEX {
-            Some(Self(id))
-        } else {
-            None
-        }
-    }
-
     /// Raw numeric index of this identifier.
     #[inline]
     pub const fn index(self) -> u32 {
         self.0
     }
 
-    /// Whether this identifier lies in the reserved high-bit range (including
-    /// [`Self::INVALID`]).
-    #[inline]
-    pub const fn is_reserved(self) -> bool {
-        (self.0 & Self::RESERVED_BIT) != 0
-    }
-
     /// Whether this identifier lies within the valid non-reserved range
     /// (`0..=FileId::MAX_INDEX`).
     #[inline]
     pub const fn is_valid(self) -> bool {
-        !self.is_reserved()
+        self.0 <= Self::MAX_INDEX
     }
 }
 
@@ -166,8 +147,8 @@ pub fn classpath_service_name(path: &str) -> Option<&str> {
 ///
 /// File systems record the change time from a coarse clock, so two writes
 /// within one tick can share it. A stamp is therefore trusted only when the
-/// file last changed at least one second before its hashing began; a file changed more
-/// recently is hashed again on every lookup until it settles.
+/// file last changed more than one second before its hashing began; a file
+/// changed more recently is hashed again on every lookup until it settles.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FileStamp {
     size: u64,
@@ -202,13 +183,13 @@ impl FileStamp {
     #[cfg(unix)]
     pub fn of(meta: &std::fs::Metadata) -> Option<Self> {
         use std::os::unix::fs::MetadataExt;
-        Some(Self {
-            size: meta.len(),
-            modified: meta.modified().ok()?,
-            device: meta.dev(),
-            inode: meta.ino(),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        })
+        Some(Self::from_observation(
+            meta.len(),
+            meta.modified().ok()?,
+            meta.dev(),
+            meta.ino(),
+            (meta.ctime(), meta.ctime_nsec()),
+        ))
     }
 
     /// No reliable status-change time is available on this platform.

@@ -10,7 +10,8 @@ use vlie_cfg_queries::flow_diagnostics;
 use vlie_core::Language;
 use vlie_diagnostics::{Category, Severity};
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_salsa::{DiagnosticsConfig, TestDb};
+use vlie_salsa::DiagnosticsConfig;
+use vlie_test_mocks::TestDb;
 
 /// The liveness codes, each turned on at its own level.
 const LIVENESS: [(&str, Severity); 6] = [

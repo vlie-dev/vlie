@@ -7,7 +7,8 @@
 use rowan::{TextRange, TextSize};
 use vlie_ide_semantic_tokens::{SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES, semantic_tokens};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
+use vlie_salsa::{AvailabilityLevel, SourceFile};
+use vlie_test_mocks::TestDb;
 
 const JAVA: &str = r#"package p;
 

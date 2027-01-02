@@ -58,7 +58,8 @@ fn shared_source_has_transitive_views_and_directed_friends() {
     assert!(
         kotlinc_options_of(&db, main)
             .expect("Kotlin compilation fixture")
-            .context_parameters
+            .language_features
+            .explicitly_enabled("ContextParameters")
     );
 }
 

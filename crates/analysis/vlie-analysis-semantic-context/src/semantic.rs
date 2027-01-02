@@ -26,6 +26,7 @@ use vlie_hir_queries::FunctionLoc;
 use vlie_item_tree::TypeRef;
 use vlie_name_resolution::FileImportMap;
 use vlie_parse_queries::SyntaxNode;
+pub use vlie_parse_queries::queries::check_enabled as file_check_enabled;
 use vlie_runtime::counters::AnalysisPhase;
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -466,10 +467,10 @@ impl<'db> SemanticContext<'db> {
     }
 
     /// Whether the check that reports `kind` runs on the file, as
-    /// `vlie_salsa::check_enabled` decides it from the configuration and
-    /// the file's compilation (ADR-0670).
+    /// [`file_check_enabled`] decides it from the configuration, declared
+    /// package, and the file's compilation (ADR-0670).
     pub fn check_enabled(&self, kind: vlie_diagnostics::DiagnosticKind) -> bool {
-        vlie_salsa::check_enabled(self.db, self.file.file_id(self.db), kind)
+        file_check_enabled(self.db, self.file, kind)
     }
 
     /// The file's language.
@@ -1118,15 +1119,13 @@ pub trait SemanticVisitor {
 /// driver makes no visitor for a check whose every code is configurable and
 /// turned off there, so it costs nothing (REQ-3915), and a check that also
 /// reports a code configuration can't turn off always runs, as
-/// `vlie_salsa::check_enabled` passes such a code.
+/// [`file_check_enabled`] passes such a code.
 ///
 /// A check reports at least one code; one with none could never be turned
 /// off, so the registries' tests reject it.
-pub fn gate_open(db: &dyn Db, file: vlie_core::FileId, codes: &[DiagnosticKind]) -> bool {
+pub fn gate_open(db: &dyn Db, file: SourceFile, codes: &[DiagnosticKind]) -> bool {
     debug_assert!(!codes.is_empty(), "a check reports at least one code");
-    codes
-        .iter()
-        .any(|&kind| vlie_salsa::check_enabled(db, file, kind))
+    codes.iter().any(|&kind| file_check_enabled(db, file, kind))
 }
 
 /// Kind-indexed dispatch plan for one traversal.
@@ -1177,7 +1176,7 @@ pub fn run_semantic_checks(
     let checks: Vec<&dyn SemanticCheck> = all_checks
         .iter()
         .map(Box::as_ref)
-        .filter(|check| gate_open(db, file.file_id(db), check.codes()))
+        .filter(|check| gate_open(db, file, check.codes()))
         .collect();
     if checks.is_empty() {
         return Arc::from([]);

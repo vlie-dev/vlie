@@ -6,7 +6,8 @@ use vlie_ide_declaration_rendering::documentation_targets::document_link_destina
 use vlie_ide_navigation_targets::structure_links::document_links;
 use vlie_ide_symbol_queries::Destination;
 use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn text_blocks_and_doc_comments_have_distinct_links() {
@@ -48,7 +49,7 @@ fn text_blocks_and_doc_comments_have_distinct_links() {
 }
 
 /// The text each document link at `needle`-prefixed references leads to.
-fn targets(db: &vlie_salsa::TestDb, file: SourceFile, text: &str) -> Vec<String> {
+fn targets(db: &vlie_test_mocks::TestDb, file: SourceFile, text: &str) -> Vec<String> {
     document_links(db.db(), &SyntaxDocument::File(file))
         .into_iter()
         .map(
@@ -61,7 +62,7 @@ fn targets(db: &vlie_salsa::TestDb, file: SourceFile, text: &str) -> Vec<String>
 }
 
 fn text_of(
-    db: &vlie_salsa::TestDb,
+    db: &vlie_test_mocks::TestDb,
     file: vlie_core::FileId,
     range: TextRange,
     own: &str,

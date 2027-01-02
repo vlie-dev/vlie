@@ -4,7 +4,7 @@
 use rowan::{TextRange, TextSize};
 use vlie_ide_completion::completion::{CompletionItem, CompletionKind, Completions, completion};
 use vlie_ide_tests::test_fixtures::use_fixture_archives;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn end_of(text: &str, needle: &str) -> TextSize {
     TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)

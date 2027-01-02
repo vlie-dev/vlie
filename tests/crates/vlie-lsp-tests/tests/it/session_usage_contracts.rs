@@ -17,6 +17,7 @@ use vlie_lsp_session::usages::{collect, deliver, edits_paused};
 use vlie_lsp_usage_collection::permits::{collection_gates, lock_collection, usage_lock_paths};
 use vlie_lsp_usage_collection::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected};
 use vlie_salsa::{CompletionStats, UsageCounts};
+use vlie_test_mocks::database_with_validation_count;
 
 /// A collection of `counts` on `state`'s current revision that probed nothing.
 fn collected(state: &ServerState, counts: Arc<UsageCounts>) -> UsageCollected {
@@ -403,7 +404,7 @@ async fn deliver_creates_completion_stats_at_medium_durability() {
 
     let validations = Arc::new(AtomicUsize::new(0));
     let mut state = vlie_lsp_tests::state::closed_state();
-    state.workspace.db = VlieDatabase::with_validation_count(validations.clone());
+    state.workspace.db = database_with_validation_count(validations.clone());
     state
         .workspace
         .db

@@ -29,7 +29,7 @@ fn edit_measurement_propagates_either_analysis_failure() {
             let mut db = VlieDatabase::with_event_hook({
                 let cancellation = cancellation.clone();
                 let executions = executions.clone();
-                move |event| {
+                move |event: salsa::Event| {
                     if matches!(event.kind, salsa::EventKind::WillExecute { .. })
                         && format!("{:?}", event.kind).contains(query)
                         && executions.fetch_add(1, Ordering::AcqRel) + 1 == execution

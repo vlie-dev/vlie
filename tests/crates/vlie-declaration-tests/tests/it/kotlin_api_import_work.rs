@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use smol_str::SmolStr;
 use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue};
 use vlie_core::KotlinVersion;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::decl_provider::kotlin_api::*;
 use vlie_item_tree::Item;

@@ -13,15 +13,16 @@ use vlie_ide_declaration_rendering::library::{
 };
 use vlie_ide_symbol_queries::navigation::Destination;
 use vlie_salsa::{
-    Compilation, CompilationId, FileCompilations, JarEntry, SourceFile, TestDb, VlieDatabase,
+    Compilation, CompilationId, FileCompilations, JarEntry, SourceFile, VlieDatabase,
 };
+use vlie_test_mocks::TestDb;
 
 fn at(text: &str, name: &str) -> TextSize {
     TextSize::try_from(text.find(name).unwrap()).unwrap()
 }
 
 fn entry(path: std::path::PathBuf) -> JarEntry {
-    let hash = vlie_runtime::hash_archive(&path).unwrap();
+    let hash = vlie_runtime::hash_classpath_entry_cached(&path).unwrap();
     JarEntry::new(path, *hash.as_bytes())
 }
 
@@ -130,7 +131,7 @@ fn navigation_across_library_copies() {
             .unwrap();
         zip.write_all(&class(extra)).unwrap();
         zip.finish().unwrap();
-        let hash = vlie_runtime::hash_archive(&path).unwrap();
+        let hash = vlie_runtime::hash_classpath_entry_cached(&path).unwrap();
         entries.push(vlie_salsa::JarEntry::new(path, *hash.as_bytes()));
     }
     let mut db = TestDb::new();
@@ -522,7 +523,7 @@ fn mapped_builtins_across_stdlib_copies() {
     let (b, bid) = db.add_file_at("b/B.kt", b_text, Language::Kotlin);
     let (j, _) = db.add_file_at("J.java", java, Language::Java);
     db.seal_workspace();
-    let hash = vlie_runtime::hash_archive(&ct_sym).unwrap();
+    let hash = vlie_runtime::hash_classpath_entry_cached(&ct_sym).unwrap();
     install_pair(
         &mut db,
         [aid, bid],

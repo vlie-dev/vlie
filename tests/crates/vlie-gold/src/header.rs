@@ -618,19 +618,7 @@ fn parse_options(
     let words: Vec<&str> = value.split_whitespace().collect();
     let mut out = Vec::new();
     let mut rest = words.iter();
-    while let Some(word) = rest.next() {
-        if let Some(features) = language_features.as_deref_mut()
-            && let Some(setting) = word.strip_prefix("-XXLanguage:")
-        {
-            let Some(name) = setting.strip_prefix(['+', '-']) else {
-                return Err(format!("expected a signed Kotlin feature, found {word:?}"));
-            };
-            if vlie_core::kotlin_feature(name).is_none() {
-                return Err(format!("unknown Kotlin diagnostic feature {name:?}"));
-            }
-            features.push(word.to_string());
-            continue;
-        }
+    while let Some(word) = rest.as_slice().first() {
         // A kotlinc opt-in flag, as `-Xwhen-guards`, turns its feature on,
         // `-Wextra` turns on the warnings kotlinc reports only under it,
         // `-Xuse-fir-experimental-checkers` those only its experimental
@@ -641,11 +629,28 @@ fn parse_options(
         // fixture can hold them. kotlinc accepts an unnamed local under
         // `-Xreturn-value-checker=`.
         if let Some(features) = language_features.as_deref_mut()
-            && vlie_fixtures::is_kotlin_fixture_option(word)
+            && let Some((argument, count)) = vlie_fixtures::kotlin_fixture_option(rest.as_slice())
         {
-            features.push(word.to_string());
+            if argument.flag == "-XXLanguage" {
+                let Some(name) = argument
+                    .value
+                    .and_then(|setting| setting.strip_prefix(['+', '-']))
+                else {
+                    return Err(format!("expected a signed Kotlin feature, found {word:?}"));
+                };
+                if !vlie_core::KOTLIN_FEATURES
+                    .iter()
+                    .any(|feature| feature.name == name)
+                {
+                    return Err(format!("unknown Kotlin diagnostic feature {name:?}"));
+                }
+            }
+            features.extend(rest.by_ref().take(count).map(|word| word.to_string()));
             continue;
         }
+        let word = rest
+            .next()
+            .expect("the loop checked the next word before choosing its parser");
         let name = word.split_once('=').map_or(*word, |(n, _)| n);
         // `-Werror`, `-nowarn`, `-deprecation` and `-warnunchecked` take no
         // value, and the options below carry theirs in their own word. A word

@@ -18,7 +18,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rowan::{TextRange, TextSize};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_salsa::{FileId, Language, SourceFile, TestDb};
+use vlie_salsa::{FileId, Language, SourceFile};
+use vlie_test_mocks::TestDb;
 
 const FILES: [(&str, &str, Language); 3] = [
     (

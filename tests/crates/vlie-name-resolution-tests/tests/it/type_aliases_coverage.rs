@@ -21,8 +21,9 @@ use vlie_declarations_kotlin::{
 use vlie_item_tree::{Name, TypeRef};
 use vlie_name_resolution::{file_import_map, resolve_type_ref_to_id};
 use vlie_salsa::{
-    ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry, Language, TestDb,
+    ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry, Language,
 };
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 fn named(qualifier: &[&str], name: &str, args: Vec<TypeRef>) -> TypeRef {
@@ -75,7 +76,7 @@ fn jar_from_dir(classes_dir: &Path, jar_path: &Path) -> JarEntry {
     }
     walk(classes_dir, classes_dir, &mut zip, options);
     zip.finish().expect("finish jar");
-    let hash = *vlie_runtime::hash_archive(jar_path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(jar_path)
         .expect("hash archive")
         .as_bytes();
     JarEntry::new(jar_path.to_path_buf(), hash)
@@ -330,7 +331,7 @@ internal typealias ModuleOnlyAlias = String
         .expect("run kotlinc");
     assert!(status.success(), "kotlinc failed compiling metadata jar");
 
-    let hash = *vlie_runtime::hash_archive(&jar_path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar_path)
         .expect("hash jar")
         .as_bytes();
     let lib_jar = JarEntry::new(jar_path, hash);

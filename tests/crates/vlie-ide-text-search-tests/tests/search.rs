@@ -11,7 +11,7 @@ use vlie_ide_symbol_queries::scope::SearchScope;
 use vlie_ide_text_search::text_search::{
     LibraryTextMatch, TextMatch, TextSearch, TextSearchError, text_search,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_test_support as _;
 
 fn search_files(pattern: &str, texts: &[&str]) -> (TextSearch, Vec<FileId>) {

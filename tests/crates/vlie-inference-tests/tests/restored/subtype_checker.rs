@@ -9,7 +9,8 @@
 use crate::infer_compat::subtype_checker::*;
 use crate::prelude::*;
 use vlie_declaration_index::ClassViewKey;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_salsa::{DeclOrigin, FqName};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{PrimitiveType, TypeArg};
 
 fn new_db() -> TestDb {

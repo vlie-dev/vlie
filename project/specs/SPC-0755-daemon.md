@@ -222,7 +222,9 @@ own process runs it, and events that belong to no session. The effective
 daemon `log_level` (`SPC-0770`) sets its filter. When unset, `VLIE_LOG`
 or `RUST_LOG` in the daemon's environment sets its filter, which is
 `warn` and `vlied::daemon=info` by default. A session's own events go to
-its client, not to the log.
+its client, not to the log. Setting `vlie_salsa::storage=trace` in the
+log filter records independent storage lifetimes and their query
+executions for diagnosing repeated analysis or rebuilds.
 
 The filter does not apply to records of the target
 `vlied::daemon::record`:
@@ -286,10 +288,10 @@ An address is UTF-8 text and has one of three forms:
   prefix is case insensitive, and the name is a single nonempty
   component.
 - `tcp://host:port`, with an IPv6 address in brackets (an optional
-  nonempty zone identifier follows `%`). NUL bytes, directory-form Unix
-  paths, malformed brackets, and whitespace or delimiters in a TCP host
-  are invalid address syntax. Parsing, listening and connecting enforce
-  the same address rules.
+  nonempty zone identifier follows `%`) and a port in decimal digits.
+  NUL bytes, directory-form Unix paths, malformed brackets, and
+  whitespace or delimiters in a TCP host are invalid address syntax.
+  Parsing, listening and connecting enforce the same address rules.
 
 Explicit listeners cannot claim generated local endpoint names. On Unix
 the `vlied-` prefix followed by the 32 hexadecimal build-digest digits,
@@ -326,7 +328,9 @@ files must be regular files and are limited to 4 KiB before UTF-8
 decoding. The trimmed token is limited to 3 KiB to leave room in the
 handshake for build identity and version information. The client sends
 the token from the same sources. A connection whose first frame doesn't
-carry it is closed without an answer. TCP is not encrypted.
+carry it is closed without an answer. TCP is not encrypted. A TCP
+listener bound with port zero reports the actual assigned address in the
+daemon log.
 
 A call that arrives at an address may come from another file system, so
 it runs with the daemon's own engine, environment, and umask. The client
@@ -1323,8 +1327,11 @@ existing directory gets a daemon of its own, whose run directory is
   directory.
 - Each side verifies the peer before exchanging frames. Unix uses kernel
   peer credentials to compare UIDs. Windows queries the peer process ID
-  from the pipe and compares the SID in its process token. A credential
-  failure closes the connection without a protocol reply.
+  from the pipe and compares the SID in its process token. Both hand the
+  user the system names to one check (`vlie_ipc::wire::admit`), which
+  gives out the stream only when it is the expected user. Otherwise, or
+  when the system names none, the connection closes without a byte read
+  or sent.
 
 An endpoint probe opens the transport without sending an application
 frame. A missing endpoint is absent. A reachable endpoint is live. A
@@ -1342,7 +1349,9 @@ path still leads to it.
 Each frame is a four-byte unsigned big-endian payload length followed by
 one postcard value. Payloads are limited to 8 MiB, and to 4 KiB in both
 directions until the handshake succeeds. The decoder rejects trailing
-payload bytes.
+payload bytes. A stream that ends inside a frame, also right behind its
+length, is an error, and only one that ends between frames is a
+disconnect.
 
 The first client frame is
 `Hello { build_id, versions: { min, max }, token }`, with an empty token

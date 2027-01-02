@@ -10,7 +10,8 @@ use std::sync::Arc;
 use crate::common::ty;
 use vlie_declaration_index::workspace_type_index;
 use vlie_name_resolution::{resolved_interfaces, resolved_superclass, resolved_superclass_in};
-use vlie_salsa::{Db, DeclOrigin, FileId, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
+use vlie_test_mocks::TestDb;
 
 /// The superclass of `class` as `file` reads it.
 fn superclass_from<'db>(db: &'db dyn Db, file: FileId, class: TypeId<'db>) -> Option<TypeId<'db>> {
@@ -166,7 +167,8 @@ fn a_library_class_supertype_of_a_jdk_class_stays_on_the_classpath() {
 /// subtype check against it.
 #[test]
 fn interfaces_resolve_through_a_star_import() {
-    use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+    use vlie_salsa::{ClasspathInput, JarEntry};
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let jar = fixture_jar_path("java-fixtures.jar");
@@ -200,7 +202,8 @@ fn interfaces_resolve_through_a_star_import() {
 /// never hijacks a library jar's superclass.
 #[test]
 fn bytecode_supertype_resolves_in_viewing_compilation() {
-    use vlie_salsa::{ClasspathInput, CompilationId, FileCompilations, JarEntry, TestDb};
+    use vlie_salsa::{ClasspathInput, CompilationId, FileCompilations, JarEntry};
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let jar = fixture_jar_path("java-fixtures.jar");
@@ -315,7 +318,7 @@ fn jar_of(path: &std::path::Path, entry: &str, bytes: &[u8]) -> vlie_salsa::JarE
     jar.start_file(entry, options).expect("a new entry");
     jar.write_all(bytes).expect("written bytes");
     jar.finish().expect("a finished archive");
-    let hash = *vlie_runtime::hash_archive(path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(path)
         .expect("a readable archive")
         .as_bytes();
     vlie_salsa::JarEntry::new(path.to_path_buf(), hash)

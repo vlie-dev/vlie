@@ -654,14 +654,14 @@ file's own text (`SPC-0290`).
   `SourceFile::shared` (`SPC-0140`) and the workspace LMDB store before
   building a per-file Bloom filter (`WordFilter`) from identifier-like
   tokens produced directly by the Java or Kotlin lexer on a cache miss
-  (starting with an alphabetic character, `_`, or `$`, trimming
-  backticks so Kotlin soft keywords and backticked identifiers are
-  included). `may_spell` likewise checks `SourceFile::shared` before
-  probing LMDB. Transform file selection uses `may_spell` to share the
-  mapped probe used by reference searches (`SPC-0330`). A short Kotlin
-  string-template token contributes its identifier without the dollar
-  prefix or backticks. A Kotlin operator token contributes the name of
-  every function it can call by convention
+  (Java identifier classes, decoding Java Unicode escapes and omitting
+  identifier-ignorable characters; Kotlin soft keywords and identifiers
+  with backticks removed). `may_spell` likewise checks
+  `SourceFile::shared` before probing LMDB. Transform file selection
+  uses `may_spell` to share the mapped probe used by reference searches
+  (`SPC-0330`). A short Kotlin string-template token contributes its
+  identifier without the dollar prefix or backticks. A Kotlin operator
+  token contributes the name of every function it can call by convention
   (`vlie_name_resolution::operator_functions`): `+` contributes `plus`
   and `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[`
   contributes `get` and `set`, and `in` contributes `contains`. A Kotlin

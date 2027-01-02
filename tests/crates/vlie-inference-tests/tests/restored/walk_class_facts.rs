@@ -8,7 +8,7 @@
 
 use crate::prelude::*;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn class_aliases_preserve_inferred_copy_with_later_loop_write() {

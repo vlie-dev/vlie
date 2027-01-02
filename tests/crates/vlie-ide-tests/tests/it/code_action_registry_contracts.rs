@@ -5,7 +5,8 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, KotlinVersion, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 use vlie_formatter::imports::ImportLayout;
 
@@ -239,7 +240,9 @@ fn import_candidates_follow_the_files_compilation() {
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
         std::sync::Arc::from(vec![vlie_salsa::JarEntry::new(
             jar.clone(),
-            *vlie_runtime::hash_archive(&jar).unwrap().as_bytes(),
+            *vlie_runtime::hash_classpath_entry_cached(&jar)
+                .unwrap()
+                .as_bytes(),
         )]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);

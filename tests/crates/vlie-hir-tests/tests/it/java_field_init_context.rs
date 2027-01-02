@@ -4,7 +4,7 @@
 use vlie_hir_lower_java::{FieldInit, FieldInitBody, JavaFieldInitLowering};
 use vlie_hir_model::FunctionLoc;
 use vlie_item_tree::MemberItem;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn field_init_context_lowers_declared_and_local_classes_in_its_file() {

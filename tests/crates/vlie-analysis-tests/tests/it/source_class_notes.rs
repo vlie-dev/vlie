@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_analysis_compilation::class_files::source_class_notes;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Whether a class file holds an annotation is written on the annotation
 /// interface, so an edit of its retention changes the notes of each

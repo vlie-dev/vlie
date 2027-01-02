@@ -51,7 +51,8 @@ fn retired_key(content: &[u8; 16]) -> Vec<u8> {
 }
 
 impl Store {
-    pub fn read_retire_seq_strict(&self) -> Result<u64, StoreError> {
+    /// The committed retirement sequence, zero before the first retirement.
+    pub(crate) fn read_retire_seq_strict(&self) -> Result<u64, StoreError> {
         self.read(|txn| {
             let Some(bytes) = self.db_get_copied(self.meta(), txn, META_RETIRE_SEQ)? else {
                 return Ok(0);
@@ -63,26 +64,10 @@ impl Store {
         })
     }
 
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn count_retired_archives(
-        &self,
-        txn: &heed::RoTxn<'_>,
-    ) -> Result<usize, StoreError> {
-        let mut iter = self.prefix_cursor(self.meta(), txn, META_RETIRED)?;
-        let mut count = 0;
-        while self.step_prefix(&mut iter)?.is_some() {
-            count += 1;
-        }
-        Ok(count)
-    }
-
     /// Whether every one of `archives`, each a classpath location's identity
     /// and the content hash it holds, is registered as given, so
     /// [`Writer::update_archives`] would change nothing.
     pub fn archives_registered(&self, archives: &[([u8; 16], [u8; 16])]) -> bool {
-        if self.is_corrupt() {
-            return false;
-        }
         self.read(|txn| {
             for (location, content) in archives {
                 if !self.db_get_eq(self.meta(), txn, &location_key(location), content)?
@@ -130,7 +115,7 @@ impl Writer<'_, '_> {
             }
         }
         let disk_seq = read_retire_seq_in_txn(meta, self.txn)?;
-        let prune_cutoff = self.store.publishers.retirement_cutoff(&[]);
+        let prune_cutoff = self.store.publishers().retirement_cutoff(&[]);
         if !newly_retired.is_empty() {
             let new_seq = disk_seq.saturating_add(1);
             meta.put(self.txn, META_RETIRE_SEQ, &new_seq.to_le_bytes())?;
@@ -154,7 +139,7 @@ impl Writer<'_, '_> {
     /// # Errors
     ///
     /// Returns the LMDB error if reading or deleting markers fails.
-    pub fn prune_retired_archives(&mut self) -> Result<usize, StoreError> {
+    pub(crate) fn prune_retired_archives(&mut self) -> Result<usize, StoreError> {
         self.prune_retired_archives_excluding(&[])
     }
 
@@ -166,7 +151,7 @@ impl Writer<'_, '_> {
     ) -> Result<usize, StoreError> {
         let meta = self.store.meta();
         let _ = read_retire_seq_in_txn(meta, self.txn)?;
-        let prune_cutoff = self.store.publishers.retirement_cutoff(excluding);
+        let prune_cutoff = self.store.publishers().retirement_cutoff(excluding);
         prune_retired_before(meta, self.txn, prune_cutoff)
     }
 
@@ -175,19 +160,19 @@ impl Writer<'_, '_> {
     /// # Errors
     ///
     /// Returns the LMDB error if reading the archive registry fails.
-    pub fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
+    fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
         let prefix = [META_CONTENT, content].concat();
         let mut holders = self.store.meta().prefix_iter(self.txn, &prefix)?;
         Ok(holders.next().transpose()?.is_some())
     }
 
-    /// Check for replacement in the same transaction that publishes a
-    /// class stub or archive index, including queued writes (REQ-1155).
+    /// Whether `content` carries the marker of a retirement that some
+    /// publisher may not know of.
     ///
     /// # Errors
     ///
     /// Returns the LMDB error if reading the registry fails.
-    pub fn archive_retired(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
+    fn archive_retired(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
         Ok(self
             .store
             .meta()
@@ -281,23 +266,12 @@ impl Writer<'_, '_> {
         self.put_raw(table, key, &payload)
     }
 
-    /// Remove the value under `key`, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when LMDB refuses the delete.
-    pub fn delete(&mut self, table: Table, key: &[u8]) -> Result<(), StoreError> {
-        let key = self.store.versioned(table, key);
-        self.store.tables()[table.index()].delete(self.txn, &key)?;
-        Ok(())
-    }
-
     /// Remove every value whose key starts with `prefix`.
     ///
     /// # Errors
     ///
     /// Returns `Err` when LMDB refuses the deletes.
-    pub fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
+    fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
         let db = self.store.tables()[table.index()];
         let prefix = self.store.versioned(table, prefix);
         retain_prefix(db, self.txn, &prefix, |_| false)?;
@@ -318,29 +292,6 @@ impl Writer<'_, '_> {
         let db = self.store.tables()[table.index()];
         let version = self.store.versioned(table, &[]);
         retain_prefix(db, self.txn, &version, |key| keep(&key[version.len()..]))?;
-        Ok(())
-    }
-
-    /// Remove every value of `table` in this process's version of it.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when LMDB refuses the deletes.
-    pub fn clear(&mut self, table: Table) -> Result<(), StoreError> {
-        self.delete_prefix(table, &[])
-    }
-
-    /// Store `payload` under `key` with no checksum, so a test can plant a
-    /// value that fails verification.
-    #[doc(hidden)]
-    pub fn put_unframed_for_test(
-        &mut self,
-        table: Table,
-        key: &[u8],
-        payload: &[u8],
-    ) -> Result<(), StoreError> {
-        let key = self.store.versioned(table, key);
-        self.store.tables()[table.index()].put(self.txn, &key, payload)?;
         Ok(())
     }
 }
@@ -408,12 +359,4 @@ pub(crate) fn retain_prefix(
         }
     }
     Ok(())
-}
-
-#[cfg(feature = "test-utils")]
-impl<'s, 't> Writer<'s, 't> {
-    /// Borrow the active transaction for raw metadata fault injection.
-    pub fn test_txn(&mut self) -> &mut RwTxn<'t> {
-        self.txn
-    }
 }

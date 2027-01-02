@@ -11,6 +11,7 @@ use vlie_core::{ContentHash, FileId};
 use vlie_item_tree::persist::*;
 use vlie_salsa::{AvailabilityLevel, Db, Language, SourceFile, VlieDatabase};
 use vlie_store::{Store, Table};
+use vlie_test_mocks::database_with_logs;
 
 /// The store at `dir` for a workspace in the same directory.
 fn store_in(dir: &Path) -> Arc<CheckoutStore> {
@@ -58,7 +59,7 @@ fn worktrees(dir: &Path) -> [std::path::PathBuf; 2] {
 /// module its directory names, which logs the queries it runs.
 fn workspace_at(root: &Path, texts: &[(&str, &str)]) -> (VlieDatabase, Vec<SourceFile>, QueryLog) {
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     db.set_availability(AvailabilityLevel::FullyParsed);
     let root = root.to_str().unwrap();
     let files: Vec<SourceFile> = (1u32..)
@@ -349,7 +350,7 @@ fn a_rebuilt_database_reads_the_trees_carried_over() {
         assert!(a.persisted(&db).is_some());
 
         let logs = Arc::new(parking_lot::Mutex::new(None));
-        let rebuilt = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
+        let rebuilt = db.rebuild_into(database_with_logs(logs.clone()));
         *logs.lock() = Some(Vec::new());
         let a = rebuilt.lookup_file(FileId::new(1)).unwrap();
         let tree = vlie_item_tree::queries::item_tree(&rebuilt, a).clone();
@@ -379,7 +380,12 @@ fn a_failed_read_discards_the_archived_callbacks_result() {
     assert_eq!(load(&mut db, &store, &[source], &indexes), 1);
     let data = std::fs::OpenOptions::new()
         .write(true)
-        .open(store.path().join("data.mdb"))
+        .open(
+            vlie_store::inspect(dir.path())
+                .unwrap()
+                .path
+                .join("data.mdb"),
+        )
         .unwrap();
     let count = with_archived::<TypeIndexPersist, _>(&db, source, |types| {
         let count = types.classes.len();
@@ -401,7 +407,7 @@ fn warm_types_need_no_item_tree_and_persistence_skips_existing_keys() {
     assert_eq!(persist(&cold, &store, &[a], &indexes).unwrap(), 1);
     assert_eq!(persist(&cold, &store, &[a], &indexes).unwrap(), 0);
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut warm = VlieDatabase::with_logs(logs.clone());
+    let mut warm = database_with_logs(logs.clone());
     let a = file(&warm, 4, "p/A.java", text);
     warm.set_availability(AvailabilityLevel::FullyParsed);
     let id = a.file_id(&warm);

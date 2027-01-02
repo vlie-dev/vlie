@@ -3,7 +3,8 @@
 
 //! Type display tests.
 
-use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_display::TypePrinter;
 use vlie_type_model::{CaptureSite, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
@@ -656,7 +657,7 @@ fn distinct_captures_get_distinct_numbers_in_one_rendering() {
 
 #[test]
 fn mutually_bounded_captures_keep_one_number_through_each_other() {
-    use vlie_type_views::capture_fixtures::{MutualCaptures, mutual_db};
+    use vlie_test_mocks::capture_fixtures::{MutualCaptures, mutual_db};
 
     let (db, file) = mutual_db();
     let db = db.db();

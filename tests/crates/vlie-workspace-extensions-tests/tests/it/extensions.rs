@@ -13,7 +13,7 @@ use vlie_item_tree::queries::item_tree;
 use vlie_item_tree::{
     ClassItem, ClassKind, Item, ItemTree, MemberItem, Modifiers, Name, TypeRef, Visibility,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::constant::Constant;
 
 use vlie_extension_declarations::extensions::*;

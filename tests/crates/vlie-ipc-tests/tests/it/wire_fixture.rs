@@ -1,93 +1,131 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Real TCP peers for public transport tests, with the stable, pre-admission
-//! Postcard layout as a fixture. The IPC implementation owns actual admission
-//! and application-frame handling.
+//! The wire layout written by hand, as `SPC-0755` states it, and peers that speak it in memory.
+//! Nothing here uses the codec of the crate, so a change of the layout fails these tests.
 
-use bytes::Bytes;
-use futures_util::{SinkExt as _, StreamExt as _};
-use serde::{Deserialize, Serialize};
-use tokio::net::{TcpListener, TcpStream};
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
-use vlie_ipc::{
-    Address, Error, IPC_PROTOCOL_VERSION, Listener, MIN_IPC_PROTOCOL_VERSION, Refusal, Token,
-    VersionRange,
-};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, duplex};
+use vlie_ipc::wire::{Expected, Hello};
+use vlie_ipc::{Channel, Error, VersionRange};
 
+/// The limit of a frame before admission.
 pub(super) const MAX_HELLO: usize = 4 * 1024;
-pub(super) const SUPPORTED_VERSIONS: VersionRange = VersionRange {
-    min: MIN_IPC_PROTOCOL_VERSION,
-    max: IPC_PROTOCOL_VERSION,
-};
 
-#[derive(Serialize, Deserialize)]
-pub(super) struct Hello {
-    pub build_id: String,
-    pub versions: VersionRange,
-    pub token: String,
+/// The limit of a frame after admission.
+pub(super) const MAX_FRAME: usize = 8 * 1024 * 1024;
+
+/// The answer to a client of another build.
+pub(super) const REFUSED_BUILD: [u8; 6] = [0, 0, 0, 2, 1, 0];
+
+pub(super) fn range(min: u32, max: u32) -> VersionRange {
+    VersionRange { min, max }
 }
-impl Hello {
-    pub(super) fn new(build_id: &str, versions: VersionRange, token: &str) -> Self {
-        Self {
-            build_id: build_id.to_owned(),
-            versions,
-            token: token.to_owned(),
-        }
+
+/// A number, seven bits a byte from the lowest, each but the last with its top bit set.
+pub(super) fn varint(mut value: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    while value > 0x7F {
+        bytes.push(u8::try_from(value & 0x7F).unwrap() | 0x80);
+        value >>= 7;
     }
+    bytes.push(u8::try_from(value).unwrap());
+    bytes
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum Handshake {
-    Accept(u32),
-    Refuse(Refusal),
+/// A text or a list of bytes: its length, then its bytes.
+pub(super) fn sized(bytes: &[u8]) -> Vec<u8> {
+    [&varint(bytes.len() as u64)[..], bytes].concat()
 }
 
-pub(super) type Frames = Framed<TcpStream, LengthDelimitedCodec>;
-pub(super) fn framed(socket: TcpStream) -> Frames {
-    LengthDelimitedCodec::builder()
-        .max_frame_length(8 * 1024 * 1024)
-        .new_framed(socket)
+/// A payload behind its length in four bytes, the highest first.
+pub(super) fn frame(payload: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(payload.len()).unwrap().to_be_bytes();
+    [&length[..], payload].concat()
 }
 
-pub(super) async fn send<T: Serialize>(frames: &mut Frames, message: &T) -> std::io::Result<()> {
-    frames
-        .send(Bytes::from(postcard::to_allocvec(message).unwrap()))
-        .await
+pub(super) fn hello(build_id: &str, versions: VersionRange, token: &str) -> Vec<u8> {
+    let payload = [
+        sized(build_id.as_bytes()),
+        varint(versions.min.into()),
+        varint(versions.max.into()),
+        sized(token.as_bytes()),
+    ];
+    frame(&payload.concat())
 }
 
-pub(super) async fn receive<T: serde::de::DeserializeOwned>(
-    frames: &mut Frames,
-) -> Result<Option<T>, Error> {
-    let Some(bytes) = frames.next().await.transpose()? else {
-        return Ok(None);
+pub(super) fn accepted(version: u32) -> Vec<u8> {
+    frame(&[&[0], &varint(version.into())[..]].concat())
+}
+
+pub(super) fn refused_protocol(versions: VersionRange) -> Vec<u8> {
+    let bounds = [varint(versions.min.into()), varint(versions.max.into())].concat();
+    frame(&[&[1, 1], &bounds[..]].concat())
+}
+
+/// What a listener decides about a client that sends `bytes` and ends, and all it answers.
+pub(super) async fn admission(
+    bytes: &[u8],
+    expected: &Expected<'_>,
+) -> (Result<(), Error>, Vec<u8>) {
+    let (local, mut peer) = duplex(64 * 1024);
+    peer.write_all(bytes).await.unwrap();
+    peer.shutdown().await.unwrap();
+    let outcome = Channel::accept(Box::new(local), expected).await.map(drop);
+    let mut answer = Vec::new();
+    peer.read_to_end(&mut answer).await.unwrap();
+    (outcome, answer)
+}
+
+/// What a client that says `hello` makes of a daemon that answers `bytes` and ends, and all the
+/// client sends.
+pub(super) async fn connection(bytes: &[u8], hello: &Hello) -> (Result<(), Error>, Vec<u8>) {
+    let (local, mut peer) = duplex(64 * 1024);
+    peer.write_all(bytes).await.unwrap();
+    peer.shutdown().await.unwrap();
+    let outcome = Channel::connect(Box::new(local), hello).await.map(drop);
+    let mut sent = Vec::new();
+    peer.read_to_end(&mut sent).await.unwrap();
+    (outcome, sent)
+}
+
+/// A channel of a client and one of a daemon over `capacity` bytes of memory.
+pub(super) async fn channels(capacity: usize) -> (Channel, Channel) {
+    let (near, far) = duplex(capacity);
+    let hello = Hello::new("build", range(1, 1), "");
+    let expected = Expected {
+        build_id: Some("build"),
+        token: None,
+        versions: range(1, 1),
     };
-    let (message, rest) = postcard::take_from_bytes(&bytes)?;
-    assert!(rest.is_empty(), "the test peer received trailing bytes");
-    Ok(Some(message))
+    let (client, daemon) = tokio::join!(
+        Channel::connect(Box::new(near), &hello),
+        Channel::accept(Box::new(far), &expected),
+    );
+    (client.unwrap(), daemon.unwrap())
 }
 
-pub(super) fn wire_bytes<T: Serialize>(message: &T) -> Vec<u8> {
-    let body = postcard::to_allocvec(message).unwrap();
-    let size = u32::try_from(body.len()).unwrap().to_be_bytes();
-    [&size[..], &body].concat()
-}
+/// A generator whose seed a failing test names, so that the failure repeats.
+pub(super) struct Random(pub(super) u64);
 
-pub(super) async fn listening(token: Token) -> Listener {
-    let address = "tcp://127.0.0.1:0".parse().unwrap();
-    Listener::bind_at(&address, Some(token)).await.unwrap()
-}
+impl Random {
+    /// A number below `end`, which is positive.
+    pub(super) fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap() % end
+    }
 
-pub(super) async fn raw_connect(listener: &Listener) -> TcpStream {
-    TcpStream::connect(("127.0.0.1", listener.port().unwrap()))
-        .await
-        .unwrap()
-}
+    pub(super) fn byte(&mut self) -> u8 {
+        u8::try_from(self.below(256)).unwrap()
+    }
 
-pub(super) async fn raw_server() -> (TcpListener, Address) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let address = format!("tcp://{}", listener.local_addr().unwrap())
-        .parse()
-        .unwrap();
-    (listener, address)
+    pub(super) fn bytes(&mut self, below: usize) -> Vec<u8> {
+        (0..self.below(below)).map(|_| self.byte()).collect()
+    }
+
+    pub(super) fn pick<'a, T: ?Sized>(&mut self, choices: &[&'a T]) -> &'a T {
+        choices[self.below(choices.len())]
+    }
 }

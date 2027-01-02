@@ -53,13 +53,14 @@ vlie-inference-constraints-kotlin = { path = "../../../crates/infer/vlie-inferen
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["types"] }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
-vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views" }
 vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
 vlie-type-overrides = { path = "../../../crates/infer/vlie-type-overrides" }
 vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations", features = ["test-utils"] }

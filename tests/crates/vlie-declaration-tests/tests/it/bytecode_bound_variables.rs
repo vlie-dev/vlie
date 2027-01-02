@@ -13,7 +13,8 @@ use vlie_binary_declarations::kotlin_model::{
 };
 use vlie_binary_declarations::{ClassStub, KotlinClassInfo, TypeParam, TypeRef as StubTypeRef};
 use vlie_library_index::ClassLocation;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use vlie_item_tree::item_tree::{Nullability, TypeRef, Visibility};
 

@@ -5,7 +5,7 @@
 
 use crate::infer_compat::walk::assign_plugin::binary_annotation_matches_in_view;
 use vlie_declaration_index::ClassViewKey;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn binary_annotation_matches_distinguishes_nested_from_literal_dollar() {

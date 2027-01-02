@@ -5,7 +5,8 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::AnalysisDraft;
-use vlie_salsa::{AvailabilityLevel, TestDb};
+use vlie_salsa::AvailabilityLevel;
+use vlie_test_mocks::{QueryRecorder, TestDb};
 
 use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
@@ -90,7 +91,8 @@ impl CodeActionProvider for OverlappingProvider {
 #[test]
 fn fixpoint_defers_overlapping_edits_and_converges() {
     let logs = std::sync::Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = TestDb::with_logs(logs.clone());
+    let recorder = QueryRecorder::new(logs.clone());
+    let mut db = TestDb::with_recorder(&recorder);
     let (_, file_id) = db.add_file_at(
         "/ws/src/A.java",
         "class A {\n    void f() {\n        int x = a\n            + b;\n    }\n}\n",
@@ -120,7 +122,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 1);
     logs.lock().as_mut().unwrap().clear();
     let mut draft: Option<AnalysisDraft> = None;
-    let (result, drafts) = vlie_salsa::observe_draft_queries(|| {
+    let (result, drafts) = recorder.observe_drafts(|| {
         CodeActionRegistry::new(REGISTRY).run_fixpoint(
             db.db(),
             &mut draft,
@@ -149,7 +151,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     );
 
     // Second run changes nothing (REQ-8882).
-    let (second, drafts) = vlie_salsa::observe_draft_queries(|| {
+    let (second, drafts) = recorder.observe_drafts(|| {
         CodeActionRegistry::new(REGISTRY).run_fixpoint(
             db.db(),
             &mut draft,
@@ -523,7 +525,8 @@ fn a_panicking_draft_leaves_the_workspace_revision_and_text_intact() {
 #[test]
 fn fixpoint_without_candidates_uses_the_warm_workspace_without_a_draft() {
     let logs = std::sync::Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = TestDb::with_logs(logs.clone());
+    let recorder = QueryRecorder::new(logs.clone());
+    let mut db = TestDb::with_recorder(&recorder);
     let (_, file_id) = db.add_java("class A { int f() { return 1; } }");
     db.seal_workspace();
     let targets = [FixpointTarget {
@@ -540,7 +543,7 @@ fn fixpoint_without_candidates_uses_the_warm_workspace_without_a_draft() {
     assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 1);
     logs.lock().as_mut().unwrap().clear();
     let mut draft = None;
-    let (result, drafts) = vlie_salsa::observe_draft_queries(|| {
+    let (result, drafts) = recorder.observe_drafts(|| {
         run_fixpoint(
             db.db(),
             &mut draft,

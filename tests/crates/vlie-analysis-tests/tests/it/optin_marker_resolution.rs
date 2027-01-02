@@ -6,7 +6,7 @@ use vlie_diagnostics::DiagnosticKind;
 
 #[test]
 fn marker_level_is_shared_across_calls_and_follows_edits() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_kotlin("package kotlin\nannotation class RequiresOptIn(val message: String = \"\", val level: Level = Level.ERROR) { enum class Level { WARNING, ERROR } }");
     let marker =
         "package api\n@RequiresOptIn(level = RequiresOptIn.Level.ERROR) annotation class Marker";
@@ -15,7 +15,7 @@ fn marker_level_is_shared_across_calls_and_follows_edits() {
         "package api\n@Marker fun call() {}\nfun f() { call(); call() }\nfun g() { call() }\n@Marker fun accepted() { call(); call() }",
     );
     db.seal_workspace();
-    let check = |db: &vlie_salsa::TestDb, expected| {
+    let check = |db: &vlie_test_mocks::TestDb, expected| {
         LEVEL_READS.with(|count| count.set(0));
         let diagnostics = vlie_analysis_hir_context::run_hir_checks(
             db.db(),
@@ -41,7 +41,7 @@ fn marker_level_is_shared_across_calls_and_follows_edits() {
 
 #[test]
 fn unresolved_enum_entry_does_not_establish_an_error_level() {
-    let (mut db, _) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, _) = vlie_test_mocks::TestDb::single_kotlin(
         "enum class Other { WARNING }\n@RequiresOptIn(level = Other.ERROR) annotation class Marker",
     );
     db.seal_workspace();

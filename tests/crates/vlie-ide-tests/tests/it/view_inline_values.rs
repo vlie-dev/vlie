@@ -4,7 +4,8 @@
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_ide_decorations::inline_values::inline_values;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 /// The lookups of `text`, stopped on the line holding `stop`, as each
 /// name and the line it's on.

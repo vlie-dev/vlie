@@ -699,8 +699,10 @@ pub fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
 
 fn daemon_configuration() -> Section {
     let mut warnings = Vec::new();
-    let config =
-        vlie_sync_dispatch::config::DaemonConfig::effective(|warning| warnings.push(warning));
+    let config = vlie_sync_dispatch::config::DaemonConfig::effective(
+        |key| std::env::var_os(key),
+        |warning| warnings.push(warning),
+    );
     let (filter, notice) = vlie::logging::daemon_filter(config.log_level, false);
     warnings.extend(notice);
     Section::new(

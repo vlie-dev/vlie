@@ -37,7 +37,7 @@ fn node(name: &str, requires: &[(&str, bool)]) -> ModuleNode {
 #[test]
 fn a_dependent_build_modules_module_is_not_observable() {
     let not_found = |edges: bool| {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (core, core_id) = db.add_file_at(
             "core/module-info.java",
             "module core {\n    exports p to ext;\n}\n",
@@ -88,7 +88,7 @@ fn a_dependent_build_modules_module_is_not_observable() {
 fn a_plugin_declared_sibling_module_is_observable_only_along_build_edges() {
     use salsa::Setter;
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (consumer, consumer_id) = db.add_file_at(
         "consumer/module-info.java",
         "module consumer {\n    requires io.netty.buffer;\n}\n",
@@ -162,7 +162,7 @@ fn a_required_archive_module_is_the_one_the_compilation_reads() {
         .path
         .clone();
     let transitive_automatic = |archives: Option<Vec<PathBuf>>| {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (sf, file_id) = db.add_file_at(
             "m/module-info.java",
             "module m { requires transitive auto; }\n",
@@ -189,7 +189,7 @@ fn a_required_archive_module_is_the_one_the_compilation_reads() {
                 std::collections::BTreeMap::from([(file_id, id.clone())]),
                 std::collections::BTreeMap::from([(id, compilation)]),
             );
-            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+            db.db_mut().set_file_compilations(compilations);
         }
         module_diagnostics(db.db(), sf)
             .iter()
@@ -343,19 +343,19 @@ fn a_file_created_later_belongs_to_the_module_a_bootstrap_file_does() {
     const DESCRIPTOR: &str = "m/module-info.java";
     const PATH: &str = "m/p/A.java";
     const TEXT: &str = "package p;\npublic class A {}\n";
-    let owner_name = |db: &vlie_salsa::TestDb, file: SourceFile| {
+    let owner_name = |db: &vlie_test_mocks::TestDb, file: SourceFile| {
         let graph = module_graph(db.db());
         graph
             .owning_module(db.db(), file)
             .map(|module| module.name.clone())
     };
 
-    let mut bootstrap = vlie_salsa::TestDb::new();
+    let mut bootstrap = vlie_test_mocks::TestDb::new();
     bootstrap.add_file_at(DESCRIPTOR, "module m {}\n", Language::Java);
     let (at_bootstrap, _) = bootstrap.add_file_at(PATH, TEXT, Language::Java);
     bootstrap.seal_workspace();
 
-    let mut later = vlie_salsa::TestDb::new();
+    let mut later = vlie_test_mocks::TestDb::new();
     later.add_file_at(DESCRIPTOR, "module m {}\n", Language::Java);
     later.seal_workspace();
     let file_id = FileId::new(1);
@@ -389,7 +389,7 @@ fn unattributed_file_in_named_module_workspace_preserves_missing_fact_rule() {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_file_at("mod_a/module-info.java", "module a {}\n", Language::Java);
     db.add_file_at(
         "mod_a/pa/A.java",
@@ -441,19 +441,19 @@ fn a_files_own_compilation_and_path_decide_its_module() {
         return;
     };
     const USE: &str = "import sun.nio.ch.DirectBuffer;\nclass Use { DirectBuffer b; }\n";
-    let not_exported = |db: &vlie_salsa::TestDb, file: SourceFile| {
+    let not_exported = |db: &vlie_test_mocks::TestDb, file: SourceFile| {
         module_diagnostics(db.db(), file)
             .iter()
             .filter(|d| d.kind == DiagnosticKind::PackageNotExportedToUnnamed)
             .count()
     };
-    let with_jdk = |db: &mut vlie_salsa::TestDb| {
+    let with_jdk = |db: &mut vlie_test_mocks::TestDb| {
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), Arc::from([jdk.clone()]));
         db.db_mut().set_classpath(classpath);
         db.seal_workspace();
     };
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, descriptor_id) =
         db.add_file_at("lib/module-info.java", "module lib {}\n", Language::Java);
     let (app, app_id) = db.add_file_at("app/Use.java", USE, Language::Java);
@@ -482,7 +482,7 @@ fn a_files_own_compilation_and_path_decide_its_module() {
         ]),
         BTreeMap::from([lib_compilation, app_compilation]),
     );
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+    db.db_mut().set_file_compilations(compilations);
     assert_eq!(
         not_exported(&db, app),
         1,
@@ -490,7 +490,7 @@ fn a_files_own_compilation_and_path_decide_its_module() {
     );
 
     let at_path = |path: &str| {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (file, _) = db.add_file_at(path, USE, Language::Java);
         with_jdk(&mut db);
         not_exported(&db, file)

@@ -150,7 +150,9 @@ fn identical_archives_share_a_persisted_release_index() {
     zip.finish().unwrap();
     let copy = tmp.path().join("copy.jar");
     std::fs::copy(&original, &copy).unwrap();
-    let hash = *vlie_runtime::hash_archive(&original).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&original)
+        .unwrap()
+        .as_bytes();
     let read = |path| {
         let entry = vlie_salsa::JarEntry::at_release(path, hash, 17);
         vlie_library_index::jar_class_index(&db, entry.jar_id(&db))
@@ -218,11 +220,18 @@ fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
     };
     record_archives(dir, &[entry("a", 3)]).unwrap();
     assert!(present([1; 16]));
+    // No marker of a retirement refuses the content.
+    let publishable = || {
+        store
+            .write(|w| w.archive_publishable(None, &[1; 16]))
+            .unwrap()
+    };
+    assert!(publishable());
     // A publisher started before the last path changed holds a publisher lease.
     let delayed = lease.publisher().unwrap();
     record_archives(dir, &[entry("copy", 3)]).unwrap();
     assert!(!present([1; 16]));
-    assert!(store.write(|w| w.archive_retired(&[1; 16])).unwrap());
+    assert!(!publishable());
     // The delayed batch arrives after eviction and is rejected, pruning its marker.
     let stale = ClassStub::new("A".into());
     write_class_stubs_with_leases(
@@ -236,7 +245,7 @@ fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
     )
     .unwrap();
     assert!(!present([1; 16]));
-    assert!(!store.write(|w| w.archive_retired(&[1; 16])).unwrap());
+    assert!(publishable());
     assert!(present([2; 16]));
     invalidate_stale_cache(dir, &[[3; 16]]).unwrap();
     assert!(!present([2; 16]));
@@ -422,7 +431,7 @@ fn library_maintenance_wrappers_preserve_reads_on_failure() {
             .unwrap()
             .is_some()
     );
-    let format_dir = lease.store().path().to_path_buf();
+    let format_dir = library_cache_status().unwrap().path;
     let writer = std::fs::File::options()
         .read(true)
         .write(true)

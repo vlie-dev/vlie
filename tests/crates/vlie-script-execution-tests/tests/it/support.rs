@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use vlie_core::Language;
 use vlie_extension_starlark::Stability;
-use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 use vlie_script_execution::{Limits, run::Run, snapshot::Snapshot};
+use vlie_test_mocks::TestDb;
 
 pub const ROOT: &str = "/w";
 

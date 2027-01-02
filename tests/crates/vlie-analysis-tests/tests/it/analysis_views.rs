@@ -41,7 +41,7 @@ fn a_single_view_keeps_every_item() {
 
 #[test]
 fn a_view_no_compilation_claims_has_an_empty_label() {
-    let db = vlie_salsa::TestDb::new();
+    let db = vlie_test_mocks::TestDb::new();
     assert_eq!(view_labels(db.db(), &[FileId::new(0)]), vec![String::new()]);
 }
 

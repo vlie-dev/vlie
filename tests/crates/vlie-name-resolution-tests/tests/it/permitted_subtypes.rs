@@ -7,7 +7,8 @@ use vlie_name_resolution::{
     file_import_map, permitted_subtypes, permitted_subtypes_with_completeness,
     resolve_type_ref_to_id,
 };
-use vlie_salsa::{LanguageVersions, TestDb};
+use vlie_salsa::LanguageVersions;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn permitted_subtypes_uses_implied_list_when_declaring_file_ignores_permits() {

@@ -4,7 +4,7 @@
 use crate::prelude::*;
 use std::sync::Arc;
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_symbol_queries::navigation::NavTarget;
 

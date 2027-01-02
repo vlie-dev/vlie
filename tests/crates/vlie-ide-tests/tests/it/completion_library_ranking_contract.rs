@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use salsa::Setter;
-use vlie_salsa::{CompletionStats, TestDb, UsageCounts};
+use vlie_salsa::{CompletionStats, UsageCounts};
+use vlie_test_mocks::TestDb;
 
 use super::completion_public::{end_of, labels};
 use smol_str::SmolStr;

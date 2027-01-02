@@ -11,7 +11,8 @@ use vlie_name_resolution::constant::{
     kotlin_default_value as default_value,
 };
 use vlie_name_resolution::file_import_map;
-use vlie_salsa::{LanguageVersions, TestDb};
+use vlie_salsa::LanguageVersions;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 use vlie_type_model::constant::{Constant, UnsignedConstant};
 

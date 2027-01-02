@@ -10,15 +10,14 @@ pub enum Table {
     ItemTree,
     /// One class index per archive content hash and optional target release.
     DeclIndex,
-    /// The word filter of each file content, for find references (ADR-0452).
+    /// The word filter of each file content, for find references.
     WordIndex,
-    /// The trigram set of each file content, for text search (ADR-0452).
+    /// The trigram set of each file content, for text search.
     Trigrams,
-    /// Each workspace file's outline symbols, for the declaration index
-    /// (ADR-0452).
+    /// Each workspace file's outline symbols, for the declaration index.
     Symbols,
     /// The declaration hash of each file content, for the workspace
-    /// declaration fingerprint (ADR-0452).
+    /// declaration fingerprint.
     DeclarationHash,
     /// The workspace type index entries each file contributes.
     TypeIndex,
@@ -83,20 +82,7 @@ impl Table {
 
     /// Resolves a table from its LMDB database name.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "item_tree" => Some(Table::ItemTree),
-            "decl_index" => Some(Table::DeclIndex),
-            "word_index" => Some(Table::WordIndex),
-            "trigrams" => Some(Table::Trigrams),
-            "symbols" => Some(Table::Symbols),
-            "declaration_hash" => Some(Table::DeclarationHash),
-            "type_index" => Some(Table::TypeIndex),
-            "stubs" => Some(Table::Stubs),
-            "usage" => Some(Table::Usage),
-            "body_cost" => Some(Table::BodyCost),
-            "subtype_edges" => Some(Table::SubtypeEdges),
-            _ => None,
-        }
+        Table::ALL.into_iter().find(|table| table.name() == name)
     }
 
     /// What this table's keys name.

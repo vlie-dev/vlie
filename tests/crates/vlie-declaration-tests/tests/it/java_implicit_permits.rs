@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use vlie_item_tree::collector::fill_implicit_permits;
 use vlie_item_tree::{Item, Name};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn permit_names(class: &vlie_item_tree::ClassItem) -> Vec<String> {
     class

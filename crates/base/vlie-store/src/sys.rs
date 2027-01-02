@@ -217,17 +217,31 @@ pub(super) fn faulted() -> bool {
 /// The probe's view of the committed extent: the data file must hold every
 /// page the latest commit names. A file cut inside a page reads as zeros
 /// instead of faulting, so this length check is the only signal for it.
+///
+/// LMDB counts a page that one transaction takes and frees again, and never
+/// writes it, so a commit alone can leave the file short of its own extent.
+/// The writer reserves the full possible extent before it publishes a
+/// commit, then trims the unused tail under the writer lock.
 pub(super) struct Guard {
     file: std::fs::File,
     page_size: usize,
 }
 
 impl Guard {
-    pub(super) fn new(dir: &std::path::Path, env: &crate::Env) -> std::io::Result<Self> {
+    pub(super) fn new(
+        dir: &std::path::Path,
+        env: &crate::Env,
+        writable: bool,
+    ) -> std::io::Result<Self> {
         install()?;
-        let file = std::fs::File::open(dir.join("data.mdb"))?;
-        let page_size = env.unnamed_database_stat().page_size as usize;
-        Ok(Self { file, page_size })
+        let file = std::fs::File::options()
+            .read(true)
+            .write(writable)
+            .open(dir.join("data.mdb"))?;
+        Ok(Self {
+            file,
+            page_size: env.unnamed_database_stat().page_size as usize,
+        })
     }
 
     /// Resolve the mapping after LMDB opens or remaps it, under exclusive access.
@@ -248,40 +262,57 @@ impl Guard {
         Mapping::default()
     }
 
-    /// Whether the file still holds the latest commit. Call it inside a
-    /// [`guarded`] region, because the commit number is read from the map.
-    pub(super) fn extent_intact(&self, env: &crate::Env) -> bool {
-        if !self
-            .file
-            .metadata()
-            .is_ok_and(|m| m.len() >= (2 * self.page_size) as u64)
-        {
-            return false;
+    /// The length of the data file, zero when it can't be told.
+    pub(super) fn length(&self) -> u64 {
+        self.file.metadata().map_or(0, |metadata| metadata.len())
+    }
+
+    /// Where the last page of the latest commit ends, or `None` when the
+    /// commit itself is lost. Call it inside a [`guarded`] region, because the
+    /// page number is read from the map.
+    fn extent(&self, env: &crate::Env) -> Option<u64> {
+        if self.length() < (2 * self.page_size) as u64 {
+            return None;
         }
+        self.committed_extent(env)
+    }
+
+    /// Read the committed extent from metadata while the mapped metapages
+    /// are known to be present, inside a guarded region.
+    pub(super) fn committed_extent(&self, env: &crate::Env) -> Option<u64> {
+        // SAFETY: `mdb_env_info` only reads the meta page with no locks or allocations.
+        let info = unsafe { try_read(|| env.info()) }.ok()?;
+        let end = info
+            .last_page_number
+            .checked_add(1)?
+            .checked_mul(self.page_size)?;
+        u64::try_from(end).ok()
+    }
+
+    /// Whether the file still holds the latest commit. Call it inside a
+    /// [`guarded`] region.
+    pub(super) fn extent_intact(&self, env: &crate::Env) -> bool {
         // Sample the length *after* reading the commit, so concurrent growth
         // can't make a valid commit look truncated.
-        // SAFETY: `mdb_env_info` only reads the meta page with no locks or allocations.
-        let Ok(info) = (unsafe { try_read(|| env.info()) }) else {
-            return false;
-        };
-        info.last_page_number
-            .checked_add(1)
-            .and_then(|pages| pages.checked_mul(self.page_size))
-            .is_some_and(|end| self.file.metadata().is_ok_and(|m| m.len() >= end as u64))
-    }
-}
-
-#[cfg(all(feature = "test-utils", unix))]
-impl crate::Store {
-    /// Address and length pinned by the store's resize gate.
-    pub fn test_mapping(&self) -> (usize, usize) {
-        let map = *self.gate.read();
-        (map.base, map.len)
+        self.extent(env).is_some_and(|end| self.length() >= end)
     }
 
-    /// Address and length of the current native data mapping.
-    pub fn test_current_mapping(&self) -> (usize, usize) {
-        let map = self.guard.mapping(self.env());
-        (map.base, map.len)
+    /// Reserve the map's possible extent before publishing a transaction.
+    /// The caller holds the writer lock and has checked the old extent.
+    pub(super) fn publish<R>(
+        &self,
+        env: &crate::Env,
+        commit: impl FnOnce() -> Result<R, crate::StoreError>,
+    ) -> Result<R, crate::StoreError> {
+        let corrupt = || crate::StoreError::Corrupt { table: "data.mdb" };
+        let committed = self.extent(env).ok_or_else(corrupt)?;
+        // SAFETY: the surrounding guarded region pins the mapping and
+        // mdb_env_info reads the committed meta page without allocating.
+        let info = unsafe { try_read(|| env.info()) }.map_err(|_| corrupt())?;
+        let map_size = u64::try_from(info.map_size).map_err(|_| corrupt())?;
+        crate::publish_extent(&self.file, committed, map_size, || {
+            let result = commit()?;
+            Ok((result, self.committed_extent(env).ok_or_else(corrupt)?))
+        })
     }
 }

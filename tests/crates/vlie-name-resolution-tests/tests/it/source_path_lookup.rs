@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use vlie_core::Language;
-use vlie_salsa::{ModuleAssignments, SourcePaths, TestDb};
+use vlie_salsa::{ModuleAssignments, SourcePaths};
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_name_resolution::file_import_map;

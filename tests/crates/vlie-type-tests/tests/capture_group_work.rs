@@ -3,7 +3,8 @@
 
 use vlie_test_support as _;
 
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use vlie_type_model::TypeArg;
 use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, SETTLED, Type, TypeKind};

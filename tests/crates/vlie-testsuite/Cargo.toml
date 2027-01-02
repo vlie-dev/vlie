@@ -27,6 +27,7 @@ vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
@@ -38,7 +39,7 @@ vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa" , features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 expect-test = "1"

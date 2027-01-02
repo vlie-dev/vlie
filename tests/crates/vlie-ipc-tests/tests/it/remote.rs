@@ -5,7 +5,9 @@
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
-use vlie_ipc::{Address, Error, IPC_PROTOCOL_VERSION, Listener, Message, Token, connect_at};
+use vlie_ipc::{Address, Error, Listener, Message, Token, connect_at};
+
+use super::loopback::listening;
 
 fn loopback() -> Address {
     "tcp://127.0.0.1:0".parse().expect("a TCP address")
@@ -13,22 +15,18 @@ fn loopback() -> Address {
 
 async fn serve_one(listener: &Listener) -> Result<(), Error> {
     let mut channel = listener.accept().await?.handshake().await?;
-    assert_eq!(channel.version(), IPC_PROTOCOL_VERSION);
     while let Some(message) = channel.receive().await? {
         channel.send(&message).await?;
     }
     Ok(())
 }
 
-async fn listening(token: &str) -> (Listener, Address) {
-    let listener = Listener::bind_at(&loopback(), Token::new(token))
-        .await
-        .expect("a loopback listener");
-    let port = listener.port().expect("a TCP listener has a port");
-    let address = format!("tcp://127.0.0.1:{port}")
-        .parse()
-        .expect("a TCP address");
-    (listener, address)
+#[tokio::test]
+async fn two_ephemeral_listeners_own_different_ports() {
+    let ((first, first_address), (second, second_address)) =
+        tokio::join!(listening("first"), listening("second"));
+    assert_ne!(first_address, second_address);
+    assert_ne!(first.tcp_address().unwrap(), second.tcp_address().unwrap());
 }
 
 #[tokio::test]
@@ -52,7 +50,9 @@ async fn a_connection_with_the_token_exchanges_messages() {
 #[tokio::test]
 async fn a_connection_without_the_token_gets_no_answer() {
     let (listener, address) = listening("secret").await;
-    let port = listener.port().unwrap();
+    let Address::Tcp { host, port } = &address else {
+        panic!("{address} is no TCP address");
+    };
     let wrong = Token::new("guess").unwrap();
     let (served, client) = tokio::join!(
         serve_one(&listener),
@@ -63,7 +63,7 @@ async fn a_connection_without_the_token_gets_no_answer() {
 
     // A peer that sends no Hello of this protocol reads nothing either.
     let raw = async {
-        let mut raw = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut raw = TcpStream::connect((host.as_str(), *port)).await.unwrap();
         raw.write_all(&[0, 0, 0, 1, 0]).await.unwrap();
         let mut answer = Vec::new();
         raw.read_to_end(&mut answer).await.map(|_| answer)
@@ -93,10 +93,7 @@ async fn tcp_is_never_bound_without_a_token() {
 async fn an_address_admits_a_client_of_another_build() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let directory = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir_in("/tmp")
-        .unwrap();
+    let directory = super::directories::private_directory();
     let path = directory.path().join("vlied.sock");
     let address = Address::Unix(path.clone());
     let listener = Listener::bind_at(&address, None).await.unwrap();
@@ -125,20 +122,19 @@ async fn an_address_admits_a_client_of_another_build() {
 #[cfg(unix)]
 #[tokio::test]
 async fn explicit_listeners_cannot_claim_a_generated_local_endpoint() {
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use std::os::unix::fs::symlink;
     use vlie_ipc::{Endpoint, EndpointState};
 
-    let directory = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir_in("/tmp")
-        .unwrap();
+    use super::directories::socket_of;
+
+    let directory = super::directories::private_directory();
     let endpoint = Endpoint::in_directory("local-build", directory.path()).unwrap();
     endpoint.create_run_dir().unwrap();
-    let path = endpoint.socket_path();
+    let path = socket_of(&endpoint);
     let alias = directory.path().join("alias");
     symlink(endpoint.run_dir(), &alias).unwrap();
     for name in [
-        path.to_owned(),
+        path.clone(),
         alias.join(path.file_name().unwrap()),
         path.with_file_name(
             path.file_name()
@@ -160,7 +156,7 @@ async fn explicit_listeners_cannot_claim_a_generated_local_endpoint() {
     let old = endpoint.bind().unwrap();
     drop(old);
     assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Stale);
-    let error = Listener::bind_at(&Address::Unix(path.to_owned()), None)
+    let error = Listener::bind_at(&Address::Unix(path.clone()), None)
         .await
         .err()
         .unwrap();
@@ -285,4 +281,100 @@ async fn a_named_pipe_address_admits_a_client_of_another_build() {
     listener.close().unwrap();
     assert!(connect_at(&address, "build", None).await.is_err());
     Listener::bind_at(&address, None).await.unwrap();
+}
+
+/// Where no transport of the platform serves an address, both sides say so.
+#[tokio::test]
+async fn an_address_of_another_platform_is_unsupported() {
+    let foreign = if cfg!(unix) {
+        Address::Pipe(r"\\.\pipe\vlie-ipc-test".to_owned())
+    } else {
+        Address::Unix("/tmp/vlie-ipc-test.sock".into())
+    };
+    let error = Listener::bind_at(&foreign, None).await.err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported, "{error}");
+    let error = connect_at(&foreign, "build", None).await.err().unwrap();
+    assert!(
+        matches!(&error, Error::Io(error) if error.kind() == std::io::ErrorKind::Unsupported),
+        "{error}"
+    );
+    assert!(!error.is_unserved());
+}
+
+#[tokio::test]
+async fn a_tcp_port_is_served_by_one_listener_until_it_closes() {
+    let (listener, address) = listening("secret").await;
+    let token = Token::new("secret").unwrap();
+    let error = Listener::bind_at(&address, Some(token.clone()))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+
+    listener.close().unwrap();
+    let error = connect_at(&address, "build", Some(&token))
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&error, Error::Io(error) if error.kind() == std::io::ErrorKind::ConnectionRefused),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+mod named_socket {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::UnixListener;
+    use vlie_ipc::{Address, Error, IPC_PROTOCOL_VERSION, Listener, Token, connect_at};
+
+    use crate::directories::private_directory;
+    use crate::wire_fixture::{accepted, hello, range};
+
+    /// The transport names the user, so a token goes no further than TCP.
+    #[tokio::test]
+    async fn a_token_is_neither_sent_to_a_socket_nor_asked_for_there() {
+        let directory = private_directory();
+        let token = Token::new("secret").unwrap();
+        let raw = directory.path().join("raw.sock");
+        let daemon = UnixListener::bind(&raw).unwrap();
+        let versions = range(IPC_PROTOCOL_VERSION, IPC_PROTOCOL_VERSION);
+        let expected = hello("build", versions, "");
+        let serve = async {
+            let (mut socket, _) = daemon.accept().await.unwrap();
+            let mut said = vec![0; expected.len()];
+            socket.read_exact(&mut said).await.unwrap();
+            assert_eq!(said, expected);
+            let answer = accepted(IPC_PROTOCOL_VERSION);
+            socket.write_all(&answer).await.unwrap();
+        };
+        let address = Address::Unix(raw);
+        let (client, ()) = tokio::join!(connect_at(&address, "build", Some(&token)), serve);
+        client.unwrap();
+
+        let address = Address::Unix(directory.path().join("served.sock"));
+        let listener = Listener::bind_at(&address, Some(token)).await.unwrap();
+        let (admitted, client) = tokio::join!(
+            async { listener.accept().await.unwrap().handshake().await },
+            connect_at(&address, "build", None),
+        );
+        admitted.unwrap();
+        client.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_socket_without_a_daemon_is_unserved() {
+        let directory = private_directory();
+        let path = directory.path().join("gone.sock");
+        let address = Address::Unix(path.clone());
+        let absent = connect_at(&address, "build", None).await.err().unwrap();
+        assert!(absent.is_unserved(), "{absent}");
+        drop(UnixListener::bind(&path).unwrap());
+        let stale = connect_at(&address, "build", None).await.err().unwrap();
+        assert!(
+            matches!(&stale, Error::Io(error) if error.kind() == std::io::ErrorKind::ConnectionRefused),
+            "{stale}"
+        );
+        assert!(stale.is_unserved());
+    }
 }

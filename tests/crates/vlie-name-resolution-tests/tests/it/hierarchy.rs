@@ -10,7 +10,8 @@ use vlie_name_resolution::{
     direct_supertypes_in, resolve_nested_type_in, resolved_interfaces, resolved_nested_type,
     resolved_superclass,
 };
-use vlie_salsa::{Db, Language, TestDb, TypeId};
+use vlie_salsa::{Db, Language, TypeId};
+use vlie_test_mocks::TestDb;
 
 fn nested<'db>(db: &'db dyn Db, owner: TypeId<'db>, name: &str) -> Option<TypeId<'db>> {
     resolved_nested_type(

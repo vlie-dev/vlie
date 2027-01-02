@@ -484,8 +484,10 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSiz
                 .children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| Name::new(t.text())),
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+                .map(|t| Name::new(vlie_parse_queries::identifier_token_name(&t))),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(Name::new(vlie_parse_queries::identifier_token_name(t)))
+            }
             _ => None,
         };
         match (ident, kind) {
@@ -612,7 +614,9 @@ pub(super) fn java_name(node: &SyntaxNode) -> Option<Name> {
     }
     node.children_with_tokens()
         .filter_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(Name::new(vlie_parse_queries::identifier_token_name(&t)))
+            }
             _ => None,
         })
         .next()
@@ -621,7 +625,9 @@ pub(super) fn java_name(node: &SyntaxNode) -> Option<Name> {
 /// Text of the IDENT inside a NAME (or NAME_REF) node.
 pub(super) fn name_node_text(node: &SyntaxNode) -> Option<Name> {
     node.children_with_tokens().find_map(|c| match c {
-        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+            Some(Name::new(vlie_parse_queries::identifier_token_name(&t)))
+        }
         _ => None,
     })
 }
@@ -629,7 +635,9 @@ pub(super) fn name_node_text(node: &SyntaxNode) -> Option<Name> {
 pub(super) fn java_name_at(node: &SyntaxNode, n: usize) -> Option<Name> {
     node.children_with_tokens()
         .filter_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(Name::new(vlie_parse_queries::identifier_token_name(&t)))
+            }
             _ => None,
         })
         .nth(n)

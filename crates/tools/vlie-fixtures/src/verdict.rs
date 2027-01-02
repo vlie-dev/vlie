@@ -167,26 +167,40 @@ const VERDICT_INPUT_KEYS: [&str; 13] = [
     "kotlin-compiler",
 ];
 
-/// Whether a fixture's compiler option is consumed by Kotlin. The header
-/// parser separately validates signed language-feature names.
-pub fn is_kotlin_fixture_option(word: &str) -> bool {
-    word.starts_with("-XXLanguage:")
-        || vlie_core::KotlinFeatures::opt_in(word).is_some()
+/// Reads the initial Kotlin-only argument in a mixed fixture option list,
+/// returning the argument and the number of source words it consumes.
+///
+/// Both the header reader and compiler recorder use kotlinc's argument
+/// splitting, so a separate value cannot become a javac operand.
+pub fn kotlin_fixture_option<'a>(
+    words: &'a [&str],
+) -> Option<(vlie_core::KotlincArgument<'a>, usize)> {
+    let argument = vlie_core::kotlinc_arguments(words).next()?;
+    let flag = argument.flag;
+    let kotlin_only = vlie_core::KOTLIN_FEATURES
+        .iter()
+        .any(|f| f.opt_in_flag == Some(flag))
         || matches!(
-            word,
-            "-Wextra" | "-Xuse-fir-experimental-checkers" | "-Xreport-all-warnings"
-        )
-        || word.starts_with("-Xreturn-value-checker=")
-        || word.starts_with("-opt-in=")
-        || word.starts_with("-Xopt-in=")
-        || word.starts_with("-Xjsr305=")
-        || word.starts_with("-Xjsr305-annotations=")
-        || word.starts_with("-Xjspecify-annotations=")
-        || word.starts_with("-Xnullability-annotations=")
-        // The options of compiler plugins, as `-P` takes them.
-        || word == "-P"
-        || word.starts_with("plugin:org.jetbrains.kotlin.assignment:annotation=")
-        || word.starts_with("-P=plugin:")
+            flag,
+            "-XXLanguage"
+                | "-progressive"
+                | "-Wextra"
+                | "-Xuse-fir-experimental-checkers"
+                | "-Xreport-all-warnings"
+                | "-Xreturn-value-checker"
+                | "-opt-in"
+                | "-Xopt-in"
+                | "-Xjsr305"
+                | "-Xjsr305-annotations"
+                | "-Xjspecify-annotations"
+                | "-Xnullability-annotations"
+                | "-P"
+        );
+    if !kotlin_only {
+        return None;
+    }
+    let split_value = words[0] == flag && argument.value.is_some();
+    Some((argument, if split_value { 2 } else { 1 }))
 }
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both

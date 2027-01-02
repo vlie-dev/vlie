@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_queries::Expr;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 /// REQ-2252: an update reads the variable at its smart cast type and leaves

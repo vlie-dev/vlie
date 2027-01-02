@@ -23,7 +23,7 @@ fn a_files_projection_keeps_the_requires_of_its_limit_modules() {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_file_at(
         "lib/module-info.java",
         "module lib { requires java.sql; }\n",
@@ -48,7 +48,7 @@ fn a_files_projection_keeps_the_requires_of_its_limit_modules() {
         BTreeMap::new(),
         Arc::default(),
     );
-    vlie_salsa::Db::set_compiler_options(db.db_mut(), opts);
+    db.db_mut().set_compiler_options(opts);
     db.seal_workspace();
 
     let target = vlie_core::JavaVersion::LATEST;

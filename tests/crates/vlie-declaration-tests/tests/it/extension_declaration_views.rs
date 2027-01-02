@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use vlie_salsa::{ClasspathInput, FqName, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, FqName, JarEntry};
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_extension_abi as api;
@@ -81,7 +82,9 @@ fn library_nested_classes_follow_view_and_exclude_anonymous() {
             writer.write_all(bytes).unwrap();
         }
         writer.finish().unwrap();
-        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+        let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+            .unwrap()
+            .as_bytes();
         JarEntry::new(path, hash)
     };
     let jar0 = make_jar(

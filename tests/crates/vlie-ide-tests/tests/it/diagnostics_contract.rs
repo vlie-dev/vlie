@@ -10,7 +10,8 @@ use vlie_analysis::CompilationDiagnostic;
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_ide_diagnostic_reports::*;
-use vlie_salsa::{DiagnosticsConfig, JavacOptions, TestDb};
+use vlie_salsa::{DiagnosticsConfig, JavacOptions};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn merging_preserves_the_most_severe_views_payload() {

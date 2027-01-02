@@ -13,7 +13,7 @@ use vlie_declaration_visibility::{
     ArchiveSet, ClassViewKey, ViewDependence, archives_in, module_import_packages,
     owning_module_info_file, package_info_file,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// A projected view reads only selected copies within its scope, even
 /// when a caller supplies positions out of order or outside the pool.
@@ -287,7 +287,7 @@ fn a_placed_source_imports_through_its_own_compilations_descriptor() {
     };
     let placed = [own, elsewhere, bare].map(|file| (file, patch.clone()));
     let placements = vlie_salsa::ModulePlacements::new(db.db(), BTreeMap::from(placed));
-    vlie_salsa::Db::set_module_placements(db.db_mut(), placements);
+    db.db_mut().set_module_placements(placements);
 
     let packages = |from| {
         module_import_packages(db.db(), from, "a")
@@ -391,7 +391,7 @@ fn source_path_package_info_is_excluded() {
 mod archive_views {
     use std::sync::Arc;
     use vlie_declaration_visibility::{ClassViewKey, archives_in, class_view};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     #[test]
     fn class_views_select_the_multi_release_entry_per_compilation() {
@@ -507,7 +507,8 @@ mod source_path {
     use std::collections::{BTreeMap, BTreeSet};
     use vlie_core::Language;
     use vlie_declaration_visibility::compilation_id_distance;
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, SourcePaths, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, SourcePaths};
+    use vlie_test_mocks::TestDb;
 
     fn first(entries: &[&str], path: &str) -> Option<usize> {
         let mut fixture = TestDb::new();

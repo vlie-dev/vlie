@@ -5,7 +5,7 @@ use std::fs;
 
 use vlie_core::Language;
 use vlie_gold::{GoldWriter, hir, infer, lex_parse, module_path, resolve};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn a_prebuilt_jar_that_spells_no_bytes_is_rejected() {

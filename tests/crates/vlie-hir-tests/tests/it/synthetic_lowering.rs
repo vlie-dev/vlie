@@ -7,8 +7,8 @@
 
 use rowan::GreenNodeBuilder;
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 use vlie_hir_model::lower::LoweringCtx;
 use vlie_hir_model::{Expr, ExprId, FunctionLoc, ItemLoc};

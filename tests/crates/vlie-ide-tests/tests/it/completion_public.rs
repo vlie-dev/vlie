@@ -8,7 +8,8 @@ use vlie_core::Language;
 use vlie_ide_completion::completion::*;
 use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_ide_tests::test_jar::classpath_of;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 pub(super) fn end_of(text: &str, needle: &str) -> TextSize {
     TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)

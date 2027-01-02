@@ -3,7 +3,7 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use vlie_salsa::VlieDatabase;
+use vlie_test_mocks::database_with_logs;
 use vlied_check::load::{Loaded, load};
 use vlied_check::{Session, waves::*};
 
@@ -143,9 +143,7 @@ fn capped_file_collection_never_forces_inference() {
     std::fs::write(tmp.path().join("A.java"), text).unwrap();
     let (mut loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
     let logs = Arc::new(parking_lot::Mutex::new(None));
-    loaded.db = loaded
-        .db
-        .rebuild_into(VlieDatabase::with_logs(logs.clone()));
+    loaded.db = loaded.db.rebuild_into(database_with_logs(logs.clone()));
     let files = loaded.files_indexed.clone();
     let waves = Waves {
         formats: vlie_sync_dispatch::FormatConfigs::default(),

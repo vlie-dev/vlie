@@ -436,9 +436,9 @@ impl<'db> InferenceContext<'db> {
         }
     }
 
-    /// Whether the check that reports `kind` runs on the body's file, as
-    /// `vlie_salsa::check_enabled` decides it from the configuration and
-    /// the file's compilation (ADR-0670).
+    /// Whether the package-independent inference check reporting `kind`
+    /// runs on the body's file, as `vlie_salsa::check_enabled` decides it
+    /// from the configuration and the file's compilation (ADR-0670).
     pub fn check_enabled(&self, kind: vlie_diagnostics::DiagnosticKind) -> bool {
         vlie_salsa::check_enabled(self.db, self.func.file(self.db), kind)
     }

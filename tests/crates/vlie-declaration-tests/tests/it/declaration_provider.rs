@@ -211,7 +211,7 @@ pub(super) fn write_test_jar(dir: &Path, file_name: &str, entries: &[(&str, &[u8
         zip.write_all(bytes).expect("write jar entry");
     }
     zip.finish().expect("finish test jar");
-    let hash = *vlie_runtime::hash_archive(&path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
         .expect("hash test jar")
         .as_bytes();
     JarEntry::new(path, hash)

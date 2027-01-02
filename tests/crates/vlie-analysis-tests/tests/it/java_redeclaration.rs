@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use vlie_analysis_declarations_java::redeclaration::CrossUnitDuplicateCheck;
 use vlie_analysis_semantic_context::semantic::run_semantic_checks;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments, TestDb};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+use vlie_test_mocks::TestDb;
 
 fn compilation(name: &str) -> CompilationId {
     CompilationId {

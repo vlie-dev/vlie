@@ -89,7 +89,7 @@ pub fn node_ident_text(node: &SyntaxNode) -> Option<SmolStr> {
         .and_then(|n| {
             n.children_with_tokens().find_map(|it| match it {
                 rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                    Some(SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
+                    Some(vlie_parse_queries::identifier_token_name(&t))
                 }
                 _ => None,
             })
@@ -99,7 +99,7 @@ pub fn node_ident_text(node: &SyntaxNode) -> Option<SmolStr> {
     }
     node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-            Some(SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
+            Some(vlie_parse_queries::identifier_token_name(&t))
         }
         _ => None,
     })

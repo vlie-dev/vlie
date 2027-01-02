@@ -20,6 +20,7 @@ use vlie_salsa::{
 };
 
 use vlie_ide_tests::library_jar::library_jar;
+use vlie_test_mocks::database_with_logs;
 
 /// A workspace's files, as paths and texts.
 type Texts<'a> = &'a [(&'a str, &'a str)];
@@ -661,7 +662,7 @@ fn moving_a_file_to_another_module_reaches_its_users() {
 fn assert_live_edits(texts: Texts<'_>, edits: &[(&str, &str, &[&str])]) {
     let project = Project::default();
     let logs = Arc::new(Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     let files = open_in(&mut db, texts, &project);
     assert_answers_as_cold(&db, &files, texts, &project);
     let mut now = texts.to_vec();

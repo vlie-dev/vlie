@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/identity.rs`.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn enable_identity(db: &mut TestDb) {
     let kind = DiagnosticKind::ValueBasedWhereIdentityExpected;

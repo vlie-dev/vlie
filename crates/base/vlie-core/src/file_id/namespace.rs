@@ -6,23 +6,6 @@
 
 use super::FileId;
 
-/// Largest [`FileId`] index permitted inside a persisted or sibling snapshot.
-///
-/// The 26-bit ceiling (`67_108_863`) accommodates workspaces of up to four
-/// million files under the 16x sparsity factor while leaving more than two
-/// billion fresh IDs below [`FileId::MAX_INDEX`] for post-attach allocations,
-/// compilation views, and temporary clones.
-const SNAPSHOT_MAX_FILE_ID: u32 = (1 << 26) - 1;
-
-/// Multiplicative headroom above a snapshot's file count for legitimate
-/// non-contiguous IDs left by multi-compilation views, deletions, and temporary
-/// revisions.
-const SNAPSHOT_ID_SPAN_FACTOR: u64 = 16;
-
-/// Fixed headroom above a snapshot's file count so small workspaces remain
-/// valid after repeated temporary clones, views, or file churn.
-const SNAPSHOT_ID_SLACK: u64 = 1024;
-
 /// Why a snapshot's preferred [`FileId`] set failed validation before
 /// allocation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
@@ -77,28 +60,36 @@ pub enum SnapshotIdentityError {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SnapshotIdentityNamespace {
     file_count: usize,
-    id_count: usize,
-    max_id: Option<FileId>,
+    next_free_id: u32,
 }
 
 impl SnapshotIdentityNamespace {
-    /// Inclusive maximum [`FileId`] index supported in a snapshot.
-    pub const MAX_FILE_ID: u32 = SNAPSHOT_MAX_FILE_ID;
+    /// Largest [`FileId`] index permitted inside a persisted or sibling
+    /// snapshot.
+    ///
+    /// The 26-bit ceiling (`67_108_863`) accommodates workspaces of up to four
+    /// million files under the 16x sparsity factor while leaving more than two
+    /// billion fresh IDs below [`FileId::MAX_INDEX`] for post-attach
+    /// allocations, compilation views, and temporary clones.
+    pub const MAX_FILE_ID: u32 = (1 << 26) - 1;
 
     /// Maximum number of distinct files supported in a snapshot.
-    pub const MAX_FILE_COUNT: usize = (SNAPSHOT_MAX_FILE_ID as usize) + 1;
+    pub const MAX_FILE_COUNT: usize = (Self::MAX_FILE_ID as usize) + 1;
 
-    /// Multiplicative span factor allowed relative to the snapshot's file count.
-    pub const SPAN_FACTOR: u64 = SNAPSHOT_ID_SPAN_FACTOR;
+    /// Multiplicative headroom above a snapshot's file count for legitimate
+    /// non-contiguous IDs left by multi-compilation views, deletions, and
+    /// temporary revisions.
+    const SPAN_FACTOR: u64 = 16;
 
-    /// Fixed additive slack allowed above `file_count * SPAN_FACTOR`.
-    pub const SLACK: u64 = SNAPSHOT_ID_SLACK;
+    /// Fixed headroom above `file_count * SPAN_FACTOR` so small workspaces
+    /// remain valid after repeated temporary clones, views, or file churn.
+    const SLACK: u64 = 1024;
 
     /// Exclusive upper bound on preferred [`FileId`] indices for a snapshot of
     /// `file_count` files.
     ///
     /// Returns `0` for an empty snapshot (`file_count == 0`), and otherwise
-    /// `min(file_count * SPAN_FACTOR + SLACK, MAX_FILE_ID + 1)`.
+    /// `min(file_count * 16 + 1024, MAX_FILE_ID + 1)`.
     #[must_use]
     pub fn max_id_exclusive(file_count: usize) -> u32 {
         if file_count == 0 {
@@ -171,11 +162,9 @@ impl SnapshotIdentityNamespace {
             }
         }
 
-        let max_id = seen.last().copied().map(FileId::new);
         Ok(Self {
             file_count,
-            id_count: seen.len(),
-            max_id,
+            next_free_id: seen.last().map_or(0, |last| last + 1),
         })
     }
 
@@ -185,26 +174,10 @@ impl SnapshotIdentityNamespace {
         self.file_count
     }
 
-    /// Number of validated preferred IDs covered by this namespace.
-    #[must_use]
-    pub const fn id_count(&self) -> usize {
-        self.id_count
-    }
-
-    /// Highest validated preferred [`FileId`], or `None` when no preferred IDs
-    /// were present.
-    #[must_use]
-    pub const fn max_id(&self) -> Option<FileId> {
-        self.max_id
-    }
-
     /// First [`FileId`] index strictly past every validated preferred ID in
     /// this snapshot, guaranteed to remain well below [`FileId::MAX_INDEX`].
     #[must_use]
     pub const fn next_free_id(&self) -> u32 {
-        match self.max_id {
-            Some(id) => id.0 + 1,
-            None => 0,
-        }
+        self.next_free_id
     }
 }

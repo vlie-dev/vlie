@@ -12,7 +12,8 @@ fn materialized_callback_paths_follow_typed_stage() {
     use vlie_cfg_queries::{CfgOp, Terminator};
     use vlie_hir_queries::{InferenceExtras, SparseMap};
 
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin("fun f() { callback { 1 }; 0 }");
+    let (mut fixture, file) =
+        vlie_test_mocks::TestDb::single_kotlin("fun f() { callback { 1 }; 0 }");
     fixture.seal_workspace();
     let db = fixture.db();
     let func = vlie_hir_queries::file_functions(db, file)[0];

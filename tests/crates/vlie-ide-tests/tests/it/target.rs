@@ -6,7 +6,8 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::DefKind;
 use vlie_ide_navigation_targets::target::*;
 use vlie_ide_symbol_queries::navigation::def_target;
-use vlie_salsa::{Language, TestDb, VlieDatabase};
+use vlie_salsa::{Language, VlieDatabase};
+use vlie_test_mocks::TestDb;
 use {
     vlie_ide_symbol_queries::SymbolKind, vlie_ide_symbol_search::workspace_symbols::LibrarySymbol,
 };

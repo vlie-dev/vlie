@@ -12,27 +12,21 @@ description = "Public local daemon endpoint and JSON-RPC framing tests."
 workspace = true
 
 [dev-dependencies]
-bytes = "1"
-futures-util = { version = "0.3", features = ["sink"] }
+futures-util = "0.3"
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
-subtle = "2"
 tempfile = "3"
-thiserror = "2"
 tokio = { version = "1.54", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
-tokio-util = { version = "0.7", features = ["codec"] }
-vlie-ipc = { path = "../../../crates/base/vlie-ipc", features = ["test-utils"] }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
 vlie-test-support = { path = "../vlie-test-support" }
-xxhash-rust = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 interprocess = { version = "2.4.11", features = ["tokio"] }
 widestring = "1.2"
-windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Pipes", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { version = "1", features = ["net"] }

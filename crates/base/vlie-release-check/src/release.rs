@@ -3,12 +3,15 @@
 
 //! User-scoped release notices, independent of analysis and project data.
 
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use vlie_config::{ConfigSource, FileConfigSource};
 
 /// The release feed. Nightly builds share it: a page has room for the seven
 /// that are kept and for more than 20 versioned releases, so nightly builds
@@ -21,9 +24,11 @@ const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 /// The private argument used by a detached CLI release worker.
 pub const WORKER_ARG: &str = "--release-notice-worker";
 
-/// Whether the environment permits a background release worker.
-pub fn environment_enabled() -> bool {
-    permitted(|key| std::env::var_os(key).is_some(), || Some(None))
+/// Whether the environment `var` reads permits a background release worker.
+pub fn environment_enabled(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    ["CI", "VLIE_NO_RELEASE_CHECK", "VLIE_BUNDLED_SERVER"]
+        .iter()
+        .all(|key| var(key).is_none())
 }
 
 /// Port for fetching release-feed JSON bytes without direct network I/O.
@@ -52,21 +57,14 @@ impl Clock for SystemClock {
 }
 
 /// `ureq`-backed HTTP adapter for [`ReleaseTransport`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct UreqReleaseTransport {
     proxy: Option<ureq::Proxy>,
 }
 
 impl UreqReleaseTransport {
-    /// Construct a transport using proxy settings from the process environment.
-    pub fn from_env() -> Self {
-        Self {
-            proxy: ureq::Proxy::try_from_env(),
-        }
-    }
-
-    /// Construct a transport with an explicit optional proxy.
-    pub fn with_proxy(proxy: Option<ureq::Proxy>) -> Self {
+    /// Construct a transport that connects through `proxy`, or directly.
+    pub fn new(proxy: Option<ureq::Proxy>) -> Self {
         Self { proxy }
     }
 }
@@ -92,22 +90,19 @@ impl ReleaseTransport for UreqReleaseTransport {
     }
 }
 
-/// Whether this user's configuration and environment permit a release lookup.
-pub fn enabled() -> bool {
-    permitted(
-        |key| std::env::var_os(key).is_some(),
-        || vlie_config::load().ok().map(|config| config.release_check),
-    )
+/// Whether the environment `var` reads, and the user configuration it leads
+/// to, permit a release lookup.
+pub fn enabled(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    enabled_from(var, &FileConfigSource)
 }
 
-pub fn permitted(
-    present: impl Fn(&str) -> bool,
-    configured: impl FnOnce() -> Option<Option<bool>>,
-) -> bool {
-    !present("CI")
-        && !present("VLIE_NO_RELEASE_CHECK")
-        && !present("VLIE_BUNDLED_SERVER")
-        && configured().is_some_and(|value| value != Some(false))
+/// Determine eligibility from the supplied environment and user
+/// configuration source. An environment opt-out avoids even reading
+/// configuration.
+pub fn enabled_from(var: impl Fn(&str) -> Option<OsString>, source: &dyn ConfigSource) -> bool {
+    environment_enabled(&var)
+        && vlie_config::load_from(var, source)
+            .is_ok_and(|config| config.release_check != Some(false))
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -126,11 +121,73 @@ struct Release {
     prerelease: bool,
 }
 
-fn save(path: &Path, state: &State) -> Option<()> {
-    let mut file = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;
-    serde_json::to_writer(&mut file, state).ok()?;
-    file.persist(path).ok()?;
-    Some(())
+/// A state session held exclusively for a complete release check.
+pub trait ReleaseStateSession {
+    /// Read the last published state, or `None` if missing or unreadable.
+    fn read(&self) -> Option<Vec<u8>>;
+
+    /// Atomically replace the published state. Failure leaves the previous
+    /// publication in place and returns `None`.
+    fn replace(&mut self, bytes: &[u8]) -> Option<()>;
+}
+
+/// Port that grants exclusive, nonblocking access to a user's release state.
+pub trait ReleaseStateStore {
+    /// Run `check` under the lock for its whole duration. Return `None`
+    /// without running it if the store cannot be opened or is already held.
+    fn with_lock<R>(&self, check: impl FnOnce(&mut dyn ReleaseStateSession) -> R) -> Option<R>;
+}
+
+/// Stores release state and the advisory lock in a user configuration
+/// directory on disk.
+pub struct FileReleaseStateStore<'a> {
+    dir: &'a Path,
+}
+
+impl<'a> FileReleaseStateStore<'a> {
+    /// Open state under `dir` when a check first acquires its lock.
+    pub fn new(dir: &'a Path) -> Self {
+        Self { dir }
+    }
+}
+
+impl ReleaseStateStore for FileReleaseStateStore<'_> {
+    fn with_lock<R>(&self, check: impl FnOnce(&mut dyn ReleaseStateSession) -> R) -> Option<R> {
+        fs::create_dir_all(self.dir).ok()?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.dir.join("release-check.lock"))
+            .ok()?;
+        let mut lock = fd_lock::RwLock::new(lock);
+        let _guard = lock.try_write().ok()?;
+        Some(check(&mut FileReleaseState {
+            path: self.dir.join("release-check.json"),
+        }))
+    }
+}
+
+struct FileReleaseState {
+    path: PathBuf,
+}
+
+impl ReleaseStateSession for FileReleaseState {
+    fn read(&self) -> Option<Vec<u8>> {
+        fs::read(&self.path).ok()
+    }
+
+    fn replace(&mut self, bytes: &[u8]) -> Option<()> {
+        let mut file = tempfile::NamedTempFile::new_in(self.path.parent()?).ok()?;
+        file.write_all(bytes).ok()?;
+        file.persist(&self.path).ok()?;
+        Some(())
+    }
+}
+
+fn save(session: &mut dyn ReleaseStateSession, state: &State) -> Option<()> {
+    session.replace(&serde_json::to_vec(state).ok()?)
 }
 
 fn parse_releases(body: &[u8]) -> Option<(Option<String>, Option<String>)> {
@@ -178,7 +235,7 @@ fn message(version: &Version, executable: &Path) -> String {
         )
     } else if path.contains("/Cellar/vlie/")
         || path.contains("/homebrew/bin/")
-        || path.contains("/linuxbrew/bin/")
+        || path.contains("/.linuxbrew/bin/")
     {
         "brew upgrade vlie".to_owned()
     } else if path.contains("\\scoop\\apps\\vlie\\") {
@@ -201,41 +258,76 @@ fn message(version: &Version, executable: &Path) -> String {
     )
 }
 
-fn check(
+/// Run a release check against explicit [`ReleaseTransport`] and [`Clock`]
+/// ports, storing state under `dir` and delivering any notice to `notify`.
+///
+/// Returns `None` when a failure ends the check early or no release of the
+/// channel is known.
+pub fn check_with(
     dir: &Path,
-    lookup: impl FnOnce() -> Option<(Option<String>, Option<String>)>,
+    transport: &dyn ReleaseTransport,
+    clock: &dyn Clock,
     current: &Version,
     executable: &Path,
-    now: u64,
     notify: impl FnOnce(String) -> bool,
 ) -> Option<()> {
-    fs::create_dir_all(dir).ok()?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dir.join("release-check.lock"))
-        .ok()?;
-    let mut lock = fd_lock::RwLock::new(lock);
-    let _guard = lock.try_write().ok()?;
-    let path = dir.join("release-check.json");
-    let mut state: State = fs::read(&path)
-        .ok()
+    check_with_store(
+        &FileReleaseStateStore::new(dir),
+        transport,
+        clock,
+        current,
+        executable,
+        notify,
+    )
+}
+
+/// Run the release policy through explicit storage, transport and clock
+/// ports. Persist each state transition before proceeding to the next;
+/// the exclusive session spans the lookup and any notice delivery.
+///
+/// Returns `None` on failure or if the channel has no known release.
+pub fn check_with_store(
+    store: &impl ReleaseStateStore,
+    transport: &dyn ReleaseTransport,
+    clock: &dyn Clock,
+    current: &Version,
+    executable: &Path,
+    notify: impl FnOnce(String) -> bool,
+) -> Option<()> {
+    let now = clock.now_unix_secs()?;
+    store.with_lock(|session| check_locked(session, transport, now, current, executable, notify))?
+}
+
+fn check_locked(
+    session: &mut dyn ReleaseStateSession,
+    transport: &dyn ReleaseTransport,
+    now: u64,
+    current: &Version,
+    executable: &Path,
+    notify: impl FnOnce(String) -> bool,
+) -> Option<()> {
+    let mut state: State = session
+        .read()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
+    // A check that lies ahead of the clock was recorded before the clock was
+    // put right, and says nothing about the last day.
     if state
         .checked
-        .is_none_or(|last| now.saturating_sub(last) >= DAY)
+        .and_then(|last| now.checked_sub(last))
+        .is_none_or(|age| age >= DAY)
     {
         state.checked = Some(now);
         state.stable = None;
         state.preview = None;
-        save(&path, &state)?;
-        if let Some((stable, preview)) = lookup() {
+        save(session, &state)?;
+        let found = transport
+            .get_bytes(RELEASES, MAX_RESPONSE_BYTES)
+            .and_then(|body| parse_releases(&body));
+        if let Some((stable, preview)) = found {
             state.stable = stable;
             state.preview = preview;
-            save(&path, &state)?;
+            save(session, &state)?;
         }
     }
     let (latest, notified) = if current.pre.is_empty() {
@@ -252,52 +344,25 @@ fn check(
         && notify(message(&version, executable))
     {
         *notified = latest.clone();
-        save(&path, &state)?;
+        save(session, &state)?;
     }
     Some(())
-}
-
-/// Run a release check against explicit [`ReleaseTransport`] and [`Clock`]
-/// ports, storing state under `dir` and delivering any notice to `notify`.
-pub fn check_with(
-    dir: &Path,
-    transport: &dyn ReleaseTransport,
-    clock: &dyn Clock,
-    current: &Version,
-    executable: &Path,
-    notify: impl FnOnce(String) -> bool,
-) -> Option<()> {
-    let now = clock.now_unix_secs()?;
-    check(
-        dir,
-        || {
-            let body = transport.get_bytes(RELEASES, MAX_RESPONSE_BYTES)?;
-            parse_releases(&body)
-        },
-        current,
-        executable,
-        now,
-        notify,
-    )
 }
 
 /// Check for a release and deliver a notice if the receiver accepts it.
 /// Call only on a background worker; all errors are silent.
 pub fn check_and_notify(notify: impl FnOnce(String) -> bool) {
-    if !enabled() {
+    if !enabled(|key| std::env::var_os(key)) {
         return;
     }
-    let Some(dir) = vlie_core::user_config_dir() else {
+    let (Some(dir), Ok(executable)) = (vlie_core::user_config_dir(), std::env::current_exe())
+    else {
         return;
     };
-    let Ok(current) = Version::parse(env!("CARGO_PKG_VERSION")) else {
-        return;
-    };
-    let Ok(executable) = std::env::current_exe() else {
-        return;
-    };
+    let current = Version::parse(env!("CARGO_PKG_VERSION"))
+        .expect("invariant: Cargo refuses a package version that isn't semantic");
     let executable = executable.canonicalize().unwrap_or(executable);
-    let transport = UreqReleaseTransport::from_env();
+    let transport = UreqReleaseTransport::new(ureq::Proxy::try_from_env());
     let _ = check_with(
         &dir,
         &transport,

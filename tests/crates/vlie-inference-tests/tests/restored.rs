@@ -42,9 +42,9 @@ mod infer_compat {
     pub use vlie_inference_interface::body_inference_hooks::{
         first_stage_inference, inference_cyclic,
     };
+    pub use vlie_test_mocks::capture_fixtures;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
-    pub use vlie_type_views::capture_fixtures;
     pub use vlie_type_views::platform_reading;
 
     pub mod kotlin_view {

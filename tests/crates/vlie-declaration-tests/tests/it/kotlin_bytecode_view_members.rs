@@ -7,7 +7,8 @@ use std::sync::Arc;
 use vlie_binary_declarations::{ClassStub, KotlinClassInfo, MemberKind, MemberStub};
 use vlie_core::Language;
 use vlie_item_tree::item_tree::Name;
-use vlie_salsa::{DeclOrigin, TestDb};
+use vlie_salsa::DeclOrigin;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::TypeDecl;
 

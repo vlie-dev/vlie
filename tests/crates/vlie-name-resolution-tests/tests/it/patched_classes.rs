@@ -16,8 +16,9 @@ use vlie_declaration_index::{
 use vlie_name_resolution::{direct_supertypes_in, resolved_superclass_in};
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, Db, DeclOrigin, FileCompilations, FileId, FqName,
-    JarEntry, TestDb, TypeId,
+    JarEntry, TypeId,
 };
+use vlie_test_mocks::TestDb;
 
 const COMPILATIONS: [&str; 3] = ["main", "test", "other"];
 

@@ -95,8 +95,7 @@ pub fn kotlin_string_ref_name(text: &str) -> &str {
 
 /// The name the identifier token `text` spells. Kotlin's backticks let a
 /// keyword or a name with other characters stand where an identifier does,
-/// and are no part of the name: `` `when` `` and `when` are one. Java has no
-/// such form, so its identifiers are their own names.
+/// and are no part of the name: `` `when` `` and `when` are one.
 pub fn identifier_name(text: &str) -> &str {
     text.strip_prefix('`')
         .and_then(|name| name.strip_suffix('`'))

@@ -8,10 +8,11 @@ use parking_lot::Mutex;
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{Db, SourceFile, VlieDatabase, check_enabled, rule_params_for_code};
+use vlie_salsa::{Db, SourceFile, check_enabled, rule_params_for_code};
 use vlie_vfs::Vfs;
 
 use vlie_lsp_session::server::ServerState;
+use vlie_test_mocks::database_with_logs;
 
 #[salsa::tracked(returns(clone))]
 fn probe_rule_a_with_check_enabled(db: &dyn Db, source: SourceFile) -> Option<SmolStr> {
@@ -55,7 +56,7 @@ fn a_path_only_live_reload_reruns_checks_only_where_settings_changed() {
     write("", "off");
     let logs = Arc::new(Mutex::new(Some(Vec::new())));
     let mut state = vlie_lsp_tests::state::closed_state();
-    state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+    state.workspace.db = database_with_logs(Arc::clone(&logs));
     state.roots = vec![root.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
     let sources = ["a/A.java", "b/B.java"].map(|path| {
@@ -146,7 +147,7 @@ fn parameter_only_live_reload_updates_in_place_without_invalidating_unrelated_ch
 
     let logs = Arc::new(Mutex::new(Some(Vec::new())));
     let mut state = vlie_lsp_tests::state::closed_state();
-    state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+    state.workspace.db = database_with_logs(Arc::clone(&logs));
     state.roots = vec![root.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
 
@@ -228,7 +229,7 @@ fn baseline_live_reload_updates_in_place_without_invalidating_checks() {
 
     let logs = Arc::new(Mutex::new(Some(Vec::new())));
     let mut state = vlie_lsp_tests::state::closed_state();
-    state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+    state.workspace.db = database_with_logs(Arc::clone(&logs));
     state.roots = vec![root.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
 

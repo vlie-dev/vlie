@@ -5,6 +5,7 @@ use super::workspace_bootstrap_fixture::{java_module, module_with_roots, project
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vlie_salsa::{JarEntry, VlieDatabase};
+use vlie_test_mocks::database_with_validation_count;
 use vlie_vfs::Vfs;
 use vlie_workspace::{
     bootstrap::{platform::platform_view, *},
@@ -92,6 +93,14 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
     drop(cache_lease);
 }
 
+/// Whether some process has the store at `dir` open. An open store shares the
+/// lock that a recovery takes alone.
+fn store_is_open(dir: &std::path::Path) -> bool {
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    std::fs::File::open(dir.join(format).join("recovery.lock"))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 #[test]
 fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
     let root = tempfile::tempdir().unwrap();
@@ -109,7 +118,7 @@ fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
         &shared_cache_dir,
         Some(lease),
     );
-    assert!(vlie_store::Store::live_reader(&shared_cache_dir).is_some());
+    assert!(store_is_open(&shared_cache_dir));
 
     let mut db = VlieDatabase::new();
     let warnings = apply_classpath(&mut db, scan);
@@ -138,7 +147,7 @@ fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
         weak.upgrade().is_none(),
         "dropping the final database handle retires the library cache store"
     );
-    assert!(vlie_store::Store::live_reader(&shared_cache_dir).is_none());
+    assert!(!store_is_open(&shared_cache_dir));
 }
 
 /// REQ-9471: a compilation whose toolchain JDK has an image Vlie can't
@@ -616,7 +625,7 @@ fn bootstrap_and_classpath_singletons_carry_high_durability() {
     super::workspace_bootstrap_fixture::write_java(tmp.path(), "src/A.java", "class A {}");
 
     let validations = Arc::new(AtomicUsize::new(0));
-    let mut db = VlieDatabase::with_validation_count(validations.clone());
+    let mut db = database_with_validation_count(validations.clone());
     let mut vfs = Vfs::new();
     let _ = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
     let _ = apply_classpath(&mut db, ClasspathScan::empty());

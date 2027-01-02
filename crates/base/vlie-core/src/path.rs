@@ -217,18 +217,19 @@ fn strip_windows_prefix<'t>(text: &'t str, prefix: &str, backslash: Backslash) -
     Some(rest)
 }
 
-/// The conventions [`user_cache_dir`] follows for the operating system.
+/// The conventions the user directories follow for the operating system.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Platform {
-    /// `%LOCALAPPDATA%`, then `%USERPROFILE%\.cache`.
+    /// The cache in `%LOCALAPPDATA%`, then `%USERPROFILE%\.cache`; the
+    /// configuration in `%HOME%\.config`, then `%USERPROFILE%\.config`.
     Windows,
-    /// `$HOME/.cache`.
+    /// The cache in `$HOME/.cache`, and the configuration in `$HOME/.config`.
     Unix,
 }
 
 impl Platform {
     /// The platform this build runs on.
-    fn current() -> Platform {
+    pub fn current() -> Platform {
         if cfg!(windows) {
             Platform::Windows
         } else {
@@ -307,54 +308,21 @@ pub fn below_logical_root<'a>(path: &'a str, root: &str) -> Option<&'a str> {
 /// Windows verbatim paths require backslashes even when their logical form
 /// uses slashes between components.
 pub fn path_from_logical(path: &str) -> PathBuf {
-    path_from_logical_for(Platform::current(), path)
-}
-
-fn path_from_logical_for(platform: Platform, path: &str) -> PathBuf {
-    if platform == Platform::Windows && path.starts_with(r"\\?\") {
+    if cfg!(windows) && path.starts_with(r"\\?\") {
         return PathBuf::from(path.replace('/', "\\"));
     }
     PathBuf::from(path)
 }
 
-/// Joins `sub` onto `base`, normalizing relative `/`-separated paths only when
-/// `base` is a Windows verbatim (`\\?\`) path.
+/// Joins `sub` onto `base` as [`Path::join`] does.
 ///
-/// Ordinary Unix and Windows paths delegate directly to [`Path::join`],
-/// preserving native filesystem symlink and `..` resolution (for example,
-/// `link/../module` resolves through `link`). Under a Windows verbatim prefix,
-/// where Win32 disables separator and dot-segment normalization, relative
-/// components are pushed with native separators, `.` is skipped, and `..` pops
-/// a preceding normal component.
+/// An ordinary path keeps its `..` components, so the file system resolves
+/// them through symbolic links: `link/../module` resolves through `link`.
+/// Windows resolves no component of a verbatim (`\\?\`) path, so under such a
+/// base the join itself writes native separators, drops each `.` and lets
+/// each `..` take away the directory before it, and never the root.
 pub fn join_path(base: &Path, sub: &Path) -> PathBuf {
-    join_path_for(base, sub, cfg!(windows))
-}
-
-fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
-    use std::path::Component;
-    if !windows
-        || !base.to_string_lossy().starts_with(r"\\?\")
-        || sub.is_absolute()
-        || sub.has_root()
-    {
-        return base.join(sub);
-    }
-    let mut out = base.to_path_buf();
-    for comp in sub.components() {
-        match comp {
-            Component::Normal(part) => out.push(part),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                } else {
-                    out.push(comp);
-                }
-            }
-            Component::RootDir | Component::Prefix(_) => out.push(comp),
-        }
-    }
-    out
+    base.join(sub)
 }
 
 /// Resolve the name of a target even if the final file or directory has yet
@@ -383,10 +351,12 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
                 return Ok(canonical);
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // A link without a target exists itself, so its name has no
+                // resolution.
                 match existing.symlink_metadata() {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
                     Ok(_) => return Err(error),
+                    Err(metadata) if metadata.kind() == io::ErrorKind::NotFound => {}
+                    Err(metadata) => return Err(metadata),
                 }
                 // A missing directory could become a symlink, so a following
                 // `..` has no known target.

@@ -9,8 +9,8 @@ use smol_str::SmolStr;
 use vlie_declaration_index::*;
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::queries::item_tree;
-use vlie_salsa::TestDb;
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 /// A facade and a function's type-parameter declaration hold only their
 /// own part of the file, so adding a member to another class of the file
@@ -771,7 +771,7 @@ fn multifile_part_in_own_output_is_shadowed_by_source_facade() {
 
     let jar_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures/kotlin-multifile-assertions.jar");
-    let hash = *vlie_runtime::hash_archive(&jar_path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar_path)
         .expect("fixture jar hash")
         .as_bytes();
     let mut fixture = TestDb::new();

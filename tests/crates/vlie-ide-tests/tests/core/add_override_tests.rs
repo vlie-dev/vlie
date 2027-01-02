@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_formatter::imports::ImportLayout;
 use vlie_ide_edit::formatting::FormatOptions;

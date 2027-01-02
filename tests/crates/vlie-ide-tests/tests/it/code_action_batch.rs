@@ -11,7 +11,8 @@ use vlie_formatter::FormatOptions;
 use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::transaction::apply;
 use vlie_salsa::AnalysisDraft;
-use vlie_salsa::{AvailabilityLevel, TestDb, VlieDatabase};
+use vlie_salsa::{AvailabilityLevel, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
     let Some(sf) = db.lookup_file(file_id) else {

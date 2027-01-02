@@ -128,20 +128,22 @@ impl FileCompilations {
     #[salsa::tracked(returns(ref))]
     pub fn refinement(self, db: &dyn Db) -> Refinement {
         let table = self.compilations(db);
-        let refined: FxHashSet<&CompilationId> = table
-            .values()
-            .flat_map(|compilation| &compilation.kmp_depends_on)
-            .collect();
+        // A set the build model lists as its own parent refines nothing by it.
+        let parents = |id| {
+            let listed = table.get(id).into_iter().flat_map(|c| &c.kmp_depends_on);
+            listed.filter(move |&parent| parent != id)
+        };
+        let refined: FxHashSet<&CompilationId> = table.keys().flat_map(parents).collect();
         let mut graph = Refinement::default();
         for (id, compilation) in table {
-            if compilation.kmp_depends_on.is_empty() && !refined.contains(id) {
+            let mut pending: Vec<&CompilationId> = parents(id).collect();
+            if pending.is_empty() && !refined.contains(id) {
                 continue;
             }
             let mut ancestors = FxHashSet::default();
-            let mut pending: Vec<&CompilationId> = compilation.kmp_depends_on.iter().collect();
             while let Some(next) = pending.pop() {
                 if next != id && ancestors.insert(next.clone()) {
-                    pending.extend(table.get(next).into_iter().flat_map(|c| &c.kmp_depends_on));
+                    pending.extend(parents(next));
                 }
             }
             if !refined.contains(id) {

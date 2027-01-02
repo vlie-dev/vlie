@@ -10,7 +10,8 @@ use crate::common::ty;
 use vlie_declaration_index::{type_decl, workspace_type_index};
 use vlie_declaration_types::SupertypeTypeArg;
 use vlie_name_resolution::{resolved_interfaces, resolved_superclass};
-use vlie_salsa::{Db, TestDb, TypeId};
+use vlie_salsa::{Db, TypeId};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn java_superclass_resolves_to_supertype_index() {

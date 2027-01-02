@@ -6,7 +6,9 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Mode, OFlags, open, openat};
+use rustix::fd::{AsFd, BorrowedFd};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, open, openat};
+use rustix::io::Errno;
 
 use super::{Access, validate_type, walk};
 
@@ -56,11 +58,11 @@ fn inspect_flags() -> OFlags {
     OFlags::RDONLY
 }
 
-pub fn open_root(path: &Path) -> io::Result<File> {
+pub(super) fn open_root(path: &Path) -> io::Result<File> {
     let root = open("/", flags(Access::Traverse), Mode::empty())?;
     walk(
         &File::from(root),
-        path.strip_prefix("/").map_err(io::Error::other)?,
+        path.strip_prefix("/").unwrap_or(path),
         Access::Traverse,
     )
 }
@@ -74,8 +76,8 @@ pub(super) fn relative_to(path: &Path, root: &Path) -> Option<PathBuf> {
     path.strip_prefix(root).ok().map(Path::to_path_buf)
 }
 
-pub fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
-    use rustix::fs::{AtFlags, FileType, statat};
+pub(super) fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
+    use rustix::fs::{FileType, statat};
     match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(metadata) => {
             let kind = FileType::from_raw_mode(metadata.st_mode);
@@ -95,13 +97,13 @@ pub fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<
                 return open_at(parent, name, Access::Traverse);
             }
         }
-        Err(error) if error == rustix::io::Errno::NOENT => {}
+        Err(error) if error == Errno::NOENT => {}
         Err(error) => return Err(error.into()),
     }
     open_at(parent, name, access)
 }
 
-pub fn open_at(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
+fn open_at(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
     let file = openat(
         parent,
         name,
@@ -109,7 +111,7 @@ pub fn open_at(parent: &File, name: &OsStr, access: Access) -> io::Result<File> 
         Mode::from_bits_truncate(0o666),
     )
     .map_err(|error| {
-        if error == rustix::io::Errno::LOOP {
+        if error == Errno::LOOP {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "symbolic links are refused",
@@ -155,9 +157,9 @@ pub(super) fn open_unconfined(path: &Path, mut access: Access) -> io::Result<Fil
     Ok(file)
 }
 
-pub fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
+pub(super) fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
     use super::{DirectoryEntry, EntryKind};
-    use rustix::fs::{AtFlags, Dir, FileType, statat};
+    use rustix::fs::{Dir, FileType, statat};
     use std::os::unix::ffi::OsStrExt;
 
     let mut entries = Vec::new();
@@ -197,63 +199,29 @@ pub(super) fn rename_file(
 ) -> io::Result<()> {
     // Check present endpoints for links. renameat itself never follows the
     // final name, even if a concurrent replacement occurs after this check.
-    open_relative(from, from_name, Access::Read)?;
-    match open_relative(to, to_name, Access::Read) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+    check_regular(from, from_name)?;
+    match check_regular(to, to_name) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
     }
     rustix::fs::renameat(from, from_name, to, to_name)?;
     Ok(())
 }
 
-pub fn rename_file_no_replace(
+/// Refuses a name that holds no regular file. A rename needs no right to read
+/// the file it moves.
+fn check_regular(parent: &File, name: &OsStr) -> io::Result<()> {
+    validate_type(&open_relative(parent, name, Access::Inspect)?, Access::Read)
+}
+
+pub(super) fn rename_file_no_replace(
     from: &File,
     from_name: &OsStr,
     to: &File,
     to_name: &OsStr,
 ) -> io::Result<()> {
-    open_relative(from, from_name, Access::Read)?;
-    match rustix::fs::linkat(from, from_name, to, to_name, rustix::fs::AtFlags::empty()) {
-        Ok(()) => {
-            if let Err(err) = remove_entry(from, from_name, false) {
-                if let Err(cleanup_err) = remove_entry(to, to_name, false) {
-                    return Err(io::Error::new(
-                        err.kind(),
-                        format!(
-                            "failed to remove move source ({err}) and failed to clean up linked target ({cleanup_err})"
-                        ),
-                    ));
-                }
-                return Err(err);
-            }
-            Ok(())
-        }
-        #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-        Err(rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::XDEV) => {
-            rename_exclusive(from, from_name, to, to_name)
-        }
-        Err(err) => Err(err.into()),
-    }
-}
-
-/// A filesystem that cannot link a file may support an exclusive rename.
-/// The destination check must be part of the rename itself.
-#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-pub fn rename_exclusive(
-    from: impl rustix::fd::AsFd,
-    from_name: impl rustix::path::Arg,
-    to: impl rustix::fd::AsFd,
-    to_name: impl rustix::path::Arg,
-) -> io::Result<()> {
-    rustix::fs::renameat_with(
-        from,
-        from_name,
-        to,
-        to_name,
-        rustix::fs::RenameFlags::NOREPLACE,
-    )?;
-    Ok(())
+    check_regular(from, from_name)?;
+    move_new(from.as_fd(), from_name, to.as_fd(), to_name)
 }
 
 pub(super) fn rename_unconfined(from: &Path, to: &Path) -> io::Result<()> {
@@ -261,34 +229,47 @@ pub(super) fn rename_unconfined(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 pub(super) fn rename_unconfined_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    match std::fs::hard_link(from, to) {
-        Ok(()) => {
-            if let Err(err) = std::fs::remove_file(from) {
-                if let Err(cleanup_err) = std::fs::remove_file(to) {
-                    return Err(io::Error::new(
-                        err.kind(),
-                        format!(
-                            "failed to remove move source {} ({err}) and failed to clean up \
-                             linked target {} ({cleanup_err})",
-                            from.display(),
-                            to.display()
-                        ),
-                    ));
-                }
-                return Err(err);
-            }
-            Ok(())
-        }
+    if from.symlink_metadata()?.is_dir() {
+        return Err(super::invalid("the source of a file move is a directory"));
+    }
+    move_new(CWD, from.as_os_str(), CWD, to.as_os_str())
+}
+
+/// Moves a file to a name that holds nothing. The check of the name is part of
+/// the call that takes it, so no other file is ever replaced.
+fn move_new(
+    from: BorrowedFd<'_>,
+    from_name: &OsStr,
+    to: BorrowedFd<'_>,
+    to_name: &OsStr,
+) -> io::Result<()> {
+    match rustix::fs::linkat(from, from_name, to, to_name, AtFlags::empty()) {
+        Ok(()) => {}
+        // The filesystem makes no hard links, or none to this file: FAT and
+        // the owner check of Linux say PERM. An exclusive rename may still do.
         #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::Unsupported | io::ErrorKind::CrossesDevices
-            ) =>
-        {
-            rename_exclusive(rustix::fs::CWD, from, rustix::fs::CWD, to)
+        Err(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::XDEV | Errno::MLINK) => {
+            let exclusive = rustix::fs::RenameFlags::NOREPLACE;
+            return rustix::fs::renameat_with(from, from_name, to, to_name, exclusive)
+                .map_err(io::Error::from);
         }
-        Err(err) => Err(err),
+        Err(error) => return Err(error.into()),
+    }
+    let Err(error) = rustix::fs::unlinkat(from, from_name, AtFlags::empty()) else {
+        return Ok(());
+    };
+    let error = io::Error::from(error);
+    match rustix::fs::unlinkat(to, to_name, AtFlags::empty()) {
+        Ok(()) => Err(error),
+        Err(cleanup) => Err(io::Error::new(
+            error.kind(),
+            format!(
+                "failed to remove move source {} ({error}) and failed to clean up linked \
+                 target {} ({cleanup})",
+                from_name.display(),
+                to_name.display()
+            ),
+        )),
     }
 }
 
@@ -296,9 +277,9 @@ pub(super) fn remove_entry(parent: &File, name: &OsStr, directory: bool) -> io::
     // unlinkat removes the named entry without following its final link.
     // In particular, cleanup need not open a FIFO, socket or symlink.
     let flags = if directory {
-        rustix::fs::AtFlags::REMOVEDIR
+        AtFlags::REMOVEDIR
     } else {
-        rustix::fs::AtFlags::empty()
+        AtFlags::empty()
     };
     rustix::fs::unlinkat(parent, name, flags)?;
     Ok(())

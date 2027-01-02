@@ -4,8 +4,8 @@
 use vlie_test_support as _;
 
 use vlie_core::{
-    FeatureStatus, JavaFeature, JavaVersion, KotlinVersion, TargetVersions,
-    parse_jdk_release_feature_version,
+    FeatureStatus, JAVA_FEATURES, JavaFeature, JavaVersion, KotlinFeatures, KotlinVersion,
+    TargetVersions, parse_jdk_release_feature_version,
 };
 
 #[test]
@@ -245,5 +245,217 @@ fn a_signed_kotlin_version_is_malformed() {
     }
     for text in ["+2.1.0", "2.+1.0", "2.1.+0"] {
         assert_eq!(KotlinVersion::of_release(text), None, "{text:?}");
+    }
+}
+
+/// JLS 3.9 gives each restricted type identifier the release that restricted
+/// it. A modifier that is contextual, such as `non-sealed`, names no type.
+#[test]
+fn a_type_name_is_restricted_from_its_release() {
+    for (name, release) in [
+        ("var", 10),
+        ("yield", 14),
+        ("record", 16),
+        ("sealed", 17),
+        ("permits", 17),
+    ] {
+        assert!(
+            !JavaVersion(release - 1).restricts_type_name(name),
+            "{name}"
+        );
+        assert!(JavaVersion(release).restricts_type_name(name), "{name}");
+        assert!(JavaVersion::LATEST.restricts_type_name(name), "{name}");
+    }
+    for name in ["", "Var", "vars", "when", "module", "String", "non-sealed"] {
+        assert!(!JavaVersion::LATEST.restricts_type_name(name), "{name:?}");
+    }
+}
+
+/// The previews of a feature end where it becomes final, without a gap.
+#[test]
+fn every_feature_is_a_preview_up_to_its_release() {
+    for row in JAVA_FEATURES {
+        let mut statuses = (JavaVersion::MIN.0..=JavaVersion::LATEST.0)
+            .map(|release| row.feature.status(JavaVersion(release)))
+            .collect::<Vec<_>>();
+        // Absent, then preview, then final.
+        let order = |status: &FeatureStatus| match status {
+            FeatureStatus::Absent => 0,
+            FeatureStatus::Preview => 1,
+            FeatureStatus::Final => 2,
+        };
+        assert!(statuses.is_sorted_by_key(order), "{row:?}");
+        statuses.retain(|status| *status == FeatureStatus::Preview);
+        assert_eq!(statuses.len(), row.preview.len(), "{row:?}");
+        assert_eq!(row.feature.row(), row);
+        assert!(!row.name.is_empty());
+    }
+}
+
+/// The releases of `com.sun.tools.javac.code.Source.Feature` and of the
+/// enhancement proposals.
+#[test]
+fn a_feature_is_final_from_the_release_that_finalized_it() {
+    use JavaFeature as F;
+    for (feature, release) in [
+        (F::PrivateInterfaceMethods, 9),
+        (F::PrivateSafeVarargs, 9),
+        (F::DiamondWithAnonymousClass, 9),
+        (F::TryResourceVariables, 9),
+        (F::Modules, 9),
+        (F::ImportDeprecationElided, 9),
+        (F::VarLambdaParameters, 11),
+        (F::SwitchMultipleCaseLabels, 14),
+        (F::SwitchRules, 14),
+        (F::LocalTypeDeclarations, 16),
+        (F::StaticMembersOfInnerClasses, 16),
+        (F::ReifiableTypesInstanceof, 16),
+        (F::RecordPatterns, 21),
+        (F::CaseNull, 21),
+        (F::UnconditionalInstanceofPattern, 21),
+        (F::UnnamedVariables, 22),
+        (F::ModuleImports, 25),
+        (F::CompactSourceFiles, 25),
+        (F::FlexibleConstructorBodies, 25),
+        (F::JavaBaseTransitive, 25),
+    ] {
+        let final_in = |release| feature.status(JavaVersion(release)) == FeatureStatus::Final;
+        assert!(!final_in(release - 1), "{feature:?}");
+        assert!(final_in(release), "{feature:?}");
+    }
+}
+
+/// `-XDforcePreview` makes a final feature a preview, which `--enable-preview`
+/// allows, and never brings one the release lacks.
+#[test]
+fn a_forced_preview_is_allowed_with_preview_on() {
+    use FeatureStatus::{Absent, Final, Preview};
+    for (java, force, preview, status, allowed) in [
+        (21, false, false, Final, true),
+        (21, false, true, Final, true),
+        (21, true, false, Preview, false),
+        (21, true, true, Preview, true),
+        (20, false, true, Preview, false),
+        (20, true, true, Preview, false),
+        (16, true, true, Absent, false),
+    ] {
+        let versions = TargetVersions {
+            java: JavaVersion(java),
+            java_force_preview: force,
+            java_preview: preview,
+            ..TargetVersions::default()
+        };
+        let case = format!("{java}, forced {force}, enabled {preview}");
+        let feature = JavaFeature::PatternMatchingSwitch;
+        assert_eq!(feature.status_in(&versions), status, "{case}");
+        assert_eq!(feature.allowed_in(&versions), allowed, "{case}");
+    }
+}
+
+/// A compilation asks for a feature at its own language version and its own
+/// switches.
+#[test]
+fn a_kotlin_feature_follows_the_versions_of_the_compilation() {
+    let with = |kotlin, arguments: &[&str]| TargetVersions {
+        kotlin,
+        kotlin_features: KotlinFeatures::from_compiler_args(arguments),
+        ..TargetVersions::default()
+    };
+    let enabled = |versions: TargetVersions| versions.kotlin_feature_enabled("WhenGuards");
+    assert!(!enabled(with(KotlinVersion::V2_1, &[])));
+    assert!(enabled(with(KotlinVersion::V2_2, &[])));
+    assert!(enabled(with(KotlinVersion::V2_1, &["-Xwhen-guards"])));
+    assert!(!enabled(with(
+        KotlinVersion::V2_2,
+        &["-XXLanguage:-WhenGuards"]
+    )));
+}
+
+/// A release writes class files of its own major version, 52 for Java 8.
+#[test]
+fn a_compiler_reads_the_class_files_of_its_own_release() {
+    for (release, major) in [(8, 52), (17, 61), (25, 69), (255, 299)] {
+        let versions = TargetVersions {
+            java: JavaVersion::MIN,
+            java_compiler: JavaVersion(release),
+            ..TargetVersions::default()
+        };
+        assert_eq!(versions.max_class_major(), major, "{release}");
+    }
+}
+
+#[test]
+fn a_kotlin_version_has_its_numbers_and_names_what_it_refuses() {
+    let version = KotlinVersion::new(2, 3);
+    assert_eq!((version.major(), version.minor()), (2, 3));
+    assert_eq!(
+        "2.x".parse::<KotlinVersion>().unwrap_err().to_string(),
+        "invalid Kotlin version \"2.x\", expected \"major.minor\" (e.g. \"2.0\")"
+    );
+}
+
+/// An argument without a version, or with one that is none, leaves the last
+/// valid setting in force.
+#[test]
+fn a_malformed_language_version_argument_is_passed_over() {
+    for (arguments, version) in [
+        (&["-language-version"][..], None),
+        (&["-language-version="], None),
+        (&["-language-version", "latest"], None),
+        (&["-language-versions=2.3"], None),
+        (&["2.3"], None),
+        (
+            &["-language-version=2.3", "-language-version", "x"],
+            Some(KotlinVersion::V2_3),
+        ),
+        (
+            &["-language-version=2.3", "-language-version"],
+            Some(KotlinVersion::V2_3),
+        ),
+    ] {
+        assert_eq!(
+            KotlinVersion::from_compiler_args(arguments),
+            version,
+            "{arguments:?}"
+        );
+    }
+}
+
+/// The first entry of a release file gives the version.
+#[test]
+fn a_release_file_is_read_by_lines() {
+    for (text, feature) in [
+        ("JAVA_VERSION=\"21\"\nJAVA_VERSION=\"17\"\n", Some(21)),
+        ("X=JAVA_VERSION=\"21\"\n", None),
+        (" JAVA_VERSION=\"21\"\n", None),
+        ("JAVA_VERSION=\"x\"\nJAVA_VERSION=\"17\"\n", None),
+    ] {
+        assert_eq!(parse_jdk_release_feature_version(text), feature, "{text:?}");
+    }
+}
+
+/// The word after another argument is its value, and every word after `--`
+/// is a source path.
+#[test]
+fn a_word_that_is_no_argument_selects_no_language_version() {
+    for (arguments, version) in [
+        (&["-module-name", "-language-version", "2.3"][..], None),
+        (&["--", "-language-version", "2.3"], None),
+        (
+            &["-language-version=2.3", "--", "-language-version=2.1"],
+            Some(KotlinVersion::V2_3),
+        ),
+        (
+            &["-module-name", "m", "-language-version", "2.3"],
+            Some(KotlinVersion::V2_3),
+        ),
+        // The version's own value is the next word, whatever it is.
+        (&["-language-version", "-language-version=2.3"], None),
+    ] {
+        assert_eq!(
+            KotlinVersion::from_compiler_args(arguments),
+            version,
+            "{arguments:?}"
+        );
     }
 }

@@ -19,6 +19,8 @@ use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_runtime::counters::AnalysisPhase;
 use vlie_salsa::{Db, Language, SourceFile};
+use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 use crate::ParseMode;
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
@@ -227,16 +229,82 @@ pub fn syntax_check_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnosti
         let root = parse.cst();
         let parent_map = ParentMap::build(&root);
         let target_versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));
-        Arc::from(run_enabled_checks(
+        let enabled = |kind| check_enabled(db, file, kind);
+        let mut diagnostics = run_enabled_checks(
             &root,
             &parent_map,
             file.file_id(db),
             language,
             checks,
             target_versions,
-            &|kind| vlie_salsa::check_enabled(db, file.file_id(db), kind),
-        ))
+            &enabled,
+        );
+        // A check can emit several codes after one of them is explicitly
+        // enabled. Apply the per-package policy to each doclint finding.
+        diagnostics.retain(|diagnostic| {
+            diagnostic.kind.doclint_group().is_none() || enabled(diagnostic.kind)
+        });
+        Arc::from(diagnostics)
     })
+}
+
+/// Whether the configured check runs for this parsed source file. The
+/// build's package-specific doclint policy resolves the declared name only
+/// when the earlier configuration and group decisions require it.
+pub fn check_enabled(db: &dyn Db, file: SourceFile, kind: DiagnosticKind) -> bool {
+    vlie_salsa::check_enabled_in_package(db, file.file_id(db), kind, || {
+        java_declared_package(db, file)
+    })
+}
+
+#[salsa::tracked(returns(clone))]
+fn java_declared_package(db: &dyn Db, file: SourceFile) -> String {
+    java_package_name(&diet_cst(db, file).cst())
+}
+
+/// The name segments of a Java package declaration or Kotlin package
+/// directive. Package annotations are outside the direct name segments.
+/// Java's Unicode escapes and Kotlin's identifier backticks are decoded
+/// here, where the syntax language is known.
+pub fn package_name_segments(node: &SyntaxNode) -> impl Iterator<Item = SmolStr> + '_ {
+    node.children_with_tokens()
+        .filter_map(|element| match element {
+            rowan::NodeOrToken::Node(node)
+                if matches!(
+                    node.kind(),
+                    SyntaxKind::NAME
+                        | SyntaxKind::NAME_REF
+                        | SyntaxKind::KT_NAME
+                        | SyntaxKind::KT_NAME_REF
+                ) =>
+            {
+                node.children_with_tokens()
+                    .filter_map(|element| element.into_token())
+                    .find(|token| token.kind() == SyntaxKind::IDENT)
+            }
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => Some(token),
+            _ => None,
+        })
+        .map(|token| crate::identifier_token_name(&token))
+}
+
+/// The declared Java package of a source-file CST, or the empty name for
+/// the unnamed package.
+fn java_package_name(root: &SyntaxNode) -> String {
+    let Some(package) = root
+        .children()
+        .find(|node| node.kind() == SyntaxKind::PACKAGE_DECL)
+    else {
+        return String::new();
+    };
+    let mut name = String::new();
+    for segment in package_name_segments(&package) {
+        if !name.is_empty() {
+            name.push('.');
+        }
+        name.push_str(segment.as_str());
+    }
+    name
 }
 
 /// Phase 0 diagnostic aggregation for open files.
@@ -289,7 +357,7 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             && target_versions().java < vlie_core::JavaVersion::V21
         {
             let kind = DiagnosticKind::JExtraneousSemicolonBeforeImport;
-            if vlie_salsa::check_enabled(db, file.file_id(db), kind) {
+            if check_enabled(db, file, kind) {
                 vlie_runtime::counters::record_check(kind);
                 let mut warning = error.clone();
                 warning.kind = kind;

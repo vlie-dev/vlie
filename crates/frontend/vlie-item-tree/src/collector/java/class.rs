@@ -732,7 +732,11 @@ pub(crate) fn field_declarators(
             NodeOrToken::Token(t)
                 if t.kind() == SyntaxKind::IDENT && t.text_range().start() >= type_end =>
             {
-                Some((Name::new(t.text()), None, false))
+                Some((
+                    Name::new(vlie_parse_queries::identifier_token_name(&t)),
+                    None,
+                    false,
+                ))
             }
             // Each declarator wraps its name in a NAME node. It can write
             // trailing array dimensions and an initializer of its own.
@@ -746,7 +750,11 @@ pub(crate) fn field_declarators(
                     _ => None,
                 })?;
                 let has_initializer = n.children_with_tokens().any(|e| e.kind() == SyntaxKind::EQ);
-                Some((Name::new(name.text()), Some(n), has_initializer))
+                Some((
+                    Name::new(vlie_parse_queries::identifier_token_name(&name)),
+                    Some(n),
+                    has_initializer,
+                ))
             }
             _ => None,
         }

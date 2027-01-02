@@ -1140,7 +1140,8 @@ exit codes of file-based mode.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+- tests:
+  [tests/crates/vlie-runtime-tests/tests/confined/publication_handle_contract.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_command_contract.rs,
@@ -1201,7 +1202,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/base/vlie-core/src/path.rs,
+- tests: [tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
@@ -1712,7 +1713,8 @@ before analysis.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+- tests:
+  [tests/crates/vlie-runtime-tests/tests/confined/publication_handle_contract.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
@@ -1808,8 +1810,9 @@ builds or filesystem writes.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-release-check/src/release.rs,
-  tests/crates/vlie-release-check-tests/tests/it/release.rs,
+- tests: [tests/crates/vlie-release-check-tests/tests/it/release.rs,
+  tests/crates/vlie-release-check-tests/tests/it/release_notice_policy.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,

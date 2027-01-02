@@ -4,7 +4,7 @@
 use vlie_declaration_types::ItemLoc;
 use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 use vlie_item_tree::{Item, MemberItem, Name, TypeRef, queries::item_tree};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The expansion of function `name`'s return type in the last file of
 /// `files`, which sit in one workspace.

@@ -20,7 +20,7 @@ const UNIX_INSTALL_ROOTS: [&str; 7] = [
 /// The directories under `Program Files` that Windows installers fill with
 /// JDKs: Oracle's `Java` and the Eclipse Adoptium, Microsoft, Azul,
 /// Amazon Corretto, BellSoft and IBM Semeru distributions.
-pub const WINDOWS_VENDOR_DIRS: [&str; 7] = [
+const WINDOWS_VENDOR_DIRS: [&str; 7] = [
     "Java",
     "Eclipse Adoptium",
     "Microsoft",
@@ -59,8 +59,7 @@ pub fn program_files() -> Vec<PathBuf> {
 
 /// The directories `values` name, each once, in the order they are first
 /// named. An empty value names none.
-/// Deduplicate nonempty installation directory settings in order.
-pub fn distinct_dirs(values: impl IntoIterator<Item = OsString>) -> Vec<PathBuf> {
+fn distinct_dirs(values: impl IntoIterator<Item = OsString>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     for value in values {
         let dir = PathBuf::from(value);

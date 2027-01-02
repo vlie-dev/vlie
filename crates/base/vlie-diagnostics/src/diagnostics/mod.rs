@@ -19,18 +19,17 @@ mod category;
 mod descriptor;
 mod diagnostic;
 mod groups;
-/// Compiler diagnostic key parsing.
-pub mod keymap;
+mod keymap;
 mod kind;
 mod meta;
 mod path_lints;
 mod severity;
-mod suppression_index;
+mod suppression;
 
-pub use category::{Category, ThemeKind};
+pub(crate) use category::ThemeKind;
+pub use category::{Category, DiagnosticIdentity};
 pub use descriptor::{
-    Counterpart, DiagnosticTag, JavacStage, LevelRule, RuleParamSpec, RuleParamType,
-    RuleParamValue, SuppressionName, SuppressionTool,
+    Counterpart, DiagnosticTag, JavacStage, LevelRule, RuleParamSpec, RuleParamType, RuleParamValue,
 };
 pub use diagnostic::{
     Diagnostic, DiagnosticContext, DiagnosticReport, RelatedInformation, TextReplacement, TypeName,
@@ -42,6 +41,4 @@ pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
 pub use path_lints::{InvalidGlob, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings};
 pub use severity::{DecidingTier, Severity, SeverityDecision, SeverityOverrides, SourceOrigin};
-pub use suppression_index::SuppressionIndex;
-
-pub use meta::assigned_category;
+pub use suppression::{SuppressionName, SuppressionSpelling, SuppressionTool};

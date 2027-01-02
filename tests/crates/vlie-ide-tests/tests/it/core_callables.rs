@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use vlie_salsa::{
-    ClasspathInput, Compilation, CompilationId, FileCompilations, KotlincOptions,
-    ModuleAssignments, TestDb,
+    ClasspathInput, Compilation, CompilationId, FileCompilations, KotlincOptions, ModuleAssignments,
 };
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_declaration_index::TypeAliasLoc;
@@ -28,7 +28,7 @@ fn use_compilations(
     let assigned = files.iter().filter(|(.., assigned)| *assigned);
     let assigned = assigned.map(|(file, id, _)| (*file, id.clone())).collect();
     let table = FileCompilations::new(db.db(), assigned, compilations);
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+    db.db_mut().set_file_compilations(table);
     let modules = files.iter().map(|(file, id, _)| (*file, id.module.clone()));
     let modules = ModuleAssignments::new(db.db(), modules.collect(), BTreeMap::new());
     db.db_mut().set_module_assignments(modules);
@@ -166,7 +166,7 @@ fn a_name_is_found_only_where_it_is_visible() {
     ]);
     let by_file = modules.map(|(file, module)| (file, compilation(module)));
     let table = FileCompilations::new(db.db(), BTreeMap::from(by_file), table);
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+    db.db_mut().set_file_compilations(table);
     let by_file = modules.map(|(file, module)| (file, module.into()));
     let depends = [
         ("lib".into(), vec![]),

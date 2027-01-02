@@ -4,7 +4,7 @@
 use vlie_core::Language;
 use vlie_item_tree::{Item, Modifiers};
 use vlie_salsa::SourceFile;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn empty_java_stem_defaults_to_main() {

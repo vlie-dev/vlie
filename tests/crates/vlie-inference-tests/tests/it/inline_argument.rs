@@ -4,7 +4,7 @@
 use vlie_declaration_index::{ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view};
 use vlie_declaration_types::{InlineParamKind, ItemLoc};
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, Type, TypeKind};
 use vlie_type_relations::inline_argument::inline_argument_kind;
 

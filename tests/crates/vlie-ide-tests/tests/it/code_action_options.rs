@@ -7,7 +7,8 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::formatting::FormatOptions;

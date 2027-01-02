@@ -9,7 +9,8 @@ use vlie_name_resolution::{
     resolve_extension_in_body, resolve_name_in_body, resolved_interfaces, resolved_nested_type,
     resolved_nested_types, resolved_superclass, resolved_supertypes_complete,
 };
-use vlie_salsa::{Db, Language, TestDb, TypeId};
+use vlie_salsa::{Db, Language, TypeId};
+use vlie_test_mocks::TestDb;
 
 fn ty<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
     vlie_declaration_index::resolve_type_id(db, package, name)

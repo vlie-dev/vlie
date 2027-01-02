@@ -7,7 +7,8 @@ use std::sync::Arc;
 use vlie_declaration_index::{is_kotlin_builtin, kotlin_builtin_type_id};
 use vlie_declaration_types::SupertypeTypeArg;
 use vlie_item_tree::item_tree::Variance;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_salsa::{DeclOrigin, FqName};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn a_mutable_collection_is_invariant_and_a_read_only_one_covariant() {

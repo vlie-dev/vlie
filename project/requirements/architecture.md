@@ -361,8 +361,6 @@ duplicate import resolution or cyclic optional features.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/lsp_process/scheduling.rs,
-  crates/base/vlie-core/src/path.rs,
-  crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
@@ -378,11 +376,12 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
   tests/crates/vlie-tests/tests/it/ipc_protocol.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
-  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
+  tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs,
   tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
-  crates/base/vlie-ipc/src/wire.rs,
   tests/crates/vlie-project-tests/tests/it/project_path_mapping_grammar.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/path_map.rs,
   tests/crates/vlie-project-tests/tests/confined_discovery.rs,

@@ -126,7 +126,9 @@ fn a_multi_release_index_reads_the_same_warm_and_cold() {
 
     let cold = JarClassIndex::build_from_path(&jar, Some(8)).unwrap();
     assert_eq!(cold.class_path_for("a.A"), Some("a/A.class"));
-    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
+        .unwrap()
+        .as_bytes();
     let warm = warm_archive_index(&jar, hash, Some(8));
     assert!(*warm == cold);
     let persisted = vlie_library_index::disk_cache::read_archive_index(&hash, Some(8));

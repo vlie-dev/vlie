@@ -341,7 +341,8 @@ option checked here, and all option checks stay inside the single
 without reading non-`module-info.java` source texts) rather than
 splitting module-reading checks into a second query. Rejected option
 values take no effect (for example, a rejected `--module-source-path`
-places no files and emits no `J25046`).
+places no files and emits no `J25046`, and a later occurrence of the
+option doesn't replace it).
 
 - **Class output:** `Arguments.validate` checks the class output
   location before the module source path and module lookup for `-m`.
@@ -644,9 +645,10 @@ values are never misparsed as class-name operands.
 `JavacOptions::requests_processing` mirrors
 `JavaCompiler.explicitAnnotationProcessingRequested` (`-processor`,
 `-processorpath`, `--processor-module-path`, `-proc:only`/`-proc:full`,
-`-A`, or `-Xprint`, where `-Xprint` runs javac's built-in printing
-processor). Sync preserves bare class-name operands only for forked CLI
-compiles (Maven `<fork>true</fork>`, Gradle `options.fork` with
+`-A` with a key of dot-separated identifiers, or `-Xprint`, where
+`-Xprint` runs javac's built-in printing processor). Sync preserves bare
+class-name operands only for forked CLI compiles (Maven
+`<fork>true</fork>`, Gradle `options.fork` with
 `forkOptions.executable`, REQ-6948): in-process Maven and worker Gradle
 compiles pass `compilerArgs` through `JavaCompiler.getTask` options
 (where bare words fail as invalid flags rather than reaching `classes`),

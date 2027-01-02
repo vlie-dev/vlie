@@ -8,7 +8,7 @@
 //! suite under `tests/pipeline/<lang>/<feature>/`; only the non-fixture lowering
 //! assertions remain here.
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use crate::common::{LoweringTestCase, format_body};
 

@@ -213,12 +213,12 @@ cross a trust boundary and are validated before any VFS allocation:
   (`MAX_FILE_ID = (1 << 26) - 1`, `SPAN_FACTOR = 16`, `SLACK = 1024`,
   per-snapshot bound
   `max_id_exclusive(file_count) = min(file_count * 16 + 1024, MAX_FILE_ID + 1)`
-  and `0` for empty snapshots, uniqueness, and
-  `id_count <= file_count`).
+  and `0` for empty snapshots, uniqueness, and at most `file_count`
+  IDs).
 - **`vlie-store`** validates archived `FileId`s at `bytecheck` time
   (`rkyv_with::ArchivedStoredFileId`, quarantining corrupt entries for
-  recovery on reopen) and re-exports `SnapshotIdentityNamespace` and
-  `SnapshotIdentityError`.
+  recovery on reopen). `SnapshotIdentityNamespace` and
+  `SnapshotIdentityError` are defined by `vlie-core`.
 - **`vlie-vfs`** owns sparse `FileId` storage (`BTreeMap`), bounded
   allocation, and `Vfs::reserve_snapshot_namespace` (`SPC-0140`).
   Multi-root attaches where an earlier root already occupies a preferred
@@ -418,10 +418,10 @@ Salsa inputs from the resolved roots:
 - **Generated-source provenance (`REQ-7423`)**: `apply_workspace_scan`
   records synced source roots marked `generated: true` in
   `ModuleAssignments::generated_roots`, and
-  `ModuleAssignments::is_declared_generated` tells whether one of them
-  holds a file. `vlie_salsa::is_generated(db, source)` (a memoized query
-  over the file's path and `generated_roots`) is true for such a file
-  and for a file under a conventional generated-source directory
+  `ModuleAssignments::is_declared_generated_path` tells whether one of
+  them holds a file. `vlie_salsa::is_generated(db, source)` (a memoized
+  query over the file's path and `generated_roots`) is true for such a
+  file and for a file under a conventional generated-source directory
   (`vlie_core::is_generated_source_path`), so unsynced workspaces
   classify the same layouts. The directories are matched below the
   workspace root: `apply_workspace_scan` records each canonical root in

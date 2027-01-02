@@ -12,7 +12,7 @@ use vlie_lsp_tests::report;
 async fn partial_diagnostic_delivery_marks_each_item_and_changes_result_identity() {
     use vlie_analysis::UnitReport;
     use vlie_diagnostics::DiagnosticKind;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let (db, file) = TestDb::single_java("class A {}");
     let mut view = UnitReport {

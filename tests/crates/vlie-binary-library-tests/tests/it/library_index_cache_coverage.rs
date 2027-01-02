@@ -320,7 +320,9 @@ fn proprietary_packages_decode_from_synthetic_runtime_image() {
         &ct_bytes,
     );
     std::fs::write(&image_path, &jimage_bytes).unwrap();
-    let image_hash = *vlie_runtime::hash_archive(&image_path).unwrap().as_bytes();
+    let image_hash = *vlie_runtime::hash_classpath_entry_cached(&image_path)
+        .unwrap()
+        .as_bytes();
 
     let mut db = VlieDatabase::new();
     let cp = ClasspathInput::new(&db, vec![JarEntry::new(image_path, image_hash)].into());
@@ -346,7 +348,9 @@ fn proprietary_packages_decode_from_synthetic_runtime_image() {
         ),
     )
     .unwrap();
-    let empty_hash = *vlie_runtime::hash_archive(&empty_img).unwrap().as_bytes();
+    let empty_hash = *vlie_runtime::hash_classpath_entry_cached(&empty_img)
+        .unwrap()
+        .as_bytes();
     let mut db_no_bundle = VlieDatabase::new();
     let cp2 = ClasspathInput::new(
         &db_no_bundle,
@@ -370,7 +374,9 @@ fn proprietary_packages_decode_from_synthetic_runtime_image() {
         ),
     )
     .unwrap();
-    let bad_hash = *vlie_runtime::hash_archive(&bad_img).unwrap().as_bytes();
+    let bad_hash = *vlie_runtime::hash_classpath_entry_cached(&bad_img)
+        .unwrap()
+        .as_bytes();
     let mut db_bad = VlieDatabase::new();
     let cp3 = ClasspathInput::new(&db_bad, vec![JarEntry::new(bad_img, bad_hash)].into());
     db_bad.set_classpath(cp3);
@@ -430,7 +436,9 @@ fn jdk_module_archive_resolution_handles_platform_and_release_overrides() {
     std::fs::write(&modules_path, b"placeholder").unwrap();
     std::fs::write(&jar_path, b"placeholder").unwrap();
 
-    let ct_hash = *vlie_runtime::hash_archive(&ct_sym_path).unwrap().as_bytes();
+    let ct_hash = *vlie_runtime::hash_classpath_entry_cached(&ct_sym_path)
+        .unwrap()
+        .as_bytes();
     let mut db = VlieDatabase::new();
     let cp = ClasspathInput::new(
         &db,

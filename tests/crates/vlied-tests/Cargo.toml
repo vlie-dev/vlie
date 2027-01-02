@@ -70,7 +70,6 @@ vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }

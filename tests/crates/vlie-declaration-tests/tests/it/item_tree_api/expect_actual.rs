@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_item_tree::expect_actual::{
     ExpectActualKind, expected_constructor_defaults, workspace_expect_actual_index,

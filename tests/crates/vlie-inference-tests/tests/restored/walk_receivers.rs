@@ -4,7 +4,8 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/receivers.rs`.
 
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::{TestDb, WellKnownType};
+use vlie_salsa::WellKnownType;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::TypeKind;
 
 use crate::infer_compat::context::InferenceContext;

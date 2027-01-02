@@ -3,7 +3,8 @@
 
 use std::{path::Path, sync::Arc};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 fn java_diagnostics_with_overloads_jar(source: &str) -> Vec<vlie_diagnostics::Diagnostic> {
     let (mut db, sf) = TestDb::single_java(source);

@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_salsa::{AvailabilityLevel, TestDb};
+use vlie_salsa::AvailabilityLevel;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_semantic_tokens::{
     SemanticToken, TOKEN_MODIFIERS, TokenType, modifier, semantic_tokens,

@@ -28,5 +28,6 @@ vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }

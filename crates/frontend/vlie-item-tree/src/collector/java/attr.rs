@@ -92,11 +92,11 @@ pub(crate) fn java_annotation(node: &SyntaxNode) -> Option<Annotation> {
         match child {
             NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => {
                 if let Some(t) = NameRef::cast(n).and_then(|nr| nr.ident_token()) {
-                    segments.push(Name::new(t.text()));
+                    segments.push(Name::new(vlie_parse_queries::identifier_token_name(&t)));
                 }
             }
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                segments.push(Name::new(t.text()));
+                segments.push(Name::new(vlie_parse_queries::identifier_token_name(&t)));
             }
             _ => {}
         }
@@ -140,7 +140,7 @@ fn element_value_pairs(node: &SyntaxNode) -> Box<[AnnotationArgument]> {
                 .children()
                 .find_map(NameRef::cast)
                 .and_then(|nr| nr.ident_token())
-                .map(|t| Name::new(t.text()));
+                .map(|t| Name::new(vlie_parse_queries::identifier_token_name(&t)));
             // The parser writes an array initializer's elements as the
             // element's own children, between `{` and `}`.
             let is_array = pair
@@ -221,7 +221,7 @@ impl LiteralValue {
                     .descendants_with_tokens()
                     .filter_map(|e| e.into_token())
                     .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| Name::new(t.text()))
+                    .map(|t| Name::new(vlie_parse_queries::identifier_token_name(&t)))
                     .collect();
                 // `String[].class` names an array type, which no name holds.
                 let is_array = value
@@ -263,7 +263,7 @@ impl LiteralValue {
                     .filter_map(|e| e.into_token())
                     .filter(|t| t.kind() == SyntaxKind::IDENT)
                     .last()
-                    .map(|t| Name::new(t.text())),
+                    .map(|t| Name::new(vlie_parse_queries::identifier_token_name(&t))),
                 ..LiteralValue::default()
             },
             _ => LiteralValue::default(),

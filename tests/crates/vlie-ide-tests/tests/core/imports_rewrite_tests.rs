@@ -9,7 +9,8 @@ use std::num::NonZeroU16;
 
 use rowan::TextRange;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_salsa::{AvailabilityLevel, Language, SourceFile, TestDb};
+use vlie_salsa::{AvailabilityLevel, Language, SourceFile};
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;

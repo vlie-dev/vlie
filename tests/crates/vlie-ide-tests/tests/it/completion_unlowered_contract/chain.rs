@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::labels;
 use super::test_support::{Typing, type_at};

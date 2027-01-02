@@ -12,7 +12,8 @@ use vlie_declaration_index::{
     resolve_type_id_in_view, type_decl_in,
 };
 use vlie_declaration_types::SupertypeTypeArg;
-use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FqName, JarEntry, Language, TestDb};
+use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FqName, JarEntry, Language};
+use vlie_test_mocks::TestDb;
 
 fn utf8_cp(s: &str) -> Vec<u8> {
     let mut e = vec![1u8];
@@ -118,7 +119,7 @@ fn write_test_jar(dir: &Path, file_name: &str, entries: &[(&str, &[u8])]) -> Jar
         zip.write_all(bytes).expect("write jar entry");
     }
     zip.finish().expect("finish test jar");
-    let hash = *vlie_runtime::hash_archive(&path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
         .expect("hash test jar")
         .as_bytes();
     JarEntry::new(path, hash)

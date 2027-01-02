@@ -5,7 +5,7 @@
 
 use vlie_diagnostics::DiagnosticKind;
 use vlie_runtime::depth;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::TypeKind;
 
 fn add_java_lang_stubs(db: &mut TestDb) {

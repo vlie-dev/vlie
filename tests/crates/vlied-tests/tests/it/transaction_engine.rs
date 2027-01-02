@@ -3,7 +3,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_vfs::{SourceEncoding, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 

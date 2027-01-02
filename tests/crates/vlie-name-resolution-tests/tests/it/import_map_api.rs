@@ -10,7 +10,7 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_name_resolution::{ImportTarget, file_import_map};

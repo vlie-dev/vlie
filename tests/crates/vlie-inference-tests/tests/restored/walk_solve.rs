@@ -212,7 +212,7 @@ fn close_preserves_nullability_on_nullable_capture() {
 
 #[test]
 fn as_function_type_matches_plain_function_against_extension_sam() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class A
          class B
          class C

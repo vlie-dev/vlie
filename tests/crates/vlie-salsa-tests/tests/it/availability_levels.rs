@@ -25,7 +25,7 @@ fn enum_has_the_four_levels_in_rising_order() {
         AvailabilityLevel::FullSemantic,
     ];
     for (byte, level) in levels.iter().enumerate() {
-        assert_eq!(level.as_u8() as usize, byte);
+        assert_eq!(*level as usize, byte);
         let name = match level {
             AvailabilityLevel::Lexical => "Lexical",
             AvailabilityLevel::OpenFilesParsed => "OpenFilesParsed",

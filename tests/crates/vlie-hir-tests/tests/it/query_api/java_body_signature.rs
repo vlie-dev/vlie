@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_hir_queries::java_body_class_signatures;
 

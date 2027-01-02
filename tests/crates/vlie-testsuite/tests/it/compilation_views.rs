@@ -7,7 +7,8 @@ use std::path::Path;
 
 use vlie_core::{Language, TargetPlatform};
 use vlie_fixtures::split_multi_file_fixture;
-use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn delegated_generic_override_returns_match_in_refining_views() {

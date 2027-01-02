@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_queries::{DefId, DefKind, Expr};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 const DECLARATIONS: &str = r#"
 package p

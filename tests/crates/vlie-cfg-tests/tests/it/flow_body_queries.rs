@@ -9,7 +9,7 @@ use vlie_hir_queries::{Expr, TypedFlow, function_body};
 #[test]
 fn explicit_java_graph_uses_supplied_constant_values() {
     let (mut fixture, file) =
-        vlie_salsa::TestDb::single_java("class C { int f() { while (true) {} } }");
+        vlie_test_mocks::TestDb::single_java("class C { int f() { while (true) {} } }");
     fixture.seal_workspace();
     let (_, func) = vlie_gold::hir::collect_java_functions(&fixture, file)
         .into_iter()
@@ -35,7 +35,7 @@ fn explicit_java_graph_uses_supplied_constant_values() {
 #[test]
 fn materialized_flow_matches_fresh_database_after_type_edit() {
     let before = "fun f(value: Int): Int { value; return 1 }";
-    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(before);
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(before);
     fixture.seal_workspace();
     {
         let db = fixture.db();
@@ -46,7 +46,7 @@ fn materialized_flow_matches_fresh_database_after_type_edit() {
     }
     let edited = "fun f(value: Nothing): Int { value; return 1 }";
     fixture.set_file_text(file, edited);
-    let (mut fresh, fresh_file) = vlie_salsa::TestDb::single_kotlin(edited);
+    let (mut fresh, fresh_file) = vlie_test_mocks::TestDb::single_kotlin(edited);
     fresh.seal_workspace();
     let db = fixture.db();
     let func = vlie_hir_queries::file_functions(db, file)[0];

@@ -12,7 +12,8 @@ use vlie_item_tree::item_tree::{
     ClassItem, ClassKind, FieldItem, FunctionItem, Item, ItemTree, MemberItem, Modifiers, Name,
     Nullability, PrimitiveType, TypeRef, WildcardBound,
 };
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, Language, TestDb};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, Language};
+use vlie_test_mocks::TestDb;
 
 fn projection(source: &str, facade: Option<&str>) -> JvmProjection {
     projection_with_module(source, facade, Some("main"))

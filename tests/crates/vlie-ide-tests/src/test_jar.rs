@@ -6,7 +6,8 @@
 
 use std::io::Write as _;
 
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 /// The constructor `Box(String, int)` and the methods `put(String, int)`,
 /// `take(Supplier, Object)` and `take(String, Object)` of `p/Box`.
@@ -128,7 +129,7 @@ pub fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
         zip.write_all(b"").expect("write classpath fixture entry");
     }
     zip.finish().expect("finish classpath fixture");
-    let hash = *vlie_runtime::hash_archive(&jar)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
         .expect("hash classpath fixture")
         .as_bytes();
     let entry = vlie_salsa::JarEntry::new(jar, hash);

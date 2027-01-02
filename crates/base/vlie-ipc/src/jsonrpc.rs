@@ -10,7 +10,5 @@
 mod envelope;
 mod frame;
 
-pub use envelope::{Envelope, INTERNAL_ERROR, INVALID_REQUEST, Id, PARSE_ERROR, Rejection};
-#[cfg(feature = "test-utils")]
-pub use frame::Work;
-pub use frame::{Frame, FrameDecoder, FrameError, MAX_BODY, MAX_HEADER, RETAINED, encode};
+pub use envelope::{Envelope, INTERNAL_ERROR, Id, Rejection};
+pub use frame::{Frame, FrameDecoder, FrameError, HeaderScanner, MAX_BODY, MAX_HEADER, encode};

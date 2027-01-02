@@ -31,6 +31,19 @@ pub(crate) fn unused_address() -> String {
     format!("tcp://127.0.0.1:{port}")
 }
 
+/// A listener of this process at a loopback address nothing else listens on. Another process can
+/// take the port before it is bound, and then the next one is tried.
+pub(crate) async fn listen_at_unused_address(token: &str) -> (Listener, String) {
+    loop {
+        let address = unused_address();
+        let parsed = address.parse().expect("an address");
+        match Listener::bind_at(&parsed, Token::new(token)).await {
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {}
+            bound => return (bound.expect("a listener"), address),
+        }
+    }
+}
+
 /// A client in an environment of its own: another run directory, as in a
 /// container, and no local daemon to share.
 fn client(address: &str, token: &str) -> (Home, std::process::Command) {
@@ -420,14 +433,7 @@ fn a_call_the_daemon_does_not_start_is_reported() {
 
     let project = project();
     let runtime = runtime();
-    let listener = runtime
-        .block_on(Listener::bind_at(
-            &"tcp://127.0.0.1:0".parse().expect("an address"),
-            Token::new(TOKEN),
-        ))
-        .expect("a listener");
-    let port = listener.port().expect("its port");
-    let address = format!("tcp://127.0.0.1:{port}");
+    let (listener, address) = runtime.block_on(listen_at_unused_address(TOKEN));
     let daemon = async {
         let incoming = listener.accept().await.expect("a client");
         let mut channel = incoming.handshake().await.expect("a handshake");

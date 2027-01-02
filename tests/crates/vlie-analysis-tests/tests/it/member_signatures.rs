@@ -9,7 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use vlie_core::Language;
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 const LIBRARY: &str = include_str!(
     "../../../vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt"

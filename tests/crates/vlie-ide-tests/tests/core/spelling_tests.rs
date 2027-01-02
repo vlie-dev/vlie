@@ -3,7 +3,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_hir_queries::DefKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_symbol_queries::spelling::*;
 

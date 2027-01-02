@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use vlie_core::Language;
 use vlie_ide_symbol_queries::SearchScope;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn a_file_is_under_its_directories_only() {

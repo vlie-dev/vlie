@@ -13,8 +13,9 @@ use vlie_core::{JavaVersion, Language, TargetVersions};
 use vlie_diagnostics::Severity;
 use vlie_salsa::{
     AvailabilityLevel, ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry,
-    LanguageVersions, PlatformArchive, TestDb,
+    LanguageVersions, PlatformArchive,
 };
+use vlie_test_mocks::TestDb;
 
 use super::{assert_changes, assert_refuses};
 use vlie_formatter::FormatOptions;

@@ -56,8 +56,8 @@ pub fn in_annotation<'db>(
                 let element = type_decl(db, view_of(db, file), owner)
                     .members_by_name(
                         db,
-                        &vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(
-                            token.text(),
+                        &vlie_item_tree::Name::new(vlie_parse_queries::identifier_token_name(
+                            token,
                         )),
                     )
                     .iter()
@@ -122,7 +122,8 @@ pub fn imported_member<'db>(
 ) -> Option<DefKind<'db>> {
     let segments = import_ending_at(token)?;
     let (_, qualifier) = segments.split_last()?;
-    let name = vlie_parse_queries::identifier_name(token.text());
+    let name = vlie_parse_queries::identifier_token_name(token);
+    let name = name.as_str();
     if projected && let Some(member) = members_as_read(db, file, qualifier, name).next() {
         return Some(member);
     }
@@ -158,7 +159,8 @@ pub fn imported_callables<'db>(
     if types_only {
         return Vec::new();
     }
-    let name = vlie_parse_queries::identifier_name(last.text());
+    let name = vlie_parse_queries::identifier_token_name(last);
+    let name = name.as_str();
     let mut out = class_imports(db, file, qualifier, name);
     for target in imported_top_level(db, file, qualifier, name) {
         if matches!(target, CallableTarget::TypeAlias(_)) {
@@ -303,15 +305,15 @@ pub fn imported_top_level<'db>(
         .collect()
 }
 
-/// The package index uses identifier names, including for escaped
-/// Kotlin segments. Keep token ranges for the original spellings.
+/// The package index uses semantic identifier names, including escaped
+/// Java and Kotlin segments. Keep token ranges for the original spellings.
 fn package_name(segments: &[SyntaxToken]) -> String {
     let mut package = String::new();
     for (index, token) in segments.iter().enumerate() {
         if index != 0 {
             package.push('.');
         }
-        package.push_str(vlie_parse_queries::identifier_name(token.text()));
+        package.push_str(vlie_parse_queries::identifier_token_name(token).as_str());
     }
     package
 }
@@ -341,7 +343,8 @@ pub fn qualified_symbol<'db>(
     if kind == SyntaxKind::KT_IMPORT_DIRECTIVE {
         let (name, qualifier) = prefix.split_last()?;
         if import_ending_at(name).is_some() {
-            let name = vlie_parse_queries::identifier_name(name.text());
+            let name = vlie_parse_queries::identifier_token_name(name);
+            let name = name.as_str();
             if let Some(alias) = imported_top_level(db, file, qualifier, name)
                 .into_iter()
                 .find_map(|target| match target {
@@ -362,9 +365,9 @@ pub fn qualified_symbol<'db>(
         let reference = TypeRef::named(
             qualifier
                 .iter()
-                .map(|t| vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(t.text())))
+                .map(|t| vlie_item_tree::Name::new(vlie_parse_queries::identifier_token_name(t)))
                 .collect::<Vec<_>>(),
-            vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(name.text())),
+            vlie_item_tree::Name::new(vlie_parse_queries::identifier_token_name(name)),
         );
         let from = file.file_id(db);
         let imports = vlie_name_resolution::file_import_map(db, file);
@@ -556,7 +559,10 @@ pub fn resolve_segments<'db>(
     let hides_head = qualifier.is_empty() || !file.language(db).is_kotlin();
     if hides_head
         && head.parent().is_some_and(|node| {
-            is_header_type_parameter(&node, vlie_parse_queries::identifier_name(head.text()))
+            is_header_type_parameter(
+                &node,
+                vlie_parse_queries::identifier_token_name(head).as_str(),
+            )
         })
     {
         return None;
@@ -564,9 +570,9 @@ pub fn resolve_segments<'db>(
     let type_ref = TypeRef::Named {
         qualifier: qualifier
             .iter()
-            .map(|t| vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(t.text())))
+            .map(|t| vlie_item_tree::Name::new(vlie_parse_queries::identifier_token_name(t)))
             .collect(),
-        name: vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(name.text())),
+        name: vlie_item_tree::Name::new(vlie_parse_queries::identifier_token_name(name)),
         type_args: Box::new([]),
         qualifier_args: Box::new([]),
         // Nullability plays no part in resolving a name.

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fmt::Write;
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 
 /// Recovery contract: an oversized or 2^30-shared typealias expansion used
 /// across files produces no spurious inference or unresolved-type

@@ -3,7 +3,8 @@
 
 use parking_lot::Mutex;
 use vlie_core::FileId;
-use vlie_salsa::{FqName, Language, TestDb};
+use vlie_salsa::{FqName, Language};
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_declaration_index::ClassViewKey;

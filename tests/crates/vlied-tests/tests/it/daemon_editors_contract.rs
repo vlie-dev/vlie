@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use tokio::task::JoinHandle;
-use vlie_ipc::{Channel, Listener, Token, connect_at};
+use vlie_ipc::{Address, Channel, Listener, Token, connect_at};
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -52,15 +52,26 @@ struct Registration {
     daemon: JoinHandle<()>,
 }
 
+/// A listener on a loopback port the system names as free, and its address. Another process can
+/// take the port before it is bound, and then the next one is tried.
+async fn listening(token: &Token) -> (Listener, Address) {
+    loop {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("tcp://{}", free.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        drop(free);
+        match Listener::bind_at(&address, Some(token.clone())).await {
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {}
+            bound => return (bound.unwrap(), address),
+        }
+    }
+}
+
 /// A registered worker whose end of the connection the test drives.
 async fn registration() -> Registration {
     let token = Token::new("token").unwrap();
-    let listener = Listener::bind_at(&"tcp://127.0.0.1:0".parse().unwrap(), Some(token.clone()))
-        .await
-        .unwrap();
-    let address = format!("tcp://127.0.0.1:{}", listener.port().unwrap())
-        .parse()
-        .unwrap();
+    let (listener, address) = listening(&token).await;
     let editors = Arc::new(Editors::with_patience(Duration::from_millis(500)));
     let (stop, stopping) = watch::channel(false);
     let served = Arc::clone(&editors);

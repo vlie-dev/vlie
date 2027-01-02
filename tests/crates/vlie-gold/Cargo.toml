@@ -31,7 +31,8 @@ vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa" , features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }

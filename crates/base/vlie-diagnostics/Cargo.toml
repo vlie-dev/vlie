@@ -22,9 +22,5 @@ vlie-core = { path = "../vlie-core" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 
 [features]
-test-utils = []
 default = ["serde"]
 serde = ["dep:serde", "vlie-core/serde"]
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

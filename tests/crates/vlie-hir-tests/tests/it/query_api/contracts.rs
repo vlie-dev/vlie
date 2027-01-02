@@ -4,7 +4,8 @@
 use vlie_binary_declarations::InvocationKind;
 use vlie_declaration_types::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 use vlie_item_tree::TypeRef;
-use vlie_salsa::{BodyOwner, TestDb};
+use vlie_salsa::BodyOwner;
+use vlie_test_mocks::TestDb;
 
 use vlie_hir_queries::function_contract;
 

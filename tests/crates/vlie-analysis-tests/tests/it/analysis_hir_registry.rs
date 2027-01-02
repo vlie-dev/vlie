@@ -5,7 +5,7 @@ use std::sync::Arc;
 use vlie_analysis::{builtin_hir_checks, builtin_hir_file_checks, hir_diagnostics};
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Every built-in HIR check reports a code, so configuration can turn
 /// it off (REQ-3915).

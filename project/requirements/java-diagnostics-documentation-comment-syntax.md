@@ -551,6 +551,7 @@ it in its `reference` group.
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_option_is_not_suppression.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_nowarn_negative.java]
 
 When the module written in a documentation reference doesn't exist, the

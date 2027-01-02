@@ -319,7 +319,7 @@ fn shared_fix_project() -> tempfile::TempDir {
 /// when its complete sibling was reported in a separate, earlier wave.
 #[test]
 fn capped_compilation_views_suppress_fixes_across_waves() {
-    use vlie_salsa::{AvailabilityLevel, Db as _};
+    use vlie_salsa::AvailabilityLevel;
 
     let tmp = shared_fix_project();
     let root = tmp.path();
@@ -348,11 +348,13 @@ fn capped_compilation_views_suppress_fixes_across_waves() {
         if let Some(index) = capped_index {
             let id = selected[index];
             let unit = loaded.db.lookup_file(id).unwrap();
-            loaded.db.full_parse_observations().record(
-                id,
-                unit.content_hash(&loaded.db),
-                std::time::Duration::from_secs(6),
-            );
+            loaded
+                .db
+                .set_parse_observations(vlie_test_mocks::timed_parse_observations());
+            // Only the capped view's own full parse is slow.
+            vlie_test_mocks::with_parse_time(std::time::Duration::from_secs(6), || {
+                vlie_parse_queries::queries::full_cst(&loaded.db, unit)
+            });
             let report = vlie_analysis::compute_file_diagnostics(
                 &loaded.db,
                 unit,

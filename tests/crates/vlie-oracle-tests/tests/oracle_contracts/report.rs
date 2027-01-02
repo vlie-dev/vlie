@@ -66,18 +66,7 @@ mod cases {
     }
 
     fn key_map() -> KeyMap {
-        KeyMap::from_entries(
-            &[
-                ("prob.found.req", &["J08001"]),
-                ("already.defined", &["J05001"]),
-                ("override.unchecked.thrown", &["J13006"]),
-                ("redundant.cast", &["J46010"]),
-                ("possible.this.escape", &["J24011"]),
-                ("possible.this.escape.location", &["J24011"]),
-            ],
-            &[("UNRESOLVED_REFERENCE", &["K06004"])],
-            &["J47001"],
-        )
+        KeyMap::from_descriptors()
     }
 
     fn files(names: &[&str]) -> Vec<String> {
@@ -123,8 +112,8 @@ mod cases {
     fn a_line_only_the_compiler_reports_is_a_compiler_only_line() {
         let compiler = [
             error("A.java", 2, "compiler.err.prob.found.req"),
-            error("A.java", 2, "compiler.err.cant.resolve.location.args"),
-            error("A.java", 5, "compiler.err.cant.resolve.location.args"),
+            error("A.java", 2, "compiler.err.no.such.key"),
+            error("A.java", 5, "compiler.err.no.such.key"),
         ];
         let vlie = [error("A.java", 2, "J08001")];
         let report = compare(
@@ -142,20 +131,14 @@ mod cases {
         assert_eq!(report.lines[1].position, "compiler_only");
         assert_eq!(report.files[0].acceptance, "agree");
         assert_eq!(
-            report
-                .unmapped_keys
-                .get("compiler.err.cant.resolve.location.args"),
+            report.unmapped_keys.get("compiler.err.no.such.key"),
             Some(&2)
         );
     }
 
     #[test]
     fn an_unmapped_key_is_never_counted_as_a_match_or_a_mismatch() {
-        let compiler = [error(
-            "A.java",
-            3,
-            "compiler.err.cant.resolve.location.args",
-        )];
+        let compiler = [error("A.java", 3, "compiler.err.no.such.key")];
         let vlie = [error("A.java", 3, "J06005")];
         let report = compare(
             &files(&["A.java"]),
@@ -207,7 +190,7 @@ mod cases {
 
     #[test]
     fn a_mapped_key_with_another_vlie_code_differs_and_lists_its_candidates() {
-        let compiler = [error("A.java", 4, "compiler.err.already.defined")];
+        let compiler = [error("A.java", 4, "compiler.err.already.defined.this.unit")];
         let vlie = [error("A.java", 4, "J08001")];
         let report = compare(
             &files(&["A.java"]),
@@ -218,12 +201,12 @@ mod cases {
         );
 
         assert_eq!(report.lines[0].code, Some("differ"));
-        assert_eq!(report.lines[0].candidates, vec!["J05001".to_string()]);
+        assert_eq!(report.lines[0].candidates, vec!["J03007".to_string()]);
     }
 
     #[test]
     fn a_key_with_several_codes_matches_any_of_them_and_lists_them_all() {
-        let map = KeyMap::from_entries(&[("prob.found.req", &["J20004", "J08001"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         let mut compiler = error("A.java", 2, "compiler.err.prob.found.req");
         compiler.fragment = Some("compiler.misc.inconvertible.types".to_string());
         let vlie = [error("A.java", 2, "J20004")];
@@ -236,10 +219,11 @@ mod cases {
         );
 
         assert_eq!(report.lines[0].code, Some("match"));
-        assert_eq!(
-            report.lines[0].candidates,
-            vec!["J08001".to_string(), "J20004".to_string()]
-        );
+        // The table doesn't name them in the order of their codes.
+        let mut all = map.codes("compiler.err.prob.found.req").unwrap().to_vec();
+        assert!(all.len() > 1 && !all.is_sorted(), "{all:?}");
+        all.sort();
+        assert_eq!(report.lines[0].candidates, all);
         assert_eq!(
             report.lines[0].compiler[0].fragment.as_deref(),
             Some("compiler.misc.inconvertible.types")
@@ -255,7 +239,7 @@ mod cases {
             7,
             "compiler.warn.override.unchecked.thrown",
         )];
-        let vlie = [error("A.java", 7, "J13006")];
+        let vlie = [error("A.java", 7, "J13015")];
         let report = compare(
             &files(&["A.java"]),
             &compiler,
@@ -276,7 +260,7 @@ mod cases {
     #[test]
     fn a_warning_only_line_with_a_matching_warning_and_a_vlie_error_is_a_level_false_positive() {
         let compiler = [warning("A.java", 3, "compiler.warn.redundant.cast")];
-        let vlie = [warning("A.java", 3, "J46010"), error("A.java", 3, "J08001")];
+        let vlie = [warning("A.java", 3, "J29002"), error("A.java", 3, "J08001")];
         let report = compare(
             &files(&["A.java"]),
             &compiler,
@@ -313,7 +297,7 @@ mod cases {
     #[test]
     fn warnings_on_both_sides_agree_and_leave_the_file_accepted() {
         let compiler = [warning("A.java", 3, "compiler.warn.redundant.cast")];
-        let vlie = [warning("A.java", 3, "J46010")];
+        let vlie = [warning("A.java", 3, "J29002")];
         let report = compare(
             &files(&["A.java"]),
             &compiler,
@@ -335,7 +319,7 @@ mod cases {
             error("A.java", 3, "compiler.err.prob.found.req"),
             warning("A.java", 3, "compiler.warn.redundant.cast"),
         ];
-        let vlie = [warning("A.java", 3, "J46010")];
+        let vlie = [warning("A.java", 3, "J29002")];
         let report = compare(
             &files(&["A.java"]),
             &compiler,
@@ -350,7 +334,7 @@ mod cases {
 
     #[test]
     fn a_vlie_only_diagnostic_changes_no_parity_figure() {
-        let vlie = [warning("A.java", 2, "J47001"), error("B.java", 1, "J47001")];
+        let vlie = [warning("A.java", 2, "J50002"), error("B.java", 1, "J50002")];
         let report = compare(
             &files(&["A.java", "B.java"]),
             &[],
@@ -370,7 +354,7 @@ mod cases {
         assert!(report.lines.is_empty());
         assert_eq!(report.vlie_only.len(), 2);
         assert_eq!(report.vlie_only[0].file, "A.java");
-        assert_eq!(report.vlie_only[1].code, "J47001");
+        assert_eq!(report.vlie_only[1].code, "J50002");
     }
 
     #[test]

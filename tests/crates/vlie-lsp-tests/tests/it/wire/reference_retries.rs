@@ -207,8 +207,9 @@ async fn document_requests_retry_across_model_changes() {
                     }}}));
                 }
                 let mut state = ServerState::new(client);
-                state.workspace.db =
-                    VlieDatabase::with_event_hook(move |event| observed.event(&event));
+                state.workspace.db = VlieDatabase::with_event_hook(move |event: salsa::Event| {
+                    observed.event(&event);
+                });
                 install(&mut state, &initial_root, false);
                 let mut router = Router::new(state, filter);
                 vlie_lsp_session::executor::register(&mut router);

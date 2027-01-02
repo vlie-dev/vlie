@@ -18,12 +18,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::{Mutex, MutexGuard};
 
+use crate::StoreError;
+
 /// How long a write waits for the write lock a peer holds before the store
-/// runs read-only (REQ-8634).
-pub const WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+/// runs read-only, unless its options say otherwise (REQ-8634).
+pub(crate) const WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How often a write that waits for a file lock tries it again.
 const POLL: Duration = Duration::from_millis(2);
+
+/// How many tries for a lock held only across one small file update follow
+/// each other without a sleep.
+const QUICK_TRIES: u32 = 16;
 
 /// How often a queued writer refreshes its queue heartbeat timestamp.
 const HEARTBEAT_REFRESH_MS: u64 = 200;
@@ -54,17 +60,59 @@ const TURNSTILE_FILE: &str = "turnstile.lock";
 const WAITERS_FILE: &str = "waiters.lock";
 
 /// Why a lock wasn't taken.
-pub enum LockError {
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LockError {
     /// A peer held the file lock for the whole wait.
+    #[error("a peer holds the lock")]
     Contended,
     /// The file system refused.
-    Io(std::io::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
-impl From<std::io::Error> for LockError {
-    fn from(error: std::io::Error) -> Self {
-        LockError::Io(error)
+/// Whether a try took the lock, as opposed to a peer holding it.
+fn taken(attempt: Result<(), TryLockError>) -> std::io::Result<bool> {
+    match attempt {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(error)) => Err(error),
     }
+}
+
+/// Repeat `attempt` until it takes its lock or `deadline` passes. The first
+/// `quick` tries only yield to another thread in between.
+fn poll(
+    deadline: Instant,
+    mut quick: u32,
+    mut attempt: impl FnMut() -> Result<(), TryLockError>,
+) -> Result<(), LockError> {
+    while !taken(attempt())? {
+        if Instant::now() >= deadline {
+            return Err(LockError::Contended);
+        }
+        if quick > 0 {
+            quick -= 1;
+            std::thread::yield_now();
+        } else {
+            std::thread::sleep(POLL);
+        }
+    }
+    Ok(())
+}
+
+/// Build a deadline without overflowing the monotonic clock.
+pub(crate) fn deadline(wait: Duration) -> std::io::Result<Instant> {
+    Instant::now().checked_add(wait).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "store lock wait exceeds the monotonic clock",
+        )
+    })
+}
+
+/// Poll an exclusive file lock until it is taken or `deadline` passes.
+pub(crate) fn lock_until(file: &File, deadline: Instant) -> Result<(), LockError> {
+    poll(deadline, 0, || file.try_lock())
 }
 
 struct Files {
@@ -117,53 +165,47 @@ impl Queue {
     }
 }
 
-struct TurnstileGuard<'a>(&'a File);
+/// A file lock this thread took, released on drop.
+struct FileLock<'a>(&'a File);
 
-impl<'a> TurnstileGuard<'a> {
-    fn try_acquire(file: &'a File) -> Result<Self, LockError> {
-        match file.try_lock() {
-            Ok(()) => Ok(Self(file)),
-            Err(TryLockError::WouldBlock) => Err(LockError::Contended),
-            Err(TryLockError::Error(error)) => Err(error.into()),
-        }
+impl<'a> FileLock<'a> {
+    fn exclusive(file: &'a File, deadline: Instant) -> Result<Self, LockError> {
+        poll(deadline, QUICK_TRIES, || file.try_lock())?;
+        Ok(Self(file))
     }
 
-    fn acquire(file: &'a File, deadline: Instant) -> Result<Self, LockError> {
-        lock_short(file, deadline)?;
+    fn shared(file: &'a File, deadline: Instant) -> Result<Self, LockError> {
+        poll(deadline, QUICK_TRIES, || file.try_lock_shared())?;
         Ok(Self(file))
     }
 }
 
-impl Drop for TurnstileGuard<'_> {
+impl Drop for FileLock<'_> {
     fn drop(&mut self) {
         if let Err(error) = self.0.unlock() {
-            tracing::warn!(%error, "could not release the store's turnstile");
-        }
-    }
-}
-
-struct WaiterGuard<'a>(&'a File);
-
-impl<'a> WaiterGuard<'a> {
-    fn acquire(file: &'a File, deadline: Instant) -> Result<Self, LockError> {
-        lock_shared_short(file, deadline)?;
-        Ok(Self(file))
-    }
-}
-
-impl Drop for WaiterGuard<'_> {
-    fn drop(&mut self) {
-        if let Err(error) = self.0.unlock() {
-            tracing::warn!(%error, "could not release the store's waiter lock");
+            tracing::warn!(%error, "could not release a lock file of the store");
         }
     }
 }
 
 struct QueueTicket<'a> {
     turnstile: &'a File,
-    _waiter: WaiterGuard<'a>,
+    _waiter: FileLock<'a>,
     ticket: u64,
     disarmed: bool,
+}
+
+impl QueueTicket<'_> {
+    /// Take this waiter's entry out of the queue.
+    fn leave(&self) -> Result<(), LockError> {
+        let deadline = deadline(DROP_LOCK_TIMEOUT)?;
+        let _turnstile = FileLock::exclusive(self.turnstile, deadline)?;
+        let mut queue = read_queue(self.turnstile)?;
+        if queue.remove(self.ticket) {
+            write_queue(self.turnstile, &queue)?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for QueueTicket<'_> {
@@ -171,22 +213,15 @@ impl Drop for QueueTicket<'_> {
         if self.disarmed {
             return;
         }
-        let Ok(_turnstile) =
-            TurnstileGuard::acquire(self.turnstile, Instant::now() + DROP_LOCK_TIMEOUT)
-        else {
-            return;
-        };
-        if let Ok(mut queue) = read_queue(self.turnstile)
-            && queue.remove(self.ticket)
-            && let Err(error) = write_queue(self.turnstile, &queue)
-        {
-            tracing::debug!(%error, "could not remove timed-out waiter from the store queue");
+        // An entry this leaves behind goes stale.
+        if let Err(error) = self.leave() {
+            tracing::debug!(%error, "could not remove a waiter from the store queue");
         }
     }
 }
 
 /// The write lock of one store directory.
-pub struct WriteLocks {
+pub(crate) struct WriteLocks {
     /// The mutex serializes this process's threads, which one file handle
     /// can't tell apart, and a thread waits on it without a limit.
     files: Mutex<Files>,
@@ -194,7 +229,7 @@ pub struct WriteLocks {
 }
 
 /// The write lock, held by one writer of one process at a time.
-pub struct WriterLock<'a> {
+pub(crate) struct WriterLock<'a> {
     files: MutexGuard<'a, Files>,
 }
 
@@ -217,14 +252,11 @@ fn now_ms() -> u64 {
 
 #[cfg(target_os = "linux")]
 fn is_linux_zombie(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => stat
-            .rsplit_once(')')
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(')')
             .and_then(|(_, rest)| rest.trim_start().chars().next())
-            .is_some_and(|state| matches!(state, 'Z' | 'X' | 'x')),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        Err(_) => false,
-    }
+            .is_some_and(|state| matches!(state, 'Z' | 'X' | 'x'))
+    })
 }
 
 fn pid_alive(pid: u32) -> bool {
@@ -261,14 +293,13 @@ fn read_queue(mut file: &File) -> std::io::Result<Queue> {
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    if bytes.len() < QUEUE_HEADER_LEN {
+    let Some((header, records)) = bytes.split_first_chunk::<QUEUE_HEADER_LEN>() else {
         return Ok(Queue::empty());
-    }
-    let header: [u8; 8] = bytes[..QUEUE_HEADER_LEN].try_into().unwrap_or([0; 8]);
-    let mut next_ticket = u64::from_le_bytes(header).max(1);
+    };
+    let mut next_ticket = u64::from_le_bytes(*header).max(1);
     let mut entries = Vec::new();
-    let (chunks, _) = bytes[QUEUE_HEADER_LEN..].as_chunks::<QUEUE_ENTRY_LEN>();
-    for chunk in chunks {
+    // A record cut short by a writer that died is no record.
+    for chunk in records.as_chunks::<QUEUE_ENTRY_LEN>().0 {
         let ticket = u64::from_le_bytes([
             chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
         ]);
@@ -316,18 +347,10 @@ fn prune_queue(
     if queue.entries.is_empty() {
         return Ok(false);
     }
-    if !holding_waiter {
-        match waiters.try_lock() {
-            Ok(()) => {
-                if let Err(error) = waiters.unlock() {
-                    tracing::warn!(%error, "could not release the store's waiter lock");
-                }
-                queue.entries.clear();
-                return Ok(true);
-            }
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
+    if !holding_waiter && taken(waiters.try_lock())? {
+        drop(FileLock(waiters));
+        queue.entries.clear();
+        return Ok(true);
     }
     let before = queue.entries.len();
     queue.entries.retain(|entry| {
@@ -337,79 +360,9 @@ fn prune_queue(
     Ok(queue.entries.len() != before)
 }
 
-/// Poll an exclusive file lock briefly with spins/yields before falling back to
-/// [`lock_until`], for locks held only across in-memory file metadata updates.
-fn lock_short(file: &File, deadline: Instant) -> Result<(), LockError> {
-    for spin in 0..16 {
-        match file.try_lock() {
-            Ok(()) => return Ok(()),
-            Err(TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(LockError::Contended);
-                }
-                if spin < 8 {
-                    std::hint::spin_loop();
-                } else {
-                    std::thread::yield_now();
-                }
-            }
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
-    }
-    lock_until(file, deadline)
-}
-
-/// Poll a shared file lock briefly with spins/yields before sleeping.
-fn lock_shared_short(file: &File, deadline: Instant) -> Result<(), LockError> {
-    for spin in 0..16 {
-        match file.try_lock_shared() {
-            Ok(()) => return Ok(()),
-            Err(TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(LockError::Contended);
-                }
-                if spin < 8 {
-                    std::hint::spin_loop();
-                } else {
-                    std::thread::yield_now();
-                }
-            }
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
-    }
-    loop {
-        match file.try_lock_shared() {
-            Ok(()) => return Ok(()),
-            Err(TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(LockError::Contended);
-                }
-                std::thread::sleep(POLL);
-            }
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
-    }
-}
-
-/// Poll a file lock until it is acquired or the shared deadline expires.
-pub(crate) fn lock_until(file: &File, deadline: Instant) -> Result<(), LockError> {
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(()),
-            Err(TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(LockError::Contended);
-                }
-                std::thread::sleep(POLL);
-            }
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
-    }
-}
-
 impl WriteLocks {
     /// The locks of the store in `dir`, created when missing.
-    pub fn open(dir: &Path) -> std::io::Result<Self> {
+    pub(crate) fn open(dir: &Path) -> std::io::Result<Self> {
         let writer_path = dir.join(WRITE_LOCK_FILE);
         Ok(WriteLocks {
             files: Mutex::new(Files {
@@ -423,42 +376,26 @@ impl WriteLocks {
 
     /// Take the write lock, waiting up to `wait` for the file locks of a
     /// peer; a thread of this process waits for the others without a limit.
-    pub fn acquire(&self, wait: Duration) -> Result<WriterLock<'_>, LockError> {
+    pub(crate) fn acquire(&self, wait: Duration) -> Result<WriterLock<'_>, LockError> {
         let files = self.files.lock();
-        let deadline = Instant::now() + wait;
+        let deadline = deadline(wait)?;
         let my_pid = std::process::id();
 
         let mut ticket = {
-            let turnstile = if wait.is_zero() {
-                TurnstileGuard::try_acquire(&files.turnstile)?
-            } else {
-                TurnstileGuard::acquire(&files.turnstile, deadline)?
-            };
+            let turnstile = FileLock::exclusive(&files.turnstile, deadline)?;
             let now = now_ms();
             let mut queue = read_queue(&files.turnstile)?;
-            let dirty = prune_queue(&mut queue, &files.waiters, false, None, now)?;
-            if queue.entries.is_empty() {
-                match files.writer.try_lock() {
-                    Ok(()) => {
-                        if dirty {
-                            write_queue(&files.turnstile, &queue)?;
-                        }
-                        drop(turnstile);
-                        let held = WriterLock { files };
-                        held.record_holder();
-                        return Ok(held);
-                    }
-                    Err(TryLockError::WouldBlock) => {}
-                    Err(TryLockError::Error(error)) => return Err(error.into()),
-                }
+            if prune_queue(&mut queue, &files.waiters, false, None, now)? {
+                write_queue(&files.turnstile, &queue)?;
+            }
+            if queue.entries.is_empty() && taken(files.writer.try_lock())? {
+                drop(turnstile);
+                return Ok(WriterLock::recorded(files));
             }
             if wait.is_zero() {
-                if dirty {
-                    write_queue(&files.turnstile, &queue)?;
-                }
                 return Err(LockError::Contended);
             }
-            let waiter = WaiterGuard::acquire(&files.waiters, deadline)?;
+            let waiter = FileLock::shared(&files.waiters, deadline)?;
             let my_ticket = queue.push(my_pid, now);
             write_queue(&files.turnstile, &queue)?;
             drop(turnstile);
@@ -472,7 +409,7 @@ impl WriteLocks {
 
         loop {
             std::thread::sleep(POLL);
-            let turnstile = TurnstileGuard::acquire(&files.turnstile, deadline)?;
+            let turnstile = FileLock::exclusive(&files.turnstile, deadline)?;
             let now = now_ms();
             let mut queue = read_queue(&files.turnstile)?;
             let mut dirty =
@@ -493,21 +430,18 @@ impl WriteLocks {
                     dirty = true;
                 }
             }
-            if queue.is_head(ticket.ticket) {
-                match files.writer.try_lock() {
-                    Ok(()) => {
-                        queue.remove(ticket.ticket);
-                        write_queue(&files.turnstile, &queue)?;
-                        ticket.disarmed = true;
-                        drop(turnstile);
-                        drop(ticket);
-                        let held = WriterLock { files };
-                        held.record_holder();
-                        return Ok(held);
-                    }
-                    Err(TryLockError::WouldBlock) => {}
-                    Err(TryLockError::Error(error)) => return Err(error.into()),
+            if queue.is_head(ticket.ticket) && taken(files.writer.try_lock())? {
+                queue.remove(ticket.ticket);
+                if let Err(error) = write_queue(&files.turnstile, &queue) {
+                    // No guard holds the write lock yet, and a peer would wait
+                    // for it until this process ends.
+                    drop(FileLock(&files.writer));
+                    return Err(error.into());
                 }
+                ticket.disarmed = true;
+                drop(turnstile);
+                drop(ticket);
+                return Ok(WriterLock::recorded(files));
             }
             if dirty {
                 write_queue(&files.turnstile, &queue)?;
@@ -520,7 +454,7 @@ impl WriteLocks {
     }
 
     /// The process that recorded itself as the holder, for a message.
-    pub fn holder(&self) -> String {
+    pub(crate) fn holder(&self) -> String {
         read_holder(&self.writer_path)
     }
 }
@@ -534,6 +468,16 @@ pub(super) fn read_holder(path: &Path) -> String {
         .unwrap_or_else(|| "unknown".to_owned())
 }
 
+/// The error of a maintenance operation that the lock at `path` refused.
+pub(super) fn refused(error: TryLockError, path: &Path) -> StoreError {
+    match error {
+        TryLockError::WouldBlock => StoreError::ReadOnly {
+            holder: read_holder(path),
+        },
+        TryLockError::Error(error) => error.into(),
+    }
+}
+
 /// Record the identity of the process that acquired the writer lock.
 pub(super) fn record_holder(mut file: &File) -> std::io::Result<()> {
     file.set_len(0)?;
@@ -541,14 +485,16 @@ pub(super) fn record_holder(mut file: &File) -> std::io::Result<()> {
     write!(file, "{}", std::process::id())
 }
 
-impl WriterLock<'_> {
-    /// Write this process's id into the lock file, for a peer that waits.
-    /// A failure leaves the lock held and the file naming no one.
-    fn record_holder(&self) {
-        let recorded = record_holder(&self.files.writer);
-        if let Err(error) = recorded {
+impl<'a> WriterLock<'a> {
+    /// The lock `files` hold now, with this process's id written into the lock
+    /// file, for a peer that waits. A failure leaves the lock held and the
+    /// file naming no one.
+    fn recorded(files: MutexGuard<'a, Files>) -> Self {
+        let held = Self { files };
+        if let Err(error) = record_holder(&held.files.writer) {
             tracing::debug!(%error, "could not record the write lock's holder");
         }
+        held
     }
 }
 

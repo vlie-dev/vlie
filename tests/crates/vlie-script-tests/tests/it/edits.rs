@@ -420,7 +420,8 @@ fn script_owner_packaged_transform_must_return_its_edit_set() {
 fn script_owner_edit_locations_and_function_changes_require_workspace_source() {
     use vlie_core::Language;
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_salsa::{ClasspathInput, TestDb};
+    use vlie_salsa::ClasspathInput;
+    use vlie_test_mocks::TestDb;
 
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
         assert!(std::env::var_os("CI").is_none());
@@ -1066,7 +1067,8 @@ tx.replace('p/A.java', 12, 12, '// mid\n')
 fn multi_view_rename_preview_deduplicates_edits_per_physical_file() {
     use std::collections::BTreeMap;
     use vlie_core::Language;
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let text = "package p\nfun old(): Int = 1\nfun use(): Int = old()\n";
@@ -1405,11 +1407,12 @@ fn staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kot
 
     use vlie_core::FileId;
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_salsa::{TestDb, VlieDatabase};
+    use vlie_salsa::VlieDatabase;
     use vlie_script::{
         Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayError, Script,
         Snapshot, StagedChange, StagedSnapshot, TransactionHostError,
     };
+    use vlie_test_mocks::TestDb;
 
     struct CanonicalRootAnalysis {
         root: std::path::PathBuf,

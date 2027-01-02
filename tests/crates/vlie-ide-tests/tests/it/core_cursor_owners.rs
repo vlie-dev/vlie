@@ -8,7 +8,8 @@ use vlie_core::Language;
 use vlie_hir_queries::Expr;
 use vlie_ide_symbol_queries::cursor_scope::{bodies_around, bodies_at};
 use vlie_parse_queries::positioning::token_at_offset;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
+use vlie_test_mocks::TestDb;
 
 const JAVA: &str = "\
 @interface An { int value() default 1; }

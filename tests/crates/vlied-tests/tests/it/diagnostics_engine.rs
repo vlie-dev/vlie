@@ -230,7 +230,7 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
     }
 }
 
-/// [`SeverityOverrides::resolve`](vlie_diagnostics::SeverityOverrides::resolve) wiring: a category
+/// [`SeverityOverrides::decide_in`](vlie_diagnostics::SeverityOverrides::decide_in) wiring: a category
 /// disable filters the diagnostic out of the collected results entirely, and
 /// a per-code severity override changes the resolved [`Severity`] a
 /// [`FileDiagnostic`] carries — not just in isolation (already covered by

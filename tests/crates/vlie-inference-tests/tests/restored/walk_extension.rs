@@ -4,7 +4,8 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/extension.rs`.
 
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, MemberId};
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::walk::extension::{ExtensionKind, callables_applicable_to_call};
 

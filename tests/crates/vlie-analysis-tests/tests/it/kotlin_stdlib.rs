@@ -183,7 +183,7 @@ fn stdlib_calls_in(source: &str, top_level: u32) -> Option<(usize, Vec<&'static 
     if vlie_test_support::lacks("a JDK (JAVA_HOME)", jdk.is_some()) {
         return None;
     }
-    let (mut db, file) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, file) = vlie_test_mocks::TestDb::single_kotlin(source);
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from([
         jdk.expect("checked above").clone(),
         jar_entry(stdlib.expect("checked above")),

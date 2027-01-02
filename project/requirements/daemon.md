@@ -54,7 +54,6 @@ down the daemon cleanly without manually locating and killing processes.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
-  crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
@@ -267,7 +266,7 @@ text version produced the answer.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+- tests: [tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlie-tests/tests/it/daemon/parity.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
@@ -276,8 +275,9 @@ text version produced the answer.
   tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlie-tests/tests/it/build_id.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
-  crates/base/vlie-ipc/src/lib.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/publication_handle_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
@@ -308,6 +308,8 @@ engine file differ from the daemon's.
 - verification: behavioural
 - tests: [tests/crates/vlie-ipc-tests/tests/it/local.rs,
   tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
   tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux,
@@ -326,10 +328,11 @@ named pipes on Windows.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
-  crates/base/vlie-ipc/src/sys/unix.rs,
-  crates/base/vlie-ipc/src/sys/windows.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
   tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
   tests/crates/vlie-ipc-tests/tests/it/windows_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/windows_transport_contract.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs]
@@ -353,9 +356,11 @@ descriptor with peer-SID verification on Windows named pipes.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/client/relay/lsp.rs, crates/base/vlie-ipc/src/sys/unix.rs,
+  src/client/relay/lsp.rs,
+  tests/crates/vlie-ipc-tests/tests/it/error_contract.rs,
   tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
   tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs]
 
@@ -374,10 +379,9 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs,
+- tests: [tests/crates/vlie-store-tests/tests/it/leases.rs,
+  tests/crates/vlie-store-tests/tests/it/old_locations.rs,
+  tests/crates/vlie-store-tests/tests/it/versions.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread

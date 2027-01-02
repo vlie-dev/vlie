@@ -79,7 +79,6 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs,
-  crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/scheduling.rs]
@@ -633,9 +632,9 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs,
+- tests: [tests/crates/vlie-ipc-tests/tests/frame_memory.rs,
+  tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs,
   tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs,
-  crates/base/vlie-ipc/src/jsonrpc/frame.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/lifecycle_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uinteger.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_transport.rs,
@@ -3277,7 +3276,6 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  crates/base/vlie-runtime/src/context.rs,
   tests/crates/vlie-runtime-tests/tests/it/context.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs]
 

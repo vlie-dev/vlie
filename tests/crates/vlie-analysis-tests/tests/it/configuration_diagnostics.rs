@@ -7,9 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use vlie_analysis_compilation::configuration_diagnostics;
 use vlie_core::Language;
 use vlie_diagnostics::{DiagnosticKind, Severity};
-use vlie_salsa::{
-    ClasspathCompleteness, ClasspathInput, CompilationId, Db, ModuleAssignments, TestDb,
-};
+use vlie_salsa::{ClasspathCompleteness, ClasspathInput, CompilationId, Db, ModuleAssignments};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn root_counts_follow_membership_and_completeness() {

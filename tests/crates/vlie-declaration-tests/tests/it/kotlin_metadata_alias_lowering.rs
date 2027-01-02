@@ -8,7 +8,7 @@ use vlie_binary_declarations::kotlin_model::{
     KotlinAnnotation, KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter,
     KotlinTypeProjection, KotlinVariance,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_declarations_kotlin::type_aliases::{

@@ -3,9 +3,9 @@
 
 //! Filesystem authorization at the disk access boundary of daemon workers.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -19,43 +19,32 @@ mod platform;
 #[path = "filesystem/windows.rs"]
 mod platform;
 
-pub use publish::{Destination, publish_workspace_file};
+pub use publish::publish_workspace_file;
 
-/// Native operations for exercising races between handle lookup and use.
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    #[cfg(unix)]
-    pub use super::platform::open_at;
-    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-    pub use super::platform::rename_exclusive;
-    pub use super::platform::{open_relative, open_root, read_entries, rename_file_no_replace};
-    pub use super::{remove_tree, walk};
-}
-
+/// What an opened handle is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-/// Access mode for a scoped file operation.
-pub enum Access {
+enum Access {
+    /// Read a regular file.
     Read,
+    /// List or flush a directory.
     Directory,
+    /// Look up names in a directory.
     Traverse,
+    /// Observe a regular file or a directory.
     Inspect,
+    /// Write a regular file that doesn't exist yet.
     CreateNew,
+    /// Read and write a regular file, which is created if it is missing.
     Write,
 }
 
 /// A directory handle anchoring a filesystem grant.
-pub struct Grant {
+struct Grant {
     path: PathBuf,
     handle: File,
 }
 
 impl Grant {
-    /// Borrow the native directory handle to exercise a post-lookup race.
-    #[cfg(feature = "test-utils")]
-    pub fn test_handle(&self) -> &File {
-        &self.handle
-    }
-
     fn new(path: PathBuf) -> io::Result<Self> {
         validate_absolute(&path)?;
         let handle = platform::open_root(&path)?;
@@ -64,13 +53,13 @@ impl Grant {
 }
 
 /// A filesystem scope rooted in opened workspace and library directories.
-pub struct Scope {
+struct Scope {
     root: Grant,
     libraries: Vec<Grant>,
 }
 
 impl Scope {
-    pub fn new(root: PathBuf, libraries: Vec<PathBuf>) -> io::Result<Self> {
+    fn new(root: PathBuf, libraries: Vec<PathBuf>) -> io::Result<Self> {
         Ok(Self {
             root: Grant::new(root)?,
             libraries: libraries
@@ -80,7 +69,7 @@ impl Scope {
         })
     }
 
-    pub fn select(&self, path: &Path, workspace: bool) -> io::Result<(&Grant, PathBuf)> {
+    fn select(&self, path: &Path, workspace: bool) -> io::Result<(&Grant, PathBuf)> {
         if path.components().any(|part| {
             part == Component::ParentDir || matches!(part, Component::Normal(name) if name == "..")
         }) {
@@ -97,23 +86,15 @@ impl Scope {
         Err(denied(&path))
     }
 
-    pub fn open(&self, path: &Path, access: Access, workspace: bool) -> io::Result<File> {
-        if matches!(access, Access::Write | Access::CreateNew) {
-            let (parent, name) = self.parent(path, workspace)?;
-            return platform::open_relative(&parent, &name, access);
-        }
+    fn open(&self, path: &Path, access: Access, workspace: bool) -> io::Result<File> {
         let (grant, relative) = self.select(path, workspace)?;
         walk(&grant.handle, &relative, access)
     }
 
-    pub fn parent(&self, path: &Path, workspace: bool) -> io::Result<(File, std::ffi::OsString)> {
+    /// The opened directory that holds `path`, and the name of `path` in it.
+    fn parent(&self, path: &Path, workspace: bool) -> io::Result<(File, OsString)> {
         let (grant, relative) = self.select(path, workspace)?;
-        let name = relative
-            .file_name()
-            .ok_or_else(|| invalid("target has no file name"))?;
-        let parent = relative
-            .parent()
-            .ok_or_else(|| invalid("target has no parent"))?;
+        let (parent, name) = split(&relative)?;
         Ok((
             walk(&grant.handle, parent, Access::Traverse)?,
             name.to_owned(),
@@ -121,22 +102,37 @@ impl Scope {
     }
 }
 
-pub fn walk(root: &File, relative: &Path, access: Access) -> io::Result<File> {
-    if relative.as_os_str().is_empty() && access == Access::Directory {
+/// The directory that holds `path`, and the name of `path` in it.
+fn split(path: &Path) -> io::Result<(&Path, &OsStr)> {
+    path.parent()
+        .zip(path.file_name())
+        .ok_or_else(|| invalid("target has no file name"))
+}
+
+/// The names that lead from a directory to a path below it. Nothing but a
+/// name leads down.
+fn names(relative: &Path) -> impl Iterator<Item = io::Result<&OsStr>> {
+    relative.components().map(|component| match component {
+        Component::Normal(name) => Ok(name),
+        _ => Err(invalid("invalid relative filesystem path")),
+    })
+}
+
+/// Opens the path `relative` below `root`, each component through the handle
+/// of the one before it.
+fn walk(root: &File, relative: &Path, access: Access) -> io::Result<File> {
+    let mut names = names(relative).peekable();
+    if names.peek().is_none() && access == Access::Directory {
         return platform::reopen_directory(root);
     }
     let mut handle = root.try_clone()?;
-    let mut components = relative.components().peekable();
-    while let Some(component) = components.next() {
-        let Component::Normal(name) = component else {
-            return Err(invalid("invalid relative filesystem path"));
-        };
-        let kind = if components.peek().is_some() {
+    while let Some(name) = names.next() {
+        let kind = if names.peek().is_some() {
             Access::Traverse
         } else {
             access
         };
-        handle = platform::open_relative(&handle, name, kind)?;
+        handle = platform::open_relative(&handle, name?, kind)?;
     }
     validate_type(&handle, access)?;
     Ok(handle)
@@ -200,14 +196,6 @@ pub fn open_workspace_read(path: &Path) -> io::Result<File> {
     open(path, Access::Read, true)
 }
 
-/// Open a directory under the workspace or a library grant.
-///
-/// # Errors
-/// Returns an error for an unauthorized path, nondirectory or failed open.
-pub fn open_directory(path: &Path) -> io::Result<File> {
-    open(path, Access::Directory, false)
-}
-
 /// Open a directory under the workspace grant only.
 ///
 /// # Errors
@@ -245,29 +233,11 @@ fn open_canonical(path: &Path, access: Access) -> io::Result<File> {
     if let Some(scope) = SCOPE.get() {
         scope.open(path, access, access == Access::Write)
     } else {
-        let parent = path
-            .parent()
-            .ok_or_else(|| invalid("missing file parent"))?;
-        let name = path
-            .file_name()
-            .ok_or_else(|| invalid("missing file name"))?;
+        let (parent, name) = split(path)?;
         validate_absolute(parent)?;
         let handle = platform::open_root(parent)?;
         platform::open_relative(&handle, name, access)
     }
-}
-
-/// Replace the contents of a file under the workspace grant in place through
-/// one write handle, creating it if absent. The file is truncated only after
-/// the handle proved to hold a regular file.
-///
-/// # Errors
-/// Returns an error for an unauthorized path, a nonregular file or a failed
-/// open or write.
-pub fn rewrite_workspace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let mut file = open_write(path)?;
-    file.set_len(0)?;
-    file.write_all(contents)
 }
 
 /// Create a new regular file under the workspace grant, exclusively.
@@ -304,26 +274,31 @@ pub struct DirectoryEntry {
 /// # Errors
 /// Returns an error when the directory cannot be opened or enumerated.
 pub fn read_directory(path: &Path) -> io::Result<Vec<DirectoryEntry>> {
-    if SCOPE.get().is_some() {
-        platform::read_entries(&open_directory(path)?)
+    if let Some(scope) = SCOPE.get() {
+        platform::read_entries(&scope.open(path, Access::Directory, false)?)
     } else {
-        fs::read_dir(path)?
-            .map(|entry| {
-                let entry = entry?;
-                let kind = entry.file_type()?;
-                Ok(DirectoryEntry {
-                    name: entry.file_name(),
-                    kind: if kind.is_file() {
-                        EntryKind::File
-                    } else if kind.is_dir() {
-                        EntryKind::Directory
-                    } else {
-                        EntryKind::Other
-                    },
-                })
-            })
-            .collect()
+        list_directory(path)
     }
+}
+
+/// List the entries of a directory that needs no authorization.
+pub(crate) fn list_directory(path: &Path) -> io::Result<Vec<DirectoryEntry>> {
+    fs::read_dir(path)?
+        .map(|entry| {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            Ok(DirectoryEntry {
+                name: entry.file_name(),
+                kind: if kind.is_file() {
+                    EntryKind::File
+                } else if kind.is_dir() {
+                    EntryKind::Directory
+                } else {
+                    EntryKind::Other
+                },
+            })
+        })
+        .collect()
 }
 
 /// Observe a regular file or directory under a workspace or library grant
@@ -422,27 +397,13 @@ pub fn workspace_directory_exists(path: &Path) -> bool {
     }
 }
 
-pub fn probe(scope: &Scope, path: &Path, workspace: bool) -> io::Result<bool> {
-    let (grant, relative) = scope.select(path, workspace)?;
-    let mut handle = grant.handle.try_clone()?;
-    let mut components = relative.components().peekable();
-    while let Some(component) = components.next() {
-        let Component::Normal(name) = component else {
-            return Err(invalid("invalid relative filesystem path"));
-        };
-        let access = if components.peek().is_some() {
-            Access::Traverse
-        } else {
-            Access::Inspect
-        };
-        let result = platform::open_relative(&handle, name, access);
-        match result {
-            Ok(file) => handle = file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
-        }
+/// Whether a path below the grants exists, as a regular file or a directory.
+fn probe(scope: &Scope, path: &Path, workspace: bool) -> io::Result<bool> {
+    match scope.open(path, Access::Inspect, workspace) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
-    Ok(true)
 }
 
 /// Create a directory relative to its authorized workspace parent.
@@ -452,8 +413,7 @@ pub fn probe(scope: &Scope, path: &Path, workspace: bool) -> io::Result<bool> {
 pub fn create_directory(path: &Path) -> io::Result<()> {
     if let Some(scope) = SCOPE.get() {
         let (parent, name) = scope.parent(path, true)?;
-        platform::create_directory(&parent, &name)?;
-        Ok(())
+        platform::create_directory(&parent, &name).map(drop)
     } else {
         fs::create_dir(path)
     }
@@ -469,10 +429,8 @@ pub fn create_directories(path: &Path) -> io::Result<()> {
     };
     let (grant, relative) = scope.select(path, true)?;
     let mut handle = grant.handle.try_clone()?;
-    for component in relative.components() {
-        let Component::Normal(name) = component else {
-            return Err(invalid("invalid relative filesystem path"));
-        };
+    for name in names(&relative) {
+        let name = name?;
         handle = match platform::open_relative(&handle, name, Access::Traverse) {
             Ok(dir) => dir,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -559,13 +517,13 @@ pub fn remove_directory_tree(path: &Path) -> io::Result<()> {
     }
 }
 
-pub fn remove_tree(parent: &File, name: &std::ffi::OsStr) -> io::Result<()> {
+fn remove_tree(parent: &File, name: &OsStr) -> io::Result<()> {
     struct Frame {
         name: OsString,
         directory: File,
         entries: std::vec::IntoIter<DirectoryEntry>,
     }
-    let frame = |parent: &File, name: &std::ffi::OsStr| -> io::Result<Frame> {
+    let frame = |parent: &File, name: &OsStr| -> io::Result<Frame> {
         let directory = platform::open_relative(parent, name, Access::Directory)?;
         let entries = platform::read_entries(&directory)?.into_iter();
         Ok(Frame {

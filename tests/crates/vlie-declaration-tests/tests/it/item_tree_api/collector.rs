@@ -178,13 +178,19 @@ fn kotlin_diet_equals_full_structural_consistency() {
             }
         }
     ";
-    let diet_cst = parse_kotlin(src, ParseMode::Diet);
-    let full_cst = parse_kotlin(src, ParseMode::Full);
-    let diet_root = diet_cst.tree().syntax().clone();
-    let full_root = full_cst.tree().syntax().clone();
-    let diet_tree = extract_item_tree(FileId::new(0), &diet_root, Language::Kotlin);
-    let full_tree = extract_item_tree(FileId::new(0), &full_root, Language::Kotlin);
-    assert_eq!(diet_tree, full_tree);
+    for src in [src.to_string(), src.replace("com.example", "com.`example`")] {
+        let diet_cst = parse_kotlin(&src, ParseMode::Diet);
+        let full_cst = parse_kotlin(&src, ParseMode::Full);
+        let diet_root = diet_cst.tree().syntax().clone();
+        let full_root = full_cst.tree().syntax().clone();
+        let diet_tree = extract_item_tree(FileId::new(0), &diet_root, Language::Kotlin);
+        let full_tree = extract_item_tree(FileId::new(0), &full_root, Language::Kotlin);
+        assert_eq!(diet_tree, full_tree);
+        assert_eq!(
+            diet_tree.package.expect("package").segments(),
+            [Name::new("com"), Name::new("example")]
+        );
+    }
 }
 
 #[test]
@@ -258,18 +264,20 @@ fn node_texts(
 #[test]
 fn java_package_info_diet_equals_full() {
     let src = "/** Docs. */\n@Deprecated(since = \"1.2\", forRemoval = true)\n@javax.annotation.Generated({\"a\", \"b\"})\npackage com.example.api;\n\nimport java.util.List;\n";
-    let (diet, full, diet_tree, full_tree) = diet_and_full(src, Language::Java);
-    assert_eq!(format!("{diet:#?}"), format!("{full:#?}"));
-    let args = node_texts(&diet, vlie_syntax_kind::SyntaxKind::ANNOTATION);
-    assert_eq!(args.len(), 2, "{args:?}");
-    assert!(args[0].contains("since = \"1.2\", forRemoval = true"));
-    assert!(args[1].contains("{\"a\", \"b\"}"));
-    assert_eq!(diet_tree, full_tree);
-    assert_eq!(
-        diet_tree.package.expect("package").segments().len(),
-        3,
-        "package-info keeps its package"
-    );
+    for src in [src.to_string(), src.replace("example", r"examp\u006ce")] {
+        let (diet, full, diet_tree, full_tree) = diet_and_full(&src, Language::Java);
+        assert_eq!(format!("{diet:#?}"), format!("{full:#?}"));
+        let args = node_texts(&diet, vlie_syntax_kind::SyntaxKind::ANNOTATION);
+        assert_eq!(args.len(), 2, "{args:?}");
+        assert!(args[0].contains("since = \"1.2\", forRemoval = true"));
+        assert!(args[1].contains("{\"a\", \"b\"}"));
+        assert_eq!(diet_tree, full_tree);
+        assert_eq!(
+            diet_tree.package.expect("package").segments(),
+            [Name::new("com"), Name::new("example"), Name::new("api")],
+            "package-info keeps its package"
+        );
+    }
 }
 
 #[test]

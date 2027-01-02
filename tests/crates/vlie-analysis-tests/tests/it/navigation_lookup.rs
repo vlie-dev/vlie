@@ -3,7 +3,7 @@
 
 use rowan::TextSize;
 use vlie_analysis_symbols::navigation::{delegation_symbol_at, lookup_symbols, name_at, symbol_at};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The keyword of a constructor invocation leads to its constructor,
 /// whatever stands before it, and the keyword of a method call doesn't.

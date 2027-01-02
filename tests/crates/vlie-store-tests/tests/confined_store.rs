@@ -15,10 +15,8 @@ fn confined_worker_refuses_store_access_before_touching_paths() {
     let root = workspace.path().canonicalize().unwrap();
     let outside = outside.path().canonicalize().unwrap();
     let existing = outside.join("existing");
-    let data = {
-        let store = Store::shared(&existing).unwrap();
-        store.path().join("data.mdb")
-    };
+    drop(Store::shared(&existing).unwrap());
+    let data = inspect(&existing).unwrap().path.join("data.mdb");
     let original = fs::read(&data).unwrap();
     let missing = outside.join("missing");
     let inside = root.join("cache");
@@ -40,7 +38,6 @@ fn confined_worker_refuses_store_access_before_touching_paths() {
             matches!(error, StoreError::Io(ref io) if io.kind() == ErrorKind::PermissionDenied)
         );
     }
-    assert!(Store::live_reader(&existing).is_none());
     Store::remove_project_keyed_stores(&outside, &root, Duration::ZERO);
     Store::remove_legacy_workspace_store(&root);
     assert_eq!(fs::read(data).unwrap(), original);

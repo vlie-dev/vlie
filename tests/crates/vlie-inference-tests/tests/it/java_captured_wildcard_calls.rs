@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{ClasspathInput, TestDb};
+use vlie_salsa::ClasspathInput;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn captured_wildcard_arguments_apply_to_overloaded_generic_calls() {

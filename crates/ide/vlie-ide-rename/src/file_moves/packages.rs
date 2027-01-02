@@ -326,7 +326,8 @@ impl<'db> Plan<'_, 'db> {
     fn import_left(&self, added: &mut Added) -> Result<(), RenameError> {
         let db = self.db;
         // The words that the files which leave each package spell.
-        let mut leaving: FxHashMap<&SmolStr, FxHashSet<&str>> = FxHashMap::default();
+        let mut leaving: FxHashMap<&SmolStr, FxHashSet<std::borrow::Cow<'_, str>>> =
+            FxHashMap::default();
         for (&id, package) in &self.old_packages {
             db.unwind_if_revision_cancelled();
             #[cfg(feature = "test-utils")]

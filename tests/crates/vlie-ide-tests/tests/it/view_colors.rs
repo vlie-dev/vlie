@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_ide_decorations::colors::{ColorForm, color_presentation, document_colors};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 // As Compose declares it: the class's own constructor takes a form no
 // call here passes, so a `Color(...)` call is one of the functions.
@@ -63,7 +63,9 @@ fn compiled_unsigned_palette_keeps_kotlin_width_and_java_storage() {
     // Compiled from UnsignedPalette.kt with kotlinc 2.4.20.
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/unsigned-palette.jar");
-    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
+        .unwrap()
+        .as_bytes();
     let mut db = TestDb::new();
     let classpath =
         vlie_salsa::ClasspathInput::new(db.db(), vec![vlie_salsa::JarEntry::new(jar, hash)].into());

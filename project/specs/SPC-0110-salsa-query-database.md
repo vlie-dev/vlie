@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                                                                                                      |
-| Owning crate         | `crates/base/vlie-salsa` (`src/{lib,db,db/rebuild,draft,inputs,interned,declaring,refinement,rule_params,core_types,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`); compiler options in `crates/base/vlie-compiler-options`; diagnostic baselines in `crates/base/vlie-diagnostics` |
+| Dimension            | Current state                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, and `AvailabilityLevel` are live on `salsa` 0.28                                                                                                                                                                        |
+| Owning crate         | `crates/base/vlie-salsa` (`src/{lib,db,db/rebuild,draft,inputs,interned,declaring,refinement,rule_params,core_types,cancellation,parse_observations,text_source,vfs_bridge,well_known}.rs`); compiler options in `crates/base/vlie-compiler-options`; diagnostic baselines in `crates/base/vlie-diagnostics` |
 
 ## Scope
 
@@ -58,11 +58,11 @@ This specification owns Vlie's incremental query database
 (`vlie-salsa`): the `Db` trait, `VlieDatabase`, Salsa inputs and
 interned identifiers, durability and mutation rules, stored-value and
 equality contracts, cancellation and cycle recovery, concurrency bounds,
-and `TestDb`. All analysis stages (parsing, `ItemTree` extraction, name
-resolution, type inference, flow, and diagnostics) run as Salsa tracked
-queries with per-file or per-function granularity and input durability
-tiers so Salsa tracks dependencies automatically and a single IDE
-keystroke never triggers full project re-analysis; the trade-off is
+and event hooks. All analysis stages (parsing, `ItemTree` extraction,
+name resolution, type inference, flow, and diagnostics) run as Salsa
+tracked queries with per-file or per-function granularity and input
+durability tiers so Salsa tracks dependencies automatically and a single
+IDE keystroke never triggers full project re-analysis; the trade-off is
 designing query granularity and input durability carefully. Query
 invalidation firewalls and LRU eviction policy live in `SPC-0120`;
 multi-file parallel scheduling lives in `SPC-0130`.
@@ -89,8 +89,10 @@ changes), crates cannot keep private databases with isolated inputs or
 durability, and `&dyn Db` does not restrict which queries a crate may
 call; architectural layering is enforced by Cargo crate dependencies
 (`SPC-0100`) instead. A query is called as a function of its module,
-never as a method of the database. `TestDb` wraps `VlieDatabase` and
-implements `Deref` and `DerefMut` to it for tests.
+never as a method of the database. `Db` carries the getters of the
+singleton handles and the writes the VFS bridge needs. Each setter of a
+singleton other than `Db::set_workspace` is a method of `VlieDatabase`
+alone.
 
 ### Dependencies
 
@@ -133,26 +135,26 @@ the declaring-file query both use it (SPC-0700).
   `shared: Option<SharedContent>`, and `collect_lowering_facts: bool`).
   `SourceText` is a two-variant enum: `Loaded(Arc<str>)` for eager text
   and `Lazy(LazyText)` for unloaded text behind a known `content_hash`.
-  `LazyText::try_new` and `SourceText::try_lazy` reject
-  `ContentHash::UNKNOWN` with `LazyTextError::UnknownHash`.
-  `SourceFile::content` and `SourceFile::undecodable` read
-  `SourceFile::text` directly so every caller records a Salsa input
-  dependency at the input's durability. For `Loaded`, they return the
-  stored `&Arc<str>` and `raw_undecodable` without I/O; for `Lazy`, they
-  read `content_hash` and invoke the attached `TextLoader` on first use.
-  A per-slot `parking_lot::Mutex` serializes cold loads across
-  concurrent snapshots and compilation views (after a lock-free
-  `OnceLock::get` fast path), verifying the decoded hash against
-  `content_hash` and caching `(Arc<str>, Option<Arc<Undecodable>>)` in a
-  shared `OnceLock` so repeated reads, snapshots, multi-compilation
-  views, and rebuilt databases read the disk at most once. Even if a
-  caller's input `content_hash` diverges from the slot's expected hash,
-  the loader is still invoked so the pipeline receives the mismatch
-  event. On a hash mismatch or load failure (`HashMismatch`, `Deleted`,
-  `TooLarge`, `Unreadable`), `LazyText` leaves the slot uninitialized,
-  marks the current Salsa revision stale via `Db::mark_stale_load`, and
-  unwinds with `salsa::Cancelled::Local` so no query ever observes text
-  that does not match its hash. `LazyText` checks
+  `LazyText::try_new` rejects `ContentHash::UNKNOWN` with
+  `LazyTextError::UnknownHash`. `SourceFile::content` and
+  `SourceFile::undecodable` read `SourceFile::text` directly so every
+  caller records a Salsa input dependency at the input's durability. For
+  `Loaded`, they return the stored `&Arc<str>` and `raw_undecodable`
+  without I/O; for `Lazy`, they read `content_hash` and invoke the
+  attached `TextLoader` on first use. A per-slot `parking_lot::Mutex`
+  serializes cold loads across concurrent snapshots and compilation
+  views (after a lock-free `OnceLock::get` fast path), verifying the
+  decoded hash against `content_hash` and caching
+  `(Arc<str>, Option<Arc<Undecodable>>)` in a shared `OnceLock` so
+  repeated reads, snapshots, multi-compilation views, and rebuilt
+  databases read the disk at most once. Even if a caller's input
+  `content_hash` diverges from the slot's expected hash, the loader is
+  still invoked so the pipeline receives the mismatch event. On a hash
+  mismatch or load failure (`HashMismatch`, `Deleted`, `TooLarge`,
+  `Unreadable`), `LazyText` leaves the slot uninitialized, marks the
+  current Salsa revision stale via `Db::mark_stale_load`, and unwinds
+  with `salsa::Cancelled::Local` so no query ever observes text that
+  does not match its hash. `LazyText` checks
   `db.unwind_if_revision_cancelled()` and `db.call_cancelled()` before
   and after loading (releasing its load lock automatically on unwind) so
   cancellation leaves the input consistent. `SourceFile::is_loaded`
@@ -164,7 +166,7 @@ the declaring-file query both use it (SPC-0700).
   and `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the
   updated token snapshot as owned, parser-independent data
   (`base_content_hash`, `content_hash`, `language`, `source`,
-  `tokens: Arc<[vlie_diagnostics::Token]>`, `offsets`, `diagnostics`,
+  `tokens: Arc<[vlie_syntax_kind::Token]>`, `offsets`, `diagnostics`,
   and opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
   `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on
   `vlie-parse-queries` (`REQ-9101`, `REQ-6215`).
@@ -281,17 +283,17 @@ edges once per table: each source set's ancestors and the targets it's
 compiled for. A compiler invocation keeps the ordered raw arguments
 alongside the language and API versions, JVM target, JDK release
 (`-Xjdk-release`), and default mode, module name, opt-ins, explicit API
-mode, progressive mode, whether `-Wextra` turns on kotlinc's extra
-warnings (which `-nowarn` silences along with every other
-`Counterpart::Kotlinc` warning), context parameters, ordered JSR-305
-settings (`-Xjsr305`), explicit JSpecify mode
+mode, whether `-Wextra` turns on kotlinc's extra warnings (which
+`-nowarn` silences along with every other `Counterpart::Kotlinc`
+warning), ordered JSR-305 settings (`-Xjsr305`), explicit JSpecify mode
 (`-Xjspecify-annotations`), ordered per-annotation/per-package
 nullability overrides (`-Xnullability-annotations`), friend paths,
-language features and plugin options. It also keeps the version of the
-compiler that the build runs (`compiler_version`), which no argument
-states, or none where the build doesn't give it.
-`resolve_target_versions` puts it into `TargetVersions::kotlin_compiler`
-(SPC-0180). `java_nullability_settings_of` gives each file's effective
+language features, which hold progressive mode and the context-parameter
+opt-in, and plugin options. It also keeps the version of the compiler
+that the build runs (`compiler_version`), which no argument states, or
+none where the build doesn't give it. `resolve_target_versions` puts it
+into `TargetVersions::kotlin_compiler` (SPC-0180).
+`java_nullability_settings_of` gives each file's effective
 `JavaNullabilitySettings`, which one tracked query per `SourceFile`
 derives from its compilation's `KotlincOptions` and `TargetVersions`:
 the language version gives the default modes, and the compiler version
@@ -354,6 +356,15 @@ change its inputs without cancelling editor snapshots. The draft owns
 all trial memos and input changes, which disappear on return, panic, or
 cancellation.
 
+`VlieDatabase::with_event_hook` installs a callback for Salsa events of
+that database and its clones. Independent storage starts with its own
+observer; `VlieDatabase::rebuild_into` keeps the observer of the
+receiving database. With `vlie_salsa::storage=trace` selected in the log
+filter, the database logs storage creation and query executions under a
+storage identity. Logs distinguish fresh trial or rebuilt storage from
+reuse of a warm workspace, including executions on other workers. An
+ordinary database with the target disabled installs no callback.
+
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/base/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
 `VfsChange::CreateLazy` register a fresh input or update the registered
@@ -366,12 +377,13 @@ shared artifact handle. `VfsChange::Modify` updates text to
 `SourceText::Loaded`, updates its hash on the existing input (including
 always writing when transitioning a `Lazy` input to `Loaded`, even when
 the decoded hash matches), and clears any reparse base and shared
-artifact handle when it rewrites the text or changes the language. It
-sets the language when the change supplies one and compares the stored
-`raw_undecodable` record independently because different bytes can
-decode to the same text. Single ranged editor edits use
-`edit_open_document` to update the same input, clear `shared` when text
-changes, and retain an incremental reparse base (see `SPC-0470`).
+artifact handle when it rewrites the text. It never changes the
+language, because a file that moves to another extension is a deletion
+and a creation, and compares the stored `raw_undecodable` record
+independently because different bytes can decode to the same text.
+Single ranged editor edits use `edit_open_document` to update the same
+input, clear `shared` when text changes, and retain an incremental
+reparse base (see `SPC-0470`).
 
 `VfsChange::Create` and `VfsChange::Modify` apply the change's
 durability to each field they write (`REQ-1033`). A modification with
@@ -817,14 +829,21 @@ let parse = full_cst(db.db, sf);
 assert!(parse.errors.is_empty);
 ```
 
+`TestDb` lives in the test-only crate `vlie-test-mocks`
+(`tests/crates/vlie-test-mocks/src/test_db.rs`), which builds without
+its default features for a test crate that needs no other substitute.
 `TestDb::new` and `TestDb::with_logs` (using a `parking_lot` mutex)
-initialize `VlieDatabase` at `AvailabilityLevel::FullSemantic`
-(`crates/base/vlie-salsa/src/test_db.rs`), provide helpers for adding
-Java/Kotlin files (`add_java`, `add_kotlin`, `add_file_at`,
-`load_fixture`, `seal_workspace`, `set_file_text`), and expose
-`&VlieDatabase` / `&mut VlieDatabase` via `db` / `db_mut` and `Deref` /
-`DerefMut`. `TestDb::at_availability` and `TestDb::with_logs_at` start
-at a specified level for startup tests.
+initialize `VlieDatabase` at `AvailabilityLevel::FullSemantic`, provide
+helpers for adding Java/Kotlin files (`add_java`, `add_kotlin`,
+`add_file_at`, `load_fixture`, `seal_workspace`, `set_file_text`), and
+expose `&VlieDatabase` / `&mut VlieDatabase` via `db` / `db_mut` and
+`Deref` / `DerefMut`. `TestDb::at_availability` and
+`TestDb::with_logs_at` start at a specified level for startup tests.
+`QueryRecorder` is the callback behind the workspace logs.
+`QueryRecorder::observe_drafts` collects the storage trace for a trial
+operation, with one query list per independently created storage.
+`timed_parse_observations` and `with_parse_time` give a database a parse
+clock that a test sets for the full parses of its own thread.
 
 ### In-place database rebuild and snapshot accounting
 

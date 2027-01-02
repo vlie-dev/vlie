@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 use super::Frame;
 
 /// The JSON-RPC error code for a body that isn't JSON.
-pub const PARSE_ERROR: i32 = -32700;
+const PARSE_ERROR: i32 = -32700;
 
 /// The JSON-RPC error code for JSON that isn't a valid message.
-pub const INVALID_REQUEST: i32 = -32600;
+const INVALID_REQUEST: i32 = -32600;
 
 /// The JSON-RPC error code for a response that can't be given.
 pub const INTERNAL_ERROR: i32 = -32603;
@@ -213,14 +213,18 @@ impl<'a> Members<'a> {
             });
         };
         let mut rejected = invalid(version_error);
-        // An answer can name any string or number, also one no LSP request may have.
+        // An answer can name a decoded string or a number finite as f64, also one
+        // no LSP request may have. The range is independent of serde_json features.
         rejected.request = self
             .id
             .filter(|id| {
-                id.get().starts_with(['"', '-'])
-                    || id.get().starts_with(|c: char| c.is_ascii_digit())
+                let text = id.get();
+                if text.starts_with('"') {
+                    serde_json::from_str::<String>(text).is_ok()
+                } else {
+                    text.parse::<f64>().is_ok_and(f64::is_finite)
+                }
             })
-            .filter(|id| serde_json::from_str::<Value>(id.get()).is_ok())
             .map(|id| id.get().to_owned());
         if !versioned {
             return Err(rejected);

@@ -7,7 +7,7 @@ use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::{WalkStep, file_functions, function_body, walk_body};
 use vlie_runtime::depth;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn deeply_nested_return_is_checked_on_the_default_stack() {

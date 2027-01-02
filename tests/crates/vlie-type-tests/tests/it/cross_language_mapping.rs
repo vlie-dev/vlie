@@ -4,7 +4,8 @@
 //! Gold tests for Java -> Vlie `Type` cross-language mapping rules.
 
 use expect_test::expect;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::mapping::classify_nullability_annotation;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 

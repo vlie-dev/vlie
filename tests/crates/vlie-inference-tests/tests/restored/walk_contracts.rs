@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/contracts.rs`.
 
 use vlie_hir_queries::FunctionLoc;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn escaping_member_run_on_type_param_and_anonymous_object_not_marked_in_place() {

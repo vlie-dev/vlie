@@ -4,7 +4,7 @@
 use vlie_core::Language;
 use vlie_ide_declaration_rendering::hover::{node_documentation, take_documentation_work};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The Markdown of the doc comment `raw` on a class of `language`.
 fn shown(language: Language, raw: &str) -> String {

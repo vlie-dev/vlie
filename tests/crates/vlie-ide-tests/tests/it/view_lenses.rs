@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets, lens_targets_shared};
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 fn lenses_of(db: &TestDb, file: SourceFile) -> Vec<(String, LensKind)> {
     let text = file.content(db.db());

@@ -8,7 +8,8 @@ use crate::prelude::*;
 use smol_str::SmolStr;
 use vlie_hir_queries::FunctionLoc;
 use vlie_name_resolution::import_map::file_import_map;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_salsa::{DeclOrigin, FqName};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn widens_through_outer_and_intersection_and_handles_deep_types() {

@@ -15,7 +15,8 @@ use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
-use vlie_salsa::{DiagnosticsConfig, SourceFile, TestDb};
+use vlie_salsa::{DiagnosticsConfig, SourceFile};
+use vlie_test_mocks::TestDb;
 use {
     vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
     vlie_ide_edit::code_action_api::CodeActionKind,

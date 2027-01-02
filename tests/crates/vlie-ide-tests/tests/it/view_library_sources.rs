@@ -13,7 +13,8 @@ use vlie_ide_symbol_queries::SearchScope;
 use vlie_ide_symbol_queries::archive::{class_stub, type_in_archive};
 use vlie_ide_tests::library_jar::{abstract_class, archive_db, class_file, jar_of};
 use vlie_ide_text_search::text_search::text_search;
-use vlie_salsa::{JarEntry, TestDb};
+use vlie_salsa::JarEntry;
+use vlie_test_mocks::TestDb;
 
 /// A database whose classpath is `entries`.
 fn classpath_db(entries: Vec<JarEntry>) -> TestDb {
@@ -201,7 +202,7 @@ fn a_search_finds_the_document_of_a_kotlin_file() {
         .collect();
     let sources = jar_of(dir.path().join("all-sources.jar"), &entries);
     let jar = fixtures.join("kotlin-callables.jar");
-    let hash = vlie_runtime::hash_archive(&jar).unwrap();
+    let hash = vlie_runtime::hash_classpath_entry_cached(&jar).unwrap();
     let mut entry = JarEntry::new(jar, *hash.as_bytes());
     entry.sources = Some(sources.path);
     let found = needles(&archive_db(entry));

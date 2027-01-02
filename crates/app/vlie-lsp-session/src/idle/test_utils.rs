@@ -18,6 +18,16 @@ pub type Logs = Arc<Mutex<Option<Vec<String>>>>;
 /// same inputs, and return its log.
 pub fn log_queries(state: &mut ServerState) -> Logs {
     let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
-    rebuild_into(state, VlieDatabase::with_logs(logs.clone()));
+    let hook = Arc::clone(&logs);
+    rebuild_into(
+        state,
+        VlieDatabase::with_event_hook(move |event: salsa::Event| {
+            if let salsa::EventKind::WillExecute { .. } = event.kind
+                && let Some(logs) = hook.lock().as_mut()
+            {
+                logs.push(format!("Event: {event:?}"));
+            }
+        }),
+    );
     logs
 }

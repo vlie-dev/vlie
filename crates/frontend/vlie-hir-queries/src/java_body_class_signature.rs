@@ -250,9 +250,7 @@ fn collect_class_type_segments(
                     .filter_map(|e| e.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
                 {
-                    names.push(SmolStr::new(vlie_parse_queries::identifier_name(
-                        ident.text(),
-                    )));
+                    names.push(vlie_parse_queries::identifier_token_name(&ident));
                     segments.push(name_ref.text_range());
                 }
             }

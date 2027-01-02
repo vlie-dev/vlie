@@ -13,7 +13,7 @@ use vlie_core::FileId;
 use vlie_extension_starlark::Stability;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_salsa::{
-    AnalysisDraft, CallCancellation, Durability, TestDb, VfsChange, VlieDatabase, apply_vfs_changes,
+    AnalysisDraft, CallCancellation, Durability, VfsChange, VlieDatabase, apply_vfs_changes,
 };
 use vlie_script_execution::{
     Limits,
@@ -24,6 +24,7 @@ use vlie_script_execution::{
         StagedSnapshot, StagedTrial, StagedTurns,
     },
 };
+use vlie_test_mocks::TestDb;
 use vlie_workspace::TemporarySource;
 
 use crate::support::{ROOT, workspace};

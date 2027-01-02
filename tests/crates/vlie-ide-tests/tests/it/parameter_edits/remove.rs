@@ -643,7 +643,7 @@ fn a_file_two_compilations_share_is_edited_once() {
     let lib = "package p\nfun pad(a: Int, b: Int) = b";
     let user =
         "package q\nimport p.pad\nimport p.pad as fill\nfun g() = fill(1, 2)\nfun h() = pad(1, 2)";
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (lib_file, lib_id) = db.add_file_at("/w/src/p/Lib.kt", lib, Language::Kotlin);
     let (_, main) = db.add_file_at("/w/src/q/User.kt", user, Language::Kotlin);
     db.add_file_at("/w/src/q/User.kt", user, Language::Kotlin);

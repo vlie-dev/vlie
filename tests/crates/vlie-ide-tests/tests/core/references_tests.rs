@@ -3,7 +3,7 @@
 
 use crate::prelude::*;
 use rowan::TextSize;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_symbol_queries::references::*;
 use vlie_ide_symbol_queries::symbol_at;

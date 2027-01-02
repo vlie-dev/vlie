@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use vlie_salsa::{Compilation, TestDb};
+use vlie_salsa::Compilation;
 use vlie_salsa::{CompilationId, FileCompilations, TargetPlatform};
+use vlie_test_mocks::TestDb;
 
 fn id(module: &str, name: &str) -> CompilationId {
     CompilationId {
@@ -117,4 +118,70 @@ fn cyclic_kmp_depends_on_terminates_and_empty_graph_stays_empty() {
         refinement.ancestors(&id("bad", "b")).as_ref(),
         &[id("bad", "a")]
     );
+}
+
+/// A target is matched by its name before its platform and by its platform
+/// before any other JVM one, and a name without the `Main` or `Test` suffix
+/// is a target's own.
+#[test]
+fn a_target_reads_its_closest_counterpart() {
+    let lib: &[Set<'_>] = &[
+        ("commonMain", Common, &[]),
+        ("mobileMain", Common, &["commonMain"]),
+        ("serverMain", Common, &["commonMain"]),
+        ("androidMain", Android, &["mobileMain"]),
+        ("jvmMain", Jvm, &["serverMain"]),
+        ("desktopMain", Jvm, &["commonMain"]),
+    ];
+    let fixture = TestDb::new();
+    let table = graph(&fixture, &[("lib", lib)]);
+    let refinement = table.refinement(fixture.db());
+    for (reader, platform, server, mobile) in [
+        // By name, with either suffix or none.
+        ("jvmMain", Jvm, true, false),
+        ("jvmTest", Jvm, true, false),
+        ("jvm", Jvm, true, false),
+        ("desktopMain", Jvm, false, false),
+        ("androidTest", Android, false, true),
+        // By platform: both JVM targets are as close, and one is a server.
+        ("main", Jvm, true, false),
+        ("phoneMain", Android, false, true),
+        // The library has no native target to hold the reader to.
+        ("iosMain", Native, true, true),
+    ] {
+        // No compilation of this module refines another, so the reader is
+        // the one target it is compiled for.
+        let reader = id("app", reader);
+        let covers = |declaring| refinement.covers((&reader, platform), &id("lib", declaring));
+        assert!(covers("commonMain"), "{reader:?}");
+        assert_eq!(covers("serverMain"), server, "{reader:?}");
+        assert_eq!(covers("mobileMain"), mobile, "{reader:?}");
+        // A target's own set is no shared one but is compiled for itself.
+        assert!(!refinement.is_shared(&id("lib", "jvmMain")));
+        assert!(!covers("absentMain"), "{reader:?}");
+    }
+}
+
+/// An edge to a source set the table doesn't describe still makes it an
+/// ancestor, and a set listed as its own parent refines nothing by that, so
+/// it stays a target of its own.
+#[test]
+fn an_edge_to_an_undescribed_set_counts_and_one_to_itself_does_not() {
+    let fixture = TestDb::new();
+    let sets: &[Set<'_>] = &[
+        ("leaf", Jvm, &["gone", "leaf"]),
+        ("alone", Jvm, &["alone"]),
+        ("plain", Jvm, &[]),
+    ];
+    let table = graph(&fixture, &[("m", sets)]);
+    let refinement = table.refinement(fixture.db());
+    let [leaf, gone, alone, plain] = ["leaf", "gone", "alone", "plain"].map(|name| id("m", name));
+    assert_eq!(
+        refinement.ancestors(&leaf).as_ref(),
+        std::slice::from_ref(&gone)
+    );
+    assert!(refinement.is_shared(&gone));
+    assert!(!refinement.is_shared(&leaf) && !refinement.refines(&leaf, &leaf));
+    assert!(refinement.covers((&plain, Jvm), &gone));
+    assert!(!refinement.contains(&alone) && !refinement.contains(&plain));
 }

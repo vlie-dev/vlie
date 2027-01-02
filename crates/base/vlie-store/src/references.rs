@@ -21,8 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use heed::RoTxn;
 use rustc_hash::FxHashSet;
 
-use crate::table::Keying;
-use crate::{Store, StoreError, Table, Writer};
+use crate::{Store, StoreError, Writer};
 
 /// How stale a checkout's last-seen time may get before a load rewrites it,
 /// so a warm start of an unchanged workspace writes nothing for it.
@@ -30,19 +29,17 @@ const SEEN_PRECISION: Duration = Duration::from_secs(60 * 60);
 
 /// The meta key prefix of a checkout: its id, then as the value the time it
 /// last loaded and its root directory.
-pub const META_CHECKOUT: &[u8] = b"checkout:";
+pub(crate) const META_CHECKOUT: &[u8] = b"checkout:";
 /// The meta key prefix of a reference: the checkout's id and the file's
 /// identity, then as the value the content hash the file holds there.
-pub const META_REFERENCE: &[u8] = b"ref:";
+pub(crate) const META_REFERENCE: &[u8] = b"ref:";
 /// The meta key prefix of the reverse reference index: the content hash, then
 /// the file's identity, then the checkout's id, with an empty value.
 pub(crate) const META_CONTENT_REF: &[u8] = b"cref:";
 /// The meta key prefix of the time a content hash was last taken up or given
 /// up by a checkout.
-pub const META_TOUCH: &[u8] = b"touch:";
+pub(crate) const META_TOUCH: &[u8] = b"touch:";
 
-/// Exact length of a `ref:<checkout:16><identity:16>` key.
-const REFERENCE_KEY_LEN: usize = META_REFERENCE.len() + 32;
 /// Exact length of a `cref:<content:16><identity:16><checkout:16>` key.
 const CONTENT_REF_KEY_LEN: usize = META_CONTENT_REF.len() + 48;
 
@@ -87,18 +84,18 @@ pub struct FileReference {
 }
 
 /// Milliseconds since the epoch, which every time in `meta` is stored as.
-pub fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, millis)
 }
 
-pub fn millis(duration: Duration) -> u64 {
+pub(crate) fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The time `value` starts with.
-pub fn time(value: &[u8]) -> Option<u64> {
+pub(crate) fn time(value: &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(*value.first_chunk()?))
 }
 
@@ -107,7 +104,7 @@ pub(crate) fn touch_key(content: &[u8; 16]) -> Vec<u8> {
 }
 
 /// The meta key of the record of `checkout`.
-pub fn checkout_key(checkout: &CheckoutId) -> Vec<u8> {
+pub(crate) fn checkout_key(checkout: &CheckoutId) -> Vec<u8> {
     [META_CHECKOUT, checkout].concat()
 }
 
@@ -118,22 +115,12 @@ pub(crate) fn reference_key(checkout: &CheckoutId, identity: &[u8; 16]) -> Vec<u
 
 /// The meta key of the reverse reference index entry for `(content, identity, checkout)`.
 fn content_ref_key(content: &[u8; 16], identity: &[u8; 16], checkout: &CheckoutId) -> Vec<u8> {
-    let mut key = Vec::with_capacity(CONTENT_REF_KEY_LEN);
-    key.extend_from_slice(META_CONTENT_REF);
-    key.extend_from_slice(content);
-    key.extend_from_slice(identity);
-    key.extend_from_slice(checkout);
-    key
+    [META_CONTENT_REF, content, identity, checkout].concat()
 }
 
 fn parse_reference_key(key: &[u8]) -> Option<(CheckoutId, [u8; 16])> {
-    if key.len() != REFERENCE_KEY_LEN {
-        return None;
-    }
-    let rest = key.strip_prefix(META_REFERENCE)?;
-    let checkout: CheckoutId = rest[..16].try_into().ok()?;
-    let identity: [u8; 16] = rest[16..].try_into().ok()?;
-    Some((checkout, identity))
+    let (checkout, identity) = key.strip_prefix(META_REFERENCE)?.split_first_chunk()?;
+    Some((*checkout, identity.try_into().ok()?))
 }
 
 /// The file an entry of a path-keyed table is of, from its key without the
@@ -250,54 +237,27 @@ impl Store {
         })
     }
 
-    /// Whether any checkout holds `content`, checked in O(log N) via `cref:`.
-    pub(crate) fn content_is_held(
+    /// Whether any checkout holds `content`, in the file `identity` when that
+    /// is given, checked in O(log N) via `cref:`.
+    pub(crate) fn is_held(
         &self,
         txn: &RoTxn<'_>,
         content: &[u8; 16],
+        identity: Option<&[u8; 16]>,
     ) -> Result<bool, StoreError> {
-        let prefix = [META_CONTENT_REF, content].concat();
+        let identity: &[u8] = identity.map_or(&[], |identity| identity);
+        let prefix = [META_CONTENT_REF, content, identity].concat();
         let mut iter = self.prefix_cursor(self.meta(), txn, &prefix)?;
         Ok(self.step_prefix(&mut iter)?.is_some())
     }
 
-    /// Whether any checkout holds `file`, checked in O(log N) via `cref:`.
-    pub(crate) fn file_is_held(
+    /// When a checkout last took up or gave up `content`.
+    pub(crate) fn touched(
         &self,
         txn: &RoTxn<'_>,
-        file: &FileReference,
-    ) -> Result<bool, StoreError> {
-        let mut prefix = Vec::with_capacity(META_CONTENT_REF.len() + 32);
-        prefix.extend_from_slice(META_CONTENT_REF);
-        prefix.extend_from_slice(&file.content);
-        prefix.extend_from_slice(&file.identity);
-        let mut iter = self.prefix_cursor(self.meta(), txn, &prefix)?;
-        Ok(self.step_prefix(&mut iter)?.is_some())
-    }
-
-    /// Whether any checkout holds the entry of `table` under `unversioned_key`,
-    /// together with the entry's content hash. `None` for non-file-keyed tables.
-    pub(crate) fn holds_entry(
-        &self,
-        txn: &RoTxn<'_>,
-        table: Table,
-        unversioned_key: &[u8],
-    ) -> Result<Option<(bool, [u8; 16])>, StoreError> {
-        match table.keying() {
-            Keying::Content => {
-                let Some(content) = unversioned_key.first_chunk().copied() else {
-                    return Ok(None);
-                };
-                Ok(Some((self.content_is_held(txn, &content)?, content)))
-            }
-            Keying::Path => {
-                let Some(file) = path_reference(unversioned_key) else {
-                    return Ok(None);
-                };
-                Ok(Some((self.file_is_held(txn, &file)?, file.content)))
-            }
-            Keying::Other => Ok(None),
-        }
+        content: &[u8; 16],
+    ) -> Result<Option<u64>, StoreError> {
+        self.db_get_u64_le(self.meta(), txn, &touch_key(content))
     }
 
     /// The checkouts that currently hold `file`, read directly from the `cref:`
@@ -307,10 +267,7 @@ impl Store {
         txn: &RoTxn<'_>,
         file: &FileReference,
     ) -> Result<FxHashSet<CheckoutId>, StoreError> {
-        let mut prefix = Vec::with_capacity(META_CONTENT_REF.len() + 32);
-        prefix.extend_from_slice(META_CONTENT_REF);
-        prefix.extend_from_slice(&file.content);
-        prefix.extend_from_slice(&file.identity);
+        let prefix = [META_CONTENT_REF, &file.content, &file.identity].concat();
         let mut holders = FxHashSet::default();
         let mut iter = self.prefix_cursor(self.meta(), txn, &prefix)?;
         while let Some((key, _)) = self.step_prefix(&mut iter)? {
@@ -404,15 +361,11 @@ impl Writer<'_, '_> {
 
     /// Record that `content` was in use at `at`, unless it was later.
     pub(crate) fn touch(&mut self, content: &[u8; 16], at: u64) -> Result<(), StoreError> {
-        if self.touched(content)?.is_none_or(|last| last < at) {
+        let last = self.store.touched(self.txn, content)?;
+        if last.is_none_or(|last| last < at) {
             let meta = self.store.meta();
             meta.put(self.txn, &touch_key(content), &at.to_le_bytes())?;
         }
         Ok(())
-    }
-
-    pub fn touched(&self, content: &[u8; 16]) -> Result<Option<u64>, StoreError> {
-        let at = self.store.meta().get(self.txn, &touch_key(content))?;
-        Ok(at.and_then(time))
     }
 }

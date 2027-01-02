@@ -4,7 +4,7 @@
 //! Tests of the edits a file move makes.
 
 use vlie_core::{AliasImports, StaticImports};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_core::Language;

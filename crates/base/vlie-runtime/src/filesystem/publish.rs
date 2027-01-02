@@ -11,7 +11,7 @@ use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::{Access, SCOPE, Scope, invalid, platform};
+use super::{Access, SCOPE, Scope, invalid, platform, split};
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -44,13 +44,13 @@ enum Parent {
 }
 
 /// A destination whose parent is held open throughout publication.
-pub struct Destination {
+struct Destination {
     parent: Parent,
     name: OsString,
 }
 
 impl Destination {
-    pub fn confined(scope: &Scope, path: &Path) -> io::Result<Self> {
+    fn confined(scope: &Scope, path: &Path) -> io::Result<Self> {
         let (parent, name) = scope.parent(path, true)?;
         Ok(Self {
             parent: Parent::Handle(parent),
@@ -59,13 +59,8 @@ impl Destination {
     }
 
     fn standalone(path: &Path) -> io::Result<Self> {
-        let name = path
-            .file_name()
-            .ok_or_else(|| invalid("target has no file name"))?;
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+        let (parent, name) = split(path)?;
+        // `"".join(name)` names the working directory's entry, as `name` does.
         Ok(Self {
             parent: Parent::Path(parent.to_path_buf()),
             name: name.to_owned(),
@@ -122,7 +117,7 @@ impl Destination {
         };
     }
 
-    pub fn publish(&self, payload: &[u8]) -> io::Result<()> {
+    fn publish(&self, payload: &[u8]) -> io::Result<()> {
         // Replacement renames the directory entry itself. Reject special file
         // types (such as devices and sockets) that a rename could replace.
         let mode = match self.existing()? {

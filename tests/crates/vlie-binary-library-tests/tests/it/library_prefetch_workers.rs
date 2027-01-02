@@ -333,6 +333,14 @@ fn an_unwinding_worker_frees_its_seat() {
     assert_eq!(log.warmed(), paths("a", 2));
 }
 
+/// Whether some process has the store at `dir` open. An open store shares the
+/// lock that a recovery takes alone.
+fn store_is_open(dir: &std::path::Path) -> bool {
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    std::fs::File::open(dir.join(format).join("recovery.lock"))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 #[test]
 fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind() {
     let tmp = tempfile::tempdir().unwrap();
@@ -349,20 +357,21 @@ fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_un
     });
 
     prefetch.replace(Vec::new(), 1);
-    assert!(vlie_store::Store::live_reader(&cache_dir).is_none());
+    assert!(!store_is_open(&cache_dir));
 
     prefetch.replace(entries("warm", 4), 1);
     entered_rx.recv().unwrap();
-    let live_reader = vlie_store::Store::live_reader(&cache_dir)
-        .expect("active prefetch worker must hold the library store open");
-    let weak = Arc::downgrade(live_reader.store());
-    drop(live_reader);
+    assert!(
+        store_is_open(&cache_dir),
+        "active prefetch worker must hold the library store open"
+    );
+    let weak = Arc::downgrade(&vlie_store::Store::shared(&cache_dir).unwrap());
 
     prefetch.cancel();
     drop(release_tx);
     prefetch.join();
     assert!(
-        weak.upgrade().is_none(),
+        weak.upgrade().is_none() && !store_is_open(&cache_dir),
         "library store must retire once cancelled prefetch worker exits"
     );
 
@@ -376,7 +385,7 @@ fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_un
     panic_entered_rx.recv().unwrap();
     panicking.join();
     assert!(
-        vlie_store::Store::live_reader(&cache_dir).is_none(),
+        !store_is_open(&cache_dir),
         "unwinding prefetch worker must not leak its library cache lease"
     );
 }

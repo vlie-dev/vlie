@@ -53,7 +53,7 @@ vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }

@@ -15,7 +15,7 @@ async fn partial_diagnostic_delivery_marks_published_items() {
     use std::time::Duration;
     use vlie_analysis::UnitReport;
     use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let (db, unit) = TestDb::single_java("class A {}");
     let uri = Uri::from("file:///A.java");

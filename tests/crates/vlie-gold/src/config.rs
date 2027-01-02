@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use vlie_extension_starlark::StarlarkHost;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use crate::header::{FixtureHeader, HeaderError};
 

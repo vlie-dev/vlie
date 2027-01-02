@@ -7,7 +7,8 @@
 //! operator conventions).
 
 use vlie_hir_queries::{DefKind, Expr};
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
+use vlie_test_mocks::TestDb;
 
 fn find_expr<'db>(
     db: &'db dyn Db,

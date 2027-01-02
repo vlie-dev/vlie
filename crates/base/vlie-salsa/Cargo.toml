@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "VlieDatabase, Db trait, Salsa inputs, interned IDs, AvailabilityLevel, and TestDb behind test-utils."
+description = "VlieDatabase, Db trait, Salsa inputs, interned IDs, and AvailabilityLevel."
 
 [lints]
 workspace = true
@@ -17,7 +17,6 @@ vlie-compiler-options = { path = "../vlie-compiler-options" }
 vlie-core = { path = "../vlie-core", features = ["serde"] }
 vlie-diagnostics = { path = "../vlie-diagnostics", features = ["serde"] }
 vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
-vlie-fixtures = { path = "../../tools/vlie-fixtures", optional = true }
 vlie-runtime = { path = "../vlie-runtime" }
 salsa = "0.28"
 dashmap = "6"
@@ -26,11 +25,3 @@ rustc-hash = { workspace = true }
 smol_str = { workspace = true }
 tracing = { workspace = true }
 rowan = "0.17"
-
-[features]
-default = []
-test-utils = ["dep:vlie-fixtures"]
-
-[dev-dependencies]
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{
     Compilation, CompilationId, FileCompilations, FileId, ModuleAssignments, SourceFile,
-    SourcePaths, TestDb,
+    SourcePaths,
 };
+use vlie_test_mocks::TestDb;
 
 const PLATFORM: [&str; 5] = [
     "package java.lang; public class Object {}",

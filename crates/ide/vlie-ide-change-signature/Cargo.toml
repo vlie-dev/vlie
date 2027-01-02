@@ -50,7 +50,6 @@ thiserror = "2"
 
 [dev-dependencies]
 vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

@@ -101,8 +101,8 @@ fn sync_parent(parent: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether the error says that the filesystem can't synchronize a directory.
 #[cfg(unix)]
-/// Whether a platform does not support syncing this directory.
-pub fn directory_sync_unsupported(error: &io::Error) -> bool {
+fn directory_sync_unsupported(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP))
 }

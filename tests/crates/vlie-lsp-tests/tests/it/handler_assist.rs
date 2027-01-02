@@ -31,7 +31,7 @@ fn label_offsets_count_in_utf16_units() {
 fn each_overload_marks_its_own_active_parameter() {
     let text = "fun g(a: Int, b: Int) {}\nfun g(b: Int, a: Int, c: Int) {}\nfun g() {}\n\
                 fun f() { g(b = 1, a = 2) }\n";
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
     let at = u32::try_from(text.find("1, a").unwrap()).unwrap();

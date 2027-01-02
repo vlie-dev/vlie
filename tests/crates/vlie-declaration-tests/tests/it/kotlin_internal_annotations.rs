@@ -5,7 +5,7 @@ use vlie_declaration_index::{has_low_priority_in_overload_resolution, has_only_i
 
 #[test]
 fn internal_overload_annotations_resolve_identity_with_imports_and_aliases() {
-    let (db_user, file_user) = vlie_salsa::TestDb::single_kotlin(
+    let (db_user, file_user) = vlie_test_mocks::TestDb::single_kotlin(
         r#"
         annotation class LowPriorityInOverloadResolution
         annotation class OnlyInputTypes
@@ -34,7 +34,7 @@ fn internal_overload_annotations_resolve_identity_with_imports_and_aliases() {
         &f_u.type_params[0].annotations
     ));
 
-    let (db_real, file_real) = vlie_salsa::TestDb::single_kotlin(
+    let (db_real, file_real) = vlie_test_mocks::TestDb::single_kotlin(
         r#"
         import kotlin.internal.LowPriorityInOverloadResolution as LowPrio
         import kotlin.internal.OnlyInputTypes

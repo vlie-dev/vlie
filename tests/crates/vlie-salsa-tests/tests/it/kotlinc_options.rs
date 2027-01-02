@@ -5,15 +5,17 @@ use smol_str::SmolStr;
 use std::sync::Arc;
 use vlie_core::{KotlinVersion, TargetPlatform};
 use vlie_salsa::{
-    Db, KotlincOptions, can_read_internal, java_nullability_settings_of, kotlin_api_version,
-    target_platform_of,
+    Db, KotlincOptions, can_read_internal, can_read_internal_from, java_nullability_settings_of,
+    kotlin_api_version, sam_with_receiver_annotations_of, target_platform_of,
 };
+
+use crate::support::compilation;
 
 #[test]
 fn replacing_an_invocation_invalidates_features_without_a_source_edit() {
     use salsa::Setter;
     use std::collections::BTreeMap;
-    let mut fixture = vlie_salsa::TestDb::new();
+    let mut fixture = vlie_test_mocks::TestDb::new();
     let (_, file) = fixture.add_kotlin("context(c: String) fun read() = c");
     fixture.seal_workspace();
     let id = vlie_salsa::CompilationId {
@@ -51,7 +53,7 @@ fn replacing_an_invocation_invalidates_features_without_a_source_edit() {
 fn a_compilation_carries_its_compiler_version() {
     use std::collections::BTreeMap;
     use vlie_core::{KotlinCompilerVersion, KotlincChange};
-    let mut fixture = vlie_salsa::TestDb::new();
+    let mut fixture = vlie_test_mocks::TestDb::new();
     let (_, file) = fixture.add_kotlin("fun read() = 1");
     fixture.seal_workspace();
     let id = vlie_salsa::CompilationId {
@@ -137,7 +139,11 @@ fn compiler_plugins_keep_their_own_arguments() {
     assert_eq!(options.jspecify_annotations.as_deref(), Some("warn"));
     assert_eq!(options.nullability_annotations, ["@javax.annotation:warn"]);
     assert_eq!(options.language_version, Some(KotlinVersion::V2_2));
-    assert!(options.context_parameters);
+    assert!(
+        options
+            .language_features
+            .explicitly_enabled("ContextParameters")
+    );
     assert_eq!(options.plugins[0].options, ["key=a=b"]);
     let java = vlie_salsa::JavacOptions::parse(&["-Xplugin:ErrorProne -Xep:NullAway:ERROR".into()]);
     assert_eq!(java.plugins[0].name, "ErrorProne");
@@ -185,7 +191,7 @@ fn java_nullability_settings_are_read_once_per_file_and_change_of_options() {
     use vlie_core::{JavaAnnotationKind, JavaAnnotationReportLevel, Language};
 
     let logs = Arc::new(parking_lot::Mutex::new(None));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     let files = ["modA/A.kt", "modB/B.kt"]
         .map(|path| db.add_file_at(path, "fun f() {}", Language::Kotlin).0);
     let ids = files.map(|file| file.file_id(db.db()));
@@ -193,7 +199,7 @@ fn java_nullability_settings_are_read_once_per_file_and_change_of_options() {
         module: SmolStr::new(module),
         name: SmolStr::new("main"),
     });
-    let set_options = |db: &mut vlie_salsa::TestDb, arguments: [&str; 2]| {
+    let set_options = |db: &mut vlie_test_mocks::TestDb, arguments: [&str; 2]| {
         let by_file = BTreeMap::from_iter(ids.into_iter().zip(compilations.clone()));
         let options = arguments.map(|argument| vlie_salsa::Compilation {
             kotlinc: Some(Arc::new(KotlincOptions::parse(&[argument.to_owned()]))),
@@ -205,7 +211,7 @@ fn java_nullability_settings_are_read_once_per_file_and_change_of_options() {
     };
     // The level each file gives a JSR-305 qualifier over three reads, and
     // how many times the options were read for it.
-    let read = |db: &vlie_salsa::TestDb| {
+    let read = |db: &vlie_test_mocks::TestDb| {
         *logs.lock() = Some(Vec::new());
         let levels = ids.map(|id| {
             let [first, second, third] =
@@ -233,7 +239,7 @@ fn java_nullability_settings_are_read_once_per_file_and_change_of_options() {
     // An edit of a file says nothing about its compiler's options.
     files[0]
         .set_text(db.db_mut())
-        .to(vlie_salsa::SourceText::loaded("fun g() {}"));
+        .to(vlie_salsa::SourceText::from("fun g() {}"));
     assert_eq!(read(&db), ([Strict, Ignore], 0));
 
     set_options(&mut db, ["-Xjsr305=warn", "-Xjsr305=ignore"]);
@@ -262,7 +268,7 @@ fn kotlin_api_version_defaults_to_language_version_and_tracks_overrides() {
     use salsa::Setter;
     use std::collections::BTreeMap;
 
-    let mut fixture = vlie_salsa::TestDb::new();
+    let mut fixture = vlie_test_mocks::TestDb::new();
     let (_, file) = fixture.add_kotlin("fun f() {}");
     fixture.seal_workspace();
 
@@ -385,7 +391,11 @@ fn empty_comma_items_jsr305_aliases_and_explicit_api_operands_are_handled() {
     );
     let missing = KotlincOptions::parse(&["-Xexplicit-api".into(), "-progressive".into()]);
     assert_eq!(missing.explicit_api, None);
-    assert!(missing.progressive);
+    // kotlinc takes the next word as the mode, whatever it is.
+    assert_eq!(
+        missing.language_features,
+        vlie_core::KotlinFeatures::default()
+    );
     assert_eq!(missing.raw_args, ["-Xexplicit-api", "-progressive"]);
 
     let invalid_inline = KotlincOptions::parse(&["-Xexplicit-api=bogus".into()]);
@@ -401,7 +411,7 @@ fn empty_comma_items_jsr305_aliases_and_explicit_api_operands_are_handled() {
 fn can_read_internal_follows_friends_and_refinement_without_transitivity() {
     use std::collections::BTreeMap;
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, f_common) = db.add_kotlin("internal class C");
     let (_, f_main) = db.add_kotlin("internal class M");
     let (_, f_test) = db.add_kotlin("class T");
@@ -492,7 +502,7 @@ fn target_platform_and_remaining_kotlinc_flags_are_parsed() {
     assert_eq!(opts.plugins[0].options, ["k=v"]);
     assert_eq!(opts.plugins[1].id, "extra.plugin");
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, file) = db.add_kotlin("class A");
     assert_eq!(target_platform_of(db.db(), file), TargetPlatform::Jvm);
     let id = vlie_salsa::CompilationId {
@@ -512,4 +522,128 @@ fn target_platform_and_remaining_kotlinc_flags_are_parsed() {
     );
     db.db_mut().set_file_compilations(table);
     assert_eq!(target_platform_of(db.db(), file), TargetPlatform::Native);
+}
+
+/// Options reach a file by its id, so one the database holds no text for
+/// reads the settings of its compilation all the same.
+#[test]
+fn a_file_without_text_reads_its_compilations_settings() {
+    use std::collections::BTreeMap;
+    use vlie_core::{JavaAnnotationKind, JavaAnnotationReportLevel};
+
+    let mut db = vlie_test_mocks::TestDb::new();
+    let (_, held) = db.add_kotlin("fun f() {}");
+    let (unheld, unassigned) = (vlie_salsa::FileId::new(50), vlie_salsa::FileId::new(51));
+    let id = compilation("app", "main");
+    let arguments = [
+        "-Xjsr305=strict",
+        "-P",
+        "plugin:org.jetbrains.kotlin.samWithReceiver:annotation=a.Receiver",
+    ]
+    .map(str::to_owned);
+    let options = vlie_salsa::Compilation {
+        kotlinc: Some(Arc::new(KotlincOptions::parse(&arguments))),
+        ..Default::default()
+    };
+    let table = vlie_salsa::FileCompilations::new(
+        db.db(),
+        BTreeMap::from([(held, id.clone()), (unheld, id.clone())]),
+        BTreeMap::from([(id, options)]),
+    );
+    db.db_mut().set_file_compilations(table);
+
+    let level = |file| {
+        java_nullability_settings_of(db.db(), file).report_level_for(
+            "javax.annotation.ParametersAreNonnullByDefault",
+            JavaAnnotationKind::Jsr305Qualifier,
+            None,
+        )
+    };
+    assert_eq!(level(unheld), JavaAnnotationReportLevel::Strict);
+    assert_ne!(level(unassigned), JavaAnnotationReportLevel::Strict);
+    assert_eq!(
+        java_nullability_settings_of(db.db(), unheld),
+        java_nullability_settings_of(db.db(), held)
+    );
+    for file in [held, unheld] {
+        assert_eq!(
+            sam_with_receiver_annotations_of(db.db(), file),
+            ["a.Receiver"]
+        );
+    }
+    assert!(sam_with_receiver_annotations_of(db.db(), unassigned).is_empty());
+}
+
+/// With no compilation table a compilation reads only its own internals, and
+/// with one, those of its friends and of what it refines, also where those
+/// edges run in a circle.
+#[test]
+fn a_compilation_reads_the_internals_its_table_grants() {
+    use std::collections::BTreeMap;
+
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let ids = ["common", "jvm", "test", "friend", "stranger"].map(|name| compilation("app", name));
+    let [common, jvm, test, friend, stranger] = &ids;
+    assert!(can_read_internal_from(&db, jvm, jvm));
+    assert!(!can_read_internal_from(&db, jvm, common));
+
+    let compiled = |refines: &[&vlie_salsa::CompilationId],
+                    friends: &[&vlie_salsa::CompilationId]| {
+        vlie_salsa::Compilation {
+            kmp_depends_on: refines.iter().map(|&id| id.clone()).collect(),
+            friend_compilations: friends.iter().map(|&id| id.clone()).collect(),
+            ..Default::default()
+        }
+    };
+    let table = vlie_salsa::FileCompilations::new(
+        &db,
+        BTreeMap::new(),
+        BTreeMap::from([
+            (common.clone(), compiled(&[jvm], &[friend])),
+            (jvm.clone(), compiled(&[common], &[])),
+            (test.clone(), compiled(&[], &[jvm, test])),
+            (friend.clone(), compiled(&[], &[stranger])),
+        ]),
+    );
+    db.set_file_compilations(table);
+    for (from, owner, expected) in [
+        // What a source set refines lends it its own friends.
+        (jvm, friend, true),
+        (test, common, true),
+        (test, friend, false),
+        (jvm, stranger, false),
+        (jvm, test, false),
+        // A compilation the table has nothing on reads itself alone.
+        (stranger, stranger, true),
+        (stranger, jvm, false),
+    ] {
+        let found = can_read_internal_from(&db, from, owner);
+        assert_eq!(found, expected, "{from:?} reads {owner:?}");
+    }
+}
+
+/// Where either file has no compilation, the build module decides.
+#[test]
+fn internals_of_a_file_without_a_compilation_follow_the_build_module() {
+    use std::collections::BTreeMap;
+
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let [compiled, loose, other, unknown] = [0, 1, 2, 3].map(vlie_salsa::FileId::new);
+    let table = vlie_salsa::FileCompilations::new(
+        &db,
+        BTreeMap::from([(compiled, compilation("app", "main"))]),
+        BTreeMap::new(),
+    );
+    db.set_file_compilations(table);
+    let modules = BTreeMap::from([
+        (compiled, "app".into()),
+        (loose, "app".into()),
+        (other, "lib".into()),
+    ]);
+    let assignments = vlie_salsa::ModuleAssignments::new(&db, modules, BTreeMap::new());
+    db.set_module_assignments(assignments);
+    assert!(can_read_internal(&db, compiled, loose));
+    assert!(can_read_internal(&db, loose, compiled));
+    assert!(!can_read_internal(&db, compiled, other));
+    assert!(!can_read_internal(&db, unknown, loose));
 }

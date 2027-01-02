@@ -11,10 +11,11 @@ use vlie_diagnostics::{DiagnosticKind, Severity};
 use vlie_salsa::{
     CheckedFiles, Compilation, CompilationId, CompilerOptions, ContentHash, DeclOrigin,
     DiagnosticsConfig, Durability, FileCompilations, FileId, FqName, JavacOptions, KotlincOptions,
-    Language, SourceFile, SourceText, TestDb, TypeId, VlieDatabase, check_enabled,
-    compilation_level, compilation_level_by, diagnostics_config_for_file,
-    diagnostics_config_for_path, is_generated, javac_reads_class_file, memo_usage,
+    Language, SourceFile, SourceText, TypeId, VlieDatabase, check_enabled, compilation_level,
+    compilation_level_by, diagnostics_config_for_file, diagnostics_config_for_path, is_generated,
+    javac_reads_class_file, memo_usage,
 };
+use vlie_test_mocks::TestDb;
 
 fn empty_config(db: &VlieDatabase) -> DiagnosticsConfig {
     DiagnosticsConfig::builder(
@@ -124,12 +125,23 @@ fn javac_reads_class_file_distinguishes_bytecode_same_and_cross_compilation() {
         module: "app".into(),
         name: "test".into(),
     };
+    let class_of = |db: &TestDb, file| {
+        let fqn = FqName::from_segments("p", &["T"]);
+        javac_reads_class_file(
+            db.db(),
+            TypeId::new(db.db(), DeclOrigin::Source(file), fqn),
+            f1,
+        )
+    };
+    assert!(!class_of(&db, f3), "no compilation is known yet");
     let table = FileCompilations::new(
         db.db(),
         BTreeMap::from([(f1, main.clone()), (f2, main), (f3, test)]),
         BTreeMap::new(),
     );
     db.db_mut().set_file_compilations(table);
+    assert!(class_of(&db, f3));
+    assert!(!class_of(&db, FileId::new(99)), "an unknown declaring file");
 
     let fqn = FqName::from_segments("p", &["T"]);
     let bytecode = TypeId::new(db.db(), DeclOrigin::Bytecode, fqn.clone());
@@ -166,7 +178,11 @@ fn memo_usage_counts_salsa_structs_and_memos() {
     let after = memo_usage(&mut db);
     assert!(after.structs > before.structs);
     assert!(after.memos > before.memos);
-    assert!(after.bytes >= before.bytes);
+    assert!(after.bytes > before.bytes);
+
+    // Asking again computes nothing, so it holds nothing more.
+    let _ = is_generated(&db, sf);
+    assert_eq!(memo_usage(&mut db), after);
 }
 
 #[test]

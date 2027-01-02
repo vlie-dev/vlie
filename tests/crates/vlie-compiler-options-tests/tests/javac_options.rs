@@ -109,7 +109,7 @@ fn encoding_werror_and_the_boot_class_path_are_read() {
 /// `Messages.Options.isEnabled` enables it at every access level.
 #[test]
 fn doclint_options_enable_a_group_at_every_access_level() {
-    let on = |args: &[&str], group: &str| parse(args).doclint.enables_everywhere(group);
+    let on = |args: &[&str], group: &str| parse(args).doclint.enables_at_all_access_levels(group);
     assert!(!on(&[], "syntax"));
     assert!(on(&["-Xdoclint"], "syntax"));
     assert!(on(&["-Xdoclint"], "missing"));

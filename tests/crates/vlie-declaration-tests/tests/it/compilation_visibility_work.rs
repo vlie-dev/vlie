@@ -4,7 +4,7 @@
 use vlie_declaration_visibility::compilation_scope::{
     compilation_sees, edge_visit_counters, reset_edge_visit_counters,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn compilation_visibility_closures_are_linear_and_lazy() {

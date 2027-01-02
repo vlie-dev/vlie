@@ -117,6 +117,8 @@ impl fmt::Debug for JvmString {
         f.write_str("\"")?;
         for decoded in char::decode_utf16(units.iter().copied()) {
             match decoded {
+                // A Rust string shows a single quote as it is.
+                Ok('\'') => f.write_str("'")?,
                 Ok(c) => write!(f, "{}", c.escape_debug())?,
                 Err(lone) => write!(f, "\\u{{{:x}}}", lone.unpaired_surrogate())?,
             }

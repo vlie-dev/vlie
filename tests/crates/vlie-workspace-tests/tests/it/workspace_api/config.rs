@@ -10,6 +10,7 @@ use vlie_project_model::LintSection;
 use vlie_project_model::{Config, RuleSetting};
 use vlie_salsa::LanguageVersions;
 use vlie_salsa::VlieDatabase;
+use vlie_test_mocks::database_with_validation_count;
 use vlie_vfs::Vfs;
 use vlie_workspace::{
     ProjectSettings, apply_language_versions, apply_refactor_options, diagnostics_config,
@@ -557,7 +558,7 @@ fn diagnostics_config_is_medium_and_language_versions_is_high_durability() {
     }
 
     let validations = Arc::new(AtomicUsize::new(0));
-    let mut db = VlieDatabase::with_validation_count(validations.clone());
+    let mut db = database_with_validation_count(validations.clone());
     apply_language_versions(&mut db, &Config::default());
     let dc = diagnostics_config(&db, &Config::default(), Path::new("/w"), None, None);
     db.set_diagnostics_config(dc);

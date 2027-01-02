@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use vlie_hir_queries::Expr;
-use vlie_salsa::{ClasspathInput, FqName, TestDb, WellKnownType};
+use vlie_salsa::{ClasspathInput, FqName, WellKnownType};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{TypeArg, TypeKind};
 
 /// The projected SAM type must survive fixup intact. A diagnostics-only

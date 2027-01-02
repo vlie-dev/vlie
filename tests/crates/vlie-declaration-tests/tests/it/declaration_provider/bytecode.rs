@@ -17,7 +17,8 @@ use vlie_binary_declarations::{
     MemberStub, TypeParam, TypeRef as StubTypeRef,
 };
 use vlie_library_index::ClassLocation;
-use vlie_salsa::{DeclOrigin, TestDb};
+use vlie_salsa::DeclOrigin;
+use vlie_test_mocks::TestDb;
 
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef, Visibility};
 

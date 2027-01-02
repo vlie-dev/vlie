@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_queries::{DefKind, Expr};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn qualified_binary_classifiers_and_implicit_receivers() {

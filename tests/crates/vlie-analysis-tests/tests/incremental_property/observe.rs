@@ -10,7 +10,8 @@ use vlie_core::{FileId, Language};
 use vlie_hir_queries::{BindingId, Expr, FunctionLoc, ItemLoc};
 use vlie_name_completion::CompletionCandidateKind;
 use vlie_name_resolution::{Namespace, ResolvedName};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
 
 use super::Observed;
 use super::render::{function_address, observe_inference, render_origin, render_type};

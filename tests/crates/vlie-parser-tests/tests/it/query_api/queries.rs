@@ -14,6 +14,7 @@ use vlie_parse_queries::queries::{
     syntax_diagnostics,
 };
 use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
+use vlie_test_mocks::database_with_logs;
 
 fn setup_db() -> VlieDatabase {
     let mut db = VlieDatabase::new();
@@ -26,7 +27,7 @@ fn setup_db() -> VlieDatabase {
 #[test]
 fn a_revision_is_lexed_once_for_diagnostics_and_both_parses() {
     let logs = Arc::default();
-    let mut db = VlieDatabase::with_logs(Arc::clone(&logs));
+    let mut db = database_with_logs(Arc::clone(&logs));
     db.set_availability(AvailabilityLevel::FullyParsed);
     for (index, (language, first, second)) in [
         (Language::Java, "class A {}", "class A { '' }"),
@@ -225,7 +226,7 @@ fn syntax_diagnostics_is_reused_when_its_inputs_are_unchanged() {
         ),
     ] {
         let logs = Arc::new(parking_lot::Mutex::new(None));
-        let mut db = VlieDatabase::with_logs(logs.clone());
+        let mut db = database_with_logs(logs.clone());
         db.set_availability(AvailabilityLevel::FullyParsed);
         let sf = insert_file(&mut db, 40, source, language);
         let before = syntax_diagnostics(&db, sf);
@@ -257,7 +258,7 @@ fn syntax_diagnostics_is_reused_when_its_inputs_are_unchanged() {
 fn syntax_diagnostics_is_reused_when_nonempty_inputs_are_unchanged() {
     let source = "class A { String s = \"\\q\"; void f(int... a, int b) { int c = ; } }\n";
     let logs = Arc::new(parking_lot::Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     db.set_availability(AvailabilityLevel::FullyParsed);
     let sf = insert_java(&mut db, 43, source);
     assert!(!lexer_diagnostics(&db, sf).is_empty(), "a lexer finding");
@@ -287,7 +288,7 @@ fn syntax_diagnostics_is_reused_when_nonempty_inputs_are_unchanged() {
 #[test]
 fn syntax_diagnostics_reruns_when_a_parser_error_changes() {
     let logs = Arc::new(parking_lot::Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     db.set_availability(AvailabilityLevel::FullyParsed);
     let sf = insert_java(&mut db, 41, "class A { void f() { } }\n");
     assert!(syntax_diagnostics(&db, sf).is_empty());
@@ -306,7 +307,7 @@ fn syntax_diagnostics_reruns_when_a_parser_error_changes() {
 #[test]
 fn indexing_queries_never_run_the_syntax_validator() {
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     db.set_availability(AvailabilityLevel::FullyParsed);
     let sf = insert_java(&mut db, 42, "class A { void f(int... a, int b) { } }\n");
     let _ = lexer_diagnostics(&db, sf);
@@ -397,7 +398,7 @@ fn a_rejected_var_array_reports_its_missing_semicolon_once() {
 #[test]
 fn kotlin_syntax_check_diagnostics_are_reused_for_an_unchanged_file() {
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     db.set_availability(AvailabilityLevel::FullyParsed);
     // A `val` property cannot declare a setter (K02012).
     let sf = insert_kotlin(

@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vlie_salsa::{Compilation, FileCompilations, TestDb};
+use vlie_salsa::{Compilation, FileCompilations};
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::CompilationId;

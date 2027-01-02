@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_salsa::{Db, TestDb, TypeId};
+use vlie_salsa::{Db, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 use vlie_type_relations::override_return::{owner_reach, unchecked_conversion};
 

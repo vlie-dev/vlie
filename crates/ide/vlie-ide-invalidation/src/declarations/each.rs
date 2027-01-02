@@ -490,12 +490,14 @@ impl<'t> Imports<'t> {
             return None;
         }
         let imported = |word: &str| self.by_word.get(word).copied();
-        let spelled = spelled_name(token.kind(), token.text()).map(filter_word);
+        let spelled = spelled_name(token.kind(), token.text(), self.language);
         let called = self
             .language
             .is_kotlin()
             .then(|| called_words(previous, token.kind(), token.text()));
         spelled
+            .as_deref()
+            .map(filter_word)
             .and_then(imported)
             .into_iter()
             .chain(called.into_iter().flatten().filter_map(imported))

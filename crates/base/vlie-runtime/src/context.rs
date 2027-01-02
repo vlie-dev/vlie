@@ -159,12 +159,6 @@ struct Done {
 }
 
 impl OncePerContext {
-    /// Number of recorded live or recently ended contexts.
-    #[cfg(feature = "test-utils")]
-    pub fn test_context_count(&self) -> usize {
-        self.0.lock().contexts.len()
-    }
-
     /// Whether this is the first call in the calling thread's context.
     pub fn is_first(&self) -> bool {
         let mut done = self.0.lock();

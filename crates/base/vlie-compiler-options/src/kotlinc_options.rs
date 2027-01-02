@@ -4,7 +4,10 @@
 //! Pure parsing of `kotlinc` command-line options without Salsa queries.
 
 use smol_str::SmolStr;
-use vlie_core::{JavaNullabilitySettings, KotlinCompilerVersion, KotlinFeatures, KotlinVersion};
+use vlie_core::{
+    JavaNullabilitySettings, KotlinCompilerVersion, KotlinFeatures, KotlinVersion,
+    kotlinc_arguments,
+};
 
 /// A compiler plugin identifier or artifact and the options directed to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -38,16 +41,12 @@ pub struct KotlincOptions {
     pub jvm_default: Option<SmolStr>,
     /// Explicit API checking mode.
     pub explicit_api: Option<SmolStr>,
-    /// Whether progressive behavior is enabled.
-    pub progressive: bool,
     /// Whether `-Wextra` turns on the warnings kotlinc reports only under it.
     pub extra_warnings: bool,
     /// Whether `-Xuse-fir-experimental-checkers` turns on experimental warnings.
     pub experimental_checkers: bool,
     /// Whether `-nowarn` silences kotlinc's warnings.
     pub nowarn: bool,
-    /// Whether named context parameters are opted in.
-    pub context_parameters: bool,
     /// Java nullability migration policy (`-Xjsr305=...`).
     pub jsr305: Vec<SmolStr>,
     /// JSpecify annotation mode (`-Xjspecify-annotations=...`).
@@ -74,97 +73,82 @@ fn parse_jdk_release(value: &str) -> Option<u8> {
     }
 }
 
+/// The items of a comma-separated value.
+fn items(value: Option<&str>) -> impl Iterator<Item = &str> {
+    value
+        .into_iter()
+        .flat_map(|value| value.split(','))
+        .filter(|item| !item.is_empty())
+}
+
 impl KotlincOptions {
     /// Parse split and inline arguments without executing compiler plugins.
+    ///
+    /// [`kotlinc_arguments`] tells the arguments from their values. A later
+    /// value replaces an earlier one, except for an argument that lists
+    /// values, whose occurrences add up.
     pub fn parse(args: &[String]) -> Self {
-        let language_features = KotlinFeatures::from_compiler_args(args);
         let mut result = Self {
             raw_args: args.to_vec(),
-            language_features,
-            extra_warnings: vlie_core::kotlinc_extra_warnings(args)
-                && !args.iter().any(|arg| arg == "-nowarn"),
-            experimental_checkers: vlie_core::kotlinc_experimental_checkers(args)
-                && !args.iter().any(|arg| arg == "-nowarn"),
-            nowarn: args.iter().any(|arg| arg == "-nowarn"),
-            context_parameters: language_features.explicitly_enabled("ContextParameters"),
+            language_features: KotlinFeatures::from_compiler_args(args),
             ..Self::default()
         };
-        let mut words = args.iter().map(String::as_str).peekable();
-        while let Some(word) = words.next() {
-            let (flag, inline) = word
-                .split_once('=')
-                .map_or((word, None), |(f, v)| (f, Some(v)));
-            let mut value = || inline.or_else(|| words.next_if(|v| !v.starts_with('-')));
-            match flag {
+        for argument in kotlinc_arguments(args) {
+            let value = argument.value;
+            match argument.flag {
                 "-language-version" => {
-                    result.language_version = value().and_then(KotlinVersion::of_release);
+                    result.language_version = value.and_then(KotlinVersion::of_release);
                 }
-                "-api-version" => result.api_version = value().and_then(KotlinVersion::of_release),
-                "-module-name" => result.module_name = value().map(Into::into),
-                "-jvm-target" => result.jvm_target = value().map(Into::into),
-                "-Xjdk-release" => {
-                    result.jdk_release = value().and_then(parse_jdk_release);
-                }
-                "-Xjvm-default" | "-jvm-default" => result.jvm_default = value().map(Into::into),
+                "-api-version" => result.api_version = value.and_then(KotlinVersion::of_release),
+                "-module-name" => result.module_name = value.map(Into::into),
+                "-jvm-target" => result.jvm_target = value.map(Into::into),
+                "-Xjdk-release" => result.jdk_release = value.and_then(parse_jdk_release),
+                "-Xjvm-default" | "-jvm-default" => result.jvm_default = value.map(Into::into),
                 "-Xexplicit-api" => {
-                    if let Some(mode @ ("strict" | "warning" | "disable")) = value() {
+                    if let Some(mode @ ("strict" | "warning" | "disable")) = value {
                         result.explicit_api = Some(mode.into());
                     }
                 }
-                "-progressive" => result.progressive = true,
+                "-nowarn" => {
+                    if let Some(value) = argument.switch_value() {
+                        result.nowarn = value;
+                    }
+                }
+                "-Wextra" => {
+                    if let Some(value) = argument.switch_value() {
+                        result.extra_warnings = value;
+                    }
+                }
+                "-Xuse-fir-experimental-checkers" => {
+                    if let Some(value) = argument.switch_value() {
+                        result.experimental_checkers = value;
+                    }
+                }
                 "-Xjsr305" | "-Xjsr305-annotations" => {
-                    result.jsr305.extend(
-                        value()
-                            .into_iter()
-                            .flat_map(|v| v.split(','))
-                            .filter(|s| !s.is_empty())
-                            .map(SmolStr::new),
-                    );
+                    result.jsr305.extend(items(value).map(SmolStr::new));
                 }
                 "-Xjspecify-annotations" => {
-                    if let Some(mode) = value() {
-                        result.jspecify_annotations = Some(SmolStr::new(mode));
-                    }
+                    result.jspecify_annotations = value.map(SmolStr::new);
                 }
                 "-Xnullability-annotations" => {
-                    result.nullability_annotations.extend(
-                        value()
-                            .into_iter()
-                            .flat_map(|v| v.split(','))
-                            .filter(|s| !s.is_empty())
-                            .map(SmolStr::new),
-                    );
+                    let annotations = items(value).map(SmolStr::new);
+                    result.nullability_annotations.extend(annotations);
                 }
                 "-Xfriend-paths" => {
-                    if let Some(paths) = value() {
-                        result.friend_paths.extend(
-                            paths
-                                .split(',')
-                                .filter(|p| !p.is_empty())
-                                .map(std::path::PathBuf::from),
-                        );
-                    }
+                    let paths = items(value).map(std::path::PathBuf::from);
+                    result.friend_paths.extend(paths);
                 }
-                "-opt-in" | "-Xopt-in" => result.opt_in.extend(
-                    value()
-                        .into_iter()
-                        .flat_map(|v| v.split(','))
-                        .filter(|s| !s.is_empty())
-                        .map(SmolStr::new),
-                ),
+                "-opt-in" | "-Xopt-in" => {
+                    result.opt_in.extend(items(value).map(SmolStr::new));
+                }
                 "-Xplugin" => {
-                    for path in value()
-                        .into_iter()
-                        .flat_map(|v| v.split(','))
-                        .filter(|p| !p.is_empty())
-                    {
+                    for path in items(value) {
                         result.plugin(path);
                     }
                 }
                 "-P" => {
-                    if let Some((id, option)) = value()
-                        .and_then(|s| s.strip_prefix("plugin:"))
-                        .and_then(|s| s.split_once(':'))
+                    for (id, option) in items(value)
+                        .filter_map(|item| item.strip_prefix("plugin:")?.split_once(':'))
                     {
                         result.plugin(id).options.push(option.into());
                     }
@@ -172,6 +156,9 @@ impl KotlincOptions {
                 _ => {}
             }
         }
+        // kotlinc prints no warning under `-nowarn`.
+        result.extra_warnings &= !result.nowarn;
+        result.experimental_checkers &= !result.nowarn;
         result
     }
 

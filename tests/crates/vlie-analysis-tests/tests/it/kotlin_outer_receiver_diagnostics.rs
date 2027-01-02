@@ -3,7 +3,7 @@
 
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn nested_constructor_param_in_delegate_recomputes_on_param_edit() {

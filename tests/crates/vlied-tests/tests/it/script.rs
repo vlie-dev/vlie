@@ -3,14 +3,24 @@
 
 //! A script over a workspace on disk that changes while it runs.
 
+use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Map;
-use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
-use vlied_script_commands::script::{OpenError, ScriptWorkspace};
+use vlie_salsa::VlieDatabase;
+use vlie_script::{Arguments, Attached, Limits, RunOutput, Script, ScriptError};
+use vlie_test_mocks::QueryRecorder;
+use vlied_check::Sources;
+use vlied_engine::{RunSource, WorkspaceSession};
+use vlied_script_commands::script::gate::Gated;
+use vlied_script_commands::script::live::Revision;
+use vlied_script_commands::script::{
+    OpenError, ScriptCall, ScriptRun, ScriptWorkspace, finish_staged, run_on,
+};
 
 /// Loops until the workspace has the type `New`, which it has only after an
 /// edit. A run that kept its first state would end at the deadline.
@@ -48,6 +58,74 @@ fn run(workspace: &ScriptWorkspace, code: &str, cancelled: &AtomicBool) -> RunOu
         Attached::Nothing,
         cancelled,
     )
+}
+
+/// What `script` gives over the workspace at `root`, and the queries of each
+/// draft its run takes from it: on a retained session, and on the revision
+/// that a script workspace reads, each of which ends with the semantic gate.
+fn observed_runs(root: &Path, script: &Script) -> [(RunOutput, Vec<Vec<String>>); 2] {
+    let cancelled = AtomicBool::new(false);
+    let call = ScriptCall {
+        script,
+        arguments: Arguments::Json(&Map::new()),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &cancelled,
+    };
+    let recorder = QueryRecorder::new(Arc::default());
+    let observed =
+        |db: &VlieDatabase| db.rebuild_into(VlieDatabase::with_event_hook(recorder.hook()));
+    let warn = |warning: &str| panic!("{warning}");
+
+    let mut session = WorkspaceSession::default();
+    let loaded = session
+        .prepare(root, None, None, None, Sources::Project, &mut { warn })
+        .expect("the session loads")
+        .loaded;
+    loaded.db = observed(&loaded.db);
+    let on_session = recorder.observe_drafts(|| {
+        session
+            .run_script(root, &[], call, &mut { warn }, &mut |source| {
+                assert_eq!(source, RunSource::WarmSession);
+            })
+            .expect("the session runs the script")
+    });
+
+    let opened = open(root);
+    let settings = opened.check_settings();
+    let revision = opened.revision();
+    let db = observed(&revision.db);
+    let revision = Revision {
+        config: db.diagnostics_config().expect("a loaded configuration"),
+        db,
+        ..revision
+    };
+    let on_revision = recorder.observe_drafts(|| {
+        let limits = Limits {
+            ticks: 1_000_000_000,
+            ..Limits::default()
+        };
+        let started = Instant::now();
+        let Ok(ScriptRun {
+            mut output,
+            prepared,
+            trial,
+            ..
+        }) = run_on(settings, limits, call, &mut || {
+            Ok::<_, Infallible>(revision.clone())
+        });
+        let workspace = Gated {
+            db: &revision.db,
+            vfs: &revision.vfs,
+            layout: &revision.layout,
+        };
+        let budget = (started, limits);
+        finish_staged(settings, script, &mut output, prepared, &cancelled, |tx| {
+            settings.gate_delta(&workspace, tx, trial, budget, || false)
+        });
+        output
+    });
+    [on_session, on_revision]
 }
 
 /// REQ-0665: an edit on disk during the run starts it again, on a state that
@@ -298,18 +376,24 @@ fn staging_uses_its_selected_verification_on_an_owned_workspace() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 
+/// How many of `queries` type a file.
+fn type_queries(queries: &[String]) -> usize {
+    queries
+        .iter()
+        .filter(|query| query.contains("type_diagnostics("))
+        .count()
+}
+
 /// REQ-6221: repeated trial reads and the final diagnostic delta need only
 /// one isolated source revision, including when a transaction creates a file.
 #[test]
 fn staged_reads_and_final_delta_share_one_draft() {
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_salsa::observe_draft_queries;
 
     let root = workspace();
     let path = root.path().join("p/A.java");
     let source = std::fs::read_to_string(&path).unwrap();
     let end = source.rfind('}').unwrap();
-    let loaded = open(root.path());
     for (edit, checked) in [
         (
             format!("tx.insert('p/A.java', {end}, 'int n = 1;')"),
@@ -331,29 +415,18 @@ fn staged_reads_and_final_delta_share_one_draft() {
             ),
         )
         .with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
-        let (output, drafts) = observe_draft_queries(|| {
-            loaded.run(
-                &script,
-                Arguments::Json(&Map::new()),
-                None,
-                Attached::Nothing,
-                &AtomicBool::new(false),
-            )
-        });
-        let result = output.result.unwrap();
-        let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
-        assert_eq!(codes.len(), 3);
-        assert_eq!(codes[1], codes[0], "{edit}");
-        assert_eq!(codes[2], codes[1], "{edit}");
-        let report = result.transaction_report.unwrap();
-        assert_eq!(report.status, "dry_run");
-        assert!(report.diagnostics_delta.unwrap().introduced.is_empty());
-        assert_eq!(drafts.len(), 1, "{edit}");
-        let type_queries = drafts[0]
-            .iter()
-            .filter(|query| query.contains("type_diagnostics("))
-            .count();
-        assert_eq!(type_queries, 1, "{edit}");
+        for (output, drafts) in observed_runs(root.path(), &script) {
+            let result = output.result.unwrap();
+            let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
+            assert_eq!(codes.len(), 3);
+            assert_eq!(codes[1], codes[0], "{edit}");
+            assert_eq!(codes[2], codes[1], "{edit}");
+            let report = result.transaction_report.unwrap();
+            assert_eq!(report.status, "dry_run");
+            assert!(report.diagnostics_delta.unwrap().introduced.is_empty());
+            assert_eq!(drafts.len(), 1, "{edit}");
+            assert_eq!(type_queries(&drafts[0]), 1, "{edit}");
+        }
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
     assert!(!root.path().join("p/New.java").exists());
@@ -364,10 +437,8 @@ fn staged_reads_and_final_delta_share_one_draft() {
 #[test]
 fn empty_or_unchanged_staging_never_allocates_a_draft() {
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_salsa::observe_draft_queries;
 
     let root = workspace();
-    let loaded = open(root.path());
     let source = std::fs::read_to_string(root.path().join("p/A.java")).unwrap();
     let start = source.find("Old").unwrap();
     for code in [
@@ -384,19 +455,13 @@ fn empty_or_unchanged_staging_never_allocates_a_draft() {
             ),
         )
         .with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
-        let (output, drafts) = observe_draft_queries(|| {
-            loaded.run(
-                &script,
-                Arguments::Json(&Map::new()),
-                None,
-                Attached::Nothing,
-                &AtomicBool::new(false),
-            )
-        });
-        let codes: Vec<Vec<String>> = serde_json::from_str(&output.result.unwrap().text).unwrap();
-        assert_eq!(codes.len(), 2);
-        assert_eq!(codes[1], codes[0], "{code}");
-        assert!(drafts.is_empty(), "{code}");
+        for (output, drafts) in observed_runs(root.path(), &script) {
+            let text = output.result.unwrap().text;
+            let codes: Vec<Vec<String>> = serde_json::from_str(&text).unwrap();
+            assert_eq!(codes.len(), 2);
+            assert_eq!(codes[1], codes[0], "{code}");
+            assert!(drafts.is_empty(), "{code}");
+        }
     }
 }
 
@@ -405,10 +470,8 @@ fn empty_or_unchanged_staging_never_allocates_a_draft() {
 #[test]
 fn staged_explicit_overlays_reuse_equal_source_states() {
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_salsa::observe_draft_queries;
 
     let root = workspace();
-    let loaded = open(root.path());
     let source = std::fs::read_to_string(root.path().join("p/A.java")).unwrap();
     let end = source.rfind('}').unwrap();
     let staged = source.replace("{}", "{int n = 1;}");
@@ -423,31 +486,18 @@ fn staged_explicit_overlays_reuse_equal_source_states() {
     );
     let script =
         Script::text("inline", code).with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
-    let (output, drafts) = observe_draft_queries(|| {
-        loaded.run(
-            &script,
-            Arguments::Json(&Map::new()),
-            None,
-            Attached::Nothing,
-            &AtomicBool::new(false),
-        )
-    });
-    let result = output.result.unwrap();
-    let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
-    assert_eq!(codes.len(), 4);
-    for after in &codes[1..] {
-        assert_eq!(*after, codes[0]);
-    }
-    assert_eq!(result.transaction_report.unwrap().status, "dry_run");
-    assert_eq!(drafts.len(), 2);
-    for queries in drafts {
-        assert_eq!(
-            queries
-                .iter()
-                .filter(|query| query.contains("type_diagnostics("))
-                .count(),
-            1
-        );
+    for (output, drafts) in observed_runs(root.path(), &script) {
+        let result = output.result.unwrap();
+        let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
+        assert_eq!(codes.len(), 4);
+        for after in &codes[1..] {
+            assert_eq!(*after, codes[0]);
+        }
+        assert_eq!(result.transaction_report.unwrap().status, "dry_run");
+        assert_eq!(drafts.len(), 2);
+        for queries in drafts {
+            assert_eq!(type_queries(&queries), 1);
+        }
     }
     assert_eq!(
         std::fs::read_to_string(root.path().join("p/A.java")).unwrap(),

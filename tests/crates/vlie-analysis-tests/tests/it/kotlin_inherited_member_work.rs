@@ -3,7 +3,7 @@
 
 use vlie_analysis_inheritance_kotlin::semantic::inheritance::class_kind::INHERITED_VISITS;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn generated_members_scan_inherited_methods_once() {

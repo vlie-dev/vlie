@@ -9,7 +9,7 @@ mod tests {
         Suppression, SuppressionSource, is_suppressed, suppressions,
     };
     use vlie_core::Language;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     fn tools_ignore(text: &str) -> Arc<[Suppression]> {
         let mut db = TestDb::new();

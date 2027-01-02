@@ -71,7 +71,7 @@ fn two_equalities_imply_equality() {
 
 #[test]
 fn capture_implied_absorbs_error_and_null_lower_bounds() {
-    let db = vlie_salsa::TestDb::default();
+    let db = vlie_test_mocks::TestDb::default();
     let owner = vlie_salsa::TypeId::new(
         db.db(),
         vlie_salsa::DeclOrigin::Error,
@@ -103,7 +103,7 @@ fn capture_implied_absorbs_error_and_null_lower_bounds() {
 
 #[test]
 fn capture_implied_absorbs_java_null_type_lower_bound() {
-    let db = vlie_salsa::TestDb::default();
+    let db = vlie_test_mocks::TestDb::default();
     let owner = vlie_salsa::TypeId::new(
         db.db(),
         vlie_salsa::DeclOrigin::Error,

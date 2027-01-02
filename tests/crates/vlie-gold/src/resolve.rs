@@ -19,7 +19,8 @@ use vlie_name_resolution::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource,
 };
 use vlie_name_resolution::{FileImportMap, file_import_map, resolve_name_in_body, resolve_path};
-use vlie_salsa::{SourceFile, TestDb, TypeId};
+use vlie_salsa::{SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 // ── Import map ───────────────────────────────────────────────────────────────

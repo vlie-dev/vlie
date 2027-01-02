@@ -27,5 +27,4 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 
 [dev-dependencies]
 salsa = "0.28"
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

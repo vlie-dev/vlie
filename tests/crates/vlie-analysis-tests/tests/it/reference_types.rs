@@ -7,7 +7,7 @@ use vlie_type_model::{Type, TypeKind};
 
 #[test]
 fn class_of_unwraps_flexible_types() {
-    let db = vlie_salsa::TestDb::new();
+    let db = vlie_test_mocks::TestDb::new();
     let db_ref = db.db();
     let target = TypeId::new(
         db_ref,
@@ -39,7 +39,7 @@ fn class_of_unwraps_flexible_types() {
 
 #[test]
 fn closure_visits_supertypes_breadth_first_and_handles_cycles() {
-    let (mut fixture, _) = vlie_salsa::TestDb::single_java(
+    let (mut fixture, _) = vlie_test_mocks::TestDb::single_java(
         "package p; interface A extends B, C {} interface B extends D {} \
          interface C extends E, A {} interface D extends E {} interface E extends A {}",
     );

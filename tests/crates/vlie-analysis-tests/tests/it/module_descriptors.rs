@@ -19,8 +19,8 @@ fn two_descriptor_workspace(
     second: &str,
     marked: bool,
     second_first: bool,
-) -> (vlie_salsa::TestDb, SourceFile) {
-    let mut db = vlie_salsa::TestDb::new();
+) -> (vlie_test_mocks::TestDb, SourceFile) {
+    let mut db = vlie_test_mocks::TestDb::new();
     let main = (
         "a/main/module-info.java".to_string(),
         "module a { exports a.api; }\n",
@@ -69,7 +69,7 @@ fn two_descriptor_workspace(
     (db, dependent)
 }
 
-fn cycles(db: &vlie_salsa::TestDb, file: SourceFile) -> usize {
+fn cycles(db: &vlie_test_mocks::TestDb, file: SourceFile) -> usize {
     module_diagnostics(db.db(), file)
         .iter()
         .filter(|d| d.kind == DiagnosticKind::CyclicRequires)
@@ -134,7 +134,7 @@ fn an_unmarked_compilations_descriptor_is_part_of_the_module() {
 /// descriptors as what other modules read.
 #[test]
 fn a_module_only_tests_declare_keeps_their_directives() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, file) = db.add_file_at(
         "t/module-info.java",
         "module t { requires java.sql; exports t.kit; }\n",
@@ -174,8 +174,8 @@ fn id(module: &str, name: &str) -> CompilationId {
 fn workspace(
     sources: &[(&str, &str, CompilationId)],
     depends: &[(CompilationId, &[CompilationId])],
-) -> (vlie_salsa::TestDb, Vec<SourceFile>) {
-    let mut db = vlie_salsa::TestDb::new();
+) -> (vlie_test_mocks::TestDb, Vec<SourceFile>) {
+    let mut db = vlie_test_mocks::TestDb::new();
     let mut by_file = BTreeMap::new();
     let mut files = Vec::new();
     for (path, text, compilation) in sources {
@@ -201,7 +201,7 @@ fn workspace(
     (db, files)
 }
 
-fn kinds(db: &vlie_salsa::TestDb, file: SourceFile) -> Vec<DiagnosticKind> {
+fn kinds(db: &vlie_test_mocks::TestDb, file: SourceFile) -> Vec<DiagnosticKind> {
     module_diagnostics(db.db(), file)
         .iter()
         .map(|d| d.kind)
@@ -420,7 +420,7 @@ fn a_changed_test_marking_answers_as_a_fresh_database_does() {
         table.set_tests(db.db_mut()).to(marking(marked));
         (db, files)
     };
-    let answers = |db: &vlie_salsa::TestDb, files: &[SourceFile]| {
+    let answers = |db: &vlie_test_mocks::TestDb, files: &[SourceFile]| {
         let diagnostics: Vec<_> = files
             .iter()
             .map(|&file| module_diagnostics(db.db(), file))

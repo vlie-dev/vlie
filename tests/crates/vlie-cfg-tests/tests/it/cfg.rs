@@ -9,7 +9,7 @@ use expect_test::{Expect, expect};
 use vlie_cfg_queries::*;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
 use vlie_hir_queries::BodyWithSourceMap;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Lower the first Java function whose label ends with `name` and run `f`.
 fn with_java<R>(src: &str, name: &str, f: impl FnOnce(&BodyWithSourceMap<'_>) -> R) -> R {

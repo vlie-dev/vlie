@@ -3,7 +3,7 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use self::test_support::{
     Jdk, Typing, assert_tracker_members_only, jdk_modes, set_jdk, setup_tracker_db, type_at,

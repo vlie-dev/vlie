@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_inference_context::table::InferenceTable;
-use vlie_salsa::{Db, TestDb};
+use vlie_salsa::Db;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{InferTy, PrimitiveType, Type};
 
 fn db() -> TestDb {

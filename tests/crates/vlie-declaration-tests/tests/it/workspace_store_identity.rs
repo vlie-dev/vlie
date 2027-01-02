@@ -43,21 +43,24 @@ fn workspace_store_identity_separates_toolchains_and_recovers_warm_store() {
     let newer_kotlin = directory(root, cache.path(), Some(&jdk17), Some(&kotlin24));
     assert_ne!(previous, newer_jdk);
     assert_ne!(previous, newer_kotlin);
-    let store = Store::shared_retained(&previous, &Checkout::new(root)).unwrap();
-    store
+    let lease = Store::open_worktree(&previous, &Checkout::new(root)).unwrap();
+    lease
+        .store()
         .write(|writer| writer.put(Table::ItemTree, b"key", &42u32))
         .unwrap();
     assert_eq!(
-        Store::shared_retained(&newer_jdk, &Checkout::new(root))
+        Store::open_worktree(&newer_jdk, &Checkout::new(root))
             .unwrap()
+            .store()
             .get::<u32>(Table::ItemTree, b"key"),
         None
     );
     let reopened = directory(&root.join("."), cache.path(), Some(&jdk17), Some(&kotlin21));
     assert_eq!(previous, reopened);
     assert_eq!(
-        Store::shared_retained(&reopened, &Checkout::new(root))
+        Store::open_worktree(&reopened, &Checkout::new(root))
             .unwrap()
+            .store()
             .get::<u32>(Table::ItemTree, b"key"),
         Some(42)
     );

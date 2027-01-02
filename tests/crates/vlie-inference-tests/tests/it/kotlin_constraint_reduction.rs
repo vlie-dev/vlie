@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_constraints::BoundKind::{Equal, Lower, Upper};

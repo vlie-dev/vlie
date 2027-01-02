@@ -14,7 +14,8 @@ use vlie_inference_bodies::{
     Coercion, CoercionKind, TypePrinter, body_inference_with_facts, body_lowering_facts,
     fn_inferred_return_type, inference, type_diagnostics,
 };
-use vlie_salsa::{SourceFile, SourceText, TestDb};
+use vlie_salsa::{SourceFile, SourceText};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{PrimitiveType, TypeKind};
 
 fn find_fn<'db>(

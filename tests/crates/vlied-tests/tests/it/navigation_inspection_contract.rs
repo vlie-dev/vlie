@@ -107,7 +107,7 @@ fn build_jar(dir: &Path, jar_name: &str, classes: &[ClassSpec<'_>]) -> JarEntry 
             .expect("write class bytes");
     }
     zip.finish().expect("finish jar");
-    let digest = vlie_runtime::hash_archive(&path).expect("hash jar");
+    let digest = vlie_runtime::hash_classpath_entry_cached(&path).expect("hash jar");
     JarEntry::new(path, *digest.as_bytes())
 }
 

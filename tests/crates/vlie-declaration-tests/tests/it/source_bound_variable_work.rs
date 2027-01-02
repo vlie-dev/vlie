@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vlie_item_tree::item_tree::Item;
 use vlie_item_tree::queries::{file_header, item_tree};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::decl_provider::kotlin_api;
 use vlie_declaration_index::decl_provider::{SinceKotlinVersion, source_property_api_availability};

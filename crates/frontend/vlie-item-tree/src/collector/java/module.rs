@@ -43,7 +43,9 @@ pub(super) fn collect_module(col: &mut ItemTreeCollector, node: &SyntaxNode) -> 
     let directive_parent = body.as_ref().map(|b| b.syntax()).unwrap_or(node);
     for directive in child_nodes(directive_parent, SyntaxKind::MODULE_DIRECTIVE) {
         let first_token_text = directive.children_with_tokens().find_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t.text().to_owned()),
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                Some(vlie_parse_queries::identifier_token_name(&t).to_string())
+            }
             _ => None,
         });
         match first_token_text.as_deref() {
@@ -94,7 +96,9 @@ pub(super) fn collect_module(col: &mut ItemTreeCollector, node: &SyntaxNode) -> 
 /// Extract the identifier inside a `NAME_REF` node.
 fn name_ref_ident(node: &SyntaxNode) -> Option<Name> {
     node.children_with_tokens().find_map(|c| match c {
-        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+        NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+            Some(Name::new(vlie_parse_queries::identifier_token_name(&t)))
+        }
         _ => None,
     })
 }
@@ -128,11 +132,13 @@ pub(super) fn parse_requires(node: &SyntaxNode) -> Option<ModuleRequires> {
                     name_segs.push(name);
                 }
             }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => match t.text() {
-                "transitive" if name_segs.is_empty() => modifiers |= Modifiers::TRANSITIVE,
-                "requires" => {}
-                s => name_segs.push(Name::new(s)),
-            },
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
+                match vlie_parse_queries::identifier_token_name(&t).as_str() {
+                    "transitive" if name_segs.is_empty() => modifiers |= Modifiers::TRANSITIVE,
+                    "requires" => {}
+                    s => name_segs.push(Name::new(s)),
+                }
+            }
             _ => {}
         }
     }
@@ -173,7 +179,7 @@ pub(super) fn collect_module_package_and_to(
                 }
             }
             NodeOrToken::Token(t) => match t.kind() {
-                SyntaxKind::IDENT => match t.text() {
+                SyntaxKind::IDENT => match vlie_parse_queries::identifier_token_name(&t).as_str() {
                     "to" if !in_to => in_to = true,
                     "exports" | "opens" => {}
                     s => {
@@ -223,7 +229,7 @@ pub(super) fn parse_provides(node: &SyntaxNode) -> Option<ModuleProvides> {
                 }
             }
             NodeOrToken::Token(t) => match t.kind() {
-                SyntaxKind::IDENT => match t.text() {
+                SyntaxKind::IDENT => match vlie_parse_queries::identifier_token_name(&t).as_str() {
                     "provides" => {}
                     "with" if !in_with => in_with = true,
                     s => {

@@ -55,7 +55,7 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
     }
 
     /// Hold a memo slot while using it, preventing eviction.
-    pub fn lease(&self, key: K) -> Lease<'_, K, V> {
+    fn lease(&self, key: K) -> Lease<'_, K, V> {
         let slot = {
             let mut slots = self.slots.lock();
             if let Some(slot) = slots.to_back(&key) {
@@ -99,12 +99,7 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
         V: Clone,
     {
         let lease = self.lease(key);
-        lease.get_or_init_if(build, retain)
-    }
-
-    /// Current number of slots, including active slots.
-    pub fn slot_count(&self) -> usize {
-        self.slots.lock().len()
+        lease.slot.get_or_init_if(build, retain)
     }
 
     fn trim(&self) {
@@ -131,26 +126,11 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
 }
 
 /// An active memo slot that releases its capacity allowance on drop.
-pub struct Lease<'a, K: Eq + Hash, V> {
+struct Lease<'a, K: Eq + Hash, V> {
     // Fields drop in declaration order. The cleanup must see the slot
     // without the lease's reference, including when multiple callers unwind.
     slot: Arc<Slot<V>>,
     _cleanup: Cleanup<'a, K, V>,
-}
-
-impl<K: Eq + Hash, V> Lease<'_, K, V> {
-    /// Whether this lease and another own the same memo slot.
-    pub fn shares_slot_with(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.slot, &other.slot)
-    }
-
-    /// Build or retrieve the value held by this lease.
-    pub fn get_or_init_if(&self, build: impl FnOnce() -> V, retain: impl FnOnce(&V) -> bool) -> V
-    where
-        V: Clone,
-    {
-        self.slot.get_or_init_if(build, retain)
-    }
 }
 
 struct Cleanup<'a, K: Eq + Hash, V>(&'a ArchiveMemo<K, V>);

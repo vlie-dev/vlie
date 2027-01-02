@@ -6,7 +6,9 @@ use vlie_test_support as _;
 use smol_str::SmolStr;
 use vlie_core::{
     JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
-    JavaQualifier, JavaScopeDefaults, JavaTypePosition, KotlinVersion,
+    JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, JavaTypePositions,
+    KotlinVersion, is_java_scope_default_fqn, is_mutability_annotation_fqn,
+    java_nullness_annotation,
 };
 
 const VERTX_NULLABLE: &str = "io.vertx.codegen.annotations.Nullable";
@@ -588,4 +590,429 @@ fn ignoring_one_family_turns_every_scope_default_off() {
             "{options:?}"
         );
     }
+}
+
+/// An option value that kotlinc rejects leaves the settings as they are, and
+/// the valid one beside it counts.
+#[test]
+fn a_malformed_option_changes_nothing() {
+    let unset = JavaNullabilitySettings::for_version(KotlinVersion::V2_4);
+    for value in [
+        "",
+        "Strict",
+        "error",
+        " strict",
+        "under-migration",
+        "under-migration:",
+        "under-migration:enable",
+        "@a.B",
+        "@:strict",
+        "@a.B:",
+        "@a.B:error",
+        "a.B:strict",
+    ] {
+        assert_eq!(at_2_4((&[value], None, &[])), unset, "-Xjsr305={value}");
+    }
+    for value in ["", "enable", "STRICT"] {
+        assert_eq!(at_2_4((&[], Some(value), &[])), unset, "jspecify {value}");
+    }
+    for value in [
+        "", "strict", "a.b:warn", "@a.b", "@:warn", "@a.b:", "@a.b:no",
+    ] {
+        assert_eq!(at_2_4((&[], None, &[value])), unset, "nullability {value}");
+    }
+    let warn = JavaAnnotationReportLevel::Warn;
+    let named = [(SmolStr::new("a.b"), warn)];
+    let settings = at_2_4((&["@a.b:warn,@c"], None, &["@d,@a.b:warn"]));
+    assert_eq!(settings.jsr305_user_defined, named.clone().into());
+    assert_eq!(settings.nullability_annotations, named.into());
+}
+
+/// The last setting of one target holds.
+#[test]
+fn a_later_option_replaces_an_earlier_one() {
+    let settings = at_2_4((
+        &["strict", "@a.B:warn", "ignore,@a.B:strict"],
+        None,
+        &["@a:warn", "@a:ignore"],
+    ));
+    let strict = JavaAnnotationReportLevel::Strict;
+    let ignore = JavaAnnotationReportLevel::Ignore;
+    assert_eq!(settings.jsr305_global, ignore);
+    assert_eq!(settings.jsr305_migration, Some(ignore));
+    assert_eq!(settings.jsr305_user_defined["a.B"], strict);
+    assert_eq!(settings.nullability_annotations["a"], ignore);
+}
+
+/// An annotation in no package has no package to be overridden by.
+#[test]
+fn an_annotation_without_a_package_is_overridden_by_its_name_alone() {
+    let level = |target| {
+        level_with(
+            (&[], None, &[target]),
+            "NonNull",
+            JavaAnnotationKind::DirectNullability,
+            None,
+        )
+    };
+    assert_eq!(level("@NonNull:warn"), JavaAnnotationReportLevel::Warn);
+    assert_eq!(level("@Non:warn"), JavaAnnotationReportLevel::Strict);
+}
+
+/// The constants of `javax.annotation.meta.When`.
+#[test]
+fn a_jsr305_annotation_says_what_its_when_says() {
+    const NONNULL: &str = "javax.annotation.Nonnull";
+    let settings = at_2_4((&[], None, &[]));
+    for (when, nullness) in [
+        (None, Some(JavaNullness::NonNull)),
+        (Some("ALWAYS"), Some(JavaNullness::NonNull)),
+        (Some("MAYBE"), Some(JavaNullness::Nullable)),
+        (Some("NEVER"), Some(JavaNullness::Nullable)),
+        (Some("UNKNOWN"), Some(JavaNullness::Unspecified)),
+        (Some("always"), None),
+        (Some(""), None),
+    ] {
+        assert_eq!(
+            java_nullness_annotation(NONNULL, when),
+            nullness,
+            "{when:?}"
+        );
+        assert_eq!(
+            settings.nullness_of(NONNULL, when).map(|q| q.value),
+            nullness,
+            "{when:?}"
+        );
+    }
+    // No other annotation has the argument.
+    assert_eq!(
+        java_nullness_annotation("org.jetbrains.annotations.NotNull", Some("MAYBE")),
+        Some(JavaNullness::NonNull)
+    );
+}
+
+/// The annotations that kotlinc knows by name, each package with its names.
+#[test]
+fn kotlinc_knows_these_annotations_by_name() {
+    use JavaNullness::{NonNull, Nullable, Unspecified};
+    for (package, names) in [
+        (
+            "android.annotation",
+            &[("Nullable", Nullable), ("NonNull", NonNull)][..],
+        ),
+        (
+            "android.support.annotation",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        (
+            "androidx.annotation",
+            &[
+                ("Nullable", Nullable),
+                ("NonNull", NonNull),
+                ("RecentlyNullable", Nullable),
+                ("RecentlyNonNull", NonNull),
+            ],
+        ),
+        (
+            "com.android.annotations",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        (
+            "edu.umd.cs.findbugs.annotations",
+            &[
+                ("Nullable", Nullable),
+                ("CheckForNull", Nullable),
+                ("PossiblyNull", Nullable),
+                ("NonNull", NonNull),
+            ],
+        ),
+        (
+            "io.reactivex.annotations",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        (
+            "io.reactivex.rxjava3.annotations",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        ("io.vertx.codegen.annotations", &[("Nullable", Nullable)]),
+        (
+            "jakarta.annotation",
+            &[("Nullable", Nullable), ("Nonnull", NonNull)],
+        ),
+        (
+            "javax.annotation",
+            &[
+                ("Nullable", Nullable),
+                ("CheckForNull", Nullable),
+                ("Nonnull", NonNull),
+            ],
+        ),
+        ("lombok", &[("NonNull", NonNull)]),
+        (
+            "org.checkerframework.checker.nullness.compatqual",
+            &[("NullableDecl", Nullable), ("NonNullDecl", NonNull)],
+        ),
+        (
+            "org.checkerframework.checker.nullness.qual",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        (
+            "org.eclipse.jdt.annotation",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+        (
+            "org.jetbrains.annotations",
+            &[("Nullable", Nullable), ("NotNull", NonNull)],
+        ),
+        (
+            "org.jspecify.annotations",
+            &[
+                ("Nullable", Nullable),
+                ("NonNull", NonNull),
+                ("NullnessUnspecified", Unspecified),
+            ],
+        ),
+        (
+            "org.jspecify.nullness",
+            &[("Nullable", Nullable), ("NullnessUnspecified", Unspecified)],
+        ),
+        (
+            "org.springframework.lang",
+            &[("Nullable", Nullable), ("NonNull", NonNull)],
+        ),
+    ] {
+        for (name, nullness) in names {
+            let fqn = format!("{package}.{name}");
+            assert_eq!(
+                java_nullness_annotation(&fqn, None),
+                Some(*nullness),
+                "{fqn}"
+            );
+        }
+        let fqn = format!("{package}.Other");
+        assert_eq!(java_nullness_annotation(&fqn, None), None, "{fqn}");
+    }
+    for fqn in [
+        "",
+        "Nullable",
+        "lombok.Nonnull",
+        "org.jetbrains.annotations",
+    ] {
+        assert_eq!(java_nullness_annotation(fqn, None), None, "{fqn:?}");
+    }
+}
+
+/// Spring's annotations are nicknames of JSR-305, so its option alone sets
+/// their level.
+#[test]
+fn a_spring_annotation_answers_to_the_jsr305_option() {
+    const SPRING: &str = "org.springframework.lang.Nullable";
+    for (options, expected) in [
+        (
+            (&[][..], None, &[][..]),
+            Some(JavaAnnotationReportLevel::Warn),
+        ),
+        (
+            (&["strict"], None, &[]),
+            Some(JavaAnnotationReportLevel::Strict),
+        ),
+        ((&["ignore"], None, &[]), None),
+        (
+            (&[], None, &["@org.springframework.lang:ignore"]),
+            Some(JavaAnnotationReportLevel::Warn),
+        ),
+    ] {
+        let qualifier = at_2_4(options).nullness_of(SPRING, None);
+        assert_eq!(qualifier.map(|q| q.level()), expected, "{options:?}");
+    }
+}
+
+#[test]
+fn a_mutability_annotation_makes_a_collection_read_only() {
+    for (fqn, known) in [
+        ("org.jetbrains.annotations.Unmodifiable", true),
+        ("org.jetbrains.annotations.UnmodifiableView", true),
+        ("org.jetbrains.annotations.NotNull", false),
+        ("org.jetbrains.annotations.UnmodifiableViews", false),
+        ("Unmodifiable", false),
+    ] {
+        assert_eq!(is_mutability_annotation_fqn(fqn), known, "{fqn}");
+        let warning = known.then_some(JavaQualifier {
+            value: (),
+            for_warning: true,
+        });
+        assert_eq!(at_2_4((&[], None, &[])).read_only_of(fqn), warning, "{fqn}");
+        let package = "@org.jetbrains.annotations:ignore";
+        assert_eq!(
+            at_2_4((&[], None, &[package])).read_only_of(fqn),
+            None,
+            "{fqn}"
+        );
+    }
+}
+
+/// A level and the qualifier read at it lead to each other.
+#[test]
+fn a_qualifier_keeps_the_level_it_was_read_at() {
+    for level in [
+        JavaAnnotationReportLevel::Warn,
+        JavaAnnotationReportLevel::Strict,
+    ] {
+        let qualifier = JavaQualifier::at_level((), level).unwrap();
+        assert_eq!(qualifier.level(), level);
+    }
+    assert_eq!(
+        JavaQualifier::at_level((), JavaAnnotationReportLevel::Ignore),
+        None
+    );
+    assert_eq!(JavaQualifier::<()>::agreed([]), None);
+}
+
+const POSITIONS: [JavaTypePosition; 4] = [
+    JavaTypePosition::Parameter,
+    JavaTypePosition::MethodReturn,
+    JavaTypePosition::Field,
+    JavaTypePosition::Nested,
+];
+
+/// The positions at which a default that applies to `positions` is found.
+fn reached(positions: JavaTypePositions) -> Vec<JavaTypePosition> {
+    let mut defaults = JavaScopeDefaults::default();
+    defaults.enter(
+        &at_2_4((&[], None, &[])),
+        [JavaScopeDefault {
+            nullness: JavaQualifier {
+                value: JavaNullness::NonNull,
+                for_warning: false,
+            },
+            positions,
+            keeps_type_variables: false,
+        }],
+    );
+    POSITIONS
+        .into_iter()
+        .filter(|position| defaults.get(*position).is_some())
+        .collect()
+}
+
+/// A `@TypeQualifierDefault` names its positions by the constants of
+/// `ElementType`, of which the others give none.
+#[test]
+fn an_element_type_names_the_positions_it_reaches() {
+    use JavaTypePosition::{Field, MethodReturn, Parameter};
+    for (names, expected) in [
+        (&[][..], &[][..]),
+        (&["PARAMETER"], &[Parameter]),
+        (&["METHOD"], &[MethodReturn]),
+        (&["FIELD"], &[Field]),
+        (&["FIELD", "PARAMETER", "FIELD"], &[Parameter, Field]),
+        (&["TYPE_USE"], &POSITIONS),
+        (&["METHOD", "TYPE_USE"], &POSITIONS),
+        (&["TYPE_USE", "METHOD"], &POSITIONS),
+        (
+            &["TYPE", "LOCAL_VARIABLE", "TYPE_PARAMETER", "parameter", ""],
+            &[],
+        ),
+    ] {
+        let mut positions = JavaTypePositions::default();
+        for name in names {
+            positions.insert_element_type(name);
+        }
+        assert_eq!(reached(positions), expected, "{names:?}");
+        assert_eq!(positions.is_empty(), expected.is_empty(), "{names:?}");
+        assert_eq!(positions, JavaTypePositions::of(expected), "{names:?}");
+    }
+}
+
+/// Each known default with the positions it reaches, its nullness, and
+/// whether a type variable keeps the nullability of its argument under it.
+#[test]
+fn a_scope_annotation_reaches_its_own_positions() {
+    use JavaNullness::{NonNull, Nullable, Unspecified};
+    use JavaTypePosition::{Field, MethodReturn, Parameter};
+    let settings = at_2_4((&[], None, &[]));
+    for (fqn, positions, nullness, jspecify) in [
+        (MARKED, &POSITIONS[..], NonNull, true),
+        (
+            "org.jspecify.nullness.NullMarked",
+            &POSITIONS[..],
+            NonNull,
+            true,
+        ),
+        (UNMARKED, &POSITIONS[..], Unspecified, true),
+        (NON_NULL_PARAMETERS, &[Parameter], NonNull, false),
+        (NULLABLE_PARAMETERS, &[Parameter], Nullable, false),
+        (
+            "org.springframework.lang.NonNullApi",
+            &[Parameter, MethodReturn],
+            NonNull,
+            false,
+        ),
+        (
+            "org.springframework.lang.NonNullFields",
+            &[Field],
+            NonNull,
+            false,
+        ),
+    ] {
+        assert!(is_java_scope_default_fqn(fqn), "{fqn}");
+        let default = settings.scope_default_of(fqn).unwrap();
+        assert_eq!(reached(default.positions), positions, "{fqn}");
+        assert_eq!(default.nullness.value, nullness, "{fqn}");
+        // JSR-305 only warns unless an option says otherwise.
+        assert_eq!(default.nullness.for_warning, !jspecify, "{fqn}");
+        assert_eq!(default.keeps_type_variables, jspecify, "{fqn}");
+    }
+    for fqn in [
+        "",
+        "NullMarked",
+        "org.jspecify.nullness.NullUnmarked",
+        "org.jspecify.annotations.NonNull",
+        "javax.annotation.Nonnull",
+        "org.springframework.lang.NonNull",
+    ] {
+        assert!(!is_java_scope_default_fqn(fqn), "{fqn:?}");
+        assert!(settings.scope_default_of(fqn).is_none(), "{fqn:?}");
+    }
+}
+
+/// A default of one position leaves the outer default at the others, and two
+/// that cancel out stay cancelled whatever follows them.
+#[test]
+fn defaults_are_decided_for_each_position_alone() {
+    let settings = at_2_4((&[], None, &[]));
+    let mut defaults = JavaScopeDefaults::default();
+    defaults.enter(&settings, settings.scope_default_of(MARKED));
+    defaults.enter(&settings, settings.scope_default_of(NULLABLE_PARAMETERS));
+    let nullness = |defaults: &JavaScopeDefaults, position| {
+        defaults.get(position).map(|default| default.nullness.value)
+    };
+    for position in POSITIONS {
+        let expected = if position == JavaTypePosition::Parameter {
+            JavaNullness::Nullable
+        } else {
+            JavaNullness::NonNull
+        };
+        assert_eq!(
+            nullness(&defaults, position),
+            Some(expected),
+            "{position:?}"
+        );
+    }
+    // The third default agrees with the first, which the second cancelled.
+    assert_eq!(
+        parameter_default(
+            &settings,
+            &[&[
+                NON_NULL_PARAMETERS,
+                NULLABLE_PARAMETERS,
+                NON_NULL_PARAMETERS
+            ]]
+        ),
+        None
+    );
+    // Entering a scope that declares nothing changes nothing.
+    let before = defaults;
+    defaults.enter(&settings, []);
+    assert_eq!(defaults, before);
 }

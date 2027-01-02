@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_queries::{BinaryOp, Binding, Body, Expr, Pat, Stmt};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_hir_queries::{ExprId, FunctionLoc, function_body};
 use vlie_item_tree::TypeRef;
