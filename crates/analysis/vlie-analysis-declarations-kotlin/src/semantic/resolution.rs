@@ -5,8 +5,7 @@
 //!
 //! This module checks type references in declaration and type-test positions
 //! without expression inference. The use-site rules whose decision depends on
-//! expression types live in the inference walk. A dotted package spelling in
-//! value position is also checked here.
+//! expression types live in the typed-model analysis and inference walk.
 //!
 //! Type references read the lexical declaration scopes, import map and
 //! classpath. The gold classpath contains the Kotlin standard library so
@@ -98,7 +97,7 @@ pub(super) enum TypePositions {
 }
 
 /// Iterate the named heads in a type's syntax, including its type arguments.
-/// Qualifier prefixes contribute type arguments but no separate head. Only
+/// A qualified name is one head, whose every segment can have arguments. Only
 /// grammar type containers are traversed: annotations and parameter defaults
 /// are expressions and cannot leak a declaration's visibility.
 pub(super) fn type_heads(
@@ -108,19 +107,12 @@ pub(super) fn type_heads(
     let mut pending = vec![root.clone()];
     std::iter::from_fn(move || {
         while let Some(node) = pending.pop() {
-            let kind = node.kind();
             pending.extend(node.children().filter(|child| {
                 let child_kind = child.kind();
                 if matches!(positions, TypePositions::Separate)
                     && TYPE_POSITION_KINDS.contains(&child_kind)
                 {
                     return false;
-                }
-                if kind == SyntaxKind::KT_USER_TYPE {
-                    return matches!(
-                        child_kind,
-                        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_TYPE_ARG_LIST
-                    );
                 }
                 is_type_node(child_kind)
                     || matches!(
@@ -133,139 +125,12 @@ pub(super) fn type_heads(
                             | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
                     )
             }));
-            if kind == SyntaxKind::KT_USER_TYPE
-                && !node
-                    .parent()
-                    .is_some_and(|p| p.kind() == SyntaxKind::KT_USER_TYPE)
-            {
+            if node.kind() == SyntaxKind::KT_USER_TYPE {
                 return Some(node);
             }
         }
         None
     })
-}
-
-/// K06010 — a bare **package name** stands in expression (value) position, e.g.
-/// `val x = java.util`. A dotted path whose every segment forms a real package and
-/// which is not the receiver of a further member access, nor a call callee, nor in
-/// a type/import/package position, is a package used where a value is required.
-pub struct KotlinExpressionExpectedPackageCheck;
-
-impl SemanticCheck for KotlinExpressionExpectedPackageCheck {
-    fn name(&self) -> &'static str {
-        "KotlinExpressionExpectedPackageCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KExpressionExpectedPackageFound]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinExpressionExpectedPackageVisitor)
-    }
-}
-
-struct KotlinExpressionExpectedPackageVisitor;
-
-impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_DOT_EXPR]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Only the *outermost* dotted path in a value position is a candidate: skip
-        // a node that is the receiver of a further access or the callee of a call
-        // (then it is a qualifier, not a standalone value), and anything under an
-        // import or package directive.
-        let Some(parent) = node.parent() else {
-            return;
-        };
-        if matches!(
-            parent.kind(),
-            SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_CALL_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
-        ) && parent.children().next().as_ref() == Some(node)
-        {
-            return;
-        }
-        if node.ancestors().any(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::KT_IMPORT_DIRECTIVE | SyntaxKind::KT_PACKAGE_DIRECTIVE
-            )
-        }) {
-            return;
-        }
-
-        let Some(segments) = dotted_name_segments(node) else {
-            return;
-        };
-        let joined = segments
-            .iter()
-            .map(|s| s.as_str())
-            .collect::<Vec<_>>()
-            .join(".");
-        // The whole path must be a real package (so no member follows it) and must
-        // not itself name a type — then it is a bare package used as a value.
-        if !vlie_declaration_index::package_exists(cx.db(), vlie_core::Language::Kotlin, &joined) {
-            return;
-        }
-        let Some((name, qualifier)) = segments.split_last() else {
-            return;
-        };
-        let type_ref = TypeRef::named(
-            qualifier
-                .iter()
-                .map(|s| Name::new(s.as_str()))
-                .collect::<Box<[_]>>(),
-            Name::new(name.as_str()),
-        );
-        if cx.resolve_type_ref_at(node, &type_ref).is_some() {
-            return;
-        }
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::KExpressionExpectedPackageFound,
-            node.text_range(),
-            [SmolStr::new(joined)],
-        ));
-    }
-}
-
-/// Extract a dotted path consisting exclusively of name references. A call,
-/// parenthesized expression or other computed receiver is never a package path.
-fn dotted_name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
-    fn name(node: &SyntaxNode) -> Option<SmolStr> {
-        let reference = match node.kind() {
-            SyntaxKind::KT_NAME_REF => node.clone(),
-            SyntaxKind::KT_NAME_EXPR => {
-                let mut children = node.children();
-                let reference = children.next()?;
-                if reference.kind() != SyntaxKind::KT_NAME_REF || children.next().is_some() {
-                    return None;
-                }
-                reference
-            }
-            _ => return None,
-        };
-        reference
-            .children_with_tokens()
-            .filter_map(|child| child.into_token())
-            .find(|token| token.kind() == SyntaxKind::IDENT)
-            .map(|token| SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
-    }
-    let mut reversed = Vec::new();
-    let mut current = node.clone();
-    while current.kind() == SyntaxKind::KT_DOT_EXPR {
-        let mut children = current.children();
-        let receiver = children.next()?;
-        reversed.push(name(&children.next()?)?);
-        if children.next().is_some() {
-            return None;
-        }
-        current = receiver;
-    }
-    reversed.push(name(&current)?);
-    reversed.reverse();
-    Some(reversed)
 }
 
 /// K06001 — a named type reference in a declaration position resolves to no
@@ -431,23 +296,27 @@ pub fn unresolved_head(
         }
         // The syntax fallback is needed for local and recovery
         // declarations. A modeled member alias already has a binding,
-        // which here is on a cycle.
-        if !matches!(
+        // which here is on a cycle, and a qualifier that names a class
+        // leaves only the rest of the name without one.
+        let on_cycle = matches!(
             classifier,
             Some(ClassifierLookup::Alias(TypeAliasLoc::Member { .. }))
-        ) {
+        );
+        let qualified = !qualifier.is_empty()
+            && cx
+                .resolve_type_ref_at(user_type, &TypeRef::named([], head.clone()))
+                .is_some();
+        if !on_cycle && !qualified {
             return None;
         }
     }
-    let range = user_type_name_token(user_type)
-        .map(|t| t.text_range())
-        .unwrap_or_else(|| user_type.text_range());
+    let range = user_type_name_token(user_type)?.text_range();
     // K06003 — a qualified head that binds to nothing may be an enum entry
     // used as a type (`Color.RED`): the prefix resolves to an enum whose
     // entries include the final segment. That is a wrong-kind reference, not
     // an unresolved one, so it owns the node.
     if !qualifier.is_empty()
-        && let Some(enum_name) = enum_entry_as_type(cx, qualifier, name)
+        && let Some(enum_name) = enum_entry_as_type(cx, user_type, qualifier, name)
     {
         return Some(Diagnostic::with_args(
             DiagnosticKind::KEnumEntryAsType,
@@ -529,17 +398,11 @@ impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
             );
             return;
         }
-        // The prefix of a qualified type is a part of the name around it.
-        let is_prefix = node
-            .parent()
-            .is_some_and(|parent| parent.kind() == SyntaxKind::KT_USER_TYPE);
-        if !is_prefix {
-            out.extend(ambiguous_name(
-                cx,
-                node,
-                &vlie_item_tree::kotlin_type_ref(node),
-            ));
-        }
+        out.extend(ambiguous_name(
+            cx,
+            node,
+            &vlie_item_tree::kotlin_type_ref(node),
+        ));
     }
 }
 
@@ -604,6 +467,7 @@ fn closes_alias_cycle<'db>(
 /// segment. Returns the enum's simple name for the message, or `None`.
 fn enum_entry_as_type(
     cx: &SemanticContext<'_>,
+    user_type: &SyntaxNode,
     qualifier: &[Name],
     entry: &Name,
 ) -> Option<SmolStr> {
@@ -615,8 +479,11 @@ fn enum_entry_as_type(
         qualifier_args: Box::default(),
         nullable: Nullability::NotNull,
     };
-    let import_map = cx.import_map();
-    let tid = vlie_name_resolution::resolve_type_ref_to_id(cx.db(), &import_map, &enum_ref)?;
+    // A typealias gives no access to what the class it names declares.
+    if cx.type_alias_loc_at(user_type, &enum_ref).is_some() {
+        return None;
+    }
+    let tid = cx.resolve_type_ref_at(user_type, &enum_ref)?;
     let decl = cx.type_decl(tid);
     if decl.kind(cx.db()) != DeclKind::Enum {
         return None;
@@ -628,24 +495,25 @@ fn enum_entry_as_type(
     is_entry.then(|| SmolStr::new(enum_seg.as_str()))
 }
 
-/// The name identifier token of a `KT_USER_TYPE`'s own head: the last direct
-/// `KT_NAME_REF` child's `IDENT`, or a direct `IDENT` token when the name has no
-/// wrapper (`fun T.ext()` lowers the receiver name to a bare token).
+/// The identifier of a `KT_USER_TYPE`'s own head, the last of its segments.
 pub(super) fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
-    if let Some(name_ref) = user_type
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
-        .last()
-    {
-        return name_ref
-            .children_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == SyntaxKind::IDENT);
-    }
+    user_type_segments(user_type).last()
+}
+
+/// The identifier of each segment of the name a `KT_USER_TYPE` writes. A
+/// segment is a `KT_NAME_REF`, or in an extension receiver a bare token.
+pub(super) fn user_type_segments(user_type: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
     user_type
         .children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
+        .filter_map(|child| match child {
+            rowan::NodeOrToken::Token(token) => Some(token),
+            rowan::NodeOrToken::Node(name) if name.kind() == SyntaxKind::KT_NAME_REF => name
+                .children_with_tokens()
+                .filter_map(|c| c.into_token())
+                .find(|token| token.kind() == SyntaxKind::IDENT),
+            rowan::NodeOrToken::Node(_) => None,
+        })
+        .filter(|token| token.kind() == SyntaxKind::IDENT)
 }
 
 /// Type-parameter names in scope at `node`: the union of every enclosing
@@ -665,7 +533,7 @@ pub fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
 /// typealias, which gives no access to the classes nested in what it names,
 /// or a top-level declaration of the file. A declaration's header is outside
 /// its body, so its own classifiers are not in scope there.
-fn declaring_scope(
+pub fn declaring_scope(
     cx: &SemanticContext<'_>,
     node: &SyntaxNode,
     name: &str,

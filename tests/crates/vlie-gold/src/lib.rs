@@ -74,6 +74,7 @@
 //! | A processor header names a loaded bundled extension. | configuration, project-model or command-line parsing | — | `tests/it/header.rs::processor_header_names_a_loaded_bundled_extension` |
 //! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `tests/it/layer_and_worker.rs::a_panic_is_reported_with_its_message_and_place` |
 //! | A timed-out fixture fails its trial and spawns a fresh worker so the next trial cannot be blocked. | concurrency or cancellation | REQ-9431 | `tests/it/layer_and_worker.rs::a_timed_out_fixture_cannot_block_the_next_trial` |
+//! | A module-specific source root selects its declared module placement. | a port contract or isolated crate boundary | REQ-9420 | `tests/it/writer_and_decoding.rs::module_options_use_the_explicit_module_source_root` |
 //! | Strict compiler type-record comparison rejects missing, stale, legacy, and differing snapshots. | a pure data structure or algorithm | REQ-9423 | `tests/it/type_records.rs::type_records_fail_on_a_type_only_difference` |
 
 pub mod agreement;
@@ -539,11 +540,47 @@ fn module_source_path_placements(
         };
         declared(id).is_some_and(|name| deps.iter().any(|d| declared(d) == Some(name)))
     };
+    let module_paths: BTreeMap<_, _> = header
+        .module_options
+        .iter()
+        .filter_map(|(module, words)| {
+            let path = vlie_salsa::JavacOptions::parse(words).module_source_path?;
+            let (name, roots) = path.split_once('=')?;
+            Some((
+                module.as_str(),
+                (
+                    name.to_owned(),
+                    std::env::split_paths(roots).collect::<Vec<_>>(),
+                ),
+            ))
+        })
+        .collect();
     for (file, &id) in files.iter().zip(file_ids) {
+        if patched(file) {
+            continue;
+        }
+        if let Some((name, roots)) = file
+            .module_id
+            .as_deref()
+            .and_then(|module| module_paths.get(module))
+            && let Some(path) = file.name.as_deref()
+            && let Some(root) = roots
+                .iter()
+                .find(|root| std::path::Path::new(path).starts_with(root))
+        {
+            placements.insert(
+                id,
+                vlie_salsa::ModulePlacement::SourcePath {
+                    name: smol_str::SmolStr::new(name),
+                    root: smol_str::SmolStr::new(root.to_string_lossy()),
+                },
+            );
+            continue;
+        }
         let Some((dir, _)) = file.name.as_deref().and_then(|n| n.split_once('/')) else {
             continue;
         };
-        if descriptor_dirs.contains(&dir) && !patched(file) {
+        if descriptor_dirs.contains(&dir) {
             placements.insert(
                 id,
                 vlie_salsa::ModulePlacement::SourcePath {
@@ -855,7 +892,7 @@ impl GoldWriter {
             {
                 javac.output_dir = Some(std::path::PathBuf::from("out"));
             }
-            if module_source_path {
+            if module_source_path && javac.module_source_path.is_none() {
                 javac.module_source_path = Some(".".to_string());
             }
             // A fixture names a missing path element by an absolute path, so

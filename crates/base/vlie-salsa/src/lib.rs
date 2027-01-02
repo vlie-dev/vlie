@@ -10,6 +10,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Supplied archive snapshots are copied on rebuild and a replacement source backdates unchanged archive paths. | incremental recomputation | REQ-9422 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::archive_source_snapshots_backdate_unchanged_paths_and_survive_rebuild` |
 //! | Reading an unset singleton handle records a dependency and re-runs once set or replaced. | incremental recomputation | REQ-0400 | `tests/crates/vlie-salsa-tests/tests/it/database.rs::a_query_follows_the_workspace_handle_it_read` |
 //! | Every singleton handle starts unset and stores handles written through its setter. | incremental recomputation | REQ-0400 | `tests/crates/vlie-salsa-tests/tests/it/database.rs::singleton_handles_start_none_and_store_values` |
 //! | Reapplying equal rename or extract-local options leaves cached queries verified without bumping the revision. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/database.rs::equal_rename_options_do_not_revalidate_queries` |
@@ -103,6 +104,7 @@ use std::path::Path;
 use smol_str::SmolStr;
 use vlie_diagnostics::SourceOrigin;
 
+mod archive_source;
 mod cancellation;
 mod core_types;
 mod db;
@@ -132,6 +134,7 @@ mod text_source;
 mod vfs_bridge;
 mod well_known;
 
+pub use archive_source::{ArchiveContent, ArchiveDirectory, ArchiveSource};
 pub use core_types::{
     Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep, SchemaLocation,
 };
@@ -244,6 +247,11 @@ pub trait Db: salsa::Database {
     fn classpath(&self) -> Option<ClasspathInput>;
     /// Store or replace the classpath input singleton.
     fn set_classpath(&mut self, cp: ClasspathInput);
+    /// The immutable backing snapshot of all registered archive paths.
+    fn archive_source(&self) -> &ArchiveSource;
+    /// The backing of an archive at its registered path. Reading the source
+    /// is a Salsa dependency so replacement invalidates archive queries.
+    fn archive_content(&self, path: &Path) -> ArchiveContent;
     /// Returns the per-file module-identity input singleton, if one has been set.
     ///
     /// `vlie_workspace::bootstrap_workspace` sets it from the synced or

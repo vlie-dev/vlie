@@ -205,12 +205,13 @@ rules apply to the stages that remain available.
   branches of `KSupertypeInitializedInInterface`, `KNullableSupertype`,
   `KSingletonInSupertype`, `KSupertypeNotAClassOrInterface`,
   `KFinalSupertype`, `KManyClassesInSupertypeList` and
-  `KSupertypeAppearsTwice`; `K13012` defers abstract `super` calls to
-  `K07005`; `K04003` defers unreadable properties to `K04002`). Because
-  deferral couples the less precise check to the precise check's
-  coverage, regression fixtures pin each deferred pair to
-  single-reporting. Stop deferring if the reference compiler (`javac` or
-  `kotlinc`) itself reports both diagnostics for that root cause.
+  `KSupertypeAppearsTwice`; `K04003` defers unreadable properties to
+  `K04002`). Because deferral couples the less precise check to the
+  precise check's coverage, regression fixtures pin each deferred pair
+  to single-reporting. An abstract super call omitting a default
+  argument reports both `K07005` and `K13012`. Stop deferring if the
+  reference compiler (`javac` or `kotlinc`) itself reports both
+  diagnostics for that root cause.
 - **Check registries**:
 - `vlie_analysis::semantic::builtin_semantic_checks` dispatches per
   language over one shared pre-order CST walk (`Dispatch` indexed by
@@ -226,12 +227,13 @@ rules apply to the stages that remain available.
   checked `throws`/catch, serialization, deprecation, auxiliary classes,
   raw types, identity (`@RequiresIdentity`), redundant constructs,
   `this`-escape, unused imports, and doc comments.
-- **Kotlin**
-  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/mod.rs`):
-  12 modules covering redeclaration/overloads, construction/delegation,
-  resolution/labels, generics, expansive inheritance,
-  inheritance/overrides/value/data/sealed class rules, delegated
-  properties, visibility, receivers, operators/infix, and opt-in usage.
+- **Kotlin** declarations are registered from
+  `vlie-analysis-declarations-kotlin` for redeclaration and overloads,
+  resolution and labels, generics and bounds, delegation, visibility,
+  receivers, infix operators, and redundant declarations.
+  `vlie-analysis-inheritance-kotlin` owns cyclic constructor delegation,
+  expansive inheritance, supertype rules, class kinds, override rules,
+  and declaration-site delegation restrictions.
 - `vlie_analysis::hir::builtin_hir_checks`
   (`crates/analysis/vlie-analysis/src/hir.rs`) provides the Layer 2
   non-recursive body-walk registry (`HirCheck` / `HirVisitor` over
@@ -241,9 +243,13 @@ rules apply to the stages that remain available.
   (type-dependent version gates, synthetic names, `this` escape,
   anonymous-class constructors, early construction-context uses,
   constant string limits, local annotation values, Kotlin unused
-  imports, and Kotlin outer-class receivers), and `hir_diagnostics` also
-  forwards lowering diagnostics from `BodySourceMap::diagnostics` (such
-  as `JInternalLimit` / `KInternalLimit`). Structural HIR validation
+  imports, outer-class receivers, tested types, operator modifiers, and
+  package names used as values). The inheritance crate's Kotlin
+  file-level registry also owns instance access before the super call
+  and super calls that omit arguments. The Kotlin body registry includes
+  opt-in usage. `hir_diagnostics` also forwards lowering diagnostics
+  from `BodySourceMap::diagnostics` (such as `JInternalLimit` /
+  `KInternalLimit`). Structural HIR validation
   (`vlie_hir_queries::validate_body`) runs in
   `vlie-source-conformance-corpus` and in CLI checks with `--strict`
   (`SPC-0750`).

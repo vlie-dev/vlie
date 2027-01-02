@@ -1582,9 +1582,12 @@ syntax error.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/NotAStatement_annotated_lambda_parameter_with_array_value.java,
+  [tests/crates/vlie-parser-tests/tests/it/java_statement_expressions.rs,
+  tests/diagnostics/java/01-syntax/NotAStatement_annotated_lambda_parameter_with_array_value.java,
   tests/diagnostics/java/01-syntax/NotAStatement_annotated_type_argument_with_array_value.java,
   tests/diagnostics/java/01-syntax/NotAStatement_binary_expression.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_for_operand.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_for_statement_expressions.java,
   tests/diagnostics/java/01-syntax/NotAStatement_type_without_a_name.java]
 
 When a Java expression statement's expression is anything but an

@@ -14,6 +14,7 @@ impl<'db> InferenceContext<'db> {
         mut self,
         captured_subjects: Vec<ExprId<'db>>,
         discarded_lambdas: impl FnOnce(&Self, &[Option<Type<'db>>]) -> Vec<ExprId<'db>>,
+        ignored_components: impl FnOnce(&Self, &[Option<Type<'db>>]) -> Vec<(ExprId<'db>, Type<'db>)>,
         extract_facts: impl FnOnce(
             crate::state::LoweringFactsInput<'_, 'db>,
         ) -> crate::state::BodyLoweringFacts<'db>,
@@ -87,6 +88,21 @@ impl<'db> InferenceContext<'db> {
             }
             expr_types[slot] = Some(ty);
         }
+
+        let ignored_component_types = if self.record_lowering_facts {
+            SparseMap::from_entries(
+                ignored_components(&self, &expr_types)
+                    .into_iter()
+                    .filter_map(|(expr, ty)| {
+                        let ty =
+                            published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
+                        (!ty.has_error(db) && !ty.has_solver_state(db)).then_some((expr, ty))
+                    })
+                    .collect(),
+            )
+        } else {
+            SparseMap::empty()
+        };
 
         let assignment_value_types = SparseMap::from_entries(
             std::mem::take(&mut self.assignment_values)
@@ -290,6 +306,18 @@ impl<'db> InferenceContext<'db> {
                         }
                         vlie_name_resolution::ResolvedName::Type(tid) => {
                             Some(DefId::new(DefKind::Type(*tid)))
+                        }
+                        vlie_name_resolution::ResolvedName::Package(package) => {
+                            let name = package
+                                .segments()
+                                .iter()
+                                .map(|segment| segment.as_str())
+                                .collect::<Vec<_>>()
+                                .join(".");
+                            Some(DefId::new(DefKind::Package(vlie_salsa::Name::new(
+                                db,
+                                smol_str::SmolStr::new(name),
+                            ))))
                         }
                         // A bare name that resolves to a field or property of an
                         // enclosing class, or of an implicit extension receiver.
@@ -517,7 +545,7 @@ impl<'db> InferenceContext<'db> {
 
         let lowering_facts = if self.record_lowering_facts {
             let captured_mutable_locals = self.captured_mutable_locals.entries_for_lowering();
-            Some(extract_facts(crate::state::LoweringFactsInput {
+            let mut facts = extract_facts(crate::state::LoweringFactsInput {
                 db,
                 file: self.file,
                 view: self.view,
@@ -549,7 +577,9 @@ impl<'db> InferenceContext<'db> {
                 smart_cast_declared_types: self.smart_cast_declared_types,
                 contextual_integer_types: &self.in_progress.contextual_integer_types,
                 discarded_lambda_values: &discarded_lambda_values,
-            }))
+            });
+            facts.ignored_component_types = ignored_component_types;
+            Some(facts)
         } else {
             None
         };
@@ -641,6 +671,12 @@ impl<'db> InferenceContext<'db> {
             ),
             method_type_args,
             call_candidates,
+            super_calls_omitting_arguments: SparseSet::from_keys(
+                self.in_progress
+                    .super_calls_omitting_arguments
+                    .into_iter()
+                    .collect(),
+            ),
             method_ref_resolutions,
             constructor_resolutions,
             delegated_constructors,
@@ -735,6 +771,9 @@ impl<'db> InferenceContext<'db> {
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
             discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
             converted_lambda_params,
+            implicit_it_reads: SparseSet::from_keys(
+                self.in_progress.implicit_it_reads.into_iter().collect(),
+            ),
             class_facts: ground_class_facts(db, view, kotlin, self.class_facts, &solved_postponed),
             class_aliases: in_class_order(self.class_aliases.into_iter().collect()),
             class_implicit_params: in_class_order(class_implicit_params),

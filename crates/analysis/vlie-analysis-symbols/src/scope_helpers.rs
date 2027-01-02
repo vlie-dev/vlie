@@ -271,7 +271,8 @@ pub fn type_param_owners(
             if beyond_scope {
                 return None;
             }
-            beyond_scope = is_non_capturing_member(&decl);
+            beyond_scope =
+                is_non_capturing_member(&decl) || decl.kind() == SyntaxKind::KT_TYPEALIAS_DECL;
             let via = from.replace(decl.clone());
             Some((decl, via))
         })

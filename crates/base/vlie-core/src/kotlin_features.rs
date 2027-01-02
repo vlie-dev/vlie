@@ -100,6 +100,13 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xexplicit-backing-fields"),
     },
+    // LanguageFeature.AllowReifiedTypeInCatchClause (sinceVersion = KOTLIN_2_4).
+    KotlinFeature {
+        name: "AllowReifiedTypeInCatchClause",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
     // LanguageFeature.NameBasedDestructuring (sinceVersion = KOTLIN_2_5, KT-19627);
     // kotlinc opt-in flag `-Xname-based-destructuring=only-syntax|name-mismatch|complete`.
     KotlinFeature {

@@ -164,6 +164,32 @@ pub fn type_receiver_call_among<'db, Walk: vlie_inference_context::ExprWalk<'db>
     {
         return None;
     }
+    if is_super_call(ctx, call.expr_id) && !any_incomplete_members {
+        // A successful unique overload is the actual callee. A failed
+        // call can still name a declaration when only one could be selected.
+        let selected = if selection.applicable_candidate().is_some() {
+            selection
+                .is_unique(ctx)
+                .then(|| selection.applicable_candidate())
+                .flatten()
+        } else if fallback == ArityFallback::Allowed {
+            let mut candidates = selection.candidates();
+            let only = candidates.next();
+            only.filter(|_| candidates.next().is_none())
+        } else {
+            None
+        };
+        if selected.is_some_and(|candidate| omits_argument_of_defaulted_super(ctx, call, candidate))
+        {
+            ctx.in_progress
+                .super_calls_omitting_arguments
+                .insert(call.expr_id);
+        } else {
+            ctx.in_progress
+                .super_calls_omitting_arguments
+                .remove(&call.expr_id);
+        }
+    }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
             ArityFallback::Refused | ArityFallback::OrdinaryOnly => {
@@ -187,6 +213,16 @@ pub fn type_receiver_call_among<'db, Walk: vlie_inference_context::ExprWalk<'db>
                         .map(|(_, member)| member.candidate.name.clone()),
                 );
                 let (root, member) = &members[0];
+                if ctx.record_lowering_facts && members.len() == 1 {
+                    let candidate = &member.candidate;
+                    let vararg_element =
+                        vlie_inference_receiver_lookup::call_site::candidate_vararg_element(
+                            ctx, candidate,
+                        );
+                    vlie_inference_expression_disambiguation::qualified_call_candidates::record_kotlin_invocation_signature(
+                        ctx, call.expr_id, candidate, &candidate.params, vararg_element,
+                    );
+                }
                 Some((*root, InferTy::Resolved(member.candidate.result.read(ctx))))
             }
         };
@@ -240,4 +276,44 @@ pub fn type_receiver_call_among<'db, Walk: vlie_inference_context::ExprWalk<'db>
         result => result,
     };
     Some((root, result))
+}
+
+/// A super call cannot use a default-bearing declaration unless every
+/// parameter receives an argument. Missing required arguments are reported
+/// independently, and an empty vararg is also an omitted argument. Use the
+/// same Kotlin argument mapper as overload selection, without choosing an
+/// overload again by its arity.
+fn omits_argument_of_defaulted_super<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
+    candidate: &Candidate<'db>,
+) -> bool {
+    use vlie_inference_candidate_preparation::kotlin_call_mapping::{
+        effective_kotlin_parameters, kt_candidate_params,
+    };
+    let inherited_defaults = vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+        .kotlinc_has(vlie_core::KotlincChange::SuperCallInheritedDefault);
+    let params = if inherited_defaults {
+        effective_kotlin_parameters(ctx, &candidate.name).map(|(params, _)| params)
+    } else {
+        kt_candidate_params(ctx, &candidate.name).or_else(|| {
+            vlie_inference_receiver_lookup::kotlin_member_signatures::classpath_parameters(
+                ctx,
+                &candidate.name,
+            )
+        })
+    };
+    let Some(params) = params else { return false };
+    if !params.iter().any(|param| param.has_default) {
+        return false;
+    }
+    let names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, call.expr_id);
+    let last = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, call.expr_id);
+    let mut filled = vec![false; params.len()];
+    for argument in vlie_item_tree::map_each_kotlin_argument(&params, call.args.len(), &names, last)
+    {
+        let Ok(slot) = argument else { return false };
+        filled[slot.index()] = true;
+    }
+    filled.contains(&false)
 }

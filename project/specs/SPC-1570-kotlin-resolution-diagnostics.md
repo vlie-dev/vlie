@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5851,
@@ -56,10 +56,9 @@ states:
   `vlie-inference-expressions` (`convention.rs`, `flow.rs`): `K06004`,
   `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis-declarations-kotlin` (`semantic/resolution.rs`,
-  `semantic/resolution_labels.rs`): `K06001`–`K06003`, `K06008`,
-  `K06010`.
-- `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`,
-  `K06008`.
+  `semantic/resolution_labels.rs`): `K06001`–`K06003`, `K06008`.
+- `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`,
+  `hir/package_expressions.rs`): `K06001`, `K06008`, `K06010`.
 - `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
 - `vlie-ide-code-actions` (`code_actions.rs`) attaches the `AddImport`
   `quickfix` code action to `K06001` and `K06004` and emits no
@@ -81,8 +80,10 @@ registered in `kind.rs` without an emission site.
   (`vlie-inference-bodies`) so semantic checks never rebuild walk state;
   import-level classpath checks (`K06013`, `K06014`) run in
   `file_import_map` (`vlie-name-resolution`); model-only checks
-  (`K06001`, `K06002`, `K06003`, `K06010`) run in semantic analysis
-  (`vlie-analysis`).
+  (`K06001`, `K06002`, `K06003`) run in semantic analysis
+  (`vlie-analysis-declarations-kotlin`). The package-as-value check
+  (`K06010`) runs in `vlie-analysis-hir-kotlin` and reads inferred
+  receiver scopes.
 - **Code split rationale**: Known binding-failure causes split out of
   `K06004` because each cause drives a distinct diagnostic hint and
   `quickfix` code action (for example, qualifying `Outer.Nested` versus
@@ -140,7 +141,7 @@ Every descriptor in this theme has severity `Error` and carries
 | `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"]`                                                                                | Inference                    | Emitted                |
 | `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY", "NONE_APPLICABLE"]`                                                               | Inference, semantic analysis | Emitted                |
 | `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                         | Inference                    | Emitted                |
-| `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                           | Semantic analysis            | Emitted                |
+| `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                           | HIR analysis                 | Emitted                |
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                         | Inference                    | Emitted                |
 | `K06012` | `KCallableReferenceLhsNotAClass`       | Error | `kotlinc["CALLABLE_REFERENCE_LHS_NOT_A_CLASS", "CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR"]`                                                          | Inference                    | Emitted                |
 | `K06013` | `KDeserializationError`                | Error | `kotlinc["DESERIALIZATION_ERROR"]`                                                                                                                       | Import map                   | Emitted                |
@@ -313,7 +314,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   excluded at use sites according to `KotlinApiUseSite` (`Read`,
   `Write`, or `Reference`). `@get:SinceKotlin` restricts reads while
   allowing writes and callable references; `@set:SinceKotlin` restricts
-  writes while allowing reads and callable references. API filtering
+  writes while allowing reads and callable references. A hidden level on
+  a getter or a setter hides the same uses (`SPC-0720`). API filtering
   runs after override shadowing so a hidden override shadows its base
   declaration rather than falling back to it, and member imports remain
   unfiltered so importing an unavailable member does not emit `K03001`.
@@ -686,14 +688,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   not a call callee, and not under an import or package directive). The
   path must consist entirely of name references connected by dots. A
   call, parenthesized or computed receiver is not a package path. The
-  whole path is a real package and does not resolve to a type.
+  HIR check prefilters written paths that could name a package, visits
+  each owning body once, and reads the resolved package identity from
+  its inference result. A classifier, a value or a member of an implicit
+  receiver that hides the package is decided by expression attribution.
   `package_exists` uses Kotlin's package view, including packages and
   prefixes contributed only by top-level functions, properties or type
   aliases in Kotlin source. (REQ-5860)
 - Message:
   `"Expression expected, but a package name was found. Append a member, e.g. '{0}.Date'."`
-- Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution.rs`);
+- Emission: HIR analysis
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/package_expressions.rs`);
   FIR `EXPRESSION_EXPECTED_PACKAGE_FOUND`.
 
 ### K06011 UnresolvedReferenceWrongReceiver
@@ -1432,6 +1437,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06010` | `package-as-argument`                                        | `fires`     | The package as argument expression uses a package without a classifier or callable selector.                                                              |
 | `K06010` | `package-as-return-value`                                    | `fires`     | The package as return value expression uses a package without a classifier or callable selector.                                                          |
 | `K06010` | `package-in-expression-position`                             | `fires`     | The package in expression position expression uses a package without a classifier or callable selector.                                                   |
+| `K06010` | `resolved-qualifier`                                         | fires       | the same spelling names a local value, a package value, or a valid package-qualified classifier in distinct bodies                                        |
 | `K06010` | `binary-package-qualifier`                                   | `binary`    | A JDK package qualifies a classifier used as a type or value qualifier.                                                                                   |
 | `K06010` | `unknown-package-prefix`                                     | `unknown`   | A missing qualifier produces an unresolved-reference error, not a package-as-value error.                                                                 |
 | `K06010` | `binary-package-value`                                       | `binary`    | A JDK package used by itself as a value is rejected.                                                                                                      |

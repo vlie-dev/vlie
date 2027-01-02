@@ -308,7 +308,7 @@ fn saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields() {
         unchecked_bound: false,
     };
     let make_kt_invocation = |idx| KotlinInvocationFact {
-        member: (owner, idx),
+        member: (owner, Some(idx)),
         is_constructor: false,
         vararg_element: None,
         signature_parameters: None,
@@ -823,7 +823,7 @@ fn saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields() {
         );
         assert_eq!(
             ctx.kotlin_invocations.get(&pre).map(|k| k.member),
-            Some((owner, 9))
+            Some((owner, Some(9)))
         );
         assert_eq!(ctx.intrinsic_signatures.get(&pre), Some(&int_ty));
         assert_eq!(ctx.sam_conversions.get(&pre), Some(&(int_ty, int_ty)));

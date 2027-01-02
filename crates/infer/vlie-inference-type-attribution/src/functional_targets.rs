@@ -8,9 +8,10 @@ use vlie_hir_queries::{Expr, ExprId};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_context::context::{
-    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
-    resolve_type_ref_with_type_params,
+use vlie_inference_context::context::{Expected, InferenceContext};
+use vlie_type_hierarchy::type_resolve::{
+    resolve_classfile_type_ref, resolve_type_ref_with_owner_for_reader,
+    resolve_type_ref_with_type_params_for_reader,
 };
 
 use vlie_inference_context::state::{Candidate, CandidateResult};
@@ -290,20 +291,41 @@ pub fn member_signature_direct<'db>(
         .map(|(s, i)| (s.as_str(), *i))
         .collect();
     let declaring = match tid.origin(ctx.db) {
-        DeclOrigin::Source(file) => Some(vlie_name_resolution::file_import_map(
+        DeclOrigin::Source(file)
+        | DeclOrigin::Local { file, .. }
+        | DeclOrigin::Anonymous { file, .. } => Some(vlie_name_resolution::file_import_map(
             ctx.db,
             ctx.db.lookup_file(file)?,
         )),
         _ => None,
     };
     let fim = declaring.as_deref().unwrap_or_else(|| ctx.fim());
+    let in_class = Some((&[][..], tid));
     let resolve_ref = |r: &vlie_item_tree::TypeRef| -> Type<'db> {
-        let ty = if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
-            resolve_type_ref_with_owner(ctx.db, fim, r, Some(tid))
-        } else if cls_param_names.is_empty() {
-            resolve_type_ref_impl(ctx.db, fim, r)
+        let ty = if vlie_hir_queries::is_local_or_anonymous(ctx.db, tid) {
+            vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
+                ctx.db,
+                ctx.view,
+                fim,
+                tid,
+                r,
+                Some((&cls_param_names, tid)),
+            )
+        } else if matches!(tid.origin(ctx.db), DeclOrigin::Bytecode) {
+            resolve_classfile_type_ref(ctx.db, ctx.view, r, &cls_param_names, tid, in_class)
+        } else if cls_param_names.is_empty() && matches!(tid.origin(ctx.db), DeclOrigin::Source(_))
+        {
+            resolve_type_ref_with_owner_for_reader(ctx.db, fim, r, Some(tid), ctx.file)
         } else {
-            resolve_type_ref_with_type_params(ctx.db, fim, r, &cls_param_names, tid, None)
+            resolve_type_ref_with_type_params_for_reader(
+                ctx.db,
+                fim,
+                r,
+                &cls_param_names,
+                tid,
+                in_class,
+                ctx.file,
+            )
         };
         vlie_inference_context::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
     };

@@ -16,7 +16,7 @@
 //! tests: J08040 unresolved-constant
 //! tests: J08041 unresolved-constant
 //! xlint: lossy-conversions
-//! verdict: javac 27.0.1.1 reject h=51af6f603561a96e compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@23:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@25:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@27:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@32:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@38:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@42:35 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@44:35 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@46:20
+//! verdict: javac 27.0.1.1 reject h=7e890b064d70a144 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@23:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@25:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@27:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@32:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@38:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@42:35 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@44:35 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@46:20
 import java.util.List;
 
 class TypeCompatibilityUnresolved {
@@ -40,9 +40,9 @@ class TypeCompatibilityUnresolved {
         for (Object item : m) {}
         try (m) {}
         boolean p1 = o instanceof Missing(var x);
-//                   ^ J06007
+//                                ^ J06007
         boolean p2 = o instanceof Missing(var x, var y);
-//                   ^ J06007
+//                                ^ J06007
         String s = Missing.STR + "ࠀ";
 //                 ^ J06001
     }

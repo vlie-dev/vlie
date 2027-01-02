@@ -814,8 +814,11 @@ method's own signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/member_access.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/01-syntax/UnexpectedInExpression_type_arguments_in_method_references_and_calls.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_reference_declaring_scope_negative.java,
   tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A method-reference qualifier written with explicit type arguments, such
@@ -1561,11 +1564,13 @@ decides.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_argument_bounds.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,

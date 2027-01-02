@@ -284,13 +284,13 @@ for a property, a Java field, an enum entry and the implicit `it`
   the more precise diagnostic (for example, `SuperIsNotAnExpression`
   accepts `super?.` for `K12003`; `K16001` precedes the supertype-kind
   and final-class codes of the supertype list (`K13002`,
-  `K13013`–`K13018`); `K13012` defers abstract `super` calls to
-  `K07005`; `K04003` defers unreadable properties to `K04002`, the
-  property of a hidden Java getter included). Deferral couples the less
-  precise check to the precise check's coverage, so regression fixtures
-  pin each deferred pair to single-reporting; stop deferring if the
-  reference compiler (`javac` or `kotlinc`) itself reports both
-  diagnostics for that root cause.
+  `K13013`–`K13018`); `K04003` defers unreadable properties to `K04002`,
+  the property of a hidden Java getter included). Deferral couples the
+  less precise check to the precise check's coverage, so regression
+  fixtures pin each deferred pair to single-reporting. An abstract super
+  call omitting a default argument reports both `K07005` and `K13012`.
+  Stop deferring if the reference compiler (`javac` or `kotlinc`) itself
+  reports both diagnostics for that root cause.
 - `Diagnostic::new` and `Diagnostic::with_args` enforce
   `!range.is_empty` via `debug_assert!` only (not in release builds,
   `REQ-3405`). `InferenceContext::expr_range`

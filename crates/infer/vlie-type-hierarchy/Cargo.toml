@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-jpms = { path = "../../frontend/vlie-jpms" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 rowan = "0.17"

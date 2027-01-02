@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-2326,
@@ -129,7 +129,9 @@ unreadable class files, non-public service implementations, and javac's
   import and qualified-name checks, `module_graph/member_access.rs` for
   member-site checks, `module_graph/membership.rs` for per-file
   membership, `module_graph/ownership.rs` for type/package ownership,
-  and `module_graph/sites.rs` for site collection), `J04005`
+  `module_graph/services.rs` for the services and implementations a
+  module declaration names, where it emits `J04006` and `J04008`, and
+  `module_graph/sites.rs` for site collection), `J04005`
   (`ClassFileAccessCheck`) and `J04006` (`InaccessibleTypeUseCheck`)
   through `semantic/java/class_file_access.rs`, and `J04007`
   (`AuxiliaryClassUseCheck`) through `semantic/java/auxiliary.rs`.
@@ -381,18 +383,29 @@ ref: `compiler.err.cant.access`). Message:
 
 ### J04006 InaccessibleType
 
-Four sites report `J04006`: `inaccessible_import`
+Five sites report `J04006`: `inaccessible_import`
 (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`, at
 each kind of import), `resolve_name_as_type_id` (bare single-segment
 name via `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier`
 (each non-leading segment of a dotted qualifier chain, spanning `.` and
-the segment), and `InaccessibleTypeUseCheck`
+the segment), `emit_service_diagnostics`
+(`crates/analysis/vlie-analysis-modules/src/module_graph/services.rs`,
+for the services and implementations a module declaration names), and
+`InaccessibleTypeUseCheck`
 (`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`,
 for a type written `p.C` that names a non-public top-level source or
 bytecode class of another package, and for a type written as the simple
 name of a class a single-type import binds, which the place of the
 reference can't use). Each checks the type's own `Visibility` without
 double-reporting (`REQ-4305`).
+
+A module declaration stands in no package and no class, so a service its
+`uses` or `provides` names, and an implementation another module holds,
+report the first class of their path that isn't `public`, also in a
+package of the module itself. An implementation of the module itself is
+checked for `J04008` instead. The range is the name, and the recorded
+position is the `.` before the class, or for a top-level class with a
+member class selected from it the `.` after it.
 
 javac reads an import from outside every class, so an import reports the
 first class of its path that is `private`, even in its own file, or that
@@ -460,13 +473,16 @@ Message:
 
 ### J04008 ServiceImplementationNotPublic
 
-A `provides ... with` implementation of the providing module that is
-concrete, top-level or a static member, is not `public`, and declares no
-`public static provider` method fires at its name in the directive
-(`REQ-5433`, JLS §7.7.4). Emitted by `module_diagnostics`
+A `provides ... with` implementation of the providing module that is not
+`public` fires at its name in the directive (`REQ-5433`, JLS §7.7.4),
+before every other rule on it: whether or not it declares a `provider()`
+method, and also when it is abstract, an inner class or no subtype of
+the service. Only the class's own access counts, so a `public` member
+class of a package-private class is accepted. An implementation another
+module holds is `J04006`. Emitted by `module_diagnostics`
 (`module_graph/services.rs`) alongside theme `25`'s service checks
-(`J25010`, `J25028`–`J25032`); inner-class implementations report
-`J25032`. javac ref: `compiler.err.not.def.public`. Message:
+(`J25010`, `J25025`, `J25028`–`J25032`, `J25039`). javac ref:
+`compiler.err.not.def.public`. Message:
 `"Implementation '{0}' isn't public, so the service loader can't create it. Make it public."`
 
 ### J04009 PackageNotReadFromUnnamed
@@ -477,9 +493,11 @@ literal, method reference, or body/initializer/annotation expression
 qualifier) a type or package of a JDK platform module or `--module-path`
 module that the unnamed module does not read—neither in javac's default
 root modules nor in the `requires` closure of those roots and
-`--add-modules` (`REQ-5461`, `REQ-9785`). The default roots are the
-system modules of the compilation's JDK descriptors, as its `--release`
-or platform selects them, bounded by `--limit-modules` and excluding
+`--add-modules` (`REQ-5461`, `REQ-9785`). `--limit-modules` bounds the
+closure as well as the roots, and never hides `java.base` or a module
+`--add-modules` names. The default roots are the system modules of the
+compilation's JDK descriptors, as its `--release` or platform selects
+them, bounded by `--limit-modules` and excluding
 `DO_NOT_RESOLVE_BY_DEFAULT` incubator modules: at Java 11 and later each
 that exports a package to all modules, and at Java 9 and 10 `java.se`
 together with each module outside `java.*` that exports a package to all
@@ -524,7 +542,10 @@ reads the same modules as `J04009`, and its member accesses are checked
 only where the call or field access producing the receiver is declared
 by a class of a named module, as `J04002` states. When the module is
 read but does not export the package, `J04002` fires at the same
-position (`REQ-9994`). Type-name receivers, `this`/`super`, receivers
+position (`REQ-9994`). A value declared in the code's own module with a
+class the module can't see has javac's erroneous type, which is reported
+where the declaration names the class, so a member reached through it
+reports neither code. Type-name receivers, `this`/`super`, receivers
 whose type already received an inaccessible-package diagnostic in the
 same file, files of an unknown module, pre-Java-9 targets, and classpath
 classes in compilations without a module path are skipped. javac ref:
@@ -593,6 +614,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04001` | `private-superclass-field-shadowed-by-interface`                          | near miss: a class reads a field its interface declares, named like a private static field of an indirect superclass                                                                                                                                                                                                                                     |
 | `J04001` | `hidden-constructor-applies`                                              | `new`, `super(...)` and a diamond of a class whose constructors are all private, one of which applies to the arguments                                                                                                                                                                                                                                   |
 | `J04001` | `kotlin-default-constructor`                                              | `new` of a Kotlin class whose constructor Java cannot access: a `protected` one from another package, or a sealed class's private one                                                                                                                                                                                                                    |
+| `J04001` | `kotlin-object-constructor`                                               | `new` of a Kotlin `object`, `data object` or companion object, or of a class whose only constructor is private: the JVM constructor of each is private; near miss: a class with the default constructor, and the `INSTANCE` and companion fields                                                                                                         |
 | `J04002` | `package-not-exported`                                                    | an import names a type whose module doesn't export its package                                                                                                                                                                                                                                                                                           |
 | `J04002` | `package-exported-to-another-module`                                      | an import names a type whose package is exported only to another module                                                                                                                                                                                                                                                                                  |
 | `J04002` | `package-exported-to-this-module`                                         | near miss: the package is exported to the importing module alone                                                                                                                                                                                                                                                                                         |
@@ -625,6 +647,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04003` | `owner-module-not-required-by-qualified-name`                             | a field's type names a type of a module the module doesn't require, by its qualified name                                                                                                                                                                                                                                                                |
 | `J04002` | `package-not-exported-by-qualified-name`                                  | a field's type names a type of a package its module doesn't export, by its qualified name                                                                                                                                                                                                                                                                |
 | `J04006` | `package-private-type-in-qualified-chain`                                 | a package-private type of another package is a segment of a qualified name                                                                                                                                                                                                                                                                               |
+| `J04006` | `service-out-of-reach`                                                    | a `uses` or `provides` names a class that isn't `public`, or a member class of one, also of the module's own package; near miss: a `public` member class of a `public` class                                                                                                                                                                             |
+| `J04006` | `implementation-of-another-module-out-of-reach`                           | a `provides` names a package-private class of a module it requires                                                                                                                                                                                                                                                                                       |
 | `J04007` | `auxiliary-class-used-from-another-file`                                  | with `-Xlint:auxiliaryclass`, `Helper` of `Y.java` as a field type, a static qualifier, a creation and `p.Helper` in `U.java`                                                                                                                                                                                                                            |
 | `J04007` | `used-in-its-own-file-or-own-file-named`                                  | near miss: a class named for its file used elsewhere, and an auxiliary class used in its own file                                                                                                                                                                                                                                                        |
 | `J04007` | `auxiliary-annotation-used-from-another-file`                             | with `-Xlint:auxiliaryclass`, `@Marker` of `Y.java` on a method parameter and a field, `@Valued("x")` on a method, `@p.Marker`, and `@Marker` on a `package-info.java` package declaration                                                                                                                                                               |
@@ -638,6 +662,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04007` | `auxiliary-class-in-permits-clause`                                       | at release 17 with `-Xlint:auxiliaryclass`, a sealed class's `permits` clause naming an auxiliary class of another file reports `J04007` and counts as an earlier naming for a later class's header                                                                                                                                                      |
 | `J04007` | `auxiliary-class-in-permits-clause-below-17`                              | near miss: at release 16 with `-Xlint:auxiliaryclass`, an unread `permits` clause naming an auxiliary class reports no `J04007` and does not count as an earlier naming for a later class's header                                                                                                                                                       |
 | `J04008` | `package-private-implementation`                                          | a module provides a service with a package-private class that has a public constructor                                                                                                                                                                                                                                                                   |
+| `J04008` | `member-class-implementation`                                             | the implementation is a static member class that isn't `public`                                                                                                                                                                                                                                                                                          |
+| `J04008` | `package-private-class-with-provider-method`                              | a package-private implementation declares a `public static provider` method                                                                                                                                                                                                                                                                              |
+| `J04008` | `implementation-of-another-module`                                        | near miss: a package-private class of another module is `J04006`                                                                                                                                                                                                                                                                                         |
 | `J04009` | `module-path-module-not-added`                                            | an unnamed-module field names a type of a module-path module no `--add-modules` names                                                                                                                                                                                                                                                                    |
 | `J04009` | `module-path-module-added`                                                | near miss: `--add-modules` names the module, which exports the package                                                                                                                                                                                                                                                                                   |
 | `J04009` | `module-required-by-added-module`                                         | near miss: the module is required by a module-path module `--add-modules` names                                                                                                                                                                                                                                                                          |
@@ -656,6 +683,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04011` | `member-through-class-of-unread-module`                                   | `impl` requires `apib` alone and calls a method and reads a field of the `api1.Api` that `api2.Api.get()` returns, from `apia`                                                                                                                                                                                                                           |
 | `J04011` | `member-through-class-of-unread-jdk-module`                               | `impl` calls `close()` on the `java.sql.Connection` a method of `apib` returns, without requiring `java.sql`                                                                                                                                                                                                                                             |
 | `J04011` | `member-through-class-of-read-module`                                     | near miss: `apib` requires `apia` transitively, so `impl` reads it                                                                                                                                                                                                                                                                                       |
+| `J04011` | `member-of-a-value-with-an-erroneous-type`                                | near miss: a field and a method the module declares have a class of an unread module as their type, and members are reached through them                                                                                                                                                                                                                 |
+| `J04011` | `member-of-a-value-beside-an-erroneous-type`                              | a member is reached through a value a read module's method returns, beside a field of the module with the same class as its type                                                                                                                                                                                                                         |
 | `J04002` | `member-through-class-of-unexported-package`                              | `impl` calls `run()` on a class of a package `apib` doesn't export, which a method of `apib` returns                                                                                                                                                                                                                                                     |
 | `J04002` | `member-through-class-of-package-exported-to-another-module-from-unnamed` | with `--add-modules lib`, the unnamed module calls `m()` on the `hid.internal.H` that module-path module `lib`'s method returns, whose package `hid` exports to `lib` alone                                                                                                                                                                              |
 | `J04002` | `member-through-class-of-unexported-package-in-field-initializer`         | an instance and a static field initializer of `impl` call `size()` on a class of a package `apib` doesn't export, which a method of `apib` returns                                                                                                                                                                                                       |
@@ -689,9 +718,17 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04002` | `main-package-from-a-test-source-of-the-module`                           | near miss: a test source of `a`, compiled against `a`'s test descriptor, names a type of a main package neither descriptor exports (REQ-2856)                                                                                                                                                                                                            |
 | `J04002` | `package-exported-by-add-exports-to-a-named-module`                       | near miss: `--add-exports mod.a/internal=mod.b` exports the package to the named module that imports it                                                                                                                                                                                                                                                  |
 | `J04003` | `owner-module-required-by-own-test-descriptor`                            | near miss: a test source of `a` names a type of module `tool`, which only `a`'s test descriptor requires (REQ-2856)                                                                                                                                                                                                                                      |
+| `J04003` | `carried-module-outside-limit-modules`                                    | `--limit-modules` hides the owner, which a required module requires transitively                                                                                                                                                                                                                                                                         |
+| `J04003` | `carried-module-within-limit-modules`                                     | near miss: the limit's closure holds the owner that a required module requires transitively                                                                                                                                                                                                                                                              |
+| `J04003` | `add-reads-target-requires-the-owner`                                     | the target of an `--add-reads` requires the owner without `transitive`, so the module doesn't read it                                                                                                                                                                                                                                                    |
+| `J04003` | `add-reads-target-required-by-another-module`                             | near miss: another compiled module requires the target of an `--add-reads`, which resolves it                                                                                                                                                                                                                                                            |
 | `J04009` | `star-import-of-module-path-package-not-read`                             | the unnamed module star-imports `p`, which only unresolved module-path module `lib` holds                                                                                                                                                                                                                                                                |
 | `J04009` | `star-import-of-package-the-class-path-holds`                             | near miss: a class-path JAR also holds `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                                    |
 | `J04009` | `star-import-of-package-the-unnamed-module-declares`                      | near miss: the compilation's own sources declare `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                          |
+| `J04009` | `module-required-by-added-module-outside-limit-modules`                   | `--limit-modules` hides the owner, which a module `--add-modules` names requires                                                                                                                                                                                                                                                                         |
+| `J04009` | `platform-module-within-limit-modules`                                    | near miss: the closure of `--limit-modules` holds the owner                                                                                                                                                                                                                                                                                              |
+| `J04009` | `platform-module-outside-limit-modules-of-an-automatic-module`            | `--limit-modules` hides the owner, and the module `--add-modules` names is automatic                                                                                                                                                                                                                                                                     |
+| `J04009` | `java-base-not-named-by-limit-modules`                                    | near miss: `--limit-modules` names another module than `java.base`, which is always resolved                                                                                                                                                                                                                                                             |
 | `J04010` | `package-a-patch-archive-adds-to-a-module`                                | at `source: 27`, the unnamed module imports, star-imports and names by its qualified name a type of `newpkg`, which a patch archive adds to `java.base` without exporting it                                                                                                                                                                             |
 | `J04010` | `package-a-patch-archive-adds-exported-by-add-exports`                    | near miss: `--add-exports java.base/newpkg=ALL-UNNAMED` exports the patched package to the unnamed module                                                                                                                                                                                                                                                |
 | `J04010` | `star-import-of-package-the-unnamed-module-declares`                      | near miss: the unnamed module's own sources declare `sun.nio.ch`, so `import sun.nio.ch.*` names its own package                                                                                                                                                                                                                                         |

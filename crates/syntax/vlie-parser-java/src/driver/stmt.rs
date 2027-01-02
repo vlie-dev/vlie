@@ -382,8 +382,7 @@ impl JavaDriver<'_, '_> {
                     self.tasks
                         .push(JavaTask::LocalVarDecl { expect_semi: false });
                 } else {
-                    self.tasks.push(JavaTask::ForInitExprLoop(state));
-                    self.push_operand(0);
+                    self.push_for_init_operand(state);
                 }
             } else {
                 self.step_for_cond(state);
@@ -403,10 +402,16 @@ impl JavaDriver<'_, '_> {
         });
     }
 
+    fn push_for_init_operand(&mut self, state: Box<ForState>) {
+        let operand = self.statement_expr_start();
+        self.tasks
+            .push(JavaTask::ForInitExprLoop { state, operand });
+        self.push_operand(0);
+    }
+
     pub(super) fn step_for_init_expr_loop(&mut self, state: Box<ForState>) {
         if self.p.eat(SyntaxKind::COMMA) {
-            self.tasks.push(JavaTask::ForInitExprLoop(state));
-            self.push_operand(0);
+            self.push_for_init_operand(state);
         } else {
             self.step_for_cond(state);
         }
@@ -467,24 +472,22 @@ impl JavaDriver<'_, '_> {
                     .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
                 self.step_for_body(*state);
             } else {
-                self.tasks.push(JavaTask::ForUpdateLoop {
-                    state,
-                    first: false,
-                });
-                self.push_operand(0);
+                self.push_for_update_operand(state);
             }
         } else {
             self.step_for_body(*state);
         }
     }
 
-    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) {
-            self.tasks.push(JavaTask::ForUpdateLoop {
-                state,
-                first: false,
-            });
-            self.push_operand(0);
+    fn push_for_update_operand(&mut self, state: Box<ForState>) {
+        let operand = self.statement_expr_start();
+        self.tasks.push(JavaTask::ForUpdateLoop { state, operand });
+        self.push_operand(0);
+    }
+
+    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>) {
+        if self.p.eat(SyntaxKind::COMMA) {
+            self.push_for_update_operand(state);
         } else {
             self.step_for_body(*state);
         }

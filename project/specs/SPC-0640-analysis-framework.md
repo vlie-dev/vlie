@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2900,
@@ -202,7 +202,10 @@ package-independent descriptor catalog (see `SPC-0630`).
   `tests/crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs`
   fails when one does. A rule that needs an inferred type or a body's
   call and name resolutions is a HIR-tier check.
-- **HIR analysis (`crates/analysis/vlie-analysis/src/hir.rs`)**:
+- **HIR analysis
+  (`crates/analysis/vlie-analysis-hir-context/src/lib.rs`)**: The
+  registry and memoized entry point live in
+  `crates/analysis/vlie-analysis/src/hir.rs`. The context crate
   Enumerates `vlie_hir_queries::file_functions(db, file)` and
   `file_field_initializers`, forwards `bwsm.source_map.diagnostics`, and
   runs two kinds of check, each gated by the codes it reports. A
@@ -225,12 +228,12 @@ package-independent descriptor catalog (see `SPC-0630`).
   `field_resolution`, `inference`, `source_map`, `implicit_receivers`
   (the Kotlin receivers in scope at an expression, from the supplied
   body's scope map and inference result, with enclosing receivers read
-  once per body), and
-  `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
-  file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
-  `crates/analysis/vlie-analysis-hir-java/src/java/` and
-  `crates/analysis/vlie-analysis-hir-kotlin/src/hir/`) runs once per
-  file with the `SemanticContext` for the declarations it reads and
+  once per body), and `expr_diagnostic_range`/`expr_range`/`stmt_range`.
+  A file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
+  `crates/analysis/vlie-analysis-hir-java/src/java/`,
+  `crates/analysis/vlie-analysis-hir-kotlin/src/hir/`, and
+  `crates/analysis/vlie-analysis-inheritance-kotlin/src/hir/`) runs once
+  per file with the `SemanticContext` for the declarations it reads and
   calls `vlie_inference_bodies::inference` itself; it carries the rules
   that aggregate across bodies or report a file's first use of a
   feature: the type-dependent Java version gates and preview use
@@ -240,10 +243,14 @@ package-independent descriptor catalog (see `SPC-0630`).
   constructor an anonymous class calls (`J30001`, `J30002`), the limits
   of the constant strings a class writes (`J08040`, `J08041`), and the
   initializer forward references and early construction-context member
-  uses (`J24001`, `J24002`). Kotlin's file checks are the unused-import
-  rule (`K50001`, `SPC-1950`), which reads what every body of the file
-  calls by convention, and the outer-class receiver rule (`K07004`,
-  `SPC-1580`), which reads the receivers inference found for lambdas.
+  uses (`J24001`, `J24002`). Kotlin's file checks include the
+  unused-import rule (`K50001`, `SPC-1950`), the outer-class receiver
+  rule (`K07004`, `SPC-1580`), package names in value position
+  (`K06010`, `SPC-1570`), unresolved type tests (`K06001`), and operator
+  modifiers (`K18002`). The inheritance crate's HIR registry provides
+  instance access before the super constructor runs (`K24005`,
+  `SPC-1750`) and omitted default arguments in super calls (`K13012`,
+  `SPC-1640`).
 
 **Multiplexed pass-query invariant (`REQ-2904`)**: Each built-in tier
 driver (`syntax_check_diagnostics`, `semantic_diagnostics`,
@@ -335,7 +342,7 @@ flowchart LR
  MOD["module_diagnostics (vlie-analysis)"] --> ALL
  EXT["external::file_diagnostics"] --> ALL
  SUP["suppression::suppressions"] --> ALL
- ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming / diagnostics_resuming (Serial / Pool)"]
+ ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming_at / diagnostics_resuming (Serial / Pool)"]
 ```
 
 - **`all_diagnostics(db, file)`
@@ -359,19 +366,19 @@ flowchart LR
 - **Batch driver (`crates/analysis/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and
-  `Session::diagnostics`), `diagnostics_for_streaming` and
-  `diagnostics_for_streaming_at` (schedule-order, caller-thread delivery
-  returning caller-ordered results, used by `vlie-lsp` document pulls
-  and save warm-ups), and `diagnostics_resuming` (server-mode round
-  requeueing on cancellation, used by `vlie-lsp` push publishes,
-  closed-file ticks and `workspace/diagnostic` pulls). Supports
-  `Jobs::{Serial, Pool(n)}` (`resolve_jobs`: CLI > `VLIE_JOBS` >
-  `.vlie.toml` > auto), `Schedule::{Given, PriorityFirst, LongestFirst}`
-  (preserving caller order in returned batches; `LongestFirst` forces
-  bodies and collects each file on one barrier-free work list), and
-  Salsa cancellation (`DriverError::Cancelled`) while isolating
-  non-cancellation panics per unit. See `SPC-0130` for the streaming,
-  scheduling, and cancellation contract.
+  `Session::diagnostics`), `diagnostics_for_streaming_at`
+  (schedule-order, caller-thread delivery returning caller-ordered
+  results, used by `vlie-lsp` document pulls and save warm-ups), and
+  `diagnostics_resuming` (server-mode round requeueing on cancellation,
+  used by `vlie-lsp` push publishes, closed-file ticks and
+  `workspace/diagnostic` pulls). Supports `Jobs::{Serial, Pool(n)}`
+  (`resolve_jobs`: CLI > `VLIE_JOBS` > `.vlie.toml` > auto),
+  `Schedule::{Given, PriorityFirst, LongestFirst}` (preserving caller
+  order in returned batches; `LongestFirst` forces bodies and collects
+  each file on one barrier-free work list), and Salsa cancellation
+  (`DriverError::Cancelled`) while isolating non-cancellation panics per
+  unit. See `SPC-0130` for the streaming, scheduling, and cancellation
+  contract.
 
 ### Diagnostic placement rules
 
@@ -416,10 +423,10 @@ builder while every needed fact is already stored in the finished model.
   construction, the jump- and capture-diagnostics walks, and the
   nested-graph definite-assignment helpers also drive their traversal
   with worklists (`REQ-2902`, `REQ-2903`, `REQ-9889`).
-- In `driver::diagnostics_for` and `driver::diagnostics_for_streaming`,
-  a `salsa::Cancelled` unwind cancels the whole batch
-  (`DriverError::Cancelled`, after any schedule-order prefix already
-  delivered to a streaming callback), while
-  `driver::diagnostics_resuming` requeues cancelled rounds on the next
-  snapshot; each panicking diagnostic stage contributes an internal
+- In `driver::diagnostics_for` and
+  `driver::diagnostics_for_streaming_at`, a `salsa::Cancelled` unwind
+  cancels the whole batch (`DriverError::Cancelled`, after any
+  schedule-order prefix already delivered to a streaming callback),
+  while `driver::diagnostics_resuming` requeues cancelled rounds on the
+  next snapshot; each panicking diagnostic stage contributes an internal
   error and a partial flag alongside successful stages (`SPC-0130`).

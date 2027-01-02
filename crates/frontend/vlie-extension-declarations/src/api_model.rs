@@ -298,7 +298,7 @@ fn annotation_value(arg: &AnnotationArgument, file: &FileContext<'_>) -> api::An
             args: Vec::new(),
             nullable: api::Nullness::Unknown,
         })
-    } else if let Some(c) = &arg.enum_constant {
+    } else if let Some(c) = arg.enum_entry_name() {
         api::AnnotationValue::EnumConstant(c.as_str().into())
     } else {
         api::AnnotationValue::Other

@@ -1,0 +1,16 @@
+## Source
+//! tests: K16001 in-interface
+//! tests: K16002 class-delegate
+//! verdict: kotlinc 2.5.0 reject h=32d850128d03cb03 DELEGATION_IN_INTERFACE@8:21 DELEGATION_NOT_TO_INTERFACE@8:21 INTERFACE_WITH_SUPERCLASS@8:21
+open class Base
+
+val base = Base()
+
+interface Derived : Base by base
+//~^ K16001 in-interface
+//~^^ K16002 class-delegate
+
+## Diagnostics
+  (count: 2)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Base'.  8:21..8:25    "Base"
+K16001    KDelegationNotToInterface            Only an interface can be delegated to with 'by'. 'Base' is a class — delegate to an interface it implements, or drop the 'by' clause.  8:21..8:25    "Base"

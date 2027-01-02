@@ -436,7 +436,9 @@ defect sources requires measured pilot data before standing adoption.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_toolchains.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
@@ -505,6 +507,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
   tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_visibility.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java,
@@ -575,6 +578,7 @@ rules of its own release, as javac 27 applies them for that release.
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/operator_modifier.rs,
   tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
   tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindingsBinaryExtensions.kt,
@@ -2067,10 +2071,10 @@ static field initializer and a static nested class, so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
-  crates/frontend/vlie-library-index/src/jdk_modules.rs,
+- tests: [crates/frontend/vlie-library-index/src/jdk_modules.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_path_resolution.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_negative_002.java,
@@ -2160,9 +2164,18 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
+- tests: [tests/crates/vlie-jpms-tests/tests/it/package_ownership.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_observability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_membership.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/generated_readability.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/package_ownership.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_observability.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_membership.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs]
 
 When a module rule needs a fact Vlie doesn't have, a file with no
@@ -2181,8 +2194,11 @@ path lacks a known module membership.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_visibility.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,
@@ -2209,7 +2225,8 @@ because `java.base` doesn't export `sun.nio.ch`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
+  [tests/crates/vlie-analysis-tests/tests/it/javac_report_rules.rs,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_across_lines.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_before_a_missing_semicolon.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,

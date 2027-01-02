@@ -160,7 +160,9 @@ use vlie_binary_declarations::class_stub::ClassStub;
 //     not the prevailing one alone, and every default annotation of a class.
 //     A parameter whose annotations state nothing takes the class's default,
 //     and an annotation of an array's element isn't one of the array.
-pub const CACHE_FORMAT_VERSION: u32 = 94;
+// 95: a class file without Kotlin metadata keeps the annotations of the
+//     class and its members with their arguments (`java_annotations`).
+pub const CACHE_FORMAT_VERSION: u32 = 95;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so

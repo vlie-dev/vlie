@@ -5,7 +5,8 @@ use rustc_hash::FxHashMap;
 use vlie_analysis::builtin_semantic_checks;
 use vlie_core::Language;
 
-/// Each diagnostic code registered in the Kotlin semantic tier has one owner.
+/// No two checks of the Kotlin semantic registry share a code today, so a
+/// new overlap between them is a decision.
 #[test]
 fn kotlin_semantic_codes_have_unique_owners() {
     let mut owners = FxHashMap::default();

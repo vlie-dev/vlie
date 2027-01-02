@@ -7,10 +7,8 @@
 /// Package-scoped declarations and redeclaration queries.
 pub mod package;
 
-use std::collections::hash_map::Entry;
-
 use rowan::TextRange;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -20,6 +18,9 @@ use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_semantic_context::semantic::common::ident_text;
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+use super::modifiers::has_modifier;
+use super::resolution::is_type_node;
 
 use self::package::{TopLevelCollision, package_scope_of, package_top_level_redeclarations};
 
@@ -70,75 +71,190 @@ fn emit_top_level_collisions(
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if collisions.is_empty() {
-        return;
-    }
     let table = DeclarationNodeTable::new(&cx.cst_root(), cx.language());
-    for collision in collisions {
-        let Some(node) = table.get(collision.ast_id) else {
-            continue;
-        };
-        let Some(name_node) = kotlin_name_node(node) else {
-            continue;
-        };
-        out.push(Diagnostic::with_args(
-            kind,
-            name_node.text_range(),
-            [collision.name.clone()],
-        ));
-    }
+    out.extend(collisions.iter().filter_map(|collision| {
+        let name_node = table.get(collision.ast_id).and_then(kotlin_name_node)?;
+        let name = collision.name.clone();
+        Some(Diagnostic::with_args(kind, name_node.text_range(), [name]))
+    }));
 }
 
-/// Buckets the declarations of one file by enclosing scope, simple name and
-/// what else tells them apart, and reports every declaration of a bucket
-/// that holds more than one, as kotlinc does. Used for member and local
-/// scopes, Kotlin scripts and overloads; top-level `.kt` properties and
-/// classifiers are checked by [`package_top_level_redeclarations`].
+/// How a declaration shares its name with another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Final, or local to a body.
+    Final,
+    /// Final and deprecated at the hidden level: it gives its name up to
+    /// another final declaration.
+    Hidden,
+    /// A declaration an override can replace, which its deprecation leaves in
+    /// place, or a classifier, which has none to read.
+    Kept,
+}
+
+/// How many declarations of each [`Standing`] a bucket holds.
 #[derive(Default)]
-struct ScopeBuckets {
-    /// `(enclosing scope offset, name, distinction)` to the name range of
-    /// the bucket's first declaration, until a second one reports it.
-    first: FxHashMap<(u32, String, String), Option<TextRange>>,
+struct Tally {
+    visible: usize,
+    hidden: usize,
+    kept: usize,
 }
 
-impl ScopeBuckets {
-    fn record(
-        &mut self,
-        node: &SyntaxNode,
-        distinction: String,
-        kind: DiagnosticKind,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        let Some(name_node) = kotlin_name_node(node) else {
-            return;
-        };
-        let Some(name) = simple_name(&name_node) else {
-            return;
-        };
-        let scope = node
-            .parent()
-            .map(|p| u32::from(p.text_range().start()))
-            .unwrap_or(0);
-        let range = name_node.text_range();
-        match self.first.entry((scope, name.clone(), distinction)) {
-            Entry::Vacant(slot) => {
-                slot.insert(Some(range));
-            }
-            Entry::Occupied(mut slot) => {
-                for site in slot.get_mut().take().into_iter().chain([range]) {
-                    out.push(Diagnostic::with_args(kind, site, [SmolStr::new(&name)]));
-                }
-            }
+impl Tally {
+    fn add(&mut self, standing: Standing) {
+        match standing {
+            Standing::Final => self.visible += 1,
+            Standing::Hidden => self.hidden += 1,
+            Standing::Kept => self.kept += 1,
+        }
+    }
+
+    /// Whether another declaration collides with one of `standing` here.
+    fn collides(&self, standing: Standing) -> bool {
+        match standing {
+            Standing::Final => self.visible > 1 || self.kept > 0,
+            Standing::Hidden => self.kept > 0,
+            Standing::Kept => self.visible + self.hidden + self.kept > 1,
         }
     }
 }
 
+/// The range of the scope a declaration is in, and its simple name. Scopes can
+/// start at one offset, as a script and a lambda at its beginning do.
+type ScopedName = (TextRange, String);
+
+/// A named declaration of a file.
+struct Declared {
+    name: ScopedName,
+    /// Where its name is written.
+    range: TextRange,
+    standing: Standing,
+    /// The index of its bucket.
+    bucket: usize,
+}
+
+impl Declared {
+    fn report(&self, kind: DiagnosticKind) -> Diagnostic {
+        Diagnostic::with_args(kind, self.range, [SmolStr::new(&self.name.1)])
+    }
+}
+
+/// Buckets the declarations of one file by enclosing scope, simple name and
+/// what else tells them apart. Used for member and local scopes, Kotlin
+/// scripts and overloads; top-level `.kt` properties and classifiers are
+/// checked by [`package_top_level_redeclarations`].
+#[derive(Default)]
+struct ScopeBuckets {
+    /// The bucket of each `(scope and name, distinction)`.
+    buckets: FxHashMap<(ScopedName, String), usize>,
+    tallies: Vec<Tally>,
+    declared: Vec<Declared>,
+}
+
+impl ScopeBuckets {
+    /// Add `node`, and give back its scope and name if it has one.
+    fn record(
+        &mut self,
+        node: &SyntaxNode,
+        distinction: String,
+        standing: Standing,
+    ) -> Option<&ScopedName> {
+        let name_node = kotlin_name_node(node)?;
+        let name = (scope_range(node), simple_name(&name_node)?);
+        let bucket = *self
+            .buckets
+            .entry((name.clone(), distinction))
+            .or_insert_with(|| {
+                self.tallies.push(Tally::default());
+                self.tallies.len() - 1
+            });
+        self.tallies[bucket].add(standing);
+        self.declared.push(Declared {
+            name,
+            range: name_node.text_range(),
+            standing,
+            bucket,
+        });
+        self.declared.last().map(|declared| &declared.name)
+    }
+
+    /// Each declaration, and whether it collides with one of its bucket. A
+    /// bucket reports every declaration that does, as kotlinc does.
+    fn judged(&self) -> impl Iterator<Item = (&Declared, bool)> {
+        self.declared
+            .iter()
+            .map(|one| (one, self.tallies[one.bucket].collides(one.standing)))
+    }
+
+    fn report(&self, kind: DiagnosticKind, out: &mut Vec<Diagnostic>) {
+        out.extend(
+            self.judged()
+                .filter(|(_, collides)| *collides)
+                .map(|(declared, _)| declared.report(kind)),
+        );
+    }
+}
+
+/// The scope that holds the name of `node`. A property a primary constructor
+/// declares is a member of its class.
+fn scope_range(node: &SyntaxNode) -> TextRange {
+    let scope = if node.kind() == SyntaxKind::KT_CLASS_PARAM {
+        node.ancestors()
+            .find(|around| around.kind() == SyntaxKind::KT_CLASS_DECL)
+            .map(|class| {
+                let body = class
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY);
+                body.unwrap_or(class)
+            })
+    } else {
+        node.parent()
+    };
+    scope.map_or_else(|| node.text_range(), |scope| scope.text_range())
+}
+
+/// How the property or function `node` shares its name.
+fn standing(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Standing {
+    let class = match node.parent() {
+        Some(list) if node.kind() == SyntaxKind::KT_CLASS_PARAM => list
+            .ancestors()
+            .find(|n| n.kind() == SyntaxKind::KT_CLASS_DECL),
+        Some(body) if body.kind() == SyntaxKind::KT_CLASS_BODY => body.parent(),
+        Some(file) if file.kind() == SyntaxKind::KT_SOURCE_FILE => None,
+        // kotlinc reads no deprecation of a local declaration.
+        _ => return Standing::Final,
+    };
+    if class.is_some_and(|class| !is_final_member(node, &class)) {
+        Standing::Kept
+    } else if is_hidden_by_deprecation(node, cx) {
+        Standing::Hidden
+    } else {
+        Standing::Final
+    }
+}
+
+/// Whether no class can override the member `node` of `class`.
+fn is_final_member(node: &SyntaxNode, class: &SyntaxNode) -> bool {
+    let has_any = |of: &SyntaxNode, names: &[&str]| names.iter().any(|name| has_modifier(of, name));
+    let is_interface = class
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::KT_INTERFACE_KW);
+    let is_final = has_any(node, &["final", "private"])
+        || !(is_interface || has_any(node, &["open", "abstract", "override"]));
+    // The entries of an enum class are classes beneath it.
+    let final_class = class.kind() != SyntaxKind::KT_CLASS_DECL
+        || !(is_interface || has_any(class, &["open", "abstract", "sealed", "enum"]));
+    is_final || final_class
+}
+
 /// K05001 — two property declarations in one scope share a simple name
 /// (`val item = 1; val item = 2`), an extension receiver and context
-/// parameters. Top-level `.kt` properties are checked across all files of the
-/// package via `package_top_level_redeclarations`; member, local, and script
-/// properties stay per file. Functions are excluded: same-named functions are
-/// governed by overload resolution, not redeclaration.
+/// parameters, or a property that extends nothing shares its name with a
+/// classifier (`val Item = 1; class Item`). Top-level `.kt` declarations are
+/// checked across all files of the package via
+/// `package_top_level_redeclarations`; member, local, and script ones stay per
+/// file. Functions are excluded: same-named functions are governed by overload
+/// resolution, not redeclaration.
 pub struct KotlinRedeclarationCheck;
 
 impl SemanticCheck for KotlinRedeclarationCheck {
@@ -155,37 +271,114 @@ impl SemanticCheck for KotlinRedeclarationCheck {
     }
 }
 
+/// What a scope gives one name besides extension properties. A script's own
+/// scope gives none: its properties and its classes don't collide.
 #[derive(Default)]
-struct KotlinRedeclarationVisitor(ScopeBuckets);
+struct Namesakes {
+    property: bool,
+    classifier: bool,
+}
+
+#[derive(Default)]
+struct KotlinRedeclarationVisitor {
+    properties: ScopeBuckets,
+    classifiers: ScopeBuckets,
+    namesakes: FxHashMap<ScopedName, Namesakes>,
+    /// The places in `properties` of those that extend a type.
+    extensions: FxHashSet<usize>,
+}
 
 impl SemanticVisitor for KotlinRedeclarationVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_PROPERTY_DECL]
+        &[
+            SyntaxKind::KT_PROPERTY_DECL,
+            SyntaxKind::KT_CLASS_PARAM,
+            SyntaxKind::KT_ENUM_ENTRY,
+            SyntaxKind::KT_CLASS_DECL,
+            SyntaxKind::KT_OBJECT_DECL,
+            SyntaxKind::KT_TYPEALIAS_DECL,
+        ]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, _: &mut Vec<Diagnostic>) {
         if cx.language() == Language::Kotlin && is_top_level(node) {
             return;
         }
-        if is_unnamed_property(node) || is_hidden_by_deprecation(node) {
+        if KOTLIN_CLASSIFIER_KINDS.contains(&node.kind()) {
+            let named = self
+                .classifiers
+                .record(node, String::new(), Standing::Kept)
+                .cloned();
+            if let Some(name) = named
+                && !is_top_level(node)
+            {
+                self.namesakes.entry(name).or_default().classifier = true;
+            }
+            return;
+        }
+        if is_unnamed_property(node)
+            || (node.kind() == SyntaxKind::KT_CLASS_PARAM && !declares_property(node))
+        {
             return;
         }
         // A receiver that doesn't resolve is never taken for another's.
-        if let Some(inputs) = receiver_and_context_key(node, cx) {
-            self.0
-                .record(node, inputs, DiagnosticKind::KRedeclaration, out);
+        let Some(inputs) = receiver_and_context_key(node, cx) else {
+            return;
+        };
+        let is_extension = node
+            .children()
+            .any(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE);
+        let place = self.properties.declared.len();
+        let named = self
+            .properties
+            .record(node, inputs, standing(node, cx))
+            .cloned();
+        match named {
+            Some(_) if is_extension => {
+                self.extensions.insert(place);
+            }
+            Some(name) if !is_top_level(node) => {
+                self.namesakes.entry(name).or_default().property = true;
+            }
+            _ => {}
         }
     }
 
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let kind = DiagnosticKind::KRedeclaration;
+        let has = |name: &ScopedName, namesake: fn(&Namesakes) -> bool| {
+            self.namesakes.get(name).is_some_and(namesake)
+        };
+        for (place, (declared, collides)) in self.properties.judged().enumerate() {
+            if collides
+                || (!self.extensions.contains(&place)
+                    && has(&declared.name, |others| others.classifier))
+            {
+                out.push(declared.report(kind));
+            }
+        }
+        // A classifier that collides with another one is K05002's.
+        for (declared, collides) in self.classifiers.judged() {
+            if !collides && has(&declared.name, |others| others.property) {
+                out.push(declared.report(kind));
+            }
+        }
+
         let Some(pkg) = package_scope_of(cx.db(), cx.file()) else {
             return;
         };
         let redeclarations = package_top_level_redeclarations(cx.db(), pkg);
         if let Some(collisions) = redeclarations.properties.get(&cx.file().file_id(cx.db())) {
-            emit_top_level_collisions(collisions, DiagnosticKind::KRedeclaration, cx, out);
+            emit_top_level_collisions(collisions, kind, cx, out);
         }
     }
+}
+
+/// Whether the parameter `param` declares a property of its class.
+fn declares_property(param: &SyntaxNode) -> bool {
+    param
+        .children_with_tokens()
+        .any(|c| matches!(c.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
 }
 
 /// K05002 — two classifiers (`class`, `object`, `typealias`) in one scope share a
@@ -217,19 +410,15 @@ impl SemanticVisitor for KotlinClassifierRedeclarationVisitor {
         KOTLIN_CLASSIFIER_KINDS
     }
 
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, _: &mut Vec<Diagnostic>) {
         if cx.language() == Language::Kotlin && is_top_level(node) {
             return;
         }
-        self.0.record(
-            node,
-            String::new(),
-            DiagnosticKind::KClassifierRedeclaration,
-            out,
-        );
+        self.0.record(node, String::new(), Standing::Kept);
     }
 
     fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        self.0.report(DiagnosticKind::KClassifierRedeclaration, out);
         let Some(pkg) = package_scope_of(cx.db(), cx.file()) else {
             return;
         };
@@ -281,40 +470,22 @@ impl SemanticVisitor for KotlinConflictingOverloadsVisitor {
         &[SyntaxKind::KT_FUN_DECL]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        if is_hidden_by_deprecation(node) {
-            return;
-        }
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, _: &mut Vec<Diagnostic>) {
         // An unresolved or type-parameter signature is never compared.
         if let Some(signature) = overload_signature_key(node, cx) {
-            self.0
-                .record(node, signature, DiagnosticKind::KConflictingOverloads, out);
+            self.0.record(node, signature, standing(node, cx));
         }
+    }
+
+    fn finish(&mut self, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        self.0.report(DiagnosticKind::KConflictingOverloads, out);
     }
 }
 
-/// Whether `node` is annotated `@Deprecated(level = DeprecationLevel.HIDDEN)`,
-/// which leaves its name free for another declaration.
-fn is_hidden_by_deprecation(node: &SyntaxNode) -> bool {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
-        .any(|annotation| {
-            let names = annotation
-                .descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .filter(|t| t.kind() == SyntaxKind::IDENT);
-            let mut deprecated = false;
-            for name in names {
-                match name.text() {
-                    "Deprecated" => deprecated = true,
-                    "HIDDEN" if deprecated => return true,
-                    _ => {}
-                }
-            }
-            false
-        })
+/// Whether the annotations of `node` hide it from the code that names it.
+fn is_hidden_by_deprecation(node: &SyntaxNode, cx: &SemanticContext<'_>) -> bool {
+    let annotations = vlie_item_tree::decl_syntax::kotlin_node_annotations(node);
+    package::are_hiding(cx.db(), cx.file().file_id(cx.db()), &annotations)
 }
 
 /// Build a canonical signature key for a function, or `None` if any part fails to
@@ -331,7 +502,7 @@ fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option
             if param_is_vararg(&param) {
                 key.push_str("vararg ");
             }
-            let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
+            let ty = param.children().find(|c| is_type_node(c.kind()))?;
             key.push_str(&type_node_key(&ty, cx)?);
             key.push(',');
         }
@@ -369,7 +540,7 @@ fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Opti
         .flat_map(|list| list.children())
         .filter(|c| c.kind() == SyntaxKind::KT_PARAM);
     for param in context {
-        let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
+        let ty = param.children().find(|c| is_type_node(c.kind()))?;
         key.push_str("context:");
         key.push_str(&type_node_key(&ty, cx)?);
         key.push('|');
@@ -378,7 +549,7 @@ fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Opti
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
     {
-        let ty = recv.children().find(|c| is_kt_type_node(c.kind()))?;
+        let ty = recv.children().find(|c| is_type_node(c.kind()))?;
         key.push_str("recv:");
         key.push_str(&type_node_key(&ty, cx)?);
         key.push('|');
@@ -393,17 +564,6 @@ fn param_is_vararg(param: &SyntaxNode) -> bool {
         .flat_map(|m| m.children_with_tokens())
         .filter_map(|c| c.into_token())
         .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "vararg")
-}
-
-fn is_kt_type_node(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::KT_USER_TYPE
-            | SyntaxKind::KT_NULLABLE_TYPE
-            | SyntaxKind::KT_FUNCTION_TYPE
-            | SyntaxKind::KT_PAREN_TYPE
-            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-    )
 }
 
 fn type_node_key(ty: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
@@ -440,7 +600,10 @@ impl<'db> SignatureScope<'_, 'db> {
     }
 
     fn file_parameter(&self, tr: &TypeRef) -> bool {
-        matches!((self, tr), (Self::File { type_params, .. }, TypeRef::Named { qualifier, name, .. })
+        let Self::File { type_params, .. } = self else {
+            return false;
+        };
+        matches!(tr, TypeRef::Named { qualifier, name, .. }
             if qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name))
     }
 
@@ -477,6 +640,11 @@ struct AliasArguments<'a> {
     args: &'a [TypeRef],
 }
 
+/// How many aliases an argument can stand in, each in the arguments of the one
+/// around it. An alias that names its parameter twice doubles the key each
+/// time. A chain of aliases is one, since its body comes expanded.
+const MAX_ALIAS_DEPTH: u8 = 8;
+
 /// Canonicalize a source type or an expanded alias body to a comparable key.
 /// Unresolved or unsupported types cannot establish a conflict.
 fn canon_type_ref(
@@ -491,10 +659,10 @@ fn canon_type_ref(
             qualifier,
             name,
             type_args,
+            qualifier_args,
             nullable,
-            ..
         } => {
-            if alias_depth > 8 {
+            if alias_depth > MAX_ALIAS_DEPTH {
                 return None;
             }
             let db = scope.db();
@@ -525,8 +693,9 @@ fn canon_type_ref(
                 scope.resolve(tr)?
             };
             let base = format!("{:?}", tid.fqn(db));
+            // `Outer<Int>.Inner` and `Outer<String>.Inner` are two types.
             let mut args = Vec::with_capacity(type_args.len());
-            for a in type_args.iter() {
+            for a in qualifier_args.iter().flatten().chain(type_args.iter()) {
                 args.push(canon_type_ref(a, scope, expanded, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
@@ -536,11 +705,6 @@ fn canon_type_ref(
             };
             Some(format!("{base}<{}>{nul}", args.join(",")))
         }
-        TypeRef::Array { element, .. } => Some(format!(
-            "[{}]",
-            canon_type_ref(element, scope, expanded, alias_depth)?
-        )),
-        TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
         TypeRef::Annotated { inner, .. } => canon_type_ref(inner, scope, expanded, alias_depth),
         TypeRef::DefinitelyNonNull(inner) => Some(format!(
             "{} & Any",
@@ -554,12 +718,14 @@ fn canon_type_ref(
             suspend,
             nullable,
         } => {
-            let recv = match receiver {
-                Some(r) => format!("{}.", canon_type_ref(r, scope, expanded, alias_depth)?),
-                None => String::new(),
-            };
-            let mut ps = Vec::with_capacity(params.len());
-            for p in context.iter().chain(params.iter()) {
+            // A context parameter and a receiver are parameters of the type,
+            // so `A.(B) -> C` and `(A, B) -> C` are one.
+            let mut ps = Vec::with_capacity(params.len() + 1);
+            for p in context
+                .iter()
+                .chain(receiver.as_deref())
+                .chain(params.iter())
+            {
                 ps.push(canon_type_ref(p, scope, expanded, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
@@ -568,13 +734,15 @@ fn canon_type_ref(
                 ""
             };
             let s = if *suspend { "suspend " } else { "" };
+            // The parentheses tell `(() -> A)?` from `() -> A?`.
             Some(format!(
-                "{s}fn {recv}({})->{}{nul}",
+                "({s}fn ({})->{}){nul}",
                 ps.join(","),
                 canon_type_ref(ret, scope, expanded, alias_depth)?
             ))
         }
-        // Wildcards, intersections, and error types are not comparable soundly.
+        // Wildcards, intersections, error types and the arrays and primitives
+        // of a Java class are not comparable soundly.
         _ => None,
     }
 }

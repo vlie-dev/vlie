@@ -2,7 +2,7 @@
 id: SPC-0282
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 ---
 
@@ -141,13 +141,15 @@ In workspace documentation, the references of a Javadoc comment,
 `/** */` or `///`, and KDoc bracket references produce a range with
 versioned `ResolveData` containing the source URI and content hash
 (`REQ-9843`). Resolve checks the hash and verifies that the range still
-denotes a documentation reference. The resolver is in `vlie-analysis`
-(`SPC-0290`). The references of a Java comment are the ones its parser
-reads, so code and literal text hold none. The shared target table
-follows the compilation's javac version (`SPC-1828`). A reference can
-name a type, a field, a method or constructor matched by its parameter
-types, or a member of an anonymous class. A parameter's name alone names
-nothing.
+denotes a documentation reference. The resolver is in
+`vlie-analysis-documentation` (`SPC-0290`). The references of a Java
+comment are the ones its parser reads, so code and literal text hold
+none. The shared target table follows the compilation's javac version
+(`SPC-1828`). A reference can name a type, a field, or a method or
+constructor matched by its parameter types. A member of a class that a
+body declares leads to its declaration, and one that the compiler adds
+to the class, or to the record component it comes from. A parameter's
+name alone names nothing.
 
 KDoc pairs each closing bracket with the most recent opener in one pass.
 It skips the label of a Markdown link. Empty segments, unpaired
@@ -157,12 +159,30 @@ range for display. A KDoc name first identifies a parameter of the
 documented declaration or a type through the file's imports and
 enclosing classes. The resolver looks for a member or constructor on the
 named type, enclosing types from the innermost out, and their
-supertypes. It also looks for Kotlin top-level functions or properties
-in the file's package, its imports or a named package, restricted to
-those the file's compilation sees where it sees any. It then converts
-the navigation destination to a URI with a one-based line and column
-fragment. Unresolved, stale and malformed links retain their original
-target.
+supertypes. It also looks for Kotlin top-level functions or properties,
+of source and libraries, in a named package or through the file's
+explicit imports, then its own package, then its star imports and the
+default imports of Kotlin, restricted to those the file's compilation
+sees where it sees any.
+
+A KDoc link with a parameter list, such as `[f(String, Int)]`, names a
+function or constructor with as many parameters, of a member, a
+constructor or a top-level function alike.
+`vlie_analysis_documentation::documentation::resolve_reference` decides
+it for document links, hover and the reference index. Among the
+overloads of the first class or place that has one which fits, it takes
+the one whose parameters fit best: each of the same type, else of the
+same erasure without regard to nullability, else of the same simple name
+where one of the two types is a type variable or doesn't resolve. The
+first declared of several equal ones wins. A `vararg` parameter fits its
+array and its element, and the receiver of an extension is no parameter.
+A property takes no list, and a list that holds something other than
+types names nothing. Without a list, a name leads to the first
+declaration of it.
+
+The resolver then converts the navigation destination to a URI with a
+one-based line and column fragment. Unresolved, stale and malformed
+links retain their original target.
 
 ## Failure paths
 

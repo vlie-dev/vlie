@@ -113,30 +113,46 @@ impl SemanticVisitor for KotlinNoThisVisitor {
         if node.children().any(|c| c.kind() == SyntaxKind::KT_NAME_REF) {
             return;
         }
-        for anc in node.ancestors() {
-            match anc.kind() {
+        let mut from = node.kind();
+        let mut in_accessor = false;
+        let mut on_parameter = false;
+        for anc in node.ancestors().skip(1) {
+            let kind = anc.kind();
+            // A declaration's annotations stand around it, and those of a
+            // parameter around its function.
+            let annotates = matches!(
+                std::mem::replace(&mut from, kind),
+                SyntaxKind::KT_MODIFIER_LIST | SyntaxKind::KT_ANNOTATION
+            );
+            if annotates {
+                on_parameter = kind == SyntaxKind::KT_PARAM;
+                continue;
+            }
+            match kind {
                 // Any enclosing class/object/anonymous-object provides a dispatch
                 // receiver → `this` is defined.
                 k if is_class_like(k) => return,
-                // An extension function, named or anonymous, and an extension
-                // property provide an extension receiver.
-                SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                | SyntaxKind::KT_PROPERTY_DECL
-                    if has_receiver_type(&anc) =>
-                {
-                    return;
+                // An extension function, named or anonymous, provides an
+                // extension receiver.
+                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
+                    if !std::mem::take(&mut on_parameter) && has_receiver_type(&anc) {
+                        return;
+                    }
                 }
+                // An extension property has one in its accessors alone: its
+                // initializer and its delegate have no instance to extend.
+                SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER => {
+                    in_accessor = !std::mem::take(&mut on_parameter);
+                }
+                SyntaxKind::KT_PROPERTY_DECL if in_accessor && has_receiver_type(&anc) => return,
                 // A lambda may receive a receiver from its callee (`with(x) { this }`)
                 // — cannot be certain, so under-report.
                 SyntaxKind::KT_LAMBDA_EXPR => return,
                 _ => {}
             }
         }
-        let range = this_or_super_kw(node, SyntaxKind::KT_THIS_KW)
-            .map(|t| t.text_range())
-            .unwrap_or_else(|| node.text_range());
-        out.push(Diagnostic::new(DiagnosticKind::KNoThis, range));
+        let keyword = this_or_super_kw(node, SyntaxKind::KT_THIS_KW);
+        out.extend(keyword.map(|at| Diagnostic::new(DiagnosticKind::KNoThis, at.text_range())));
     }
 }
 
@@ -184,10 +200,10 @@ impl SemanticVisitor for KotlinSuperNotAvailableVisitor {
         if enclosing_classifiers(node).next().is_some() {
             return;
         }
-        let range = this_or_super_kw(node, SyntaxKind::KT_SUPER_KW)
-            .map(|t| t.text_range())
-            .unwrap_or_else(|| node.text_range());
-        out.push(Diagnostic::new(DiagnosticKind::KSuperNotAvailable, range));
+        let keyword = this_or_super_kw(node, SyntaxKind::KT_SUPER_KW);
+        out.extend(
+            keyword.map(|at| Diagnostic::new(DiagnosticKind::KSuperNotAvailable, at.text_range())),
+        );
     }
 }
 

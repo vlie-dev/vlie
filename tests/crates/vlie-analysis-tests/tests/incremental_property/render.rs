@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Types, definitions and inference results as text that compares across
-//! databases: a file prints as its path, never as its `FileId`.
+//! Types and definitions as text that compares across databases: a file
+//! prints as its path, never as its `FileId`.
 
 use vlie_salsa::{Db, FqName, TestDb, TypeId};
 
@@ -65,6 +65,28 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
         } => format!(
             "InnerMethodTypeParams({}, member={member_index})",
             render_origin(db, class_origin)
+        ),
+        DeclOrigin::TypeAliasTypeParams {
+            file,
+            top_level,
+            nesting,
+            member_index,
+        } => format!(
+            "TypeAliasTypeParams({}, top_level={top_level}, nesting={nesting:?}, \
+             member={member_index})",
+            file_path(db, *file)
+        ),
+        DeclOrigin::LocalFunctionTypeParams {
+            file,
+            top_level,
+            nesting,
+            owner,
+            inner,
+            binding,
+        } => format!(
+            "LocalFunctionTypeParams({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, \
+             inner={inner:?}, binding={binding})",
+            file_path(db, *file)
         ),
         DeclOrigin::Local {
             file,
@@ -266,7 +288,7 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_type_model::Type<'db>) 
 
 /// A resolved definition as text, by the owner's structure and the member
 /// index, since the interned ids differ between databases.
-fn render_def<'db>(db: &'db TestDb, def: &vlie_hir_queries::DefId<'db>) -> String {
+pub(super) fn render_def<'db>(db: &'db TestDb, def: &vlie_hir_queries::DefId<'db>) -> String {
     use vlie_hir_queries::DefKind;
     let member = |tag: &str, m: &vlie_hir_queries::MemberId<'db>| {
         format!("{tag} {}#{}", render_nominal(db.db(), m.owner), m.index)
@@ -304,202 +326,4 @@ fn render_def<'db>(db: &'db TestDb, def: &vlie_hir_queries::DefId<'db>) -> Strin
             format!("typaram {}#{index}", render_nominal(db.db(), owner))
         }
     }
-}
-
-/// The inference of every function of `sf`, as text: each local's and
-/// expression's type and each resolved call's target, which is where a
-/// method type parameter's identity reaches a Salsa-stored result, and
-/// the return type a Kotlin expression body infers for itself.
-pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &mut Vec<String>) {
-    for func in vlie_hir_queries::file_functions(db.db(), sf).iter() {
-        let inference = vlie_inference_bodies::inference(db.db(), *func);
-        let slot = out.len();
-        for (binding, ty) in inference.binding_types.iter() {
-            out.push(format!(
-                "binding {slot}.{}: {}",
-                binding.into_raw().into_u32(),
-                render_type(db, *ty)
-            ));
-        }
-        for (expr, ty) in inference.expr_types.iter() {
-            out.push(format!(
-                "expr {slot}.{}: {}",
-                expr.into_raw().into_u32(),
-                render_type(db, ty)
-            ));
-        }
-        for (expr, def) in inference.call_resolutions.iter() {
-            out.push(format!(
-                "call {slot}.{}: {}",
-                expr.into_raw().into_u32(),
-                render_def(db, def)
-            ));
-        }
-        for (expr, def) in inference.operator_resolutions() {
-            out.push(format!(
-                "operator {slot}.{}: {}",
-                expr.into_raw().into_u32(),
-                render_def(db, def)
-            ));
-        }
-        if sf.language(db.db()) == vlie_salsa::Language::Kotlin {
-            let ret = vlie_inference_bodies::fn_inferred_return_type(db.db(), *func);
-            out.push(format!(
-                "inferred return {slot}: {}",
-                ret.map_or_else(|| "none".to_string(), |t| render_type(db, t))
-            ));
-        }
-    }
-}
-
-#[test]
-fn rendered_declarations_preserve_identity_across_databases() {
-    use vlie_hir_queries::{DefId, DefKind, MemberId};
-    use vlie_salsa::{DeclOrigin, FqName, TypeId};
-    use vlie_type_model::{Nullability, Type, TypeKind};
-
-    let db = TestDb::new();
-    let bytecode = |package: &str| {
-        TypeId::new(
-            db.db(),
-            DeclOrigin::Bytecode,
-            FqName::from_segments(package, &["Shared"]),
-        )
-    };
-    let first = bytecode("first");
-    let second = bytecode("second");
-    let applied = |base| {
-        render_type(
-            &db,
-            Type::new(
-                db.db(),
-                TypeKind::Applied {
-                    base,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            ),
-        )
-    };
-    assert_ne!(
-        applied(first),
-        applied(second),
-        "same-named bytecode classes in different packages have distinct types"
-    );
-    let nested = TypeId::new(
-        db.db(),
-        DeclOrigin::Bytecode,
-        FqName::from_segments("first", &["Shared", "Nested"]),
-    );
-    let top_level = TypeId::new(
-        db.db(),
-        DeclOrigin::Bytecode,
-        FqName::from_segments("first.Shared", &["Nested"]),
-    );
-    assert_ne!(
-        applied(nested),
-        applied(top_level),
-        "the boundary between package and nested class names is significant"
-    );
-    let member = |owner| render_def(&db, &DefId::new(DefKind::Function(MemberId::new(owner, 0))));
-    assert_ne!(
-        member(first),
-        member(second),
-        "same-index methods of those classes have distinct owners"
-    );
-
-    let other_db = TestDb::new();
-    // Insert the classes in a different order so the local identities
-    // of the same declaration need not agree across databases.
-    TypeId::new(
-        other_db.db(),
-        DeclOrigin::Bytecode,
-        FqName::from_segments("second", &["Shared"]),
-    );
-    let other_first = TypeId::new(
-        other_db.db(),
-        DeclOrigin::Bytecode,
-        FqName::from_segments("first", &["Shared"]),
-    );
-    let alias = |facade| {
-        DefId::new(DefKind::TypeAlias(
-            vlie_declaration_index::TypeAliasLoc::Library { facade, index: 0 },
-        ))
-    };
-    assert_eq!(
-        render_def(&db, &alias(first)),
-        render_def(&other_db, &alias(other_first)),
-        "corresponding aliases compare by their declarations"
-    );
-
-    let (mut locals, file) = TestDb::single_java(
-        "class A { int first(int x) { return x; } int second(int x) { return x; } }",
-    );
-    locals.seal_workspace();
-    let local = |index| {
-        let body_owner = vlie_hir_queries::FunctionLoc::of_member(
-            locals.db(),
-            file.file_id(locals.db()),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            index,
-        );
-        let body = vlie_hir_queries::function_body(locals.db(), body_owner);
-        let binding = body
-            .body
-            .bindings
-            .iter()
-            .find(|(_, binding)| binding.name == "x")
-            .expect("one parameter")
-            .0;
-        (
-            binding.into_raw().into_u32(),
-            render_def(
-                &locals,
-                &DefId::new(DefKind::Local {
-                    body_owner,
-                    binding,
-                }),
-            ),
-        )
-    };
-    let first_local = local(0);
-    let second_local = local(1);
-    assert_eq!(first_local.0, second_local.0);
-    assert_ne!(
-        first_local.1, second_local.1,
-        "same-index bindings in different methods have distinct owners"
-    );
-}
-
-#[test]
-fn schema_identity_uses_file_path_call_and_ordered_columns() {
-    use vlie_salsa::{BodyOwner, DeclOrigin, Language, SchemaLocation};
-
-    let render = |pad, call, columns: [&str; 2]| {
-        let mut db = TestDb::new();
-        if pad {
-            db.add_kotlin("class Unrelated");
-        }
-        let (_, file) = db.add_file_at("Schema.kt", "fun frame() {}", Language::Kotlin);
-        db.seal_workspace();
-        let origin = DeclOrigin::Schema {
-            location: SchemaLocation {
-                file,
-                top_level: Some(0),
-                nesting: Box::default(),
-                owner: BodyOwner::Member(0),
-                inner: Box::default(),
-                call,
-            },
-            columns: columns.map(smol_str::SmolStr::new).into(),
-        };
-        (file, render_origin(db.db(), &origin))
-    };
-    let (a, first) = render(false, 0, ["a", "b"]);
-    let (b, other) = render(true, 0, ["a", "b"]);
-    assert_ne!(a, b);
-    assert_eq!(first, other);
-    assert_ne!(first, render(false, 1, ["a", "b"]).1);
-    assert_ne!(first, render(false, 0, ["b", "a"]).1);
 }

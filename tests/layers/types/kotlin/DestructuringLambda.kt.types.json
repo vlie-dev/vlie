@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"kotlinc":"2.5.0"},
-"source_hash":"b505d34fc3a92391",
+"source_hash":"d6f8a4b7cb9457df",
 "files":["DestructuringLambda.kt"],
 "records":[
 ["3:5-12","d","kotlin.Unit!"],
@@ -22,7 +22,14 @@
 ["7:24-25","e","kotlin.Int!"],
 ["7:24-25","x","kotlin.Int!"],
 ["7:28-29","e",":error"],
-["7:28-36","e",":error"]
+["7:28-36","e",":error"],
+["11:45-14:2","e",":bottom"],
+["12:10-14","d","kotlin.Int!"],
+["12:16-17","d","kotlin.String!"],
+["12:21-26","e","Pair2!"],
+["13:5-16","e",":bottom"],
+["13:12-16","e","kotlin.Int!"],
+["13:12-16","x","kotlin.Int!"]
 ],
 "known_differences":[
 ["6:54-55","d",[],["kotlin.String!"],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],

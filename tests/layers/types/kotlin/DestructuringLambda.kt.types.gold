@@ -9,6 +9,11 @@ fun destructuringLambda() {
     }
 }
 
+fun ignoredDestructuring(value: Pair2): Int {
+    val (left, _) = value
+    return left
+}
+
 ## Inference: Pair2.<init>
   (no expressions)
 
@@ -35,3 +40,12 @@ fun destructuringLambda() {
   138..236    " { (left, _: String), (val a: Int = left, b = right) ->"  Lambda              (Pair2, Pair2) -> Unit
   126..236    ""                    Call                Unit
   124..238    " {"                  Block               Unit
+
+## Inference: ignoredDestructuring
+  305..311    " value"              Path                Pair2
+  <no range>  <?>                   LocalRef            Pair2
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair2
+  322..327    " left"               Path                Int
+  311..327    ""                    Return              Nothing
+  283..329    " {"                  Block               Nothing

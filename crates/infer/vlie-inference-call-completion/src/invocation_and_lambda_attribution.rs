@@ -951,6 +951,7 @@ fn forget_lambda_body<'db>(
                 ctx.in_progress.expr_tys.remove(id);
                 ctx.in_progress.call_resolutions.remove(id);
                 ctx.in_progress.path_resolutions.remove(id);
+                ctx.in_progress.implicit_it_reads.remove(&id);
                 ctx.in_progress.field_resolutions.remove(id);
                 ctx.in_progress.method_ref_resolutions.remove(id);
                 ctx.in_progress.constructor_resolutions.remove(&id);

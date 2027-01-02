@@ -14,11 +14,11 @@
 //! as the syntax analysis's check registry grew. See
 //! `project/research/RES-0600-diagnostic-infra-readiness.md`.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -36,6 +36,9 @@ pub use vlie_analysis_symbols::scope_helpers::{
     classes_in_scope, decl_simple_name, enclosing_class_path, header_class_id,
     is_header_type_parameter, is_java_type_decl, kotlin_type_parameter_at, scope_ancestors,
     type_param_owners, type_parameter_declaration, type_parameter_in_scope,
+};
+use vlie_analysis_symbols::scope_helpers::{
+    is_non_capturing_member, own_type_param_names, written_in_header,
 };
 
 /// An anonymous class a Java file declares, a constant's class body
@@ -178,10 +181,15 @@ pub struct SemanticContext<'db> {
     /// Identities and scopes recorded by lowering, shared by checks that
     /// need to cross a Java body boundary.
     body_sites: OnceCell<BodySites<'db>>,
+    kotlin_parameter_owners: OnceCell<FxHashMap<TextRange, TypeId<'db>>>,
     /// Java bodies in declaration order, including field initializers.
     java_bodies: OnceCell<Vec<FunctionLoc<'db>>>,
     /// Anonymous declarations for this check pass. No inferred types.
     anonymous: OnceCell<AnonymousClasses<'db>>,
+    /// The superclass of each local class and anonymous object read so far,
+    /// by its range. Finding one reads the scopes around the declaration,
+    /// and so the superclass of every class it is nested in.
+    body_supers: RefCell<FxHashMap<TextRange, Option<BodyTypeHead<'db>>>>,
 }
 
 pub type StatementScope<'db> = (FunctionLoc<'db>, vlie_hir_queries::ScopeIdx<'db>);
@@ -193,6 +201,7 @@ pub type StatementScope<'db> = (FunctionLoc<'db>, vlie_hir_queries::ScopeIdx<'db
 pub struct BodySites<'db> {
     pub classes: FxHashMap<(TextRange, SyntaxKind), TypeId<'db>>,
     pub statements: FxHashMap<(TextRange, SyntaxKind), StatementScope<'db>>,
+    parameters: FxHashMap<TextRange, TypeId<'db>>,
 }
 
 impl<'db> BodySites<'db> {
@@ -202,7 +211,40 @@ impl<'db> BodySites<'db> {
         for &func in cx.java_bodies() {
             let body = vlie_hir_queries::function_body(db, func);
             let base = vlie_hir_queries::body_base_offset(db, func);
+            let mut record_parameters =
+                |class,
+                 methods: &[vlie_hir_queries::AnonMethodInfo],
+                 bodies: &vlie_hir_queries::InnerBodies| {
+                    if !cx.language.is_kotlin() {
+                        return;
+                    }
+                    let methods = (0..).zip(methods).map(|(index, method)| {
+                        (
+                            vlie_hir_queries::InnerMember::Method(index),
+                            &method.cst_ptr,
+                        )
+                    });
+                    let properties = (0..).zip(&bodies.properties).map(|(index, property)| {
+                        (
+                            vlie_hir_queries::InnerMember::Property(index),
+                            &property.cst_ptr,
+                        )
+                    });
+                    for (member, site) in methods.chain(properties) {
+                        let child = func.child(db, vlie_hir_queries::InnerStep { class, member });
+                        if let Some((_, owner)) =
+                            vlie_type_hierarchy::declared_bounds::function_type_params(db, child)
+                        {
+                            sites.parameters.insert(site.file_range(base), owner);
+                        }
+                    }
+                };
             for (index, info) in body.body.local_classes.iter().enumerate() {
+                record_parameters(
+                    vlie_hir_queries::InnerClass::Local(index as u32),
+                    &info.methods,
+                    &info.bodies,
+                );
                 let site = &info.declaration_site;
                 if let Some(tid) =
                     vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32)
@@ -211,6 +253,31 @@ impl<'db> BodySites<'db> {
                         .classes
                         .entry((site.file_range(base), site.kind()))
                         .or_insert(tid);
+                }
+            }
+            for (index, info) in body.body.anonymous_classes.iter().enumerate() {
+                record_parameters(
+                    vlie_hir_queries::InnerClass::Anonymous(index as u32),
+                    &info.methods,
+                    &info.bodies,
+                );
+                if let Some(site) = &info.declaration_site {
+                    let tid = vlie_hir_queries::anonymous_class_type_id(db, func, index as u32);
+                    sites
+                        .classes
+                        .entry((site.file_range(base), site.kind()))
+                        .or_insert(tid);
+                }
+            }
+            if cx.language.is_kotlin() {
+                for (binding, site) in body.source_map.binding_source_entries() {
+                    if let Some(site) = site
+                        && site.kind() == SyntaxKind::KT_FUN_DECL
+                        && let Some(owner) =
+                            vlie_hir_queries::local_function_type_param_owner(db, func, binding)
+                    {
+                        sites.parameters.insert(site.file_range(base), owner);
+                    }
                 }
             }
             for (site, stmt) in body.source_map.stmt_sources() {
@@ -244,6 +311,7 @@ struct LocalType {
 }
 
 /// A declaration found in a body scope, with an indexed identity when one exists.
+#[derive(Clone)]
 enum BodyTypeHead<'db> {
     Local(SyntaxNode),
     Indexed(TypeId<'db>),
@@ -254,10 +322,11 @@ impl BodyTypeScopes {
         let mut scopes = Self::default();
         for decl in root
             .descendants()
-            .filter(|n| is_java_type_decl(n.kind()) || n.kind() == SyntaxKind::ANNOTATION_DECL)
+            .filter(|n| vlie_analysis_symbols::navigation::is_type_declaration(n.kind()))
         {
             let Some(scope) = decl.parent().filter(|p| {
                 p.kind() == SyntaxKind::BLOCK
+                    || common::is_kotlin_local(&decl)
                     || (p.kind() == SyntaxKind::CLASS_BODY
                         && p.ancestors().skip(1).any(|c| {
                             matches!(
@@ -270,7 +339,7 @@ impl BodyTypeScopes {
             }) else {
                 continue;
             };
-            if let Some(name) = decl_simple_name(&decl) {
+            if let Some(name) = vlie_analysis_symbols::navigation::type_name(&decl) {
                 scopes
                     .declared
                     .entry((scope.text_range(), scope.kind()))
@@ -319,8 +388,10 @@ impl<'db> SemanticContext<'db> {
             view: vlie_declaration_index::ClassViewKey::of_file(db, file.file_id(db)),
             body_types: OnceCell::new(),
             body_sites: OnceCell::new(),
+            kotlin_parameter_owners: OnceCell::new(),
             java_bodies: OnceCell::new(),
             anonymous: OnceCell::new(),
+            body_supers: RefCell::default(),
         }
     }
 
@@ -378,6 +449,9 @@ impl<'db> SemanticContext<'db> {
     }
 
     fn body_type_head(&self, node: &SyntaxNode, name: &str) -> Option<BodyTypeHead<'db>> {
+        if self.language.is_kotlin() {
+            return self.kotlin_body_type_head(node, name);
+        }
         let scopes = self.body_types();
         let mut child = node.clone();
         for scope in node.ancestors().skip(1) {
@@ -404,12 +478,201 @@ impl<'db> SemanticContext<'db> {
         None
     }
 
+    /// The Kotlin form of [`Self::body_type_head`]. A local class is in scope
+    /// from its declaration, its own header included, to the end of the block.
+    /// The classes a local class or an anonymous object declares, or its
+    /// superclass has, are in scope in all of it but the supertypes and the
+    /// other parts of its header. A nearer type parameter hides either.
+    fn kotlin_body_type_head(&self, node: &SyntaxNode, name: &str) -> Option<BodyTypeHead<'db>> {
+        let mut part = node.clone();
+        let mut captures = true;
+        for scope in node.ancestors().skip(1) {
+            let from = std::mem::replace(&mut part, scope.clone());
+            let in_modifiers = scope.kind() != SyntaxKind::KT_FUN_DECL
+                && from.kind() == SyntaxKind::KT_MODIFIER_LIST;
+            if captures
+                && !in_modifiers
+                && scope.kind().owns_type_param_list()
+                && own_type_param_names(&scope).any(|param| param == name)
+            {
+                return None;
+            }
+            captures &=
+                !is_non_capturing_member(&scope) && scope.kind() != SyntaxKind::KT_TYPEALIAS_DECL;
+            match scope.kind() {
+                SyntaxKind::KT_CLASS_BODY => {}
+                SyntaxKind::KT_CLASS_DECL
+                | SyntaxKind::KT_OBJECT_DECL
+                | SyntaxKind::KT_OBJECT_LITERAL => {
+                    if !common::is_kotlin_local(&scope) {
+                        return None;
+                    }
+                    if !written_in_header(&scope, &from, node)
+                        && from.kind() != SyntaxKind::KT_SUPER_TYPE_LIST
+                        && let Some(found) = self.local_class_member(&scope, name)
+                    {
+                        return Some(found);
+                    }
+                }
+                _ => {
+                    let before = from.text_range().start();
+                    if let Some(found) = self
+                        .body_types()
+                        .declared_in(&scope)
+                        .filter(|local| local.name == name && local.at <= before)
+                        .last()
+                    {
+                        return Some(BodyTypeHead::Local(found.declaration.clone()));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The class named `name` that the Kotlin local class or anonymous object
+    /// `class` declares, or else has from its superclass. An interface passes
+    /// no class on.
+    fn local_class_member(&self, class: &SyntaxNode, name: &str) -> Option<BodyTypeHead<'db>> {
+        let mut seen = FxHashSet::default();
+        let mut class = class.clone();
+        while seen.insert(class.text_range()) {
+            if let Some(member) = self.declared_by_local_class(&class, name) {
+                return Some(BodyTypeHead::Local(member));
+            }
+            match self.local_superclass(&class)? {
+                BodyTypeHead::Local(superclass) => class = superclass,
+                BodyTypeHead::Indexed(superclass) => {
+                    return self
+                        .indexed_class_member(superclass, name)
+                        .map(BodyTypeHead::Indexed);
+                }
+            }
+        }
+        None
+    }
+
+    /// The class named `name` that the body of the Kotlin local class or
+    /// anonymous object `class` declares.
+    fn declared_by_local_class(&self, class: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
+        let body = class
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)?;
+        self.body_types()
+            .declared_in(&body)
+            .find(|member| member.name == name)
+            .map(|member| member.declaration.clone())
+    }
+
+    /// The class named `name` that a subclass of the indexed `class` has from
+    /// it: one it declares and doesn't keep private, or one it inherits.
+    fn indexed_class_member(&self, class: TypeId<'db>, name: &str) -> Option<TypeId<'db>> {
+        let declared =
+            vlie_declaration_index::declared_nested_type_id_in(self.db, self.view, class, name)
+                .filter(|&member| {
+                    self.type_decl(member).visibility(self.db)
+                        != vlie_item_tree::Visibility::Private
+                });
+        if declared.is_some() {
+            return declared;
+        }
+        let file = self.file.file_id(self.db);
+        let scope = vlie_declarations_kotlin::ClassifierScope {
+            file,
+            enclosing: &[],
+            type_params: &[],
+            header: None,
+            type_parameters: vlie_declaration_index::TypeParameterScope::for_file(self.db, file),
+        };
+        match vlie_declarations_kotlin::lookup_kotlin_inherited_classifier(
+            self.db, scope, class, name,
+        )? {
+            vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. } => Some(type_id),
+            _ => None,
+        }
+    }
+
+    /// The superclass that the Kotlin local class or anonymous object `class`
+    /// writes, read once for each of them.
+    fn local_superclass(&self, class: &SyntaxNode) -> Option<BodyTypeHead<'db>> {
+        let at = class.text_range();
+        if let Some(known) = self.body_supers.borrow().get(&at) {
+            return known.clone();
+        }
+        let superclass = class
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_SUPER_TYPE_LIST)
+            .flat_map(|list| list.children())
+            .filter_map(|specifier| {
+                specifier
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
+            })
+            .filter_map(|ty| self.kotlin_class_at(&ty, &vlie_item_tree::kotlin_type_ref(&ty)))
+            .find(|found| match found {
+                BodyTypeHead::Local(declaration) => !declaration
+                    .children_with_tokens()
+                    .any(|c| c.kind() == SyntaxKind::KT_INTERFACE_KW),
+                BodyTypeHead::Indexed(class) => {
+                    !self.type_decl(*class).kind(self.db).is_interface_like()
+                }
+            });
+        self.body_supers.borrow_mut().insert(at, superclass.clone());
+        superclass
+    }
+
+    /// Whether the first name of the Kotlin type `type_ref`, written at
+    /// `node`, is that of a class only a body around it has in scope.
+    fn starts_in_kotlin_body(&self, node: &SyntaxNode, type_ref: &TypeRef) -> bool {
+        let TypeRef::Named {
+            qualifier, name, ..
+        } = type_ref.unannotated()
+        else {
+            return false;
+        };
+        let head = qualifier.first().unwrap_or(name);
+        self.language.is_kotlin() && self.kotlin_body_type_head(node, head.as_str()).is_some()
+    }
+
+    /// The class that the Kotlin type `type_ref`, written at `node`, names.
+    fn kotlin_class_at(&self, node: &SyntaxNode, type_ref: &TypeRef) -> Option<BodyTypeHead<'db>> {
+        if let TypeRef::Named {
+            qualifier, name, ..
+        } = type_ref.unannotated()
+        {
+            let mut segments = qualifier.iter().chain(std::iter::once(name));
+            if let Some(head) = self.kotlin_body_type_head(node, segments.next()?.as_str()) {
+                return segments.try_fold(head, |owner, segment| match owner {
+                    // A subclass's name doesn't qualify what it inherits.
+                    BodyTypeHead::Local(class) => self
+                        .declared_by_local_class(&class, segment.as_str())
+                        .map(BodyTypeHead::Local),
+                    BodyTypeHead::Indexed(class) => {
+                        vlie_declaration_index::declared_nested_type_id_in(
+                            self.db,
+                            self.view,
+                            class,
+                            segment.as_str(),
+                        )
+                        .map(BodyTypeHead::Indexed)
+                    }
+                });
+            }
+        }
+        if kotlin_type_parameter_at(node, type_ref) {
+            return None;
+        }
+        self.resolve_in_class_scope(node, type_ref)
+            .map(BodyTypeHead::Indexed)
+    }
+
     /// Whether a local class, record, enum or interface named `name` is
     /// declared before `node`, or around it, in a block enclosing it (JLS
     /// 6.3: its scope runs from its declaration to the end of the block).
     /// Each enclosing block is looked up in the file's index of the types
     /// blocks declare, so the cost is the depth of `node` and never the
-    /// statements before it.
+    /// statements before it. A nearer type parameter of the name hides a
+    /// Kotlin one.
     pub fn local_type_in_scope(&self, node: &SyntaxNode, name: &str) -> bool {
         matches!(
             self.body_type_head(node, name),
@@ -526,6 +789,9 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<vlie_declaration_index::TypeAliasLoc<'db>> {
+        if self.starts_in_kotlin_body(node, type_ref) {
+            return None;
+        }
         self.in_declaration_scope(node, type_ref, |scope| {
             vlie_declarations_kotlin::type_alias_in_declaration_scope(self.db, scope, type_ref)
         })
@@ -539,6 +805,17 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<vlie_declarations_kotlin::ClassifierLookup<'db>> {
+        if self.starts_in_kotlin_body(node, type_ref) {
+            return match self.kotlin_class_at(node, type_ref)? {
+                BodyTypeHead::Local(_) => None,
+                BodyTypeHead::Indexed(type_id) => {
+                    Some(vlie_declarations_kotlin::ClassifierLookup::Class {
+                        type_id,
+                        via_enclosing: None,
+                    })
+                }
+            };
+        }
         self.in_declaration_scope(node, type_ref, |scope| {
             vlie_declarations_kotlin::classifier_in_declaration_scope(self.db, scope, type_ref)
         })
@@ -556,6 +833,7 @@ impl<'db> SemanticContext<'db> {
         if self.language.is_kotlin() && kotlin_type_parameter_at(node, type_ref) {
             return None;
         }
+        let node = &self.indexed_scope(node);
         let imports = self.import_map();
         let enclosing: Vec<_> = self
             .class_at(&imports, node)
@@ -602,14 +880,16 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<TypeId<'db>> {
-        if self.language.is_kotlin() && kotlin_type_parameter_at(node, type_ref) {
-            return None;
+        if self.language.is_kotlin() {
+            return match self.kotlin_class_at(node, type_ref)? {
+                BodyTypeHead::Local(_) => None,
+                BodyTypeHead::Indexed(class) => Some(class),
+            };
         }
         let type_ref = type_ref.unannotated();
         if let TypeRef::Named {
             qualifier, name, ..
         } = type_ref
-            && !self.language.is_kotlin()
         {
             let head = qualifier.first().map_or(name.as_str(), |s| s.as_str());
             if let TypeNameAt::TypeVar(var) = type_name_at(self.db, &self.import_map(), node, head)
@@ -652,6 +932,164 @@ impl<'db> SemanticContext<'db> {
                 );
             }
         }
+        self.resolve_in_class_scope(node, type_ref)
+    }
+
+    /// Owners of type parameters on declarations collected by the item tree,
+    /// including properties without bodies and type aliases.
+    fn indexed_kotlin_parameter_owners(&self) -> &FxHashMap<TextRange, TypeId<'db>> {
+        use vlie_declaration_index::{ClassWalkEvent, walk_class};
+        use vlie_declaration_types::ItemLoc;
+        use vlie_item_tree::{Item, MemberItem};
+
+        self.kotlin_parameter_owners.get_or_init(|| {
+            let file = self.file.file_id(self.db);
+            let tree = vlie_declaration_index::source_declarations(self.db, self.file);
+            let nodes = vlie_item_tree::DeclarationNodeTable::new(&self.cst_root(), self.language);
+            let mut owners = FxHashMap::default();
+            let mut add = |ast_id, name: &str, loc: &ItemLoc, index, alias| {
+                if let Some(node) = nodes.get(ast_id) {
+                    let owner = if alias {
+                        vlie_declaration_index::source_alias_type_param_owner(
+                            self.db, file, loc, index, name,
+                        )
+                    } else {
+                        vlie_declaration_index::source_method_type_param_owner(
+                            self.db, file, loc, index, name,
+                        )
+                    };
+                    owners.insert(node.text_range(), owner);
+                }
+            };
+            for (index, item) in tree.items.iter().enumerate() {
+                let loc = ItemLoc::top_level(index as u32);
+                match item {
+                    Item::Function(f) if !f.type_params.is_empty() => {
+                        add(f.ast_id, f.name.as_str(), &loc, 0, false);
+                    }
+                    Item::Property(p) if !p.type_params.is_empty() => {
+                        add(p.ast_id, p.name.as_str(), &loc, 0, false);
+                    }
+                    Item::TypeAlias(a) if !a.type_params.is_empty() => {
+                        add(a.ast_id, a.name.as_str(), &loc, 0, true);
+                    }
+                    Item::Class(class) => {
+                        for event in walk_class(class, loc) {
+                            if let ClassWalkEvent::Member {
+                                loc, index, member, ..
+                            } = event
+                                && !member.is_generated()
+                            {
+                                match member {
+                                    MemberItem::Method(f) if !f.type_params.is_empty() => {
+                                        add(f.ast_id, f.name.as_str(), &loc, index, false);
+                                    }
+                                    MemberItem::Property(p) if !p.type_params.is_empty() => {
+                                        add(p.ast_id, p.name.as_str(), &loc, index, false);
+                                    }
+                                    MemberItem::TypeAlias(a) if !a.type_params.is_empty() => {
+                                        add(a.ast_id, a.name.as_str(), &loc, index, true);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            owners
+        })
+    }
+
+    /// A complete Kotlin type in the declaration and body scope at `node`.
+    /// The signature resolver retains arguments, function signatures, aliases
+    /// and type variables. Supply the lexical bindings from this context so
+    /// local classes and method parameters keep their HIR identities.
+    pub fn resolved_kotlin_type_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> vlie_type_model::Type<'db> {
+        use vlie_type_hierarchy::type_resolve::{
+            BodyTypeName, resolve_type_ref_with_optional_type_params_scoped,
+        };
+        let imports = self.import_map();
+        let class_id = |decl: &SyntaxNode| {
+            if common::is_kotlin_local(decl) {
+                self.body_sites()
+                    .classes
+                    .get(&(decl.text_range(), decl.kind()))
+                    .copied()
+            } else {
+                self.class_at(&imports, decl)
+            }
+        };
+        let enclosing = classes_in_scope(node)
+            .next()
+            .and_then(|decl| class_id(&decl));
+        let lookup = |name: &str| {
+            let named = TypeRef::named([], vlie_item_tree::Name::new(name));
+            if let Some(head) = self.kotlin_body_type_head(node, name) {
+                return match head {
+                    BodyTypeHead::Indexed(class) => Some(BodyTypeName::Class(class)),
+                    BodyTypeHead::Local(decl) => class_id(&decl).map(BodyTypeName::Class),
+                };
+            }
+            for (decl, via) in type_param_owners(node) {
+                if matches!(
+                    decl.kind(),
+                    SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+                ) && via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                {
+                    continue;
+                }
+                let Some(index) = own_type_param_names(&decl).position(|param| param == name)
+                else {
+                    continue;
+                };
+                let owner = if matches!(
+                    decl.kind(),
+                    SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+                ) {
+                    class_id(&decl)
+                } else {
+                    self.indexed_kotlin_parameter_owners()
+                        .get(&decl.text_range())
+                        .copied()
+                        .or_else(|| {
+                            self.body_sites()
+                                .parameters
+                                .get(&decl.text_range())
+                                .copied()
+                        })
+                };
+                return Some(match (owner, u16::try_from(index)) {
+                    (Some(owner), Ok(index)) => BodyTypeName::TypeVariable { owner, index },
+                    _ => BodyTypeName::Unresolved,
+                });
+            }
+            if self.type_alias_loc_at(node, &named).is_some() {
+                return None;
+            }
+            self.resolve_type_ref_at(node, &named)
+                .map(BodyTypeName::Class)
+        };
+        resolve_type_ref_with_optional_type_params_scoped(
+            self.db,
+            &imports,
+            type_ref,
+            None,
+            enclosing.map(|class| (&[][..], class)),
+            Some(&lookup),
+        )
+    }
+
+    /// `type_ref` as the class scopes around `node` that have a class path,
+    /// and then its file, resolve it.
+    fn resolve_in_class_scope(&self, node: &SyntaxNode, type_ref: &TypeRef) -> Option<TypeId<'db>> {
+        let type_ref = type_ref.unannotated();
+        let node = &self.indexed_scope(node);
         let imports = self.import_map();
         let path = enclosing_class_path(self.db, self.file.file_id(self.db), node);
         if let Some(owner) = header_class_id(self.db, &imports, node, &path) {
@@ -660,6 +1098,28 @@ impl<'db> SemanticContext<'db> {
         vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             self.db, &imports, type_ref, &path,
         )
+    }
+
+    /// The place whose class path `node` reads names by: what holds the
+    /// outermost Kotlin local class or anonymous object around it, as the name
+    /// of a local class is on no path, or `node` itself.
+    fn indexed_scope(&self, node: &SyntaxNode) -> SyntaxNode {
+        if !self.language.is_kotlin() {
+            return node.clone();
+        }
+        node.ancestors()
+            .filter(|around| {
+                matches!(
+                    around.kind(),
+                    SyntaxKind::KT_CLASS_DECL
+                        | SyntaxKind::KT_OBJECT_DECL
+                        | SyntaxKind::KT_OBJECT_LITERAL
+                )
+            })
+            .take_while(common::is_kotlin_local)
+            .last()
+            .and_then(|outermost| outermost.parent())
+            .unwrap_or_else(|| node.clone())
     }
 
     /// Whether the simple type name `name` written at `node` denotes a type

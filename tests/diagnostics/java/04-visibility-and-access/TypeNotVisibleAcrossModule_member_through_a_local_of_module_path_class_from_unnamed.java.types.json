@@ -10,8 +10,5 @@
 ["6:9-10","e","hid.internal.H"],
 ["6:9-14","e",":void"],
 ["6:9-14","s","f(;;:void)"]
-],
-"known_differences":[
-["5:17-20","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
 ]
 }

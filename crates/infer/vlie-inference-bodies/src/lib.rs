@@ -136,7 +136,7 @@ pub use vlie_type_overrides::{
     Comparer, DelegatedMember, InheritedConflict, InheritedConflictReason, InheritedImplementation,
     InheritedMethod, InheritedMethodClosure, MemberOverrides, MemberSlot, OverrideTable,
     ParameterizedCollision, ParameterizedCollisionKind, SignatureMatch, SuperAccess, TableMember,
-    TableParameter, UnimplementedAbstract, deprecation_checked_overrides,
+    TableParameter, UnimplementedAbstract, class_settles_arguments, deprecation_checked_overrides,
     first_unimplemented_abstract, inherited_interface_conflicts,
     inherited_interface_implementations, inherited_method_closure, intersection_conflict,
     kotlin_super_candidates, overridden_methods, override_table, parameterized_collisions,
@@ -251,6 +251,7 @@ pub(crate) fn fixup_result<'db>(
     ctx.fixup_with_lowering_facts(
         Vec::new(),
         vlie_inference_type_attribution::lambda_values::discarded_lambda_values,
+        ignored_component_types,
         vlie_inference_lowering_facts::extract_lowering_facts,
     )
     .0
@@ -1566,6 +1567,7 @@ fn inference_inner<'db>(
     let (result, facts) = ctx.fixup_with_lowering_facts(
         captured_subjects,
         vlie_inference_type_attribution::lambda_values::discarded_lambda_values,
+        ignored_component_types,
         vlie_inference_lowering_facts::extract_lowering_facts,
     );
     let result = if kotlin {
@@ -1586,6 +1588,38 @@ fn inference_inner<'db>(
         result.with_match_flow(Vec::new(), switches)
     };
     (Arc::new(result), facts.map(Arc::new))
+}
+
+/// Observe the types of ignored destructuring positions after attribution
+/// supplies their receivers. Lookup alone records no call, diagnostic, or
+/// argument conversion, and the ordinary inference pass never asks for it.
+fn ignored_component_types<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_types: &[Option<vlie_type_model::Type<'db>>],
+) -> Vec<(vlie_hir_queries::ExprId<'db>, vlie_type_model::Type<'db>)> {
+    use vlie_inference_receiver_lookup::delegate_operator_contracts::OperatorLookup;
+    use vlie_type_model::InferTy;
+
+    ctx.bwsm
+        .source_map
+        .ignored_component_sites()
+        .iter()
+        .filter_map(|site| {
+            let receiver = expr_types
+                .get(site.receiver.into_raw().into_u32() as usize)
+                .copied()
+                .flatten()?;
+            match vlie_inference_call_selection::delegate_operator_selection::lookup_operator::<
+                crate::worklist_walk::WorklistWalk,
+            >(ctx, site.receiver, receiver, &site.name, &[])
+            {
+                OperatorLookup::Found(InferTy::Resolved(ty), _, false, _) => {
+                    Some((site.receiver, ty))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// The checks that read the types and resolutions of a whole walked body.

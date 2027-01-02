@@ -7,13 +7,11 @@ use vlie_analysis_hir_context::{HirCheck, HirFileCheck};
 
 mod literal_misuse;
 mod operator_modifier;
-/// Optin analysis.
-pub mod optin;
-/// Outer receivers analysis.
-pub mod outer_receivers;
+mod optin;
+mod outer_receivers;
+mod package_expressions;
 mod tested_types;
-/// Unused imports analysis.
-pub mod unused_imports;
+mod unused_imports;
 
 /// Every Kotlin body-level HIR check.
 pub fn body_checks() -> &'static [&'static dyn HirCheck] {
@@ -30,6 +28,7 @@ pub fn file_checks() -> &'static [&'static dyn HirFileCheck] {
     &[
         &operator_modifier::InapplicableOperatorModifier,
         &outer_receivers::InaccessibleOuterClassReceiver,
+        &package_expressions::KotlinExpressionExpectedPackageCheck,
         &tested_types::UnresolvedTestedType,
         &unused_imports::UnusedImports,
     ]

@@ -126,6 +126,7 @@ mod class_parameter_shapes;
 mod class_reference_pool;
 mod fragment_name_budget;
 mod jar_directory_identity_and_limits;
+mod java_annotations;
 mod jdk_module_descriptor_cache;
 mod jvm_signature_grammar;
 mod klib_facade_identity;

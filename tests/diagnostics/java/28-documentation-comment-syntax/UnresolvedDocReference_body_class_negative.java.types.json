@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ebb05969d81e4907",
+"files":["UnresolvedDocReference_body_class_negative.java"],
+"records":[
+["7:16-25:6","e","a(java.lang.Object)"],
+["7:16-25:6","s","f(;;:void)"],
+["7:16-25:6","x","java.lang.Object"]
+]
+}

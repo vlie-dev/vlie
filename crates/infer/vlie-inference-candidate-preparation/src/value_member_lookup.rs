@@ -18,7 +18,7 @@ use vlie_inference_member_attribution::member_access_and_type_resolution::captur
 use vlie_inference_member_attribution::member_access_and_type_resolution::field_type_through_receiver;
 use vlie_inference_member_attribution::member_access_and_type_resolution::inherited_field_accessible;
 use vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_member_hidden;
-use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates;
+use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates_at;
 use vlie_inference_member_attribution::member_access_and_type_resolution::project_wildcard_args;
 use vlie_inference_member_attribution::member_access_and_type_resolution::substitute_receiver_args;
 use vlie_inference_member_attribution::member_access_and_type_resolution::type_args_as_solved;
@@ -29,7 +29,6 @@ use vlie_inference_type_attribution::member_type_projection::body_value_member;
 use vlie_inference_type_attribution::member_type_projection::declared_value_member;
 use vlie_inference_type_attribution::member_type_projection::declares_value_named;
 use vlie_inference_type_attribution::member_type_projection::kotlin_property_mutability;
-use vlie_inference_type_attribution::member_type_projection::path_scope;
 use vlie_inference_type_attribution::member_type_projection::receiver_args_for;
 use vlie_inference_type_attribution::member_type_projection::resolve_body_class_signature_type;
 use vlie_inference_type_attribution::member_type_projection::substitute_class_type_params;
@@ -198,11 +197,12 @@ pub fn lookup_field_in_type<'db>(
                     .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
                 let ty = match type_ref {
                     Some(type_ref) => {
-                        let resolved = vlie_inference_context::context::resolve_type_ref_with_owner(
+                        let resolved = vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(
                             ctx.db,
                             ctx.fim(),
                             &type_ref,
                             Some(tid),
+                        ctx.file,
                         );
                         let canonical = vlie_inference_context::context::canonicalize_type_in_view(
                             ctx.db, ctx.view, resolved,
@@ -428,7 +428,7 @@ pub fn resolve_value_path<'db>(
     expr_id: ExprId<'db>,
     name: &str,
 ) -> ResolvedName<'db> {
-    value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
+    value_candidate(ctx, &path_candidates_at(ctx, expr_id, name))
 }
 
 /// The field or property `name` that the class of `receiver_t` or a supertype

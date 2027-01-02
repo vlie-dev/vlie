@@ -9,7 +9,7 @@ use vlie_syntax_kind::SyntaxKind;
 use super::annotation::AnnTask;
 use super::pattern::JavaPatternTask;
 use super::types::JavaTypeTask;
-use super::{ExprStmtState, JavaDriver, JavaTask, LocalVarState, TryState};
+use super::{ExprStmtState, JavaDriver, JavaTask, LocalVarState, StatementExprStart, TryState};
 use crate::{declarations, lookahead, recovery, statements, types};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax::parser::marker::Marker;
@@ -463,29 +463,45 @@ impl JavaDriver<'_, '_> {
     /// Push an expression that stands as a statement, completing `m` as
     /// `kind` after its `;`.
     pub(super) fn push_expr_stmt(&mut self, m: Marker, kind: SyntaxKind) {
-        let start = self.p.current_token_start();
-        let first = self.p.nth(0);
+        let expr = self.statement_expr_start();
         self.tasks
             .push(JavaTask::ExprStmtFinish(Box::new(ExprStmtState {
                 m,
                 kind,
-                start,
-                first,
+                expr,
             })));
         self.push_operand(0);
     }
 
-    pub(super) fn step_expr_stmt_finish(&mut self, state: ExprStmtState) {
-        // An expression past the nesting limit is reported already.
-        if let Some(expr) = self
+    /// The start of the statement expression about to be read, for
+    /// [`Self::check_statement_expr`] once it is.
+    pub(super) fn statement_expr_start(&self) -> StatementExprStart {
+        StatementExprStart {
+            start: self.p.current_token_start(),
+            first: self.p.nth(0),
+        }
+    }
+
+    /// Reports the expression just read, which starts at `expr`, where it is
+    /// no statement expression (JLS 14.8), as javac's `checkExprStat` does
+    /// for an expression statement, a `switch` rule and each operand of a
+    /// `for`'s initialization and update.
+    pub(super) fn check_statement_expr(&mut self, expr: StatementExprStart) {
+        // A missing expression and one past the nesting limit are reported
+        // already.
+        if let Some(read) = self
             .last_expr
-            .filter(|expr| expr.kind() != SyntaxKind::ERROR)
-            && !statements::is_statement_expression(expr.kind(), state.first)
+            .filter(|read| read.kind() != SyntaxKind::ERROR)
+            && !statements::is_statement_expression(read.kind(), expr.first)
         {
             let end = self.p.previous_token_text_end();
             self.p
-                .error_over(DiagnosticKind::JNotAStatement, state.start, end);
+                .error_over(DiagnosticKind::JNotAStatement, expr.start, end);
         }
+    }
+
+    pub(super) fn step_expr_stmt_finish(&mut self, state: ExprStmtState) {
+        self.check_statement_expr(state.expr);
         self.p
             .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
         state.m.complete(self.p, state.kind);

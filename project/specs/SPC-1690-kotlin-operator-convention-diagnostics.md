@@ -2,7 +2,7 @@
 id: SPC-1690
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 ---
 
@@ -114,7 +114,9 @@ lint category, and `Counterpart::Kotlinc` in
   omitted return type of a block body is `Unit`.
 - A second parameter of `getValue`, `setValue` or `provideDelegate`
   takes `KProperty<*>` when its type is `Any`, `KAnnotatedElement`, or
-  `KProperty` or `KCallable` with `*` or `Any?` arguments.
+  `KProperty` or `KCallable` with `*`, `kotlin.Any?`, or
+  `out kotlin.Any?` arguments. The argument's identity and nullability
+  are resolved in the declaration's scope, including type aliases.
 - **Language versions**: the upper parameter count of `getValue` and
   `setValue` applies from 2.4
   (`ForbidGetSetValueWithTooManyParameters`). `equals` of an enum entry
@@ -123,9 +125,11 @@ lint category, and `Counterpart::Kotlinc` in
   versions kotlinc warns, and Vlie reports nothing.
 - **What stays silent**: a parameter or return type that doesn't
   resolve, `equals` of a value class, `of` (collection literals are
-  experimental), and the receiver of `inc` or `dec` declared in a class
-  that a body declares. The subtype check of `inc` and `dec` compares
-  classes and nullability, not type arguments.
+  experimental), and a receiver of `inc` or `dec` whose class cannot be
+  identified. An unnamed object or enum entry accepts its own inferred
+  receiver type or non-null `Nothing`; a known incompatible return type
+  is reported. The subtype check of `inc` and `dec` compares classes and
+  nullability, not type arguments.
 - **Stage and range**: HIR analysis
   (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/operator_modifier.rs`);
   anchored on the `operator` modifier.

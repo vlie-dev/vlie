@@ -185,6 +185,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         dispatch_receiver_types: SparseMap::from_entries(vec![(e0, receiver)]),
         method_type_args: SparseMap::empty(),
         call_candidates: SparseMap::empty(),
+        super_calls_omitting_arguments: SparseSet::from_keys(vec![e0]),
         method_ref_resolutions: SparseMap::empty(),
         constructor_resolutions: SparseMap::empty(),
         delegated_constructors: SparseMap::empty(),
@@ -220,6 +221,7 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         lambda_receivers: SparseMap::empty(),
         discarded_lambda_values: SparseSet::empty(),
         converted_lambda_params: SparseMap::empty(),
+        implicit_it_reads: SparseSet::from_keys(vec![e1]),
         class_facts: Box::new([]),
         class_aliases: Box::new([]),
         class_implicit_params: Box::new([]),
@@ -235,6 +237,12 @@ fn same_capture_environment_treats_none_and_empty_extras_as_equal() {
         extras,
     );
     assert!(with_non_capture_extra.has_extras());
+    assert!(with_non_capture_extra.super_call_omits_arguments(e0));
+    assert!(!with_non_capture_extra.super_call_omits_arguments(e1));
+    assert!(with_non_capture_extra.reads_implicit_it(e1));
+    assert!(!with_non_capture_extra.reads_implicit_it(e0));
+    assert!(!plain.super_call_omits_arguments(e0));
+    assert!(!plain.reads_implicit_it(e1));
     assert_eq!(with_non_capture_extra.schema_sources(e0), Some(&sources));
     assert_eq!(
         with_non_capture_extra.dispatch_receiver_type(e0),

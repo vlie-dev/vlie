@@ -639,7 +639,49 @@ pub fn kotlin_this<'db>(
     let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
         return None;
     };
+    // Arguments of a constructor delegation run before this dispatch
+    // receiver is initialized. A bare `this` first names another receiver
+    // in the lexical tower, including a companion or an enclosing instance.
+    // Keep the uninitialized receiver as recovery when none is available.
+    if initializing_receiver(ctx, expr).is_some()
+        && let Some(receiver) = crate::lexical_receiver_tower::lexical_receivers(ctx, expr)
+            .into_iter()
+            .find(|receiver| receiver.id != PropertyReceiver::Dispatch(*base))
+    {
+        return Some((receiver.id, receiver.ty));
+    }
     Some((PropertyReceiver::Dispatch(*base), ty))
+}
+
+/// The class instance whose constructor delegation arguments are being
+/// evaluated at `expr`. Its dispatch receiver is unavailable to ordinary
+/// Kotlin receiver lookup, but can supply a recovery binding.
+pub fn initializing_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<TypeId<'db>> {
+    let in_delegation = ctx
+        .bwsm
+        .body
+        .constructor_delegations
+        .iter()
+        .any(|(call, _)| {
+            ctx.bwsm
+                .source_map
+                .expr_source(*call)
+                .and_then(Option::as_ref)
+                .is_some_and(|ptr| {
+                    matches!(
+                        ptr.kind(),
+                        vlie_syntax_kind::SyntaxKind::KT_DELEGATION_SPECIFIER
+                            | vlie_syntax_kind::SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL
+                    ) && ctx.encloses(*call, expr)
+                })
+        });
+    if !in_delegation {
+        return None;
+    }
+    vlie_inference_context::utils::innermost_class(ctx)
 }
 
 /// The enclosing class that `label` names.

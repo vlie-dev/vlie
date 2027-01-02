@@ -175,7 +175,9 @@ fn item_argument(name: Option<Name>, value: &api::AnnotationValue) -> Annotation
     match value {
         api::AnnotationValue::Bool(b) => arg.boolean = Some(*b),
         api::AnnotationValue::Str(s) => arg.string_value = Some(s.clone()),
-        api::AnnotationValue::EnumConstant(c) => arg.enum_constant = Some(Name::new(c.as_str())),
+        api::AnnotationValue::EnumConstant(c) => {
+            arg.enum_constant = Some(Box::new([Name::new(c.as_str())]));
+        }
         api::AnnotationValue::Class(api::Type::Class { name, .. }) => {
             arg.class_literal = Some(name.split('.').map(Name::new).collect());
         }

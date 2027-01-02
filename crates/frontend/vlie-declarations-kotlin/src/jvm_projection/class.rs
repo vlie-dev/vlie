@@ -19,7 +19,7 @@ use vlie_item_tree::item_tree::{
 use vlie_item_tree::jvm_names::{self, Container, JvmNameKind};
 
 use super::members::{
-    has_annotation, hidden, implicit_sealed_constructor, jvm_visibility, overload_params,
+    has_annotation, hidden, implicit_private_constructor, jvm_visibility, overload_params,
     with_primary_defaults,
 };
 use super::types::{Position, is_object};
@@ -193,7 +193,7 @@ impl Projector<'_> {
             };
             members.slots.push(slot);
         }
-        if let Some((constructor, kotlin)) = implicit_sealed_constructor(class, loc) {
+        if let Some((constructor, kotlin)) = implicit_private_constructor(class, loc) {
             members.append(MemberItem::Constructor(constructor), kotlin);
         }
         if let Some((constructor, kotlin)) = self.default_constructor(class, loc, &members) {

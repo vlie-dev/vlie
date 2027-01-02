@@ -156,7 +156,7 @@ fn kotlin_unfinished_invocations_publish_neither_signature_nor_argument_targets(
     let int = Type::new_primitive(db, PrimitiveType::Int);
     let long = Type::new_primitive(db, PrimitiveType::Long);
     let record = |awaits_completion| KotlinInvocationFact {
-        member: (owner, 0),
+        member: (owner, Some(0)),
         is_constructor: false,
         vararg_element: Some(int),
         signature_parameters: Some(Box::new([int])),
@@ -406,7 +406,7 @@ fn kotlin_completed_generic_constructors_substitute_formals_results_and_varargs(
         ..Default::default()
     };
     let invocation = || KotlinInvocationFact {
-        member: (owner, 0),
+        member: (owner, Some(0)),
         is_constructor: true,
         vararg_element: Some(param),
         signature_parameters: Some(Box::new([param])),
@@ -441,6 +441,59 @@ fn kotlin_completed_generic_constructors_substitute_formals_results_and_varargs(
     assert_eq!(resolved.extension_receiver, None);
     assert!(!resolved.suspend);
     assert_eq!(facts.argument_targets.as_ref(), &[(arg, int)]);
+}
+
+/// An implicit Kotlin default constructor has the class declaration as its
+/// identity and a real empty parameter list, without a synthetic member slot.
+#[test]
+fn kotlin_implicit_default_constructor_publishes_class_identity_without_member() {
+    let (mut fixture, source) = TestDb::single_kotlin("class Empty");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let view = ClassViewKey::of_file(db, source.file_id(db));
+    let class = resolve_type_id_in_view(db, view, "", "Empty").expect("Empty");
+    let result = Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let mut body = Body::default();
+    let call = body.exprs.alloc(Expr::Missing);
+    let facts = extract(
+        db,
+        source,
+        SamRule::Kotlin,
+        &body,
+        &[Some(result)],
+        |input| {
+            input.kotlin_invocations.insert(
+                call,
+                KotlinInvocationFact {
+                    member: (class, None),
+                    is_constructor: true,
+                    vararg_element: None,
+                    signature_parameters: Some(Box::new([])),
+                    signature_result: Some(result),
+                    extension_receiver: None,
+                    suspend: false,
+                    awaits_completion: false,
+                },
+            );
+        },
+    );
+    let invocation = facts.invocation(call).expect("implicit constructor");
+    assert!(matches!(invocation.member.kind, DefKind::Type(owner) if owner == class));
+    assert_eq!(
+        invocation.signature_parameters.as_deref(),
+        Some([].as_slice())
+    );
+    assert_eq!(invocation.signature_result, Some(result));
+    assert_eq!(invocation.vararg_element, None);
+    assert!(facts.argument_targets.is_empty());
 }
 
 #[test]
@@ -582,7 +635,7 @@ fn kotlin_extension_signature_substitutes_receiver_return_and_array_parameter() 
             input.kotlin_invocations.insert(
                 call,
                 KotlinInvocationFact {
-                    member: (owner, 0),
+                    member: (owner, Some(0)),
                     is_constructor: false,
                     vararg_element: Some(variable),
                     signature_parameters: Some(Box::new([array(variable)])),
@@ -650,7 +703,7 @@ fn java_invocation_takes_precedence_over_kotlin_entry_and_preserves_captured_loc
         input.kotlin_invocations.insert(
             shared_call,
             KotlinInvocationFact {
-                member: (owner, 0),
+                member: (owner, Some(0)),
                 is_constructor: true,
                 vararg_element: Some(int),
                 signature_parameters: Some(Box::new([int])),

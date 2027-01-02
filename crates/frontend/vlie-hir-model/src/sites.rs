@@ -56,6 +56,9 @@ impl<'db> BodySites<'db> {
                 *range -= base;
             }
         }
+        for site in java.named_classes.values_mut().flatten().flatten() {
+            site.make_relative(base);
+        }
         for site in java.argument_sites.values_mut() {
             site.make_relative(base);
         }
@@ -378,6 +381,12 @@ pub struct JavaSites<'db> {
     pub member_selections: FxHashMap<ExprId<'db>, TextRange>,
     /// Each class instance creation `new T(...)`.
     pub creations: FxHashMap<ExprId<'db>, CreationSite>,
+    /// Where javac reports the class that each type written in a cast, an
+    /// `instanceof`, a class literal, a class or array creation or a
+    /// constructor reference names, when nothing declares it: one entry for
+    /// each component of a cast's type, in source order, and `None` for a
+    /// type that names no class, `int[]`.
+    pub named_classes: FxHashMap<ExprId<'db>, Box<[Option<JavacSite>]>>,
     /// Where javac's tree for each call or creation that takes an argument
     /// stands, the `(` of a call's arguments, at which javac reports a
     /// lambda argument that fails the invocation's inference.
@@ -586,6 +595,12 @@ impl<'db> JavaSites<'db> {
     /// The sites of a class instance creation.
     pub fn creation(&self, id: &ExprId<'db>) -> Option<&CreationSite> {
         self.creations.get(id)
+    }
+
+    /// Where the class each type written in the expression names is
+    /// reported, in source order.
+    pub fn named_classes(&self, id: &ExprId<'db>) -> &[Option<JavacSite>] {
+        self.named_classes.get(id).map_or(&[], Box::as_ref)
     }
 
     /// The reported offset of an invocation.

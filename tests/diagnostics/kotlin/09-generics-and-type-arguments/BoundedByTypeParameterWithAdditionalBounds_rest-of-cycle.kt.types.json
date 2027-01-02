@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"139a7b236f4e718e",
+"files":["BoundedByTypeParameterWithAdditionalBounds_rest-of-cycle.kt"],
+"records":[
+["3:15-20","d","kotlin.Unit!"],
+["3:49-51","e","kotlin.Unit!"],
+["8:12-17","d","kotlin.Unit!"],
+["8:51-53","e","kotlin.Unit!"]
+]
+}

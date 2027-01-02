@@ -29,7 +29,7 @@ InitBlockInInvalidContext.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/constructor_delegation.rs,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_acyclic_delegation.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_ambiguous_arity.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_default_and_vararg.kt,
@@ -84,19 +84,28 @@ SupertypeInitializedWithoutPrimaryConstructor.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_after_super.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/instance_access.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_after_super.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_companion_member.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_destructuring_shadow.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_explicit_this.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_header_member.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_lambda_shadow.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_lexical_receiver.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_local_object_identity.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_local_shadow.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_loop_and_implicit_it_shadow.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_object_header.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_object_literal_member.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_other_this.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_primary_parameter.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_resolved_bindings.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_secondary_function.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_secondary_member.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InstanceAccessBeforeSuperCall_secondary_parameter.kt]
 
 When a Kotlin super-constructor call's arguments name an instance member
 of the class being constructed that no constructor parameter shadows,
-the semantic analysis MUST report K24005 InstanceAccessBeforeSuperCall.
+HIR analysis MUST report K24005 InstanceAccessBeforeSuperCall.

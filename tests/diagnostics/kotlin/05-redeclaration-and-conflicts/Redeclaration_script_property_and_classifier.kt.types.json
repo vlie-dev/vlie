@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"147c25fcd78d6116",
+"files":["script.kts"],
+"records":[
+["1:5-8","d","kotlin.Int!"],
+["1:11-12","e","kotlin.Int!"],
+["5:9-15","d","kotlin.Int!"],
+["5:18-19","e","kotlin.Int!"]
+]
+}

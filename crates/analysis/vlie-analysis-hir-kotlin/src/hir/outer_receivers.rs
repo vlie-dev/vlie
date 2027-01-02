@@ -18,11 +18,11 @@ use smol_str::SmolStr;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
-use vlie_item_tree::Modifiers;
+use vlie_item_tree::{Modifiers, Name, TypeRef};
 use vlie_name_resolution::{Namespace, ResolvedName};
-use vlie_salsa::TypeId;
+use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_type_model::TypeKind;
+use vlie_type_model::{Type, TypeKind};
 
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
@@ -77,18 +77,17 @@ fn check_outer_names<'db>(
         func,
         body: &body,
         inferred: OnceCell::new(),
-        enclosing: OnceCell::new(),
         unknown_call_lambdas: None,
     };
     let base = vlie_hir_queries::body_base_offset(db, func);
     for (expr, node) in body.body.exprs.iter() {
-        let name = match node {
-            Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
+        let (name, called) = match node {
+            Expr::Path(path) if path.segments.len() == 1 => (&path.segments[0], false),
             Expr::Call {
                 receiver: None,
                 method_name,
                 ..
-            } => method_name,
+            } => (method_name, true),
             _ => continue,
         };
         if sites.kotlin().implicit_it(&expr).is_some() {
@@ -103,83 +102,105 @@ fn check_outer_names<'db>(
             .get(&expr)
             .copied()
             .unwrap_or(body.scopes.root);
-        let Some(owner) = inaccessible_owner(cx, &mut receivers, scope, node, nested, outer) else {
+        let Some(owner) = inaccessible_owner(
+            cx,
+            &mut receivers,
+            scope,
+            NameUse {
+                name,
+                called,
+                range,
+            },
+            nested,
+            outer,
+        ) else {
             continue;
         };
         if reported.insert(range) {
             let simple_name = |class: TypeId<'db>| {
-                let path = class.fqn(db).class_path;
-                path.last().map(|name| SmolStr::new(name.as_str()))
-            };
-            let (Some(outer_name), Some(nested_name)) =
-                (simple_name(owner), simple_name(nested[boundary]))
-            else {
-                continue;
+                let path = &class.fqn_ref(db).class_path;
+                path.last()
+                    .map(|name| SmolStr::new(name.as_str()))
+                    .unwrap_or_default()
             };
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KInaccessibleOuterClassReceiver,
                 range,
-                [outer_name, nested_name],
+                [simple_name(owner), simple_name(nested[boundary])],
             ));
         }
     }
 }
 
+/// A bare name a body writes.
+#[derive(Clone, Copy)]
+struct NameUse<'a> {
+    name: &'a SmolStr,
+    /// Whether the name is the callee of a call.
+    called: bool,
+    /// Where the source writes it.
+    range: TextRange,
+}
+
 /// Facts shared across names in a body. Resolving a nearby binding
-/// needs neither inference nor the enclosing receiver list.
+/// needs no inference.
 struct BodyReceivers<'a, 'db> {
     func: FunctionLoc<'db>,
     body: &'a BodyWithSourceMap<'db>,
     inferred: OnceCell<Arc<vlie_hir_queries::InferenceResult<'db>>>,
-    enclosing: OnceCell<vlie_inference_bodies::ImplicitReceivers<'db>>,
     unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>>,
 }
 
+/// The implicit receivers of the body `func` outside its lambdas, innermost
+/// first. Every name of the body that no nearer binding answers asks for
+/// them, and building them walks the classes around the body.
+#[salsa::tracked(lru = 128, returns(clone))]
+fn receivers_around_body<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Type<'db>]> {
+    vlie_inference_bodies::ImplicitReceivers::of_body(db, func)
+        .around
+        .into()
+}
+
 /// The class of `outer` whose instance alone has the member `name` reads at
-/// `scope`. `None` when the name binds to anything the body can reach, and
-/// when a receiver or a supertype that could have the name isn't known.
+/// `scope`. `None` when the name binds to anything the body can reach, and,
+/// while dependencies may still load, when a receiver or a supertype that
+/// could have the name doesn't resolve.
 fn inaccessible_owner<'db>(
     cx: &SemanticContext<'db>,
     receivers: &mut BodyReceivers<'_, 'db>,
     scope: ScopeIdx<'db>,
-    node: &Expr<'db>,
+    used: NameUse<'_>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
 ) -> Option<TypeId<'db>> {
     let db = cx.db();
+    let NameUse { name, called, .. } = used;
     let func = receivers.func;
     let body = receivers.body;
     let file = func.file(db);
     let imports = cx.import_map();
-    let (name, resolved) = match node {
-        Expr::Call { method_name, .. } => (
-            method_name,
-            vlie_name_resolution::resolve_name_in_body(
-                db,
-                &imports,
-                func,
-                body,
-                scope,
-                method_name,
-                Namespace::Value,
-                &vlie_inference_bodies::InferredFacts,
-            ),
-        ),
+    let resolved = if called {
+        vlie_name_resolution::resolve_name_in_body(
+            db,
+            &imports,
+            func,
+            body,
+            scope,
+            name,
+            Namespace::Value,
+            &vlie_inference_bodies::InferredFacts,
+        )
+    } else {
         // A name read with no call takes no function.
-        Expr::Path(path) => {
-            let name = path.segments.first()?;
-            let found = vlie_name_resolution::resolve_kotlin_variable_in_body(
-                db,
-                &imports,
-                func,
-                body,
-                scope,
-                name,
-                &vlie_inference_bodies::InferredFacts,
-            );
-            (name, found)
-        }
-        _ => return None,
+        vlie_name_resolution::resolve_kotlin_variable_in_body(
+            db,
+            &imports,
+            func,
+            body,
+            scope,
+            name,
+            &vlie_inference_bodies::InferredFacts,
+        )
     };
     let instance_member = |found: &ResolvedName<'db>| match *found {
         ResolvedName::Member {
@@ -192,12 +213,11 @@ fn inaccessible_owner<'db>(
         return None;
     }
     // A name read with no call is answered by no function, wherever one is.
-    let read = matches!(node, Expr::Path(_));
     let answering = |found| {
-        if read {
-            vlie_name_resolution::without_functions(db, file, found)
-        } else {
+        if called {
             found
+        } else {
+            vlie_name_resolution::without_functions(db, file, found)
         }
     };
     let has_member = |class: TypeId<'db>| {
@@ -243,7 +263,7 @@ fn inaccessible_owner<'db>(
             Namespace::Value,
         ))
         .is_empty();
-    if reachable {
+    if reachable || classifier_answers(cx, used) {
         return None;
     }
     let inferred = receivers
@@ -254,19 +274,86 @@ fn inaccessible_owner<'db>(
     }
     // A function literal's receiver, as `with(outer) { name }` gives one, and
     // an extension's. One that is no class type can still have the member.
-    let enclosing = receivers.enclosing.get_or_init(|| {
-        #[cfg(feature = "test-utils")]
-        RECEIVER_BUILDS.set(RECEIVER_BUILDS.get() + 1);
-        vlie_inference_bodies::ImplicitReceivers::of_body(db, func)
-    });
-    let received = enclosing
+    let around = receivers_around_body(db, func).to_vec();
+    let received = vlie_inference_bodies::ImplicitReceivers { around }
         .at(db, &body.scopes, scope, inferred)
         .into_iter()
         .any(|receiver| match receiver.kind(db) {
             TypeKind::Applied { base, .. } => has_member(*base),
             _ => true,
         });
-    (!received).then_some(holder)
+    if received
+        || (incomplete && has_unresolved_receiver(cx, func, nested[0], body, scope, inferred))
+    {
+        return None;
+    }
+    Some(holder)
+}
+
+/// Whether a classifier in scope at `used` has its name and answers it: with
+/// its object or companion object, or, for a call, with its constructor.
+fn classifier_answers<'db>(cx: &SemanticContext<'db>, used: NameUse<'_>) -> bool {
+    let db = cx.db();
+    let node = match cx.cst_root().covering_element(used.range) {
+        rowan::NodeOrToken::Node(node) => Some(node),
+        rowan::NodeOrToken::Token(token) => token.parent(),
+    };
+    let Some(node) = node else {
+        return false;
+    };
+    // Kotlin has no local object or interface.
+    if cx.local_type_in_scope(&node, used.name) {
+        return true;
+    }
+    let named = TypeRef::named([], Name::new(used.name.clone()));
+    let Some(found) = cx.resolve_type_ref_at(&node, &named) else {
+        return false;
+    };
+    if !used.called {
+        return true;
+    }
+    let invokes = |class: TypeId<'db>| {
+        !vlie_name_resolution::members_over_type_closure(db, class, "invoke", cx.file().file_id(db))
+            .is_empty()
+    };
+    match cx.type_decl(found).kind(db) {
+        DeclKind::Object | DeclKind::CompanionObject => invokes(found),
+        DeclKind::Interface => {
+            vlie_declaration_index::companion_type_id(db, found).is_some_and(invokes)
+        }
+        _ => true,
+    }
+}
+
+/// Whether the extension `func`, a member of `class`, or a function literal
+/// around `scope` has a receiver whose type doesn't resolve.
+fn has_unresolved_receiver<'db>(
+    cx: &SemanticContext<'db>,
+    func: FunctionLoc<'db>,
+    class: TypeId<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    inferred: &vlie_hir_queries::InferenceResult<'db>,
+) -> bool {
+    let db = cx.db();
+    let of_literal = body
+        .scopes
+        .lambda_scopes(scope)
+        .filter_map(|lambda| inferred.lambda_receiver(lambda))
+        .any(|receiver| receiver.has_error(db));
+    if of_literal {
+        return true;
+    }
+    let tree = vlie_item_tree::queries::item_tree(db, cx.file());
+    let written = match func.declaration(db, tree) {
+        Some(function) => function.receiver_type.clone(),
+        None => func
+            .property_item(db, tree)
+            .and_then(|property| property.receiver_type.clone()),
+    };
+    written.is_some_and(|ty| {
+        vlie_name_resolution::resolve_type_ref_in_class_in(db, cx.view(), class, &ty).is_none()
+    })
 }
 
 /// Whether the member of `owner` at `member_index` is read from an instance.
@@ -297,25 +384,7 @@ fn in_lambda_of_unknown_call<'db>(
     if body.scopes.lambda_scopes(scope).next().is_none() {
         return false;
     }
-    let lambda_scopes = cache.get_or_insert_with(|| {
-        let mut scopes = FxHashSet::default();
-        for (call, expr) in body.body.exprs.iter() {
-            let Expr::Call { args, .. } = expr else {
-                continue;
-            };
-            if inferred.call_resolutions.get(call).is_some() {
-                continue;
-            }
-            for &arg in args {
-                if let Expr::Lambda { body: inner, .. } = &body.body.exprs[arg]
-                    && let Some(&inner_scope) = body.scopes.expr_scopes.get(inner)
-                {
-                    scopes.insert(inner_scope);
-                }
-            }
-        }
-        scopes
-    });
+    let lambda_scopes = cache.get_or_insert_with(|| inferred.unresolved_call_lambda_scopes(body));
     let mut current = Some(scope);
     while let Some(s) = current {
         if lambda_scopes.contains(&s) {
@@ -348,10 +417,4 @@ fn name_range<'db>(
     (written.kind() == SyntaxKind::IDENT
         && vlie_parse_queries::identifier_name(written.text()) == name)
         .then(|| written.text_range())
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Per-thread work counter for the instrumented analysis.
-    pub static RECEIVER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

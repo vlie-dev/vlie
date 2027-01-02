@@ -96,8 +96,9 @@ constructor shape. It holds 37 implemented codes (`K14001`–`K14037`).
   positives.
 - `K14018`, `K14026`, `K14028`, and `K14036` share
   `KotlinSupertypeListVisitor` with `K13002` and `K13013`–`K13018`
-  (`SPC-1640`) on `KT_SUPER_TYPE_LIST`. A final-class supertype is
-  `K13016`, and under an enum also `K14018`.
+  (`SPC-1640`) on `KT_SUPER_TYPE_LIST`. Each rule is checked on its own,
+  so a final class under an enum or value class is `K13016` too and an
+  object is `K13014` too.
 - Hand-offs to other themes:
 - Multiple `vararg` parameters on constructors or functions: `K02023`
   (`SPC-1530`).
@@ -194,9 +195,9 @@ Every descriptor in theme `14` has severity `Error`.
   `"An enum constructor is implicitly private and cannot carry a visibility modifier. Remove it."`
   FIR: `NON_PRIVATE_CONSTRUCTOR_IN_ENUM`. (REQ-6261)
 - **K14018 ClassInSupertypeForEnum:** An enum's supertype resolves to a
-  class, final or not; a final one is reported as `K13016` too.
-  Unresolved or opaque supertypes suppress the check. Stage: semantic
-  analysis. Message:
+  class, final or not, or to an object; a final one is reported as
+  `K13016` too and an object as `K13014`. Unresolved or opaque
+  supertypes suppress the check. Stage: semantic analysis. Message:
   `"An 'enum class' cannot extend a class '{0}'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces."`
   FIR: `CLASS_IN_SUPERTYPE_FOR_ENUM`. (REQ-6268)
 - **K14027 EnumEntryConstructorArityMismatch:** For any `enum class`
@@ -265,18 +266,22 @@ Every descriptor in theme `14` has severity `Error`.
 - **K14033 DataClassInheritedMemberConflict:**
   `KotlinDataClassInheritedMemberCheck` reads each generated method's
   direct overrides from the override table (`SPC-1640`). It fires when
-  the first matching inherited method is final. A written method that
-  overrides that same declaration takes precedence. An overload with
-  another signature leaves the generated method subject to both
-  inherited-member checks. An incomplete table silences both checks. A
-  package-private Java method in another package cannot conflict with a
-  generated member. Stage: semantic analysis. Message:
+  one of the inherited methods is final, or has a return type that the
+  generated method's type doesn't conform to; the class named is that of
+  the first final one, or else of the first mismatch. The comparison is
+  silent when it is uncertain. A written method that overrides that same
+  declaration takes precedence. An overload with another signature
+  leaves the generated method subject to both inherited-member checks.
+  An incomplete table silences both checks. A package-private Java
+  method in another package cannot conflict with a generated member.
+  Stage: semantic analysis. Message:
   `"A 'data class' cannot generate '{0}': the member of that name inherited from '{1}' is final, so the compiler-generated member cannot override it. Adjust or remove '{1}''s '{0}', or drop 'data'."`
   FIR: `DATA_CLASS_OVERRIDE_CONFLICT`. (REQ-6283)
 - **K14034 DataClassCopyOverrideDefaultValues:**
   `KotlinDataClassInheritedMemberCheck` finds an inherited `copy` of the
-  synthesized signature that is overridable (open, abstract, override,
-  or interface-declared). Stage: semantic analysis. Message:
+  synthesized signature that the generated one overrides, whether it is
+  open, abstract or final. A final one and one with another return type
+  are `K14033` too. Stage: semantic analysis. Message:
   `"A 'data class' cannot generate 'copy': it would override the inherited 'copy' from '{0}', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make '{0}''s 'copy' final, or drop 'data'."`
   FIR: `DATA_CLASS_OVERRIDE_DEFAULT_VALUES`. (REQ-6284)
 
@@ -391,8 +396,9 @@ predicate holds).
   `"A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle."`
   FIR: `VALUE_CLASS_CANNOT_BE_RECURSIVE`. (REQ-6275)
 - **K14026 ValueClassIllegalSupertype:** A `value` or `inline` class's
-  supertype resolves to an extendable `DeclKind::Class`. Stage: semantic
-  analysis. Message:
+  supertype resolves to a class, final or not, or to an object; a final
+  one is reported as `K13016` too and an object as `K13014`. Stage:
+  semantic analysis. Message:
   `"A 'value' class cannot extend a class '{0}'. Value classes may only implement interfaces."`
   FIR: `VALUE_CLASS_CANNOT_EXTEND_CLASSES`. (REQ-6276)
 
@@ -403,19 +409,24 @@ predicate holds).
   (`protected` is legal). Stage: syntax analysis. Message:
   `"A sealed class constructor may only be 'private' or 'protected'. Remove the modifier, or use 'protected'."`
   FIR: `NON_PRIVATE_OR_PROTECTED_CONSTRUCTOR_IN_SEALED`. (REQ-6263)
-- **K14028 SealedInheritorInDifferentPackage:** A source supertype with
-  `Modifiers::SEALED` whose declaring file's package differs from the
-  subclass file's package (`cx.import_map.package`), including default
-  vs. named packages, flagged at the supertype range. A sealed Kotlin
-  supertype from a class file is compared by its own package; a sealed
-  Java one is skipped. Stage: semantic analysis. Message:
+- **K14028 SealedInheritorInDifferentPackage:** A Kotlin supertype with
+  `Modifiers::SEALED` whose package differs from that of the subclass
+  file (`cx.import_map.package`), including default vs. named packages,
+  flagged at the supertype range. A sealed supertype from a class file
+  is compared by its own package. A sealed Java type is skipped, and so
+  is the supertype of a local class or object, which `K14029` reports. A
+  companion object without a name is named `Companion`. Stage: semantic
+  analysis. Message:
   `"A sealed class or interface's direct subclass must be declared in the same package as it. Move '{0}' into package '{1}', or move '{2}' into '{1}'."`
   FIR: `SEALED_INHERITOR_IN_DIFFERENT_PACKAGE`. (REQ-6278)
 - **K14029 SealedSupertypeInLocalClass:**
   `KotlinSealedSupertypeInLocalClassCheck` on `KT_CLASS_DECL` and
   `KT_OBJECT_DECL` finds an executable-scope ancestor and a supertype
-  resolving to a declaration with `Modifiers::SEALED`. Stage: semantic
-  analysis. Message:
+  resolving to a declaration with `Modifiers::SEALED`. The name of a
+  local class that is in scope at the supertype denotes that class, not
+  a sealed one of the same name; a local class is in scope from its
+  declaration to the end of its block. Stage: semantic analysis.
+  Message:
   `"A local class or object cannot extend a sealed class or interface '{0}'. Move '{1}' out of the local scope."`
   FIR: `SEALED_SUPERTYPE_IN_LOCAL_CLASS`. (REQ-6279)
 - **K14036 SealedInheritorInDifferentModule:** Both the subclass file
@@ -427,8 +438,9 @@ predicate holds).
   differ. An unassigned file never fires the check for a source
   supertype (REQ-1112). A sealed Kotlin supertype from a class file is
   in a library's module, so the check always fires, naming it
-  `<library>`; it can fire alongside `K14028` on the same edge. Stage:
-  semantic analysis. Message:
+  `<library>`; it can fire alongside `K14028` on the same edge. An
+  `expect` sealed type, a sealed Java type and the supertype of a local
+  class or object are skipped. Stage: semantic analysis. Message:
   `"A sealed class or interface's direct subclass must be declared in the same module as it. Move '{0}' into module '{1}', or move '{2}' into '{1}'."`
   FIR: `SEALED_INHERITOR_IN_DIFFERENT_MODULE`. (REQ-6286)
 
@@ -746,8 +758,10 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 | `K14029` | `local-class`                              | fires     | A local class extends a sealed class.                                          |
 | `K14029` | `local-object`                             | fires     | A local object implements a sealed interface.                                  |
 | `K14029` | `in-lambda`                                | fires     | A class in a lambda body implements a sealed interface.                        |
+| `K14029` | `namesake-declared-later`                  | fires     | A local class with the name of the sealed one is not in scope yet.             |
 | `K14029` | `top-level-class`                          | near-miss | A top-level class extends the sealed class.                                    |
 | `K14029` | `unsealed-supertype`                       | near-miss | A local class implements an interface that is not sealed.                      |
+| `K14029` | `local-namesake`                           | near-miss | A local class in scope hides the sealed one of its name.                       |
 | `K14029` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
 | `K14029` | -                                          | gate      | No language version lets a local class extend a sealed type.                   |
 | `K14029` | `classpath-sealed-interface`               | binary    | The sealed interface is `java.lang.constant.ConstantDesc` from the JDK.        |
@@ -791,10 +805,14 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 | `K14033` | `final-copy`                               | fires     | A final inherited `copy` of the generated signature.                           |
 | `K14033` | `own-overload`                             | fires     | A written overload leaves the generated component in conflict.                 |
 | `K14033` | `final-component`                          | fires     | A final inherited `component1()`.                                              |
+| `K14033` | `copy-other-return-type`                   | fires     | The class is not the return type of an open inherited `copy`.                  |
+| `K14033` | `component-other-type`                     | fires     | The type of `component1()` is not that of the inherited one.                   |
 | `K14033` | `open-component`                           | near-miss | An open `component1()` that the generated one overrides.                       |
 | `K14033` | `component-with-parameter`                 | near-miss | An inherited `component1` with a parameter is an overload.                     |
 | `K14033` | `copy-other-count`                         | near-miss | An inherited `copy` with another parameter count.                              |
 | `K14033` | `copy-other-type`                          | near-miss | A final inherited `copy` with another parameter type.                          |
+| `K14033` | `copy-wider-return-type`                   | near-miss | The inherited `copy` returns a supertype of the class.                         |
+| `K14033` | `component-wider-type`                     | near-miss | The inherited `component1()` returns a supertype.                              |
 | `K14033` | `package-private-member`                   | near-miss | The Java superclass declares a final `component1()` outside the class package. |
 | `K14033` | `unrelated-member`                         | near-miss | An open member with another name.                                              |
 | `K14033` | `unrelated-final-member`                   | near-miss | A final member with another name.                                              |
@@ -805,6 +823,8 @@ its companion's `invoke`; only a call no `invoke` takes reports:
 | `K14034` | `own-overload`                             | fires     | A written overload leaves the generated copy in conflict.                      |
 | `K14034` | `open-class-copy`                          | fires     | An open `copy` of a superclass.                                                |
 | `K14034` | `interface-copy`                           | fires     | A `copy` of an interface.                                                      |
+| `K14034` | `copy-other-return-type`                   | fires     | A `copy` of another return type, reported as a conflict as well.               |
+| `K14034` | `final-copy`                               | fires     | A final `copy`, reported as a conflict as well.                                |
 | `K14034` | `copy-other-type`                          | near-miss | An inherited `copy` with another parameter type.                               |
 | `K14034` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
 | `K14034` | -                                          | gate      | The generated `copy` has default values at every language version.             |

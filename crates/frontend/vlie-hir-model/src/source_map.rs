@@ -69,6 +69,24 @@ impl ConventionSite<'_> {
     }
 }
 
+/// A positional `_` in a Kotlin destructuring declaration. Its type can be
+/// observed even though the declaration evaluates no component function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredComponentSite<'db> {
+    /// The already evaluated destructured value in this lexical scope.
+    pub receiver: ExprId<'db>,
+    /// The component function that would give this position's type.
+    pub name: SmolStr,
+    pub range: TextRange,
+}
+
+impl IgnoredComponentSite<'_> {
+    /// The written underscore in the current file.
+    pub fn file_range(&self, body_base: TextSize) -> TextRange {
+        to_file_range(self.range, body_base)
+    }
+}
+
 /// Which of the functions its expression calls a [`ConventionSite`] stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConventionSiteKind {
@@ -218,6 +236,8 @@ pub struct BodySourceMap<'db> {
     /// Where source calls a Kotlin convention function without writing its
     /// name, in lowering order.
     pub convention_sites: Vec<ConventionSite<'db>>,
+    /// Positional destructuring wildcards, which call no convention.
+    pub ignored_component_sites: Vec<IgnoredComponentSite<'db>>,
     /// The `catch` keyword of each Java catch clause, keyed by the clause's
     /// parameter, where javac reports a diagnostic about the whole clause.
     pub catch_keywords: FxHashMap<BindingId<'db>, TextRange>,
@@ -343,6 +363,9 @@ impl<'db> BodySourceMap<'db> {
             ptr.make_relative(base);
         }
         for site in &mut self.convention_sites {
+            site.range -= base;
+        }
+        for site in &mut self.ignored_component_sites {
             site.range -= base;
         }
         for range in self.catch_keywords.values_mut() {
@@ -580,6 +603,11 @@ impl<'db> BodySourceMap<'db> {
     /// The source sites of implicit convention calls, in lowering order.
     pub fn convention_sites(&self) -> &[ConventionSite<'db>] {
         &self.convention_sites
+    }
+
+    /// The positional destructuring wildcards in lowering order.
+    pub fn ignored_component_sites(&self) -> &[IgnoredComponentSite<'db>] {
+        &self.ignored_component_sites
     }
 
     /// Conflicting pattern declarations with their file ranges.

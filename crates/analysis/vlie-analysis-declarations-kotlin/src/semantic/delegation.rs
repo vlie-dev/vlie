@@ -20,19 +20,8 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::{has_modifier, is_expect};
+use super::receivers::decl_name;
 use super::redeclaration::is_unnamed_property;
-
-/// The declared name — the `IDENT` inside a `KT_NAME` child.
-fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::KT_NAME)
-        .and_then(|n| {
-            n.children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
-        })
-}
 
 /// The property's own `KT_PROPERTY_DELEGATE` child, if it has one.
 fn property_delegate(node: &SyntaxNode) -> Option<SyntaxNode> {
@@ -181,10 +170,10 @@ fn entry_range(annotation: &SyntaxNode, entry: &SyntaxNode) -> rowan::TextRange 
 // ── K16003, K16008–K16013 delegated property declaration shape ──────────────
 
 /// K16003, K16008–K16013 — a delegated property's own declaration shape
-/// violates the delegate contract, each condition under its own code: declared in an interface, `abstract`,
-/// `expect` (directly or through a declaration around it), carrying a custom
-/// accessor with a body, `@Volatile`, `const`, or a local named `_`. Only
-/// `@Volatile` needs resolution.
+/// violates the delegate contract, each condition under its own code: declared
+/// in an interface, `abstract`, `expect` (directly or through a declaration
+/// around it), carrying a custom accessor with a body, `@Volatile`, `const`, or
+/// a local named `_`. Only `@Volatile` needs resolution.
 pub struct KotlinDelegatedPropertyDeclarationCheck;
 
 impl SemanticCheck for KotlinDelegatedPropertyDeclarationCheck {
@@ -253,16 +242,27 @@ impl SemanticVisitor for KotlinDelegatedPropertyDeclarationVisitor {
             report(DiagnosticKind::KConstDelegatedProperty);
         }
         // A member, and a top-level property outside a script, keeps `_` as
-        // its name, which kotlinc rejects as a reserved one.
-        if (is_local(node) || cx.language() == Language::KotlinScript) && is_unnamed_property(node)
+        // its name, which kotlinc rejects as a reserved one. A `when`
+        // subject can't be delegated at all.
+        let is_subject = node
+            .parent()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::KT_WHEN_SUBJECT);
+        if !is_subject
+            && (is_local(node) || cx.language() == Language::KotlinScript)
+            && is_unnamed_property(node)
         {
             out.push(Diagnostic::new(
                 DiagnosticKind::KUnnamedDelegatedProperty,
                 range,
             ));
         }
-        // kotlinc reports this one on the annotation itself.
+        // kotlinc reports this one on the annotation itself. An accessor or
+        // the property alone holds no state that `@Volatile` could mark.
         for annotation in annotations_of(node) {
+            let target = annotation_use_site_target(&annotation);
+            if !matches!(target.as_deref(), None | Some("field" | "delegate")) {
+                continue;
+            }
             for entry in annotation_entries(&annotation) {
                 if is_volatile(cx, &entry) {
                     out.push(Diagnostic::with_args(

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"65a8a139fc01969f",
+"files":["a/p/Ann.java","c/q/C.java"],
+"records":[
+[0,"4:12-25","e","p.Policy"],
+[0,"4:12-25","x","p.Policy"],
+[1,"5:16-17","e","p.E"],
+[1,"5:16-17","x","p.E"]
+]
+}

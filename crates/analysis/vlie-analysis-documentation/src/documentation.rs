@@ -6,6 +6,7 @@
 //! is read by its own rules.
 
 pub mod java;
+mod parameters;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
@@ -19,22 +20,16 @@ use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_symbols::navigation;
 
+use parameters::{Member, Reading, WrittenTypes};
+
 /// A resolved documentation target, in its declaration view.
 pub enum DocTarget<'db> {
     /// A declaration with a semantic symbol.
     Symbol(DefKind<'db>),
     /// A declaration with no symbol of its own here: a value parameter of
-    /// the documented declaration, or a member of an anonymous class.
+    /// the documented declaration, or a member of a class a body declares.
     Local(navigation::NavTarget),
 }
-
-/// Tests a member's signature against an optional written parameter list.
-pub type SignatureMatch = fn(
-    &dyn Db,
-    &vlie_declaration_index::TypeDecl,
-    &vlie_declaration_types::MemberDecl,
-    Option<&str>,
-) -> bool;
 
 /// Ranges of declaration links in the documentation comment that starts at
 /// `token`: of a Java comment, the references javac reads in it.
@@ -113,12 +108,18 @@ fn java_references(token: &SyntaxToken) -> Vec<TextRange> {
 
 /// Where the documentation reference `reference` of the doc comment `doc`
 /// in `file` leads, read in the scope of the declaration `doc` documents.
+///
+/// A KDoc link that writes parameter types, as `[f(String)]` does, names the
+/// overload that takes them: one with those very types, else one with their
+/// erasures, `Int?` standing for `Int` too. A type variable and a type that
+/// doesn't resolve compare by name. A `vararg` takes its element's type as
+/// well as its array, and an extension's receiver isn't written. A link
+/// without a list names the first declaration of the name.
 pub fn resolve_reference<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     doc: &SyntaxToken,
     reference: &str,
-    accepts: SignatureMatch,
 ) -> Option<DocTarget<'db>> {
     if file.language(db) == Language::Java {
         // The reference of the comment written as `reference` is.
@@ -162,9 +163,14 @@ pub fn resolve_reference<'db>(
         file,
         view,
         context: &context,
+        imports: &imports,
         resolve: &resolve,
-        accepts,
     };
+    let args = match args {
+        Some(written) => Some(scope.written_types(written)?),
+        None => None,
+    };
+    let args = args.as_ref();
     if let Some((path, member)) = reference.split_once('#') {
         return scope.member(path, member, args);
     }
@@ -203,6 +209,12 @@ pub fn java_target<'db>(
     use java::JavaDocTarget;
     match target {
         JavaDocTarget::Type(id) => Some(DocTarget::Symbol(DefKind::Type(*id))),
+        // No symbol names every member of a class that a body declares.
+        JavaDocTarget::Member { owner, index, .. }
+            if vlie_hir_queries::is_local_or_anonymous(db, *owner) =>
+        {
+            java::declaration_target(db, file, *owner, *index).map(DocTarget::Local)
+        }
         JavaDocTarget::Member { owner, index, .. } => {
             let view = navigation::view_of(db, file);
             let member =
@@ -212,11 +224,6 @@ pub fn java_target<'db>(
                 vlie_analysis_symbols::symbol::declared_symbol(db, view, &symbol),
             ))
         }
-        JavaDocTarget::Local { range } => Some(DocTarget::Local(navigation::NavTarget {
-            file: file.file_id(db),
-            full_range: *range,
-            focus_range: *range,
-        })),
         _ => None,
     }
 }
@@ -231,36 +238,23 @@ fn parameter(
     let declaration = context.parent_ancestors().find(|n| {
         matches!(
             n.kind(),
-            SyntaxKind::METHOD_DECL
-                | SyntaxKind::CONSTRUCTOR_DECL
-                | SyntaxKind::KT_FUN_DECL
+            SyntaxKind::KT_FUN_DECL
                 | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
                 | SyntaxKind::KT_CLASS_DECL
-                | SyntaxKind::RECORD_DECL
         )
     })?;
     let parameter = declaration
         .descendants()
-        .filter(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::PARAM
-                    | SyntaxKind::KT_PARAM
-                    | SyntaxKind::KT_CLASS_PARAM
-                    | SyntaxKind::RECORD_COMPONENT
-            )
-        })
+        .filter(|n| matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM))
         .find(|n| {
             navigation::header_name(n)
                 .is_some_and(|t| vlie_parse_queries::identifier_name(t.text()) == name)
                 && !n.ancestors().take_while(|a| a != &declaration).any(|a| {
                     matches!(
                         a.kind(),
-                        SyntaxKind::BLOCK
-                            | SyntaxKind::KT_BLOCK
-                            | SyntaxKind::CLASS_BODY
+                        SyntaxKind::KT_BLOCK
                             | SyntaxKind::KT_CLASS_BODY
-                            | SyntaxKind::LAMBDA_EXPR
+                            | SyntaxKind::KT_FUNCTION_TYPE
                             | SyntaxKind::KT_LAMBDA_EXPR
                     )
                 })
@@ -279,27 +273,68 @@ struct DocScope<'a, 'db> {
     file: SourceFile,
     view: vlie_declaration_index::ClassViewKey<'db>,
     context: &'a SyntaxToken,
+    imports: &'a vlie_name_resolution::FileImportMap<'db>,
     resolve: &'a dyn Fn(&str) -> Option<TypeId<'db>>,
-    accepts: SignatureMatch,
 }
 
 impl<'db> DocScope<'_, 'db> {
+    fn reading(&self) -> Reading<'_, 'db> {
+        Reading {
+            db: self.db,
+            view: self.view,
+            imports: self.imports,
+        }
+    }
+
+    /// The types around the comment, the innermost first, the one it
+    /// documents among them.
+    fn types_around(&self) -> impl Iterator<Item = TypeId<'db>> {
+        self.context
+            .parent_ancestors()
+            .filter(|n| navigation::is_type_declaration(n.kind()))
+            .filter_map(|n| navigation::source_type(self.db, self.file, &n))
+    }
+
+    fn written_types(&self, args: &str) -> Option<WrittenTypes<'db>> {
+        WrittenTypes::read(self.reading(), self.types_around().next(), args)
+    }
+
+    /// The one of `members` that takes `args`, or the first when the link
+    /// writes none, as its declaration's symbol.
+    fn taking(
+        &self,
+        mut members: impl Iterator<Item = Member<'db>>,
+        args: Option<&WrittenTypes<'db>>,
+    ) -> Option<DefKind<'db>> {
+        let member = match args {
+            Some(args) => args.best_of(self.reading(), members)?,
+            None => members.next()?,
+        };
+        let declared = navigation::type_decl(self.db, self.view, member.owner)
+            .member(self.db, member.index)?;
+        let symbol = vlie_analysis_symbols::symbol::member_symbol(member.owner, &declared);
+        Some(vlie_analysis_symbols::symbol::declared_symbol(
+            self.db, self.view, &symbol,
+        ))
+    }
+
     /// The member `member` of the type `path` names, or, with no path, of
     /// the types around the comment, their supertypes, then the Kotlin
     /// top-level functions and properties the file sees.
-    fn member(&self, path: &str, name: &str, args: Option<&str>) -> Option<DocTarget<'db>> {
+    fn member(
+        &self,
+        path: &str,
+        name: &str,
+        args: Option<&WrittenTypes<'db>>,
+    ) -> Option<DocTarget<'db>> {
         let find = |owner| self.member_of(owner, name, args);
         let symbol = if path.is_empty() {
-            self.context
-                .parent_ancestors()
-                .filter(|n| navigation::is_type_declaration(n.kind()))
-                .filter_map(|n| navigation::source_type(self.db, self.file, &n))
-                .find_map(find)
+            self.types_around().find_map(find)
         } else {
             (self.resolve)(path).and_then(find)
         };
         symbol
-            .or_else(|| self.top_level(path, name))
+            .or_else(|| self.top_level(path, name, args))
             .map(DocTarget::Symbol)
     }
 
@@ -307,45 +342,49 @@ impl<'db> DocScope<'_, 'db> {
     /// constructor when `name` is the type's own name.
     fn member_of(
         &self,
-        owner: TypeId<'db>,
+        class: TypeId<'db>,
         name: &str,
-        args: Option<&str>,
+        args: Option<&WrittenTypes<'db>>,
     ) -> Option<DefKind<'db>> {
-        let own_name = owner
+        let own_name = class
             .fqn(self.db)
             .class_path
             .last()
             .is_some_and(|simple| simple.as_str() == name);
-        let search = |candidate: TypeId<'db>, name: &str| {
-            let decl = navigation::type_decl(self.db, self.view, candidate);
+        let search = |owner: TypeId<'db>, name: &str| {
+            let decl = navigation::type_decl(self.db, self.view, owner);
             let named = decl.members_by_name(self.db, &Name::new(name));
-            let found = named
-                .iter()
-                .find(|m| (self.accepts)(self.db, &decl, m, args))?;
-            Some(vlie_analysis_symbols::symbol::member_symbol(
-                candidate, found,
-            ))
+            let members = named.iter().map(|found| Member {
+                class,
+                owner,
+                index: found.member_index,
+            });
+            self.taking(members, args)
         };
-        let symbol = if own_name {
-            search(owner, vlie_item_tree::CONSTRUCTOR_NAME)
-        } else {
-            search(owner, name).or_else(|| {
-                vlie_analysis_symbols::reference_types::all_supertypes(self.db, self.view, owner)
-                    .into_iter()
-                    .find_map(|candidate| search(candidate, name))
-            })
-        }?;
-        Some(vlie_analysis_symbols::symbol::declared_symbol(
-            self.db, self.view, &symbol,
-        ))
+        if own_name {
+            return search(class, vlie_item_tree::CONSTRUCTOR_NAME);
+        }
+        search(class, name).or_else(|| {
+            vlie_analysis_symbols::reference_types::all_supertypes(self.db, self.view, class)
+                .into_iter()
+                .find_map(|owner| search(owner, name))
+        })
     }
 
-    /// A Kotlin top-level function or property named `name` in package
-    /// `path` (when given), the file's package or one of its imports.
-    fn top_level(&self, path: &str, name: &str) -> Option<DefKind<'db>> {
+    /// A Kotlin top-level function or property named `name`: in the package
+    /// `path` when given, and else what an import names, then the file's own
+    /// package, then the packages it imports whole and those Kotlin imports
+    /// into each file, the order of Kotlin's scopes. `args` tells overloads
+    /// apart as it does for a member.
+    fn top_level(
+        &self,
+        path: &str,
+        name: &str,
+        args: Option<&WrittenTypes<'db>>,
+    ) -> Option<DefKind<'db>> {
         let mut candidates: Vec<(SmolStr, SmolStr)> = Vec::new();
         if path.is_empty() {
-            candidates.push((navigation::file_package(self.db, self.file), name.into()));
+            let mut starred: Vec<(SmolStr, SmolStr)> = Vec::new();
             let tree = vlie_item_tree::queries::item_tree(self.db, self.file);
             for import in tree.imports.iter() {
                 match import {
@@ -359,26 +398,34 @@ impl<'db> DocScope<'_, 'db> {
                         }
                     }
                     vlie_item_tree::ImportItem::Star { path } => {
-                        candidates.push((join(path), name.into()));
+                        starred.push((join(path), name.into()));
                     }
+                    // A Java import, which no Kotlin file holds.
                     _ => {}
                 }
             }
+            candidates.push((navigation::file_package(self.db, self.file), name.into()));
+            candidates.extend(starred);
+            let implied = self.view.target_platform(self.db).kotlin_imports();
+            candidates.extend(implied.iter().map(|&package| (package.into(), name.into())));
         } else {
             candidates.push((path.into(), name.into()));
         }
         let from = self.file.file_id(self.db);
-        candidates.iter().find_map(|(package, target_name)| {
-            vlie_declaration_index::source_package_members(self.db, from, package, target_name)
-                .into_iter()
-                .find_map(|top| {
-                    let decl = navigation::type_decl(self.db, self.view, top.facade);
-                    let found = decl.member(self.db, top.item_index)?;
-                    let symbol = vlie_analysis_symbols::symbol::member_symbol(top.facade, &found);
-                    Some(vlie_analysis_symbols::symbol::declared_symbol(
-                        self.db, self.view, &symbol,
-                    ))
-                })
+        candidates.iter().find_map(|(package, declared)| {
+            let source =
+                vlie_declaration_index::source_package_members(self.db, from, package, declared)
+                    .into_iter()
+                    .map(|top| (top.facade, top.item_index));
+            let library = vlie_declaration_index::classpath_package_members(
+                self.db, self.view, package, declared,
+            );
+            let members = source.chain(library).map(|(facade, index)| Member {
+                class: facade,
+                owner: facade,
+                index,
+            });
+            self.taking(members, args)
         })
     }
 }

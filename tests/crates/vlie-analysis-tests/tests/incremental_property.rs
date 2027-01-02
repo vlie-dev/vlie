@@ -10,6 +10,8 @@
 //! because a change to a type's superclass can leave the diagnostics
 //! unchanged while a stale memo still names the old superclass.
 
+#[path = "incremental_property/generated.rs"]
+mod generated;
 #[path = "incremental_property/generics.rs"]
 mod generics;
 #[path = "incremental_property/observe.rs"]
@@ -58,6 +60,16 @@ struct Observed {
 /// What the analysis of each present file answers, by path.
 type State = BTreeMap<String, Observed>;
 
+/// What the analysis of a whole workspace answers.
+#[derive(Debug, PartialEq, Eq)]
+struct Snapshot {
+    files: State,
+    /// The module graph, one line for each thing it states.
+    modules: Vec<String>,
+    /// The findings that belong to a compilation and to no file.
+    compilation: Vec<String>,
+}
+
 /// The workspace's texts, in the order of their `FileId`s. A deleted file
 /// keeps its slot.
 struct Texts<'a>(Vec<(&'a str, Option<&'a str>)>);
@@ -105,6 +117,14 @@ impl<'a> Texts<'a> {
         let workspace = vlie_salsa::Workspace::new(db.db(), files);
         vlie_salsa::Db::set_workspace(db.db_mut(), workspace);
         db
+    }
+
+    fn snapshot(&self, db: &TestDb) -> Snapshot {
+        Snapshot {
+            files: self.observe(db),
+            modules: observe::observe_modules(db),
+            compilation: observe::observe_compilation(db),
+        }
     }
 
     fn observe(&self, db: &TestDb) -> State {
@@ -169,22 +189,40 @@ fn assert_incremental_matches_fresh<'a>(
     files: &[(&'a str, &'a str)],
     steps: &[Step<'a>],
 ) -> Vec<State> {
-    let mut texts = Texts(files.iter().map(|&(p, t)| (p, Some(t))).collect());
-    let mut db = texts.fresh();
+    let texts = Texts(files.iter().map(|&(p, t)| (p, Some(t))).collect());
+    assert_steps_match_fresh(name, texts, steps, |db| db)
+        .into_iter()
+        .map(|snapshot| snapshot.files)
+        .collect()
+}
+
+/// [`assert_incremental_matches_fresh`] with the answers of the whole
+/// workspace as well, on databases that `configure` gives what isn't a file.
+fn assert_steps_match_fresh<'a>(
+    name: &str,
+    mut texts: Texts<'a>,
+    steps: &[Step<'a>],
+    configure: impl Fn(TestDb) -> TestDb,
+) -> Vec<Snapshot> {
+    let mut db = configure(texts.fresh());
     // Compute the first state, so every downstream memo is populated and has
     // something stale to serve.
-    let mut states = vec![texts.observe(&db)];
+    let mut states = vec![texts.snapshot(&db)];
     for (index, &step) in steps.iter().enumerate() {
         texts.apply(&mut db, step);
-        let incremental = texts.observe(&db);
-        let fresh = texts.observe(&texts.fresh());
-        for (path, expected) in &fresh {
+        let incremental = texts.snapshot(&db);
+        let fresh = texts.snapshot(&configure(texts.fresh()));
+        for (path, expected) in &fresh.files {
             assert_eq!(
-                &incremental[path], expected,
+                &incremental.files[path], expected,
                 "[{name}] {path} disagrees with a fresh database after step {index}: {step:?}\n\
                  This is an incremental-only defect: a batch run cannot observe it."
             );
         }
+        assert_eq!(
+            incremental, fresh,
+            "[{name}] the workspace disagrees with a fresh database after step {index}: {step:?}"
+        );
         states.push(fresh);
     }
     states

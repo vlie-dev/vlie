@@ -56,6 +56,87 @@ fn clear_log(log: &Arc<Mutex<Vec<String>>>) {
     log.lock().clear();
 }
 
+#[test]
+fn java_fixed_targets_are_recorded_on_the_written_operands() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_java(
+        "class A { void run(boolean flag, boolean loop, boolean update, boolean guard, \
+         int size, int offset, int unconstrained) { \
+         if (flag) {} while (loop) {} for (; update;) {} assert guard; \
+         int[] values = new int[size]; int x = values[offset]; int y = unconstrained + 1; } }",
+    );
+    db.seal_workspace();
+    let func = find_fn(db.db(), sf, "run");
+    let hir = function_body(db.db(), func);
+    let facts = body_lowering_facts(db.db(), func);
+    for (name, expected) in [
+        ("flag", Some(PrimitiveType::Boolean)),
+        ("loop", Some(PrimitiveType::Boolean)),
+        ("update", Some(PrimitiveType::Boolean)),
+        ("guard", Some(PrimitiveType::Boolean)),
+        ("size", Some(PrimitiveType::Int)),
+        ("offset", Some(PrimitiveType::Int)),
+        ("unconstrained", None),
+    ] {
+        let expr = hir
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                Expr::Path(path) if path.segments.len() == 1 && path.segments[0] == name => {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no expression for `{name}`"));
+        let actual = facts
+            .assignment_target(expr)
+            .map(|ty| match ty.kind(db.db()) {
+                TypeKind::Primitive(p) => *p,
+                kind => panic!("expected a primitive target for `{name}`, got {kind:?}"),
+            });
+        assert_eq!(actual, expected, "target for `{name}`");
+    }
+}
+
+#[test]
+fn java_default_constructor_signatures_and_package_prefixes_are_retained() {
+    let mut db = TestDb::new();
+    db.add_java("package p.q; public class Made { public static int value() { return 1; } }");
+    let (sf, _) = db.add_java(
+        "interface Factory { p.q.Made create(); } class A { void run() { \
+         p.q.Made made = new p.q.Made(); Factory factory = p.q.Made::new; \
+         int x = p.q.Made.value(); } }",
+    );
+    db.seal_workspace();
+    let func = find_fn(db.db(), sf, "run");
+    let hir = function_body(db.db(), func);
+    let facts = body_lowering_facts(db.db(), func);
+    for name in ["made", "factory"] {
+        let expr = local_init(db.db(), func, name);
+        let signature = facts.intrinsic_signatures.get(expr).unwrap_or_else(|| {
+            panic!("missing signature of implicit default constructor for `{name}`")
+        });
+        assert!(matches!(
+            signature.kind(db.db()),
+            TypeKind::Function { receiver: None, params, ret, .. }
+                if params.is_empty() && matches!(ret.kind(db.db()), TypeKind::Unit)
+        ));
+    }
+    let result = inference(db.db(), func);
+    let mut packages: Vec<_> = hir
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, _)| match result.path_resolutions.get(id)?.kind {
+            DefKind::Package(name) => Some(name.text(db.db()).to_string()),
+            _ => None,
+        })
+        .collect();
+    packages.sort();
+    assert_eq!(packages, ["p", "p.q"]);
+}
+
 /// Find the initializer `ExprId` of local `var_name` inside `func`.
 fn local_init<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -980,4 +1061,65 @@ fn body_lowering_facts_recomputes_on_body_edit() {
         ),
         vec![(CoercionKind::PrimitiveWidening, "int".into(), "long".into())]
     );
+}
+
+#[test]
+fn kotlin_ignored_destructuring_component_types_do_not_record_calls() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        r#"
+        package lib
+        class PairValue
+        class IgnoredPart
+        operator fun PairValue.component1(): Int = 1
+        operator fun PairValue.component2(): IgnoredPart = IgnoredPart()
+        "#,
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+        package app
+        import lib.PairValue
+        import lib.component1
+        import lib.component2
+        fun use(value: PairValue, read: (PairValue) -> Int): Int = read(value)
+        fun local(value: PairValue): Int {
+            val (first, _, _) = value
+            return first
+        }
+        fun lambda(value: PairValue): Int = use(value) { (first, _, _) -> first }
+        "#,
+    );
+    db.seal_workspace();
+    let printer = TypePrinter::new(db.db()).with_kotlin_style(true);
+    for name in ["local", "lambda"] {
+        let func = find_fn(db.db(), sf, name);
+        let hir = function_body(db.db(), func);
+        let facts = body_lowering_facts(db.db(), func);
+        let sites = hir.source_map.ignored_component_sites();
+        assert_eq!(sites.len(), 2, "ignored sites of {name}");
+        assert_eq!(
+            facts
+                .ignored_component_types
+                .get(sites[0].receiver)
+                .map(|&ty| printer.display_type(ty)),
+            Some("IgnoredPart".to_owned()),
+            "ignored component2 type of {name}",
+        );
+        assert!(
+            facts
+                .ignored_component_types
+                .get(sites[1].receiver)
+                .is_none(),
+            "missing component3 type of {name}"
+        );
+        assert!(hir.body.exprs.iter().all(|(_, expr)| !matches!(expr,
+            Expr::Call { method_name, .. } if method_name == "component2" || method_name == "component3"
+        )), "ignored component calls in {name}");
+        assert!(
+            sites
+                .iter()
+                .all(|site| facts.invocation(site.receiver).is_none()),
+            "ignored component invocation facts in {name}"
+        );
+    }
 }

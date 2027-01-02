@@ -53,7 +53,8 @@ fn the_work_list_is_a_function_of_the_input() {
 /// body is priced by its expression count at the rate those imply.
 #[test]
 fn recalled_cost_outranks_expression_count() {
-    use super::driver_test_support::MemoryCosts;
+    use vlie_analysis::driver::CostLedger;
+    use vlie_test_mocks::MemoryCostLedger;
 
     let (db, units) = files(&[
         concat!(
@@ -88,15 +89,11 @@ fn recalled_cost_outranks_expression_count() {
             .key
             .unwrap()
     };
-    let ledger = MemoryCosts::default();
-    ledger
-        .0
-        .lock()
-        .insert(key(0), std::time::Duration::from_nanos(10));
-    ledger
-        .0
-        .lock()
-        .insert(key(1), std::time::Duration::from_micros(500));
+    let ledger = MemoryCostLedger::new();
+    ledger.record(&[
+        (key(0), std::time::Duration::from_nanos(10)),
+        (key(1), std::time::Duration::from_micros(500)),
+    ]);
     let plan = Plan::estimate(
         db.db(),
         &units,

@@ -26,6 +26,32 @@
 //! inference walk's own tables, and runs only on a file where the
 //! configuration enables a diagnostic it reports, so a check left off costs
 //! no walk (ADR-0862).
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | A node is entered before its children and left after them, and the walk then finishes once. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_node_is_entered_before_its_children_and_left_after_them` |
+//! | All visitors see each step before the next step starts. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::every_check_sees_a_node_before_the_next_node_comes` |
+//! | Each body of a file is walked once, by a visitor of its own. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::each_body_of_a_file_is_walked_once_by_its_own_visitor` |
+//! | A check runs exactly where the configuration leaves one of its codes on. | configuration, project-model or command-line parsing | REQ-3915 | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_check_runs_where_one_of_its_codes_is_on` |
+//! | File-level checks run once before any body visitor, even in a file without bodies. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_file_without_a_body_is_still_checked_as_a_whole` |
+//! | Fixed file-level codes count the bodies of the file, and configurable checks own their counts. | a pure data structure or algorithm | REQ-3915 | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_file_check_counts_the_bodies_for_its_fixed_codes` |
+//! | A file whose checks are all off has no body inferred. | incremental recomputation | REQ-3915 | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::checks_that_are_off_infer_no_body` |
+//! | A check of implicit receivers infers no body again. | incremental recomputation | REQ-3915 | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_check_of_implicit_receivers_infers_no_body_again` |
+//! | Reports come back in source order, whichever check and body they are from. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::reports_come_in_source_order` |
+//! | A body walk appends reports to those already collected. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_walk_appends_to_the_reports_it_is_given` |
+//! | A debug build stops at a report whose code its check did not declare. | error path no source file can reach | REQ-3915 | `tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs::a_report_the_check_did_not_declare_stops_a_debug_build` |
+//! | The flow graph is built on first use, by the provider given, and once. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/hir_context_api.rs::context_respects_explicit_graph_provider_and_caches_once` |
+//! | A body without a canonical graph uses its explicit HIR and inference. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/hir_context_api.rs::cached_graph_uses_its_input_on_a_missing_file` |
+//! | The context exposes the supplied body, inference, scope tree and source map. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::a_context_reads_the_model_it_is_given` |
+//! | A range is the one of the file wherever the body stands in it. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::a_range_is_the_one_of_the_file_wherever_the_body_stands` |
+//! | An unwritten synthetic expression points a diagnostic back to its originating source. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::an_expression_the_source_does_not_write_is_reported_where_it_comes_from` |
+//! | A captured type reads as its upper bound. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::a_captured_type_reads_as_its_upper_bound` |
+//! | Missing and explicitly erroneous inferred types stay distinct. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::an_absent_type_and_an_error_type_remain_distinct` |
+//! | Calls, paths and field accesses read their own resolution tables. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::each_kind_of_use_has_a_resolution_of_its_own` |
+//! | The implicit receivers of an expression follow the supplied body scopes, with the root scope as fallback. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/hir_context_api.rs::implicit_receivers_follow_the_supplied_body_scopes` |
+//! | The bodies of a file share one table of opt-in facts. | a pure data structure or algorithm | — | `tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs::the_bodies_of_a_file_share_its_opt_in_facts` |
 
 use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
@@ -71,8 +97,6 @@ pub struct OptInReceivers<'db> {
 /// body walks.
 #[derive(Default)]
 pub struct OptInFacts<'db> {
-    /// Whether each marker annotation class has error-level severity.
-    pub levels: FxHashMap<TypeId<'db>, bool>,
     /// Error-level markers declared directly on each class.
     pub classes: FxHashMap<TypeId<'db>, Vec<TypeId<'db>>>,
     /// Receiver-alias tracking state.
@@ -214,9 +238,9 @@ impl<'a, 'db> HirContext<'a, 'db> {
         &self.bwsm.body.stmts[id]
     }
 
-    /// The inferred type of an expression, or `None` when inference could not
-    /// assign one (an error operand, an unresolved reference). A check that needs
-    /// a confident type must treat `None` as "unknown" and skip. A Java value
+    /// The type recorded for an expression, or `None` when inference has no
+    /// entry. Inference also records error types for erroneous expressions.
+    /// A check that needs a confident type must skip both cases. A Java value
     /// whose type is a capture reads as the capture's upper bound, the class
     /// and members it has (ADR-0610).
     pub fn type_of(&self, id: ExprId<'db>) -> Option<Type<'db>> {
@@ -301,14 +325,6 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// The per-file Kotlin opt-in marker cache shared across body walks.
     pub fn opt_in_facts(&self) -> &RefCell<OptInFacts<'db>> {
         &self.shared.opt_in
-    }
-
-    /// The source range of any [`HirNode`], if it maps back to the CST.
-    pub fn node_range(&self, node: HirNode<'db>) -> Option<rowan::TextRange> {
-        match node {
-            HirNode::Expr(id) => self.expr_range(id),
-            HirNode::Stmt(id) => self.stmt_range(id),
-        }
     }
 }
 
@@ -410,10 +426,10 @@ pub fn run_checks_on_body(
     checks: &[&dyn HirCheck],
     out: &mut Vec<Diagnostic>,
 ) {
-    let mut visitors: Vec<Box<dyn HirVisitor>> = checks.iter().map(|c| c.visitor()).collect();
-    if visitors.is_empty() {
+    if checks.is_empty() {
         return;
     }
+    let mut visitors: Vec<Box<dyn HirVisitor>> = checks.iter().map(|c| c.visitor()).collect();
     let declared = |check: &dyn HirCheck, out: &[Diagnostic], before: usize| {
         vlie_diagnostics::debug_assert_declared_codes(
             check.name(),

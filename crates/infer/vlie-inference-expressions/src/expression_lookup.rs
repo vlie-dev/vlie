@@ -37,6 +37,7 @@ use vlie_inference_type_attribution::member_type_projection::enum_constant_membe
 use vlie_inference_type_attribution::member_type_projection::every_class_is_declared;
 use vlie_inference_type_attribution::member_type_projection::qualified_package_type_id;
 use vlie_inference_type_attribution::member_type_projection::qualifier_prefix_package;
+use vlie_inference_type_attribution::member_type_projection::resolved_package;
 use vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved;
 use vlie_inference_type_lookup::body_scope_type_lookup::bounds_fully_resolved;
 use vlie_inference_type_lookup::body_scope_type_lookup::check_top_level_visible;
@@ -338,10 +339,38 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // the bottom-up walk) already walks and flags an inaccessible
         // type once — reporting it again here would double the
         // diagnostic for the identical root cause.
-        if let Some(pkg) = qualifier_prefix_package(ctx, receiver_expr)
+        let package = if ctx.fim().language.is_kotlin() {
+            resolved_package(ctx, receiver_expr)
+        } else {
+            qualifier_prefix_package(ctx, receiver_expr)
+        };
+        if let Some(pkg) = package.as_deref()
             && let Some(tid) =
-                vlie_name_resolution::package_class(ctx.db, ctx.fim().file, &pkg, field_name)
+                vlie_name_resolution::package_class(ctx.db, ctx.fim().file, pkg, field_name)
         {
+            if vlie_inference_context::utils::is_java(ctx) {
+                // Resolving the complete qualified type establishes the
+                // namespace of every package prefix in its receiver chain.
+                // They have no value type, including when completion of a
+                // class reached through the selected type later fails.
+                let mut segments: Vec<_> = pkg.split('.').map(vlie_item_tree::Name::new).collect();
+                let mut prefix = receiver_expr;
+                loop {
+                    ctx.in_progress.path_resolutions.insert(
+                        prefix,
+                        vlie_name_resolution::ResolvedName::Package(vlie_item_tree::PackageName(
+                            segments.clone().into_boxed_slice(),
+                        )),
+                    );
+                    let vlie_hir_queries::Expr::FieldAccess { receiver, .. } =
+                        &ctx.bwsm.body.exprs[prefix]
+                    else {
+                        break;
+                    };
+                    prefix = *receiver;
+                    segments.pop();
+                }
+            }
             return class_name_type(ctx, expr_id, tid);
         }
         // A receiver that is itself `Error` — an unresolved name already
@@ -356,13 +385,9 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // lookup.
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
             if ctx.fim().language.is_kotlin() {
-                if let Some(property) = package_qualified_property::<Walk>(
-                    ctx,
-                    expr_id,
-                    receiver_expr,
-                    field_name,
-                    use_site,
-                ) {
+                if let Some(property) =
+                    package_qualified_property(ctx, receiver_expr, field_name, use_site)
+                {
                     let PackageProperty {
                         owner,
                         index,
@@ -376,7 +401,21 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         .insert(expr_id, Some((owner, index)));
                     return member_type_from_index(ctx, owner, index);
                 }
-                report_missing_package_member::<Walk>(ctx, expr_id, receiver_expr, field_name);
+                if let Some(package) = package {
+                    let joined = format!("{package}.{field_name}");
+                    if vlie_declaration_index::package_exists(ctx.db, ctx.fim().language, &joined) {
+                        ctx.in_progress.path_resolutions.insert(
+                            expr_id,
+                            vlie_name_resolution::ResolvedName::Package(
+                                vlie_item_tree::PackageName(
+                                    joined.split('.').map(vlie_item_tree::Name::new).collect(),
+                                ),
+                            ),
+                        );
+                        return ctx.error_ty();
+                    }
+                }
+                report_missing_package_member(ctx, expr_id, receiver_expr, field_name);
             }
             return ctx.error_ty();
         }

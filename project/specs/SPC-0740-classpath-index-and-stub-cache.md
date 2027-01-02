@@ -106,6 +106,22 @@ holds a klib component of (`JarEntry::source_set_of`), most specific
 first (`SPC-0730`), and every other archive as entries with no source
 set.
 
+The database's `ArchiveSource` supplies raw classpath contents at the
+library index boundary. Its default filesystem adapter opens archives
+and directories as before. An explicit immutable memory source supplies
+the original ZIP bytes or relative class-directory entries, without
+falling back to disk for absent paths. ZIP and directory identities use
+the same content digest rules as the filesystem scanner. Module, class,
+service, callable, reference, and `ct.sym` release queries decode the
+supplied data with the same readers. The per-path Salsa content query
+backdates unchanged paths on replacement of the source; database
+snapshots and rebuilds preserve the installed source. Supplied archives
+do not read or populate the content-keyed persistent or process archive
+caches. Derived classpath indexes still use their actual index
+identities. The shared `MemoryArchiveSource` test substitute builds
+these immutable snapshots and still exercises the real binary decoding
+contracts.
+
 Vlie parses stubs on demand from each project's own dependencies rather
 than shipping prebuilt third-party stub bundles, because dependency
 versions and compiler targets vary too widely across projects and most
@@ -607,17 +623,22 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 94` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 95` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 32` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
 | `Table::DeclIndex` | 16-byte archive hash, marker `kotlin\0\0`, presence schema 1, index schema, stub format, release, source set                                        | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`)                                             |
 
-- The wire snapshot in `library_disk_cache_contract.rs::wire_snapshot`
+- The wire snapshot in
+  `tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs::wire_snapshot`
   pairs the storage versions with the `xxh3_64` hash of a representative
   archived class stub and archive index (`REQ-3526`). Both failure
   variants of `UnreadableClass` retain their kind and reason through
-  storage in `Table::Stubs`.
+  storage in `Table::Stubs`. Archive source availability also
+  invalidates existing class index, stub, module descriptor, service and
+  reference query keys. Same-key mutation and unrelated path backdating
+  are held by `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs`
+  (REQ-9422).
 
 - **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`,
   `REQ-7380`).** Each stub or index write commits in a single LMDB write

@@ -9,15 +9,11 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db as _, TestDb};
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
 use vlie_analysis::driver::longest_first::plan::{Plan, file_bodies};
 use vlie_analysis::driver::longest_first::{Meter, run};
 use vlie_analysis::driver::unit::{PANIC_SUMMARY, run_unit, run_unit_with};
 use vlie_analysis::driver::{CostKey, CostLedger, DriverError, Jobs, UnitReport};
 use vlie_salsa::SourceFile;
-
-/// Long enough that only a missing worker reaches it.
-const LATCH_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
     let mut db = TestDb::new();
@@ -152,7 +148,7 @@ fn a_file_is_collected_while_another_files_body_is_still_forcing() {
         |db, unit, func| {
             if unit == heavy {
                 let mut guard = collected.lock();
-                changed.wait_while_for(&mut guard, |done| done.len() < 2, LATCH_TIMEOUT);
+                changed.wait_while(&mut guard, |done| done.len() < 2);
                 // Release the latch before a tracked function runs.
                 drop(guard);
             }
@@ -220,8 +216,9 @@ fn one_file_forces_its_bodies_in_parallel_and_collects_once() {
     let plan = plan_of(&db, &units);
     assert_eq!(plan.body_counts(), [2]);
 
-    let arrived = Mutex::new(0_usize);
-    let all_in = Condvar::new();
+    // Each body waits for the other, so the batch ends only if both force at
+    // once.
+    let all_in = std::sync::Barrier::new(2);
     let met = AtomicUsize::new(0);
     let collections = Mutex::new(Vec::new());
     let reports = run(
@@ -230,14 +227,8 @@ fn one_file_forces_its_bodies_in_parallel_and_collects_once() {
         &Meter::new(&plan),
         Jobs::pool(2),
         |db, _, func| {
-            let mut count = arrived.lock();
-            *count += 1;
-            all_in.notify_all();
-            let waited = all_in.wait_while_for(&mut count, |count| *count < 2, LATCH_TIMEOUT);
-            if !waited.timed_out() {
-                met.fetch_add(1, Ordering::SeqCst);
-            }
-            drop(count);
+            all_in.wait();
+            met.fetch_add(1, Ordering::SeqCst);
             vlie_inference_bodies::inference(db, func);
         },
         |db, unit| {
@@ -248,11 +239,6 @@ fn one_file_forces_its_bodies_in_parallel_and_collects_once() {
     )
     .unwrap();
 
-    assert_eq!(
-        met.load(Ordering::SeqCst),
-        2,
-        "both bodies must force at once"
-    );
     assert_eq!(collections.into_inner(), [2]);
     assert_eq!(reports.len(), 1);
 }
@@ -318,7 +304,7 @@ fn a_one_time_panic_is_reported_even_when_a_retry_would_succeed() {
 /// and so do the bodies that were forced.
 #[test]
 fn a_panicked_file_records_no_file_cost() {
-    use super::driver_test_support::MemoryCosts;
+    use vlie_test_mocks::MemoryCostLedger;
 
     let (db, units) = files(&[
         "interface ForcePanic { default int f() { return 1; } }",
@@ -358,11 +344,11 @@ fn a_panicked_file_records_no_file_cost() {
         assert!(is_internal_error(&reports[0]));
         assert!(is_internal_error(&reports[1]));
 
-        let ledger = MemoryCosts::default();
+        let ledger = MemoryCostLedger::new();
         ledger.record(&meter.measured(db.db(), &plan, &reports));
         let recorded = |unit: SourceFile| {
             let hash = unit.content_hash(db.db());
-            ledger.0.lock().contains_key(&CostKey::File(hash))
+            ledger.recall(&[CostKey::File(hash)])[0].is_some()
         };
         assert!(!recorded(forced), "a forcing panic records no file cost");
         assert!(

@@ -12,8 +12,11 @@ use vlie_name_resolution::{ConventionName, Namespace, ResolvedName, resolve_name
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_context::context::{InferenceContext, resolve_type_ref_with_type_params};
+use vlie_inference_context::context::InferenceContext;
 use vlie_inference_flow_facts::NarrowTarget;
+use vlie_type_hierarchy::type_resolve::{
+    resolve_classfile_type_ref, resolve_type_ref_with_type_params_for_reader,
+};
 
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 use vlie_inference_type_attribution::application_diagnostics::maybe_emit_platform_coercion;
@@ -688,7 +691,7 @@ pub fn diamond_constructor_candidates<'db>(
     // `A(W<K, V> delegate)` in `Outer` names `Outer.W`. A class file names
     // every class by its binary name.
     let no_names: &[(&str, u16)] = &[];
-    let in_class = source_ctors.is_some().then_some((no_names, tid));
+    let in_class = Some((no_names, tid));
     let cls_count = cls_param_names_owned.len();
     let resolve = |r: &vlie_item_tree::TypeRef, names: &[(&str, u16)], owner| {
         let ty = if vlie_hir_queries::is_local_or_anonymous(ctx.db, tid) {
@@ -700,8 +703,12 @@ pub fn diamond_constructor_candidates<'db>(
                 r,
                 Some((names, owner)),
             )
+        } else if matches!(tid.origin(ctx.db), DeclOrigin::Bytecode) {
+            resolve_classfile_type_ref(ctx.db, ctx.view, r, names, owner, in_class)
         } else {
-            resolve_type_ref_with_type_params(ctx.db, &fim, r, names, owner, in_class)
+            resolve_type_ref_with_type_params_for_reader(
+                ctx.db, &fim, r, names, owner, in_class, ctx.file,
+            )
         };
         vlie_inference_context::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
     };

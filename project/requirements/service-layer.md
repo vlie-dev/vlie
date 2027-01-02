@@ -59,8 +59,10 @@ requests, cancellation, and internal failures.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/composition_filters.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_unit_rules.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
@@ -119,7 +121,8 @@ such as unknown types and missing methods on that type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/composition_filters.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlied-tests/tests/it/wave_order_contract.rs,

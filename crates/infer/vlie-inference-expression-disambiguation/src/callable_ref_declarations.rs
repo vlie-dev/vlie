@@ -10,7 +10,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::Expr;
 use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_name_resolution::ResolvedName;
-use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
 use vlie_inference_context::context::{InferenceContext, resolve_type_ref_with_type_params_scoped};
@@ -91,7 +91,6 @@ pub(crate) fn local_function_candidate<'db>(
             owner_func,
             binding,
             at,
-            &bws.body.bindings[binding].name,
             param_types,
             return_type.as_ref(),
             sig,
@@ -134,7 +133,6 @@ fn generic_local_function_candidate<'db>(
     owner_func: vlie_hir_queries::FunctionLoc<'db>,
     binding: vlie_hir_queries::BindingId<'db>,
     at: Option<rowan::TextSize>,
-    name: &str,
     param_types: &[Option<TypeRef>],
     return_type: Option<&TypeRef>,
     sig: &vlie_hir_queries::FunctionSignature<'db>,
@@ -143,19 +141,7 @@ fn generic_local_function_candidate<'db>(
     suspend: bool,
 ) -> Option<RefCandidate<'db>> {
     let db = ctx.db;
-    let scope_key = format!(
-        "{:?}/{:?}/{:?}/{:?}/{}",
-        owner_func.file(db),
-        owner_func.item_loc(db),
-        owner_func.owner(db),
-        owner_func.inner(db),
-        binding.into_raw().into_u32(),
-    );
-    let owner = TypeId::new(
-        db,
-        DeclOrigin::Error,
-        vlie_salsa::FqName::from_segments("<kt-local-fun-ref>", &[scope_key.as_str(), name]),
-    );
+    let owner = vlie_hir_queries::local_function_type_param_owner(db, owner_func, binding)?;
     let tp_names: Vec<(&str, u16)> = sig
         .type_params
         .iter()
@@ -211,10 +197,13 @@ fn generic_local_function_candidate<'db>(
         );
         vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty)
     };
-    let bounds: Vec<Vec<Type<'db>>> = sig
-        .type_params
+    let bounds: Vec<Vec<Type<'db>>> = tp_names
         .iter()
-        .map(|tp| tp.bounds.iter().map(&resolve_ty).collect())
+        .map(|(_, index)| {
+            vlie_type_hierarchy::declared_bounds::type_parameter_upper_bounds(
+                db, ctx.view, owner, *index,
+            )
+        })
         .collect();
     let own = OwnTypeParams {
         owner,

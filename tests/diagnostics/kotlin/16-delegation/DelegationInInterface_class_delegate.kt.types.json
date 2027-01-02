@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"3adcc5fe59f92e2c",
+"files":["DelegationInInterface_class_delegate.kt"],
+"records":[
+["6:5-9","d","Base!"],
+["6:12-18","e","Base!"],
+["6:12-18","s","f(;;Base!)"],
+["8:29-33","e","Base!"],
+["8:29-33","x","Base!"]
+]
+}

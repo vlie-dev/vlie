@@ -738,9 +738,11 @@ pub enum Producer {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExternalPosition {
     pub file: FileId,
-    /// One-based line and column in the file's text, as the producer
-    /// counts them.
+    /// The one-based line in the file's text.
     pub line: u32,
+    /// The one-based column in that line, in UTF-16 code units as the
+    /// producer counts them: javac takes a tab to the next multiple of
+    /// eight, and kotlinc counts it as one unit like any other.
     pub column: u32,
     /// The producer's position as an index into the text's UTF-16 code
     /// units, as javac's is, which locates the place where a tab widens the

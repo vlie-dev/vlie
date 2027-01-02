@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2a46d39166501d4c",
+"files":["DocRefSyntaxError_annotation.java"],
+"records":[
+["8:17-18","e",":int"],
+["8:17-18","x",":int"],
+["12:16-17","e",":int"],
+["12:16-17","x",":int"]
+]
+}

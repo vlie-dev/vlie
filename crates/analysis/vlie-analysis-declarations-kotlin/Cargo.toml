@@ -11,9 +11,6 @@ description = "Kotlin declaration, generic, type resolution, receiver, redeclara
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
 vlie-core = { path = "../../base/vlie-core" }
@@ -31,6 +28,8 @@ vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-type-hierarchy = { path = "../../infer/vlie-type-hierarchy" }
+vlie-type-views = { path = "../../infer/vlie-type-views" }
 rowan = "0.17"
 salsa = "0.28"
 smol_str = { workspace = true }

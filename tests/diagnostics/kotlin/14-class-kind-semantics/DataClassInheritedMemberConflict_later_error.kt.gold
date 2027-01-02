@@ -1,15 +1,19 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=be97b4f26b89114f DATA_CLASS_OVERRIDE_CONFLICT@6:1 DATA_CLASS_OVERRIDE_DEFAULT_VALUES@6:1 UNRESOLVED_REFERENCE@11:5
 open class Base {
     fun copy(x: Int): Base = this
 }
 
-data class Derived(val x: Int) : Base() //~ K14033 later-error
+data class Derived(val x: Int) : Base()
+//~^ K14033 later-error
+//~^^ K14034
 
 fun after() {
     missing() //~ K06004
 }
 
 ## Diagnostics
-  (count: 2)
-K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'copy': the member of that name inherited from 'Base' is final, so the compiler-generated member cannot override it. Adjust or remove 'Base''s 'copy', or drop 'data'.  5:12..5:19    "Derived"
-K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:5..8:14     "missing()"
+  (count: 3)
+K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'copy': the member of that name inherited from 'Base' is final, so the compiler-generated member cannot override it. Adjust or remove 'Base''s 'copy', or drop 'data'.  6:12..6:19    "Derived"
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Base', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Base''s 'copy' final, or drop 'data'.  6:12..6:19    "Derived"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:5..11:14   "missing()"

@@ -256,6 +256,13 @@ pub(super) fn place_not_a_statement(
     }
 }
 
+/// The class a `J06010` names as missing from its source path file.
+fn missed_class(d: &Diagnostic) -> Option<&SmolStr> {
+    d.args
+        .first()
+        .filter(|_| d.kind == DiagnosticKind::SourceFileWithoutClass)
+}
+
 /// The classes `file`'s stages report as `J06010`, each once, in
 /// no particular order, before [`keep_first_source_path_miss`] keeps one a
 /// compilation.
@@ -264,8 +271,7 @@ fn source_path_misses(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]> {
     let mut classes: Vec<SmolStr> = vlie_inference_bodies::type_diagnostics(db, file)
         .iter()
         .chain(semantic_diagnostics(db, file).iter())
-        .filter(|d| d.kind == DiagnosticKind::SourceFileWithoutClass)
-        .filter_map(|d| d.args.first().cloned())
+        .filter_map(|d| missed_class(d).cloned())
         .collect();
     classes.sort();
     classes.dedup();
@@ -302,8 +308,7 @@ pub(super) fn keep_first_source_path_miss(
     file: SourceFile,
     out: &mut Vec<Diagnostic>,
 ) {
-    use vlie_diagnostics::DiagnosticKind::SourceFileWithoutClass;
-    if !out.iter().any(|d| d.kind == SourceFileWithoutClass) {
+    if !out.iter().any(|d| missed_class(d).is_some()) {
         return;
     }
     let root = vlie_parse_queries::queries::full_cst(db, file).cst();
@@ -326,13 +331,11 @@ pub(super) fn keep_first_source_path_miss(
         })
     };
     let mut first: FxHashMap<SmolStr, (bool, TextSize, usize)> = FxHashMap::default();
-    for (index, d) in out.iter().enumerate() {
-        if d.kind != SourceFileWithoutClass {
-            continue;
-        }
-        let Some(class) = d.args.first() else {
-            continue;
-        };
+    let misses = out
+        .iter()
+        .enumerate()
+        .filter_map(|(index, d)| Some((index, d, missed_class(d)?)));
+    for (index, d, class) in misses {
         let rank = (in_body(d), d.range.start(), index);
         let best = first.entry(class.clone()).or_insert(rank);
         *best = (*best).min(rank);
@@ -359,11 +362,7 @@ pub(super) fn keep_first_source_path_miss(
     out.retain(|d| {
         let at = index;
         index += 1;
-        d.kind != SourceFileWithoutClass
-            || d.args
-                .first()
-                .and_then(|class| first.get(class))
-                .is_some_and(|best| best.2 == at)
+        missed_class(d).is_none_or(|class| first.get(class).is_some_and(|best| best.2 == at))
     });
 }
 

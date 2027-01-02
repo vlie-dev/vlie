@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c714532f104212f2",
+"files":["DataClassInheritedMemberConflict_copy_other_return_type.kt"],
+"records":[
+["6:37-39","e","kotlin.String!"],
+["6:37-39","x","kotlin.String!"],
+["13:34-40","e","kotlin.Unit!"]
+]
+}

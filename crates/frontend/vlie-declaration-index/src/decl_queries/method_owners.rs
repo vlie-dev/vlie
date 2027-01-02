@@ -236,3 +236,24 @@ pub fn source_method_type_param_owner<'db>(
         FqName::from_segments("<method-type-param>", &[method_name]),
     )
 }
+
+/// The type-parameter owner of a source typealias at its own item-tree
+/// location, sharing the declaration reader used by callable signatures.
+pub fn source_alias_type_param_owner<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    loc: &ItemLoc,
+    member_index: u32,
+    name: &str,
+) -> TypeId<'db> {
+    TypeId::new(
+        db,
+        DeclOrigin::TypeAliasTypeParams {
+            file,
+            top_level: loc.top_level,
+            nesting: loc.nesting.clone(),
+            member_index,
+        },
+        FqName::from_segments("<type-alias-type-param>", &[name]),
+    )
+}

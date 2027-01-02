@@ -217,7 +217,7 @@ Vlie diagnostics.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_suppressed_by_foreign_names.kt,
   tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
-  tests/crates/vlie-analysis-tests/tests/split_regression.rs]
+  tests/crates/vlie-analysis-tests/tests/it/source_annotation_suppressions.rs]
 
 When the line immediately before a diagnostic's line holds a
 `// noinspection <names>` comment, the service layer MUST NOT report a
@@ -248,7 +248,8 @@ NOT report a diagnostic the baseline records as pre-existing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/composition_filters.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -264,7 +265,8 @@ availability level that phase needs is reached.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/NotAStatement_unresolved_name_at_the_same_position.java,
+  [tests/crates/vlie-analysis-tests/tests/it/javac_report_rules.rs,
+  tests/diagnostics/java/01-syntax/NotAStatement_unresolved_name_at_the_same_position.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java]
 
 Vlie MUST report at most one Error-severity diagnostic per Java source
@@ -844,7 +846,7 @@ flicker.
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/configuration_diagnostics.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,

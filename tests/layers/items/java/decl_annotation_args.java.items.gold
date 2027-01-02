@@ -58,9 +58,14 @@ ItemTree {
                                             name: None,
                                             class_literal: None,
                                             enum_constant: Some(
-                                                Name(
-                                                    "METHOD",
-                                                ),
+                                                [
+                                                    Name(
+                                                        "ElementType",
+                                                    ),
+                                                    Name(
+                                                        "METHOD",
+                                                    ),
+                                                ],
                                             ),
                                             boolean: None,
                                             number: None,
@@ -72,9 +77,14 @@ ItemTree {
                                             name: None,
                                             class_literal: None,
                                             enum_constant: Some(
-                                                Name(
-                                                    "TYPE",
-                                                ),
+                                                [
+                                                    Name(
+                                                        "ElementType",
+                                                    ),
+                                                    Name(
+                                                        "TYPE",
+                                                    ),
+                                                ],
                                             ),
                                             boolean: None,
                                             number: None,

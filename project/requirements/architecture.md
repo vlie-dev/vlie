@@ -365,7 +365,7 @@ duplicate import resolution or cyclic optional features.
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_shared_pool.rs,
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlied-tests/tests/it/transport_listening.rs,
   tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs,

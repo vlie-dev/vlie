@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"f7b3799107598730",
+"files":["DataClassInheritedMemberConflict_later_error.kt"],
+"records":[
+["3:30-34","e","Base!"],
+["3:30-34","x","Base!"],
+["6:34-40","e","kotlin.Unit!"],
+["10:5-10","d","kotlin.Unit!"],
+["10:13-12:2","e",":error"],
+["11:5-14","e",":error"]
+]
+}

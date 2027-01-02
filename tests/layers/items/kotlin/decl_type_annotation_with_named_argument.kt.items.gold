@@ -36,9 +36,14 @@ ItemTree {
                                         ),
                                         class_literal: None,
                                         enum_constant: Some(
-                                            Name(
-                                                "Bar",
-                                            ),
+                                            [
+                                                Name(
+                                                    "Foo",
+                                                ),
+                                                Name(
+                                                    "Bar",
+                                                ),
+                                            ],
                                         ),
                                         boolean: None,
                                         number: None,

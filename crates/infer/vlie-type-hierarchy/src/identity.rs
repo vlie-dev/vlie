@@ -220,6 +220,8 @@ fn origin_file(mut origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {
         match origin {
             DeclOrigin::Source(file)
             | DeclOrigin::MethodTypeParams { file, .. }
+            | DeclOrigin::TypeAliasTypeParams { file, .. }
+            | DeclOrigin::LocalFunctionTypeParams { file, .. }
             | DeclOrigin::Local { file, .. }
             | DeclOrigin::Anonymous { file, .. } => return Some(*file),
             DeclOrigin::InnerMethodTypeParams { class_origin, .. } => {

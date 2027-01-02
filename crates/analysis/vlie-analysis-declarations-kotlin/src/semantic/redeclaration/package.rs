@@ -13,7 +13,8 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
-use vlie_item_tree::{CompilationScope, FileAstId, Item, Modifiers, Visibility};
+use vlie_declaration_index::decl_provider::kotlin_api::{self, KotlinApiAvailability};
+use vlie_item_tree::{Annotation, CompilationScope, FileAstId, Item, Modifiers, Visibility};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, SourceFile};
 
@@ -36,7 +37,10 @@ pub struct TopLevelCollision {
 /// All top-level redeclaration collisions within one `(compilation scope, package)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageRedeclarations {
+    /// The properties that collide with a property or a classifier, and the
+    /// classifiers that collide with a property alone.
     pub properties: FxHashMap<FileId, Arc<[TopLevelCollision]>>,
+    /// The classifiers that collide with another one.
     pub classifiers: FxHashMap<FileId, Arc<[TopLevelCollision]>>,
 }
 
@@ -118,24 +122,29 @@ fn kotlin_package_files<'db>(db: &'db dyn Db, pkg: KotlinPackageScope<'db>) -> A
         .unwrap_or_else(|| Arc::from([]))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 /// Classifier declaration in one package file.
-pub struct TopLevelClassifier {
-    pub name: SmolStr,
-    pub ast_id: FileAstId,
-    pub is_expect: bool,
-    pub is_actual: bool,
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TopLevelClassifier {
+    name: SmolStr,
+    ast_id: FileAstId,
+    is_expect: bool,
+    is_actual: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 /// Property declaration in one package file.
-pub struct TopLevelProperty {
-    pub name: SmolStr,
-    pub signature_key: SmolStr,
-    pub ast_id: FileAstId,
-    pub is_private: bool,
-    pub is_expect: bool,
-    pub is_actual: bool,
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TopLevelProperty {
+    name: SmolStr,
+    signature_key: SmolStr,
+    ast_id: FileAstId,
+    /// Whether it extends a type, which no classifier does.
+    is_extension: bool,
+    /// Whether it is deprecated at the hidden level, and leaves its name free
+    /// for another property.
+    is_hidden: bool,
+    is_private: bool,
+    is_expect: bool,
+    is_actual: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,16 +153,12 @@ struct FileTopLevelSummary {
     properties: Arc<[TopLevelProperty]>,
 }
 
-/// Whether `annotations` includes `@Deprecated(..., level = DeprecationLevel.HIDDEN)`.
-fn item_is_hidden_by_deprecation(annotations: &[vlie_item_tree::Annotation]) -> bool {
-    annotations.iter().any(|ann| {
-        ann.simple_name_is("Deprecated")
-            && ann.arguments.iter().any(|arg| {
-                arg.enum_constant
-                    .as_ref()
-                    .is_some_and(|c| c.as_str() == "HIDDEN")
-            })
-    })
+/// Whether `annotations`, written in the Kotlin file `file`, hide their
+/// callable from the code that names it, as `@Deprecated` at the hidden level
+/// does.
+pub(super) fn are_hiding(db: &dyn Db, file: FileId, annotations: &[Annotation]) -> bool {
+    let hidden_since = kotlin_api::source_hidden_since(db, file, annotations);
+    kotlin_api::gives_way(db, file, KotlinApiAvailability::ALWAYS, hidden_since)
 }
 
 /// Top-level classifiers and properties declared by `source`, extracted from
@@ -168,7 +173,7 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
 
     for item in tree.items.iter() {
         match item {
-            Item::Class(c) if !c.modifiers.contains(Modifiers::SYNTHETIC) => {
+            Item::Class(c) => {
                 if let Some(name) = &c.name {
                     classifiers.push(TopLevelClassifier {
                         name: SmolStr::new(name.as_str()),
@@ -178,7 +183,7 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                     });
                 }
             }
-            Item::TypeAlias(a) if !a.modifiers.contains(Modifiers::SYNTHETIC) => {
+            Item::TypeAlias(a) => {
                 classifiers.push(TopLevelClassifier {
                     name: SmolStr::new(a.name.as_str()),
                     ast_id: a.ast_id,
@@ -186,10 +191,7 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                     is_actual: a.modifiers.contains(Modifiers::ACTUAL),
                 });
             }
-            Item::Property(p)
-                if !p.modifiers.contains(Modifiers::SYNTHETIC)
-                    && !item_is_hidden_by_deprecation(&p.annotations) =>
-            {
+            Item::Property(p) => {
                 let signature_key = if p.context_params.is_empty() && p.receiver_type.is_none() {
                     Some(SmolStr::default())
                 } else {
@@ -202,6 +204,8 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                         name: SmolStr::new(p.name.as_str()),
                         signature_key,
                         ast_id: p.ast_id,
+                        is_extension: p.receiver_type.is_some(),
+                        is_hidden: are_hiding(db, source.file_id(db), &p.annotations),
                         is_private: p.visibility == Visibility::Private,
                         is_expect: p.modifiers.contains(Modifiers::EXPECT),
                         is_actual: p.modifiers.contains(Modifiers::ACTUAL),
@@ -254,7 +258,7 @@ impl DeclarationCounts {
 
 /// Reports each classifier that has another declaration in its bucket
 /// that is not an expect/actual partner, in linear time.
-pub fn colliding_classifiers(
+fn colliding_classifiers(
     entries: &[(FileId, TopLevelClassifier)],
 ) -> impl Iterator<Item = &(FileId, TopLevelClassifier)> {
     let mut counts = DeclarationCounts::default();
@@ -267,28 +271,48 @@ pub fn colliding_classifiers(
     })
 }
 
+/// The properties that share a name, counted by where they are visible:
+/// non-private ones throughout the package, and private ones in their
+/// declaring file alone.
+#[derive(Default)]
+struct PropertyCounts {
+    shared: DeclarationCounts,
+    private_by_file: FxHashMap<FileId, DeclarationCounts>,
+}
+
+impl PropertyCounts {
+    fn of<'a>(entries: impl IntoIterator<Item = &'a (FileId, TopLevelProperty)>) -> Self {
+        let mut counts = Self::default();
+        for (file, decl) in entries {
+            let visible = if decl.is_private {
+                counts.private_by_file.entry(*file).or_default()
+            } else {
+                &mut counts.shared
+            };
+            visible.record(decl.is_expect, decl.is_actual);
+        }
+        counts
+    }
+
+    /// [`DeclarationCounts::compatible`] among those visible in `file`.
+    fn compatible(&self, file: FileId, expect: bool, actual: bool) -> usize {
+        self.shared.compatible(expect, actual)
+            + self
+                .private_by_file
+                .get(&file)
+                .map_or(0, |counts| counts.compatible(expect, actual))
+    }
+}
+
 /// Reports each property that has another visible, compatible declaration
-/// in its bucket. Non-private properties are visible throughout the package;
-/// private properties are visible only in their declaring file.
-pub fn colliding_properties(
+/// in its bucket, hidden ones apart.
+fn colliding_properties(
     entries: &[(FileId, TopLevelProperty)],
 ) -> impl Iterator<Item = &(FileId, TopLevelProperty)> {
-    let mut shared = DeclarationCounts::default();
-    let mut private_by_file: FxHashMap<FileId, DeclarationCounts> = FxHashMap::default();
-    for (file, decl) in entries {
-        let counts = if decl.is_private {
-            private_by_file.entry(*file).or_default()
-        } else {
-            &mut shared
-        };
-        counts.record(decl.is_expect, decl.is_actual);
-    }
+    let counts = PropertyCounts::of(entries.iter().filter(|(_, decl)| !decl.is_hidden));
     entries.iter().filter(move |(file, decl)| {
-        let compatible =
-            |counts: &DeclarationCounts| counts.compatible(decl.is_expect, decl.is_actual);
-        let visible = compatible(&shared) + private_by_file.get(file).map_or(0, compatible);
         let self_count = usize::from(!(decl.is_expect && decl.is_actual));
-        visible > self_count
+        !decl.is_hidden && counts.compatible(*file, decl.is_expect, decl.is_actual) > self_count
     })
 }
 
@@ -305,10 +329,10 @@ pub fn package_top_level_redeclarations<'db>(
     let mut property_buckets: FxHashMap<(SmolStr, SmolStr), Vec<(FileId, TopLevelProperty)>> =
         FxHashMap::default();
 
-    for &file_id in files.iter() {
-        let Some(source) = db.lookup_file(file_id) else {
-            continue;
-        };
+    let sources = files
+        .iter()
+        .filter_map(|&file_id| Some((file_id, db.lookup_file(file_id)?)));
+    for (file_id, source) in sources {
         let summary = file_top_level_summary(db, source);
         for c in summary.classifiers.iter() {
             classifier_buckets
@@ -324,56 +348,85 @@ pub fn package_top_level_redeclarations<'db>(
         }
     }
 
-    let mut classifiers: FxHashMap<FileId, Vec<TopLevelCollision>> = FxHashMap::default();
+    let mut classifiers = Collisions::default();
     for entries in classifier_buckets.values() {
-        if entries.len() < 2 {
-            continue;
-        }
         for (file, decl) in colliding_classifiers(entries) {
-            classifiers
-                .entry(*file)
-                .or_default()
-                .push(TopLevelCollision {
-                    ast_id: decl.ast_id,
-                    name: decl.name.clone(),
-                });
+            classifiers.add(*file, decl.ast_id, &decl.name);
         }
     }
 
-    let mut properties: FxHashMap<FileId, Vec<TopLevelCollision>> = FxHashMap::default();
+    let mut properties = Collisions::default();
     for entries in property_buckets.values() {
-        if entries.len() < 2 {
-            continue;
-        }
         for (file, decl) in colliding_properties(entries) {
-            properties
-                .entry(*file)
-                .or_default()
-                .push(TopLevelCollision {
-                    ast_id: decl.ast_id,
-                    name: decl.name.clone(),
-                });
+            properties.add(*file, decl.ast_id, &decl.name);
+        }
+    }
+
+    // A property that extends nothing collides with a classifier of its name
+    // whatever its context parameters are.
+    let mut plain: FxHashMap<&SmolStr, Vec<&(FileId, TopLevelProperty)>> = FxHashMap::default();
+    for entry in property_buckets.values().flatten() {
+        if !entry.1.is_extension && classifier_buckets.contains_key(&entry.1.name) {
+            plain.entry(&entry.1.name).or_default().push(entry);
+        }
+    }
+    for (name, namesakes) in plain {
+        let declared = &classifier_buckets[name];
+        let mut counts = DeclarationCounts::default();
+        for (_, decl) in declared {
+            counts.record(decl.is_expect, decl.is_actual);
+        }
+        for (file, decl) in &namesakes {
+            if counts.compatible(decl.is_expect, decl.is_actual) > 0 {
+                properties.add(*file, decl.ast_id, name);
+            }
+        }
+        let counts = PropertyCounts::of(namesakes);
+        for (file, decl) in declared {
+            if !classifiers.contains(*file, decl.ast_id)
+                && counts.compatible(*file, decl.is_expect, decl.is_actual) > 0
+            {
+                properties.add(*file, decl.ast_id, name);
+            }
         }
     }
 
     Arc::new(PackageRedeclarations {
-        properties: ordered_collisions(properties),
-        classifiers: ordered_collisions(classifiers),
+        properties: properties.ordered(),
+        classifiers: classifiers.ordered(),
     })
 }
 
-/// Keep query equality independent of the order in which name buckets
-/// were visited, including after an unrelated declaration changes.
-pub fn ordered_collisions(
-    collisions: FxHashMap<FileId, Vec<TopLevelCollision>>,
-) -> FxHashMap<FileId, Arc<[TopLevelCollision]>> {
-    collisions
-        .into_iter()
-        .map(|(file, mut entries)| {
-            entries.sort_unstable_by(|a, b| (a.ast_id.0, &a.name).cmp(&(b.ast_id.0, &b.name)));
-            (file, Arc::from(entries))
-        })
-        .collect()
+/// The colliding declarations of each file, each once.
+#[derive(Default)]
+struct Collisions(FxHashMap<FileId, FxHashMap<FileAstId, SmolStr>>);
+
+impl Collisions {
+    fn add(&mut self, file: FileId, ast_id: FileAstId, name: &SmolStr) {
+        self.0.entry(file).or_default().insert(ast_id, name.clone());
+    }
+
+    fn contains(&self, file: FileId, ast_id: FileAstId) -> bool {
+        self.0
+            .get(&file)
+            .is_some_and(|found| found.contains_key(&ast_id))
+    }
+
+    /// Keep query equality independent of the order in which name buckets
+    /// were visited, including after an unrelated declaration changes.
+    fn ordered(self) -> FxHashMap<FileId, Arc<[TopLevelCollision]>> {
+        self.0
+            .into_iter()
+            .map(|(file, found)| {
+                let mut entries: Vec<_> = found
+                    .into_iter()
+                    .map(|(ast_id, name)| TopLevelCollision { ast_id, name })
+                    .collect();
+                entries.sort_unstable_by_key(|collision| collision.ast_id.0);
+                (file, Arc::from(entries))
+            })
+            .collect()
+    }
 }
 
 /// Build the receiver-and-context canonical key for a top-level `PropertyItem`,

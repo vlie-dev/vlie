@@ -110,7 +110,9 @@ against the phase's wall time, never against `analysis - decode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/driver_batch_rules.rs,
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1598,6 +1600,7 @@ in the analyzed workload., high)
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_cost_priority.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_cost_rules.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_plan.rs,
   tests/crates/vlied-tests/tests/it/wave_order_contract.rs]
 

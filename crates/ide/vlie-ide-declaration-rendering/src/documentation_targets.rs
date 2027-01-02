@@ -45,9 +45,8 @@ pub fn resolve_reference(
     doc: &SyntaxToken,
     reference: &str,
 ) -> Option<Destination> {
-    let target = vlie_analysis_documentation::documentation::resolve_reference(
-        db, file, doc, reference, accepts,
-    )?;
+    let target =
+        vlie_analysis_documentation::documentation::resolve_reference(db, file, doc, reference)?;
     destination_of(db, file, target)
 }
 
@@ -58,30 +57,4 @@ fn destination_of(db: &dyn Db, file: SourceFile, target: DocTarget<'_>) -> Optio
         }
         DocTarget::Local(target) => Some(Destination::Workspace(target)),
     }
-}
-
-/// Whether member `m` takes the parameter types `args` writes, or any when
-/// none are written.
-fn accepts(
-    db: &dyn Db,
-    decl: &vlie_declaration_index::TypeDecl,
-    m: &vlie_declaration_types::MemberDecl,
-    args: Option<&str>,
-) -> bool {
-    let Some(args) = args else { return true };
-    let (vlie_declaration_types::MemberDeclKind::Method { params, .. }
-    | vlie_declaration_types::MemberDeclKind::Constructor { params, .. }) = &m.kind
-    else {
-        return false;
-    };
-    let written = args.split(',').map(str::trim).filter(|s| !s.is_empty());
-    if params.len() != written.clone().count() {
-        return false;
-    }
-    let types = decl.member_param_type_refs(db, m.member_index);
-    types.iter().zip(written).all(|(ty, expected)| {
-        let actual = vlie_ide_symbol_queries::type_text::type_ref_text(ty, false);
-        let simple = expected.rsplit('.').next().unwrap_or(expected);
-        actual.split('<').next() == Some(simple)
-    })
 }

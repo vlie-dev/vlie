@@ -6,7 +6,7 @@
 mod aliases;
 
 use rowan::TextRange;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::DeclKind;
@@ -61,9 +61,12 @@ impl HirVisitor for KotlinOptInUsageVisitor {
                 .or_else(|| cx.path_resolution(use_id)),
             Expr::Path(_) => cx.path_resolution(use_id),
             Expr::FieldAccess { .. } => cx.field_resolution(use_id),
-            _ => None,
+            _ => return,
         };
-        let Some(target) = target else {
+        // A name that resolves to no declaration but calls a method is a
+        // synthetic property of Java accessors.
+        let synthetic = target.is_none();
+        let Some(target) = target.or_else(|| cx.call_resolution(use_id)) else {
             return;
         };
         let db = cx.db();
@@ -88,15 +91,12 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             _ => None,
         };
         let own = index.and_then(|index| decl.member(db, index));
-        let annotations = own.as_ref().map_or(&[][..], |m| m.annotations.as_ref());
-        let mut markers = error_markers(
-            db,
-            view,
-            annotations,
-            declaring_fim.as_deref(),
-            owner,
-            &mut facts.levels,
-        );
+        // A synthetic property has none of the annotations of its accessors.
+        let annotations = own
+            .as_ref()
+            .filter(|_| !synthetic)
+            .map_or(&[][..], |m| m.annotations.as_ref());
+        let mut markers = error_markers(db, view, annotations, declaring_fim.as_deref(), owner);
         // Per kotlinc's `FirOptInUsageBaseChecker`, constructors and type
         // references check the target class's own markers, while member
         // accesses check the use-site dispatch receiver type rather than the
@@ -108,7 +108,7 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             let class_markers = facts
                 .classes
                 .entry(class)
-                .or_insert_with(|| class_markers(db, view, class, &mut facts.levels));
+                .or_insert_with(|| class_markers(db, view, class));
             if !class_markers.is_empty()
                 && !written
                     .is_some_and(|id| aliases::is_declared_as_alias(cx, &mut facts.receivers, id))
@@ -129,31 +129,24 @@ impl HirVisitor for KotlinOptInUsageVisitor {
             return;
         }
         let mut reported = FxHashSet::default();
-        let name = if matches!(target.kind, DefKind::Constructor(_) | DefKind::Type(_)) {
-            owner
-                .fqn_ref(db)
-                .class_path
-                .last()
-                .map(|n| SmolStr::new(n.as_str()))
-                .unwrap_or_default()
-        } else {
-            let Some(m) = own else {
-                return;
-            };
-            SmolStr::new(m.name.as_str())
+        // A constructor is named as its class is, and a synthetic property as
+        // the use writes it.
+        let name = match cx.expr(use_id) {
+            Expr::FieldAccess { name, .. } if synthetic => name.clone(),
+            Expr::Path(path) if synthetic => path.segments.last().cloned().unwrap_or_default(),
+            _ => own
+                .filter(|_| !matches!(target.kind, DefKind::Constructor(_)))
+                .map_or_else(
+                    || simple_name(db, owner),
+                    |member| SmolStr::new(member.name.as_str()),
+                ),
         };
         for marker in markers {
             if reported.insert(marker) {
-                let fqn = marker.fqn_ref(db);
-                let marker_name = fqn
-                    .class_path
-                    .last()
-                    .map(|name| SmolStr::new(name.as_str()))
-                    .unwrap_or_default();
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KOptInUsageError,
                     range,
-                    [name.clone(), marker_name],
+                    [name.clone(), simple_name(db, marker)],
                 ));
             }
         }
@@ -162,6 +155,14 @@ impl HirVisitor for KotlinOptInUsageVisitor {
     fn finish(&mut self, _cx: &HirContext<'_, '_>, _out: &mut Vec<Diagnostic>) {
         vlie_runtime::counters::record_check(DiagnosticKind::KOptInUsageError);
     }
+}
+
+/// The last name of the path of `class`.
+fn simple_name(db: &dyn Db, class: TypeId<'_>) -> SmolStr {
+    let path = &class.fqn_ref(db).class_path;
+    path.last()
+        .map(|name| SmolStr::new(name.as_str()))
+        .unwrap_or_default()
 }
 
 /// The class whose own markers a use of `member`, declared by `owner`,
@@ -222,7 +223,6 @@ fn class_markers<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
-    levels: &mut FxHashMap<TypeId<'db>, bool>,
 ) -> Vec<TypeId<'db>> {
     let imports = match class.origin(db) {
         DeclOrigin::Source(file) => db
@@ -231,7 +231,7 @@ fn class_markers<'db>(
         _ => None,
     };
     let annotations = vlie_declaration_index::type_decl_in(db, view, class).annotations(db);
-    error_markers(db, view, &annotations, imports.as_deref(), class, levels)
+    error_markers(db, view, &annotations, imports.as_deref(), class)
 }
 
 /// Resolve an annotation against its declaring source scope or the qualified
@@ -275,24 +275,26 @@ fn error_markers<'db>(
     annotations: &[Annotation],
     declaring_fim: Option<&FileImportMap<'db>>,
     owner: vlie_salsa::TypeId<'db>,
-    levels: &mut FxHashMap<TypeId<'db>, bool>,
 ) -> Vec<TypeId<'db>> {
     let mut markers = Vec::new();
     for ann in annotations {
         let Some(marker_tid) = annotation_type(db, view, ann, declaring_fim, owner) else {
             continue;
         };
-        if *levels
-            .entry(marker_tid)
-            .or_insert_with(|| requires_opt_in(db, view, marker_tid))
-        {
+        if requires_opt_in(db, view, marker_tid) {
             markers.push(marker_tid);
         }
     }
     markers
 }
 
-/// Resolve even an unknown level only once per marker and file view.
+/// Whether a use of what `marker_tid` marks requires an opt-in: it is an
+/// experimental marker, and its level is known to be an error level.
+///
+/// Every file of a compilation that uses a marked declaration asks this, and
+/// the answer reads the whole file of the marker. An edit there that keeps the
+/// level backdates, so it checks none of those files again.
+#[salsa::tracked(returns(copy))]
 fn requires_opt_in<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, marker_tid: TypeId<'db>) -> bool {
     let marker_decl = vlie_declaration_index::type_decl_in(db, view, marker_tid);
     if marker_decl.kind(db) != DeclKind::AnnotationDecl {
@@ -359,7 +361,7 @@ fn meta_level_position<'db>(
 /// Whether the marker's level is ERROR, as an omitted level is. kotlinc reads
 /// the level by the name of the enum entry alone, whichever enum declares it,
 /// and an entry not named `WARNING` is an error level.
-pub fn optin_level_is_error(
+fn optin_level_is_error(
     db: &dyn Db,
     marker: &vlie_declaration_index::TypeDecl,
     annotation_index: usize,
@@ -380,13 +382,16 @@ pub fn optin_level_is_error(
     let Some(level_index) = level_index else {
         return true;
     };
-    if marker.source_location(db).is_some() {
+    let kotlin_source = marker.source_location(db).is_some_and(|location| {
+        db.lookup_file(location.file)
+            .is_some_and(|file| file.language(db).is_kotlin())
+    });
+    if kotlin_source {
         return resolved_source_level(db, marker, annotation_index, level_index)
             .is_some_and(|level| level.as_str() != "WARNING");
     }
     annotation.arguments[level_index]
-        .enum_constant
-        .as_ref()
+        .enum_entry_name()
         .is_some_and(|entry| entry.as_str() != "WARNING")
 }
 
@@ -398,8 +403,6 @@ fn resolved_source_level(
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
-    #[cfg(feature = "test-utils")]
-    LEVEL_READS.with(|count| count.set(count.get() + 1));
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
     let root = vlie_parse_queries::queries::full_cst(db, sf).cst();
@@ -597,12 +600,10 @@ fn collect_markers<'db>(
         };
         out.insert(tid);
         let fqn = tid.fqn_ref(db);
-        if fqn.package != "kotlin"
-            || !fqn
-                .class_path
-                .last()
-                .is_some_and(|name| matches!(name.as_str(), "OptIn" | "UseExperimental"))
-        {
+        let accepts = fqn.package == "kotlin"
+            && fqn.class_path.len() == 1
+            && matches!(fqn.class_path[0].as_str(), "OptIn" | "UseExperimental");
+        if !accepts {
             continue;
         }
         let mut pending: Vec<_> = ann.arguments.iter().collect();
@@ -620,10 +621,4 @@ fn collect_markers<'db>(
             }
         }
     }
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Per-thread marker-level read counter for opt-in analysis.
-    pub static LEVEL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

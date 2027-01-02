@@ -1,0 +1,32 @@
+[package]
+name = "vlie-analysis-modules-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public module visibility and module descriptor diagnostic tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["jpms"] }
+parking_lot = { workspace = true }
+rowan = "0.17"
+salsa = "0.28"
+smol_str = { workspace = true }
+text-size = { workspace = true }
+vlie-analysis-modules = { path = "../../../crates/analysis/vlie-analysis-modules" }
+vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
+vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }

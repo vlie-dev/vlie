@@ -226,8 +226,7 @@ pub(super) fn is_type_use_annotation<'db>(
                 .is_some_and(|(_, fqn)| fqn == "java.lang.annotation.Target")
                 && meta.arguments.iter().any(|arg| {
                     let is_type_use = |arg: &vlie_item_tree::AnnotationArgument| {
-                        arg.enum_constant
-                            .as_ref()
+                        arg.enum_entry_name()
                             .is_some_and(|name| name.as_str() == "TYPE_USE")
                     };
                     is_type_use(arg)
@@ -274,7 +273,7 @@ fn jsr305_when_arg(ann: &Annotation) -> Option<&str> {
     ann.arguments.iter().find_map(|arg| {
         let matches_when = arg.name.as_ref().is_none_or(|n| n.as_str() == "when");
         matches_when
-            .then(|| arg.enum_constant.as_ref().map(vlie_item_tree::Name::as_str))
+            .then(|| arg.enum_entry_name().map(vlie_item_tree::Name::as_str))
             .flatten()
     })
 }
@@ -306,7 +305,7 @@ fn extract_under_migration<'db>(
         };
         if fqn == "kotlin.annotations.jvm.UnderMigration" {
             for arg in &ann.arguments {
-                if let Some(c) = &arg.enum_constant {
+                if let Some(c) = arg.enum_entry_name() {
                     return match c.as_str() {
                         "STRICT" => Some(JavaAnnotationReportLevel::Strict),
                         "WARN" => Some(JavaAnnotationReportLevel::Warn),
@@ -392,7 +391,7 @@ fn collect_element_types(
     arg: &vlie_item_tree::AnnotationArgument,
     positions: &mut JavaTypePositions,
 ) {
-    if let Some(name) = &arg.enum_constant {
+    if let Some(name) = arg.enum_entry_name() {
         positions.insert_element_type(name.as_str());
     }
     for element in arg.elements.iter().flatten() {

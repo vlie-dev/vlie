@@ -2,7 +2,7 @@
 id: SPC-1833
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1448,
@@ -77,18 +77,30 @@ states:
   `J33058`, `J33061`, and `J33062`), and 1 `vlie_only` `Information`
   notice `J33063`.
 - **Reserved codes:** 0.
-- **Emitting crate (`vlie-analysis`):**
+- **Emitting crate (`vlie-analysis-compilation`):**
 - `crates/analysis/vlie-analysis-compilation/src/configuration.rs`
   (`J33061`–`J33062`).
 - `crates/analysis/vlie-analysis-compilation/src/compilation.rs`
-  (`J33001`–`J33024`, `J33036`–`J33042`, `J33044`–`J33047`,
-  `J33053`–`J33055`, `J33064`).
+  (`J33002`), which runs the checks of the files under `compilation/`
+  once for each group of compilations that `compilation/groups.rs`
+  gives, and merges their findings by `compilation/findings.rs`.
+- `crates/analysis/vlie-analysis-compilation/src/compilation/levels.rs`
+  (`J33005`–`J33009`).
+- `crates/analysis/vlie-analysis-compilation/src/compilation/options.rs`
+  (`J33001`, `J33003`–`J33004`, `J33010`–`J33018`, `J33022`, `J33024`,
+  `J33047`, `J33054`–`J33055`, `J33064`).
+- `crates/analysis/vlie-analysis-compilation/src/compilation/module_options.rs`
+  (`J33019`–`J33021`, `J33023`).
 - `crates/analysis/vlie-analysis-compilation/src/external.rs`
   (`J33025`–`J33035`, `J33039`–`J33043`).
 - `crates/analysis/vlie-analysis-compilation/src/processing.rs`
   (`J33036`–`J33042`, `J33044`–`J33046`, `J33053`).
-- `crates/analysis/vlie-analysis-compilation/src/class_files.rs`
-  (`J33048`–`J33052`, `J33056`–`J33057`).
+- `crates/analysis/vlie-analysis-compilation/src/class_files.rs`, which
+  gives the class files a file completes, with
+  `class_files/source_notes.rs` for the class files of source classes.
+- `crates/analysis/vlie-analysis-compilation/src/class_files/findings.rs`
+  (`J33048`–`J33052`, `J33056`–`J33057`), over the class files that
+  `class_files/accumulator.rs` records for each compilation.
 - `crates/analysis/vlie-analysis-compilation/src/extensions.rs`
   (`J33058`–`J33060`).
 
@@ -134,11 +146,12 @@ no counterpart for these three. The whole-catalog contract is defined in
 - `vlie_analysis::compilation_diagnostics` reports configuration,
   option, level, discovery, and generated-class-file diagnostics from
   Salsa inputs (`CompilerOptions`, `ModuleAssignments`, and related
-  inputs) without reading source file text (other than the structural
-  descriptor catalog from `module_graph/build.rs`), so ordinary source
-  text edits, including package changes, never invalidate it. Descriptor
-  trivia backdates the catalog. Configuration checks also read workspace
-  membership and installed classpath archives.
+  inputs) without reading source file text, other than the structural
+  descriptor catalog from `module_graph/build.rs` and whether each
+  descriptor has a syntax error, so ordinary source text edits,
+  including package changes, never invalidate it. Descriptor trivia
+  backdates both. Configuration checks also read workspace membership
+  and installed classpath archives.
 - `vlie_analysis::werror_diagnostic` stays a plain function over
   caller-collected findings and reports `J33002` from the diagnostics
   collected across a compilation's files, so the language server (which
@@ -370,6 +383,28 @@ places no files and emits no `J25046`).
   receives a J25007 compilation finding for each clash, including its
   reading-module name. A known module-path conflict remains provable
   when JDK descriptors are unavailable.
+- **Modules an option names:** `module_graph::option_modules` tells the
+  modules a compilation finds from those it resolves (SPC-0630).
+  `J33021` reports a source or target of `--add-exports` or
+  `--add-reads` that isn't resolved, before the `--release` checks of
+  its source (`J33019`, `J33020`). A name of `--limit-modules` or
+  `--add-modules` that isn't found is an error with no position in a
+  file, reported once for both options as `J25001` (SPC-1460). When a
+  compilation of a named module adds a module that the workspace
+  declares and the module path lacks, no finding is reported, because
+  the module may not be built yet. Without JDK descriptors, `J33021` and
+  this `J25001` are silent.
+- **Descriptor with a syntax error.** After a syntax error javac hands
+  `Modules` no file, so the compilation compiles the unnamed module. A
+  `module-info.java` the lexer or the parser rejects therefore declares
+  no module to these checks: `J33022` is silent unless the compilation
+  has a module source path or patches a module, `J33021` reports an
+  option that names the module, and `J33023` reads the packages of the
+  unnamed module. The checks that come before the parse (`J33017`,
+  `J33018`) and those that need no compiled module (`J33019`, `J33020`)
+  don't change. A syntax error in another file of the compilation
+  changes none of them, because `compilation_diagnostics` reads no
+  source text but the descriptors'.
 - **Source and target levels.** Sync records the source level in the
   model and passes the build target in `-target` (REQ-6948). `J33013`
   and `J33014` use the compiling JDK's minimum level. It is 3 through
@@ -436,7 +471,7 @@ places no files and emits no `J25046`).
 | `J33018` | BadNameForOptionIgnored              | Warning | `always`  | `--add-exports` or `--add-reads` names a module or package rejected by `SourceVersion.isName`                                                                                                                                                                                 | `compiler.warn.bad.name.for.option`                                                          | REQ-6921           |
 | `J33019` | AddExportsWithRelease                | Error   | —         | `--release` is combined with `--add-exports` from a known system module                                                                                                                                                                                                       | `compiler.err.add.exports.with.release`                                                      | REQ-6922           |
 | `J33020` | AddReadsWithRelease                  | Error   | —         | `--release` is combined with `--add-reads` for a known system module                                                                                                                                                                                                          | `compiler.err.add.reads.with.release`                                                        | REQ-6923           |
-| `J33021` | ModuleForOptionNotFound              | Warning | `options` | `--add-exports`, `--add-reads`, or `--limit-modules` names a module the compilation does not observe                                                                                                                                                                          | `compiler.warn.module.for.option.not.found`                                                  | REQ-6924           |
+| `J33021` | ModuleForOptionNotFound              | Warning | `options` | `--add-exports` or `--add-reads` names a module the compilation doesn't resolve                                                                                                                                                                                               | `compiler.warn.module.for.option.not.found`                                                  | REQ-6924           |
 | `J33022` | AllModulePathInvalid                 | Error   | —         | `--add-modules ALL-MODULE-PATH` is passed while compiling a named module                                                                                                                                                                                                      | `compiler.err.addmods.all.module.path.invalid`                                               | REQ-6925           |
 | `J33023` | PackageClashFromRequiresInUnnamed    | Error   | —         | two resolved modules export the same package to the unnamed module, including automatic packages and valid option exports                                                                                                                                                     | `compiler.err.package.clash.from.requires.in.unnamed`                                        | REQ-6926           |
 | `J33024` | PluginNotFound                       | Error   | —         | `-Xplugin:` names a plugin matched by no `com.sun.source.util.Plugin` provider on the processor path (or class path when no processor path is set)                                                                                                                            | `compiler.err.plugin.not.found`                                                              | REQ-6927           |
@@ -450,48 +485,56 @@ scanning. Manifest `Class-Path` traversal reports and skips entries
 outside the workspace and mapped library grants. The remaining admitted
 entries participate in the path-element diagnostics.
 
-| Code     | Condition                                        | Fixture                                                                 | verdict               |
-| -------- | ------------------------------------------------ | ----------------------------------------------------------------------- | --------------------- |
-| `J33010` | module-source-path-with-a-misplaced-star         | `IllegalArgumentForOption.java`                                         | reports the key       |
-| `J33010` | module-source-path-with-mismatched-braces        | `IllegalArgumentForOption_mismatched_braces.java`                       | reports the key       |
-| `J33010` | module-source-path-with-a-whole-star-segment     | `IllegalArgumentForOption_valid_pattern_negative.java`                  | no `J33010`           |
-| `J33012` | module-option-names-no-module-on-the-path        | `ModuleNotFoundInModuleSourcePath.java`                                 | reports the key       |
-| `J33012` | module-option-names-a-module-on-the-path         | `ModuleNotFoundInModuleSourcePath_found_negative.java`                  | no `J33012`           |
-| `J33013` | source-and-target-7                              | `OptionRemovedSource.java`                                              | reports the key       |
-| `J33013` | source-and-target-6                              | `OptionRemovedSource_legacy.java`                                       | reports the key       |
-| `J33014` | source-and-target-7                              | `OptionRemovedSource.java`                                              | reports the key       |
-| `J33014` | source-and-target-6                              | `OptionRemovedSource_legacy.java`                                       | reports the key       |
-| `J33014` | target-below-the-source-level                    | `OptionRemovedTarget_below_source_negative.java`                        | no `J33014`, `J33054` |
-| `J33015` | both-processor-paths                             | `ProcessorPathWithProcessorModulePath.java`                             | reports the key       |
-| `J33015` | processor-path-alone                             | `ProcessorPathWithProcessorModulePath_one_negative.java`                | accepts silently      |
-| `J33016` | add-opens-given                                  | `AddOpensIgnored.java`                                                  | reports the key       |
-| `J33016` | no-add-opens                                     | `AddOpensIgnored_absent_negative.java`                                  | accepts silently      |
-| `J33017` | add-modules-and-limit-modules-bad-names          | `BadModuleNameForOption.java`                                           | reports the key       |
-| `J33017` | bad-module-name-with-a-type-error                | `BadModuleNameForOption_type_error_in_a_file.java`                      | reports the key alone |
-| `J33017` | valid-module-names                               | `BadNameForOption_valid_negative.java`                                  | accepts silently      |
-| `J33018` | add-exports-and-add-reads-bad-names              | `BadNameForOptionIgnored.java`                                          | reports the key       |
-| `J33019` | add-exports-from-a-system-module-with-release    | `AddExportsWithRelease.java`                                            | reports the key       |
-| `J33019` | add-exports-from-a-system-module-without-release | `AddExportsWithRelease_without_release_negative.java`                   | accepts silently      |
-| `J33020` | add-reads-for-a-system-module-with-release       | `AddReadsWithRelease.java`                                              | reports the key       |
-| `J33021` | module-options-name-unknown-modules              | `ModuleForOptionNotFound.java`                                          | reports the key       |
-| `J33021` | module-another-compilation-compiles              | `ModuleForOptionNotFound_module_of_another_compilation.java`            | reports the key       |
-| `J33021` | module-the-compilation-compiles                  | `ModuleForOptionNotFound_module_the_compilation_compiles_negative.java` | accepts silently      |
-| `J33022` | all-module-path-while-compiling-a-named-module   | `AllModulePathInvalid.java`                                             | reports the key       |
-| `J33022` | all-module-path-in-the-unnamed-module            | `AllModulePathInvalid_unnamed_negative.java`                            | accepts silently      |
-| `J33023` | two-path-modules-export-one-package              | `PackageClashFromRequiresInUnnamed.java`                                | reports the key       |
-| `J33023` | automatic-modules-export-one-package             | `PackageClashFromRequiresInUnnamed_automatic.java`                      | reports the key       |
-| `J33023` | automatic-modules-export-one-package-without-jdk | `PackageClashFromRequiresInUnnamed_automatic_without_jdk.java`          | reports the key       |
-| `J33023` | two-path-modules-export-distinct-packages        | `PackageClashFromRequiresInUnnamed_distinct_negative.java`              | accepts silently      |
-| `J33024` | no-plugin-on-the-class-path                      | `PluginNotFound.java`                                                   | reports the key       |
-| `J33024` | no-plugin-option                                 | `PluginNotFound_no_plugin_negative.java`                                | accepts silently      |
-| `J33024` | no-plugin-of-the-name-on-the-class-path          | `PluginNotFound_named_plugin.java`                                      | reports the key       |
-| `J33024` | plugin-of-the-name-on-the-class-path             | `PluginNotFound_named_plugin_negative.java`                             | accepts silently      |
-| `J33054` | target-below-the-source-level                    | `OptionRemovedTarget_below_source_negative.java`                        | reports the key       |
-| `J33054` | supported-target-below-the-source-level          | `SourceTargetConflict.java`                                             | reports the key       |
-| `J33054` | target-at-the-source-level                       | `SourceTargetConflict_target_at_source_negative.java`                   | accepts silently      |
-| `J33055` | missing-path-element-under-xlint-path            | `PathElementNotFound.java`                                              | reports the key       |
-| `J33055` | missing-path-element-without-xlint-path          | `PathElementNotFound_lint_off_negative.java`                            | accepts silently      |
-| `J33055` | missing-class-path-element-under-xlint-path      | `PathElementNotFound_class_path.java`                                   | reports the key       |
+| Code     | Condition                                             | Fixture                                                                 | verdict               |
+| -------- | ----------------------------------------------------- | ----------------------------------------------------------------------- | --------------------- |
+| `J33010` | module-source-path-with-a-misplaced-star              | `IllegalArgumentForOption.java`                                         | reports the key       |
+| `J33010` | module-source-path-with-mismatched-braces             | `IllegalArgumentForOption_mismatched_braces.java`                       | reports the key       |
+| `J33010` | module-source-path-with-a-whole-star-segment          | `IllegalArgumentForOption_valid_pattern_negative.java`                  | no `J33010`           |
+| `J33012` | module-option-names-no-module-on-the-path             | `ModuleNotFoundInModuleSourcePath.java`                                 | reports the key       |
+| `J33012` | module-option-names-a-module-on-the-path              | `ModuleNotFoundInModuleSourcePath_found_negative.java`                  | no `J33012`           |
+| `J33013` | source-and-target-7                                   | `OptionRemovedSource.java`                                              | reports the key       |
+| `J33013` | source-and-target-6                                   | `OptionRemovedSource_legacy.java`                                       | reports the key       |
+| `J33014` | source-and-target-7                                   | `OptionRemovedSource.java`                                              | reports the key       |
+| `J33014` | source-and-target-6                                   | `OptionRemovedSource_legacy.java`                                       | reports the key       |
+| `J33014` | target-below-the-source-level                         | `OptionRemovedTarget_below_source_negative.java`                        | no `J33014`, `J33054` |
+| `J33015` | both-processor-paths                                  | `ProcessorPathWithProcessorModulePath.java`                             | reports the key       |
+| `J33015` | processor-path-alone                                  | `ProcessorPathWithProcessorModulePath_one_negative.java`                | accepts silently      |
+| `J33016` | add-opens-given                                       | `AddOpensIgnored.java`                                                  | reports the key       |
+| `J33016` | no-add-opens                                          | `AddOpensIgnored_absent_negative.java`                                  | accepts silently      |
+| `J33017` | add-modules-and-limit-modules-bad-names               | `BadModuleNameForOption.java`                                           | reports the key       |
+| `J33017` | bad-module-name-with-a-type-error                     | `BadModuleNameForOption_type_error_in_a_file.java`                      | reports the key alone |
+| `J33017` | valid-module-names                                    | `BadNameForOption_valid_negative.java`                                  | accepts silently      |
+| `J33017` | add-modules-name-only-the-launcher-knows              | `BadModuleNameForOption_all_default.java`                               | reports the key       |
+| `J33017` | empty-item-in-a-module-list                           | `BadNameForOption_empty_item_negative.java`                             | accepts silently      |
+| `J33018` | add-exports-and-add-reads-bad-names                   | `BadNameForOptionIgnored.java`                                          | reports the key       |
+| `J33019` | add-exports-from-a-system-module-with-release         | `AddExportsWithRelease.java`                                            | reports the key       |
+| `J33019` | add-exports-from-a-system-module-without-release      | `AddExportsWithRelease_without_release_negative.java`                   | accepts silently      |
+| `J33020` | add-reads-for-a-system-module-with-release            | `AddReadsWithRelease.java`                                              | reports the key       |
+| `J33021` | module-options-name-unknown-modules                   | `ModuleForOptionNotFound.java`                                          | reports the key       |
+| `J33021` | module-another-compilation-compiles                   | `ModuleForOptionNotFound_module_of_another_compilation.java`            | reports the key       |
+| `J33021` | module-the-compilation-compiles                       | `ModuleForOptionNotFound_module_the_compilation_compiles_negative.java` | accepts silently      |
+| `J33021` | system-module-not-resolved                            | `ModuleForOptionNotFound_module_not_required.java`                      | reports the key       |
+| `J33021` | system-module-resolved                                | `ModuleForOptionNotFound_module_required_negative.java`                 | accepts silently      |
+| `J33021` | system-module-not-resolved-at-release                 | `ModuleForOptionNotFound_module_not_required_at_release.java`           | reports the key       |
+| `J33021` | module-outside-limit-modules                          | `ModuleForOptionNotFound_outside_limit_modules.java`                    | reports the key       |
+| `J33021` | module-within-limit-modules                           | `ModuleForOptionNotFound_within_limit_modules_negative.java`            | accepts silently      |
+| `J33022` | all-module-path-while-compiling-a-named-module        | `AllModulePathInvalid.java`                                             | reports the key       |
+| `J33022` | all-module-path-in-the-unnamed-module                 | `AllModulePathInvalid_unnamed_negative.java`                            | accepts silently      |
+| `J33022` | all-module-path-with-a-syntax-error-in-the-descriptor | `AllModulePathInvalid_unfinished_descriptor_negative.java`              | `J01001` alone        |
+| `J33023` | two-path-modules-export-one-package                   | `PackageClashFromRequiresInUnnamed.java`                                | reports the key       |
+| `J33023` | automatic-modules-export-one-package                  | `PackageClashFromRequiresInUnnamed_automatic.java`                      | reports the key       |
+| `J33023` | automatic-modules-export-one-package-without-jdk      | `PackageClashFromRequiresInUnnamed_automatic_without_jdk.java`          | reports the key       |
+| `J33023` | two-path-modules-export-distinct-packages             | `PackageClashFromRequiresInUnnamed_distinct_negative.java`              | accepts silently      |
+| `J33024` | no-plugin-on-the-class-path                           | `PluginNotFound.java`                                                   | reports the key       |
+| `J33024` | no-plugin-option                                      | `PluginNotFound_no_plugin_negative.java`                                | accepts silently      |
+| `J33024` | no-plugin-of-the-name-on-the-class-path               | `PluginNotFound_named_plugin.java`                                      | reports the key       |
+| `J33024` | plugin-of-the-name-on-the-class-path                  | `PluginNotFound_named_plugin_negative.java`                             | accepts silently      |
+| `J33054` | target-below-the-source-level                         | `OptionRemovedTarget_below_source_negative.java`                        | reports the key       |
+| `J33054` | supported-target-below-the-source-level               | `SourceTargetConflict.java`                                             | reports the key       |
+| `J33054` | target-at-the-source-level                            | `SourceTargetConflict_target_at_source_negative.java`                   | accepts silently      |
+| `J33055` | missing-path-element-under-xlint-path                 | `PathElementNotFound.java`                                              | reports the key       |
+| `J33055` | missing-path-element-without-xlint-path               | `PathElementNotFound_lint_off_negative.java`                            | accepts silently      |
+| `J33055` | missing-class-path-element-under-xlint-path           | `PathElementNotFound_class_path.java`                                   | reports the key       |
 
 ### J33064 OutputDirRequiredWithModule
 
@@ -538,7 +581,11 @@ bootstrap populates `ExternalDiagnostics` from it.
 while the file's content hash matches the recorded hash (REQ-6931), and
 `compilation_diagnostics` emits positionless entries. Each message
 includes javac's text, the processor (where applicable), and the sync
-provenance. Baseline matching omits the sync timestamp from this
+provenance. An entry is placed by its UTF-16 offset where the capture
+has one and by its line and column otherwise. javac counts a column in
+UTF-16 code units and takes a tab to the next multiple of eight, and
+kotlinc counts a tab as one unit, so each entry's producer decides how
+its column is read. Baseline matching omits the sync timestamp from this
 provenance suffix (`SPC-0760`). Live Vlie checks always win over
 captured entries: keys owned by live checks (such as `cant.resolve`) are
 dropped, a live processor plugin claiming a processor's binary name
@@ -740,20 +787,25 @@ one file recomputes only that file's set and backdates it when unchanged
 derived from semantic analysis rather than by tracking raw Salsa stub
 queries (which would over-report classes read for indexing or internal
 purposes that javac never completes) or scanning all class-path archives
-(which would warn on unused classes). `class_files_completed` closes
-transitively over supertypes and over annotation interfaces given at
-least one element value (nested annotations included), as resolved by
-the reading compilation; an annotation with no element values (such as
-`@Marker`) completes nothing because javac only completes the interface
-to find the element's method (this relies on javac completing an
-annotation interface only when attaching an annotation with element
-values). Java classes compiled by another compilation (such as `main`
-read from `test` or another build module) and every Kotlin source class
-— including one in the same build module and compilation, because
-`kotlinc` compiles it before `javac` reads its output — contribute their
-notes via `source_class_notes(file)`. `source_class_notes(file)` reads
-declaration annotations (and arrays and nested annotations, including
-Kotlin call-form `Inner(...)`) on classes, fields, properties, methods,
+(which would warn on unused classes). A declaration completes the
+classes its types name, type arguments, type parameter bounds and type
+annotations included, and the interface of each annotation written on
+it, whether or not the annotation gives a value; a name that a type
+parameter in scope declares names no class. `class_files_completed`
+closes transitively over supertypes, enclosing classes, and annotation
+interfaces a class file gives at least one element value (nested
+annotations included), as resolved by the reading compilation; a class
+file's annotation with no element values (such as `@Marker`) completes
+nothing because javac only completes the interface to find the element's
+method (this relies on javac completing an annotation interface only
+when attaching an annotation with element values). Java classes compiled
+by another compilation (such as `main` read from `test` or another build
+module) and every Kotlin source class — including one in the same build
+module and compilation, because `kotlinc` compiles it before `javac`
+reads its output — contribute their notes via
+`source_class_notes(file)`. `source_class_notes(file)` reads declaration
+annotations (and arrays and nested annotations, including Kotlin
+call-form `Inner(...)`) on classes, fields, properties, methods,
 constructors, parameters, and enum constants, plus Java annotation
 element `default` values and Kotlin annotation-class primary-constructor
 parameter defaults, finding each from its declaration's node through
@@ -761,9 +813,15 @@ parameter defaults, finding each from its declaration's node through
 declaration, including Java fields with multiple declarators, record
 components, and Kotlin constructor properties at their
 primary-constructor parameters; resolves enum constants written both
-qualified (`Mode.X`) and bare via single or on-demand imports
-(`import static p.E.X`, `import static p.E.*`, Kotlin `import p.E.X`);
-omits `SOURCE`-retention annotations; and does not distinguish which JVM
+qualified (`Mode.X`) and bare through the declaration's name resolution,
+which gives single imports precedence over on-demand imports and retains
+the enum member's declared identity for Kotlin aliases; gives them in
+the order the class file holds them, which is the class's, the fields'
+and then the methods', the annotations with runtime retention before the
+others of a declaration, and an element's default before its method's
+annotations; omits `SOURCE`-retention annotations, resolving the
+standard retention meta-annotation and its enum value in the annotation
+interface's own declaration scope; and does not distinguish which JVM
 member (field, getter, setter) a Kotlin property annotation lands on.
 `class_file_diagnostics` composes completed classes outside Salsa,
 excluding capped source files, and unions them per compilation (whether
@@ -801,7 +859,9 @@ once in binary-name order.
   methods, parameters, types, or element defaults) are stored in
   `ReadNotes::annotation_enum_constants` (excluding the JDK's own
   markers under `jdk.internal`, such as `PreviewFeature`) and resolved
-  during completion (REQ-6968). With both codes off for the compilation,
+  during completion (REQ-6968). The binary name of the enum class is
+  resolved with each `$` read both as a letter of a name and as the
+  separator of a member class. With both codes off for the compilation,
   no constant is resolved. The first lookup for a missing enum class
   reports `J33056 UnknownEnumConstantReason`; every subsequent lookup
   for that missing enum class, as well as any missing constant on a
@@ -816,25 +876,32 @@ once in binary-name order.
   `compiler.warn.unknown.enum.constant.reason`,
   `compiler.warn.unknown.enum.constant`.
 
-| Code     | Condition                                                          | Fixture                                                                                                                          | verdict          |
-| -------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `J33056` | enum-class-of-an-annotation-value-not-found                        | `UnknownEnumConstantReason.java`                                                                                                 | reports the key  |
-| `J33056` | enum-constant-found                                                | `UnknownEnumConstantReason_enum_found_negative.java`                                                                             | accepts silently |
-| `J33057` | enum-class-already-not-found                                       | `UnknownEnumConstant.java`                                                                                                       | reports the key  |
-| `J33057` | enum-class-without-the-constant                                    | `UnknownEnumConstant_constant_missing.java`                                                                                      | reports the key  |
-| `J33056` | enum-class-in-a-completed-annotation-interface-not-found           | `UnknownEnumConstantReason_completed_annotation_interface.java`                                                                  | reports the key  |
-| `J33056` | enum-class-of-an-annotation-value-in-another-compilation-not-found | `UnknownEnumConstantReason_another_compilation.java`, `UnknownEnumConstantReason_another_compilation_without_the_interface.java` | reports the key  |
-| `J33056` | enum-class-of-a-kotlin-class-annotation-value-not-found            | `kotlin/15-annotations/JavaReadsKotlinClassFileWithUnknownEnumConstant.kt`, with no verdict, as javac compiles no Kotlin         | reports the key  |
-| `J33056` | javac-27-with-the-classfile-lint                                   | `UnknownEnumConstantReason_javac27_classfile_lint.java`                                                                          | reports the key  |
-| `J33056` | javac-27-without-the-classfile-lint                                | `UnknownEnumConstantReason_javac27_negative.java`                                                                                | accepts silently |
-| `J33048` | class-file-one-major-version-newer                                 | `ClassFileBigMajorVersion.java`                                                                                                  | reports the key  |
-| `J33048` | class-completed-by-type-import-on-demand                           | `ClassFileBigMajorVersion_type_import_on_demand.java`                                                                            | reports the key  |
-| `J33048` | class-not-completed-by-package-import-on-demand                    | `ClassFileBigMajorVersion_package_import_on_demand_negative.java`                                                                | accepts silently |
-| `J33049` | attribute-newer-than-class-file-version                            | `ClassFileFutureAttribute.java`                                                                                                  | reports the key  |
-| `J33050` | malformed-string-below-release-22                                  | `ClassFileInvalidUtf8.java`                                                                                                      | reports the key  |
-| `J33051` | preview-class-file-without-preview                                 | `PreviewClassFileDisabled.java`                                                                                                  | reports the key  |
-| `J33052` | preview-class-file-with-preview                                    | `PreviewClassFileUse.java`                                                                                                       | reports the key  |
-| `J33052` | preview-class-file-without-lint                                    | `PreviewClassFileUse_without_lint_negative.java`                                                                                 | accepts silently |
+| Code     | Condition                                                          | Fixture                                                                                                                                                                                                     | verdict          |
+| -------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `J33056` | enum-class-of-an-annotation-value-not-found                        | `UnknownEnumConstantReason.java`                                                                                                                                                                            | reports the key  |
+| `J33056` | enum-constant-found                                                | `UnknownEnumConstantReason_enum_found_negative.java`                                                                                                                                                        | accepts silently |
+| `J33057` | enum-class-already-not-found                                       | `UnknownEnumConstant.java`                                                                                                                                                                                  | reports the key  |
+| `J33057` | enum-class-without-the-constant                                    | `UnknownEnumConstant_constant_missing.java`                                                                                                                                                                 | reports the key  |
+| `J33056` | enum-class-in-a-completed-annotation-interface-not-found           | `UnknownEnumConstantReason_completed_annotation_interface.java`                                                                                                                                             | reports the key  |
+| `J33056` | enum-class-of-an-annotation-value-in-another-compilation-not-found | `UnknownEnumConstantReason_another_compilation.java`, `UnknownEnumConstantReason_another_compilation_qualified_annotation.java`, `UnknownEnumConstantReason_another_compilation_without_the_interface.java` | reports the key  |
+| `J33056` | enum-class-of-an-array-default-in-another-compilation-not-found    | `UnknownEnumConstantReason_another_compilation_array_default.java`                                                                                                                                          | reports the key  |
+| `J33056` | array-default-without-a-constant-in-another-compilation            | `UnknownEnumConstantReason_another_compilation_empty_array_default_negative.java`                                                                                                                           | accepts silently |
+| `J33056` | enum-class-with-a-dollar-in-its-name-found                         | `UnknownEnumConstantReason_enum_with_a_dollar_negative.java`                                                                                                                                                | accepts silently |
+| `J33056` | enum-class-of-a-kotlin-class-annotation-value-not-found            | `kotlin/15-annotations/JavaReadsKotlinClassFileWithUnknownEnumConstant.kt`, with no verdict, as javac compiles no Kotlin                                                                                    | reports the key  |
+| `J33056` | javac-27-with-the-classfile-lint                                   | `UnknownEnumConstantReason_javac27_classfile_lint.java`                                                                                                                                                     | reports the key  |
+| `J33056` | javac-27-without-the-classfile-lint                                | `UnknownEnumConstantReason_javac27_negative.java`                                                                                                                                                           | accepts silently |
+| `J33048` | class-file-one-major-version-newer                                 | `ClassFileBigMajorVersion.java`                                                                                                                                                                             | reports the key  |
+| `J33048` | class-completed-by-type-import-on-demand                           | `ClassFileBigMajorVersion_type_import_on_demand.java`                                                                                                                                                       | reports the key  |
+| `J33048` | class-not-completed-by-package-import-on-demand                    | `ClassFileBigMajorVersion_package_import_on_demand_negative.java`                                                                                                                                           | accepts silently |
+| `J33048` | class-completed-by-a-type-parameter-bound                          | `ClassFileBigMajorVersion_type_parameter_bound.java`                                                                                                                                                        | reports the key  |
+| `J33048` | type-parameter-with-the-name-of-the-class                          | `ClassFileBigMajorVersion_type_parameter_name_negative.java`                                                                                                                                                | accepts silently |
+| `J33048` | class-completed-by-an-annotation                                   | `ClassFileBigMajorVersion_annotation_interface.java`                                                                                                                                                        | reports the key  |
+| `J33048` | class-completed-by-a-member-class                                  | `ClassFileBigMajorVersion_enclosing_class.java`                                                                                                                                                             | reports the key  |
+| `J33049` | attribute-newer-than-class-file-version                            | `ClassFileFutureAttribute.java`                                                                                                                                                                             | reports the key  |
+| `J33050` | malformed-string-below-release-22                                  | `ClassFileInvalidUtf8.java`                                                                                                                                                                                 | reports the key  |
+| `J33051` | preview-class-file-without-preview                                 | `PreviewClassFileDisabled.java`                                                                                                                                                                             | reports the key  |
+| `J33052` | preview-class-file-with-preview                                    | `PreviewClassFileUse.java`                                                                                                                                                                                  | reports the key  |
+| `J33052` | preview-class-file-without-lint                                    | `PreviewClassFileUse_without_lint_negative.java`                                                                                                                                                            | accepts silently |
 
 ### J33058 ExtensionFailed
 
@@ -850,9 +917,9 @@ of that plugin's members and reports `J33058` at the class's name
 compilation theme `33` without a `javac` counterpart). The fixture
 `ExtensionFailed_lombok_tick_budget.java` reports it from the bundled
 Lombok plugin passing its tick budget on a class javac accepts. Tests in
-`tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin the tick
-and heap budget messages and the attribution of unsupported outputs.
-Tests in `vlie-extension-starlark` and
+`tests/crates/vlie-analysis-compilation-tests/tests/it/extensions.rs`
+pin the tick and heap budget messages and the attribution of unsupported
+outputs. Tests in `vlie-extension-starlark` and
 `tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs`
 cover the failure causes. A WebAssembly pack that exhausts fuel, exceeds
 its linear memory cap or traps gives the same warning, with the pack and
@@ -864,12 +931,14 @@ its attribution and isolation. Level: Warning. Message:
 ### J33059 ExtensionError
 
 A bundled processor plugin reports a processor error through
-`report(message, cause, error = True)` (`SPC-0330`), emitted at the
-field, record component, annotation (`slot`), local/parameter
-(`report_uses`, `REQ-1490`), or class name (REQ-1487). For example, the
-Lombok plugin emits `J33059` when `lombok.config` sets
-`flagUsage = ERROR` or when `@Getter(lazy = true)` is applied to a
-non-`private final` field (`SPC-0331`). Emitted by
+`report(message, cause, error = True)` (`SPC-0330`), emitted at the name
+of the field variable or record component it is about, at the modifiers
+of another declaration or its name when it has none, at the annotation
+it names on any of them, or at a local variable or parameter
+(`report_uses`, `REQ-1490`) (REQ-1487). For example, the Lombok plugin
+emits `J33059` when `lombok.config` sets `flagUsage = ERROR` or when
+`@Getter(lazy = true)` is applied to a non-`private final` field
+(`SPC-0331`). Emitted by
 `crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Error.
 javac ref: `compiler.err.proc.messager`. Message:
@@ -879,25 +948,27 @@ javac ref: `compiler.err.proc.messager`. Message:
 
 A bundled processor plugin reports a processor warning through
 `report(message, cause, error = False)` (`SPC-0330`), emitted at the
-field, record component, annotation (`slot`), local/parameter
-(`report_uses`, `REQ-1490`), or class name (REQ-1488). For example, the
-Lombok plugin emits `J33060` for `flagUsage = WARNING`,
-`@Accessors(prefix)` mismatches, `callSuper`/`@With` warnings, and
-`@Jacksonized` version warnings (`SPC-0331`). Emitted by
+name of the field variable or record component it is about, at the
+modifiers of another declaration or its name when it has none, at the
+annotation it names on any of them, or at a local variable or parameter
+(`report_uses`, `REQ-1490`) (REQ-1488). For example, the Lombok plugin
+emits `J33060` for `flagUsage = WARNING`, `@Accessors(prefix)`
+mismatches, `callSuper`/`@With` warnings, and `@Jacksonized` version
+warnings (`SPC-0331`). Emitted by
 `crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Warning.
 Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
-| Code     | Condition                             | Fixture                                                                                                 | verdict          |
-| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |
-| `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                 | reports an error |
-| `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`                                                          | warns            |
-| `J33059` | lombok-lazy-requires-private-final    | `ExtensionError_lombok_lazy_requires_private_final.java`                                                | reports an error |
-| `J33060` | lombok-flag-usage-at-each-use         | `ExtensionWarning_lombok_flag_usage_everywhere.java`                                                    | warns            |
-| `J33060` | lombok-call-super-and-with-warnings   | `ExtensionWarning_lombok_call_super_and_with.java`, `ExtensionWarning_lombok_to_string_call_super.java` | warns            |
-| `J33060` | lombok-jacksonized-asks-for-a-version | `ExtensionWarning_lombok_jacksonized_version.java`                                                      | warns            |
+| Code     | Condition                             | Fixture                                                                                                        | verdict          |
+| -------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                        | reports an error |
+| `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`, `ExtensionWarning_lombok_prefix_mismatch_of_one_variable.java` | warns            |
+| `J33059` | lombok-lazy-requires-private-final    | `ExtensionError_lombok_lazy_requires_private_final.java`                                                       | reports an error |
+| `J33060` | lombok-flag-usage-at-each-use         | `ExtensionWarning_lombok_flag_usage_everywhere.java`                                                           | warns            |
+| `J33060` | lombok-call-super-and-with-warnings   | `ExtensionWarning_lombok_call_super_and_with.java`, `ExtensionWarning_lombok_to_string_call_super.java`        | warns            |
+| `J33060` | lombok-jacksonized-asks-for-a-version | `ExtensionWarning_lombok_jacksonized_version.java`                                                             | warns            |
 
 ### J33061 IncompleteClasspath
 
@@ -978,7 +1049,8 @@ Information. Not configurable. Message:
   statically, so `J33024` reports nothing; compilations with
   `--processor-module-path` are also skipped. The gold harness has no
   fixture form for `-processorpath`, so processor-path loading is tested
-  by `vlie-analysis` unit tests.
+  by
+  `tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs`.
 - **Gradle `forkOptions.executable`:** A Gradle build setting
   `forkOptions.executable` without `options.fork` appears forked during
   capture (because capture forks compiles), so class-name operands are

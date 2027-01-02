@@ -24,6 +24,6 @@ pub use abstract_members::{
 };
 pub use override_table::{
     Comparer, DelegatedMember, MemberOverrides, MemberSlot, OverrideTable, SignatureMatch,
-    TableMember, TableParameter, override_table,
+    TableMember, TableParameter, class_settles_arguments, override_table,
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};

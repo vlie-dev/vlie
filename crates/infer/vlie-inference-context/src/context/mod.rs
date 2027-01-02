@@ -477,8 +477,13 @@ pub struct InProgressResult<'db> {
     /// Kotlin calls reported because no candidate takes their arguments, whose
     /// recovery candidate has nothing more to report.
     pub reported_calls: FxHashSet<ExprId<'db>>,
+    /// Selected Kotlin super calls whose declaration has default parameters
+    /// and whose argument mapping leaves one or more parameters unfilled.
+    pub super_calls_omitting_arguments: FxHashSet<ExprId<'db>>,
     /// Path expression → resolved definition.
     pub path_resolutions: ArenaMap<ExprId<'db>, vlie_name_resolution::ResolvedName<'db>>,
+    /// Path reads resolved to a Kotlin lambda's implicit parameter.
+    pub implicit_it_reads: FxHashSet<ExprId<'db>>,
     /// Field access expression → (owner TypeId, member_index).
     pub field_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Method reference expression → (owner TypeId, member_index).
@@ -1038,7 +1043,9 @@ pub struct InferenceContext<'db> {
 /// Selected Kotlin invocation or constructor fact retained for lowering.
 #[derive(Clone)]
 pub struct KotlinInvocationFact<'db> {
-    pub member: (vlie_salsa::TypeId<'db>, u32),
+    /// The declaring type and member index, absent for an implicit default
+    /// constructor whose class has no written constructor declaration.
+    pub member: (vlie_salsa::TypeId<'db>, Option<u32>),
     pub is_constructor: bool,
     pub vararg_element: Option<Type<'db>>,
     /// Formals in declaration order when argument mapping did not project them.

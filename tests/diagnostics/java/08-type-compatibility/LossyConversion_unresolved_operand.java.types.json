@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"a3d14e7866947f4b",
+"source_hash":"e17166591afa860b",
 "files":["LossyConversion_unresolved_operand.java"],
 "records":[
 ["27:25-32","e",":error"],

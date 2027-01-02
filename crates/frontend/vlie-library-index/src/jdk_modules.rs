@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use smol_str::SmolStr;
-use vlie_salsa::{Db, FileId, JarEntry, JarId, PlatformArchive};
+use vlie_salsa::{ArchiveContent, Db, FileId, JarEntry, JarId, PlatformArchive};
 
 use vlie_runtime::archive_memo::ArchiveMemo;
 
@@ -39,11 +39,32 @@ pub fn jdk_module_descriptors_for_archive<'db>(
     archive: JarId<'db>,
 ) -> Arc<[ModuleDescriptor]> {
     let path = archive.path(db);
-    cached_jdk_module_descriptors(&DescriptorSource {
-        path: Path::new(path.as_str()),
-        hash: archive.hash(db),
-        release: archive.release(db),
-    })
+    let path = Path::new(path.as_str());
+    match db.archive_content(path) {
+        ArchiveContent::FileSystem => cached_jdk_module_descriptors(&DescriptorSource {
+            path,
+            hash: archive.hash(db),
+            release: archive.release(db),
+        }),
+        ArchiveContent::Zip(bytes) if vlie_binary_archives::jar::is_ct_sym_path(path) => {
+            let Some(release) = archive.release(db) else {
+                return Arc::default();
+            };
+            let identity = vlie_core::ContentHash::of_archive_bytes(&bytes);
+            let Ok(opened) = vlie_binary_archives::jar::open_archive_bytes(&bytes) else {
+                return Arc::default();
+            };
+            Arc::from(
+                vlie_binary_archives::module_descriptor::ct_sym_descriptors_from(
+                    opened,
+                    Some(identity),
+                    release,
+                )
+                .descriptors,
+            )
+        }
+        _ => Arc::default(),
+    }
 }
 
 /// Whether `path` is a JDK runtime image, `lib/modules`.

@@ -9,14 +9,17 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_item_tree::same_compilation;
+use vlie_hir_queries::MemberId;
+use vlie_item_tree::{TypeRef, same_compilation};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::TypeId;
+use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
+use vlie_type_model::{Type, TypeArg, TypeKind};
 
 use super::membership::{Membership, NamedOwner};
 use super::ownership::{ClassModule, ModuleKind, ModuleRef, class_module};
 use super::placement;
+use super::services::source_member_type;
 use super::visibility::{Checks, ReportedVisibility, labelled, not_exported};
 
 /// Where a member's declaring class has its signature read.
@@ -41,7 +44,15 @@ struct BodyTypes<'a, 'db> {
     /// The function the body is.
     owner: vlie_hir_queries::FunctionLoc<'db>,
     /// The initializer of each local the body declares with one.
-    initializers: FxHashMap<vlie_hir_queries::BindingId<'db>, vlie_hir_queries::ExprId<'db>>,
+    initializers: FxHashMap<vlie_hir_queries::BindingId<'db>, Initializer<'db>>,
+}
+
+/// What a local is initialized with.
+#[derive(Copy, Clone)]
+struct Initializer<'db> {
+    value: vlie_hir_queries::ExprId<'db>,
+    /// Whether the local's type is the value's, as `var` makes it.
+    gives_type: bool,
 }
 
 impl<'a, 'db> BodyTypes<'a, 'db> {
@@ -58,10 +69,23 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
             .filter_map(|(_, stmt)| match stmt {
                 vlie_hir_queries::Stmt::Let {
                     pat,
-                    initializer: Some(initializer),
+                    type_ref,
+                    initializer: Some(value),
                     ..
                 } => match &body.pats[*pat] {
-                    vlie_hir_queries::Pat::Bind { binding, .. } => Some((*binding, *initializer)),
+                    vlie_hir_queries::Pat::Bind { binding, .. } => Some((
+                        *binding,
+                        Initializer {
+                            value: *value,
+                            gives_type: match type_ref {
+                                Some(TypeRef::Named {
+                                    qualifier, name, ..
+                                }) => qualifier.is_empty() && name.as_str() == "var",
+                                Some(_) => false,
+                                None => true,
+                            },
+                        },
+                    )),
                     _ => None,
                 },
                 _ => None,
@@ -91,7 +115,7 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
             if !seen.insert(binding) {
                 return None;
             }
-            id = *self.initializers.get(&binding)?;
+            id = self.initializers.get(&binding)?.value;
         }
         Some(id)
     }
@@ -141,26 +165,59 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
     /// The class declaring the member a call or field access `id` resolves
     /// to.
     fn declaring_class(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<TypeId<'db>> {
-        let declaring = match &self.bwsm.body.exprs[id] {
+        match &self.bwsm.body.exprs[id] {
+            vlie_hir_queries::Expr::Path(_) => None,
+            _ => self.member(id).map(|member| member.owner),
+        }
+    }
+
+    /// The member whose declaration gives expression `id` its type.
+    fn member(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<MemberId<'db>> {
+        let resolved = match &self.bwsm.body.exprs[id] {
             vlie_hir_queries::Expr::Call { .. } => self.inference.call_resolutions.get(id),
             vlie_hir_queries::Expr::FieldAccess { .. } => self.inference.field_resolutions.get(id),
+            vlie_hir_queries::Expr::Path(_) => self.inference.path_resolutions.get(id),
             _ => None,
         };
-        match declaring.map(|def| def.kind) {
-            Some(
-                vlie_hir_queries::DefKind::Function(member)
-                | vlie_hir_queries::DefKind::Field(member)
-                | vlie_hir_queries::DefKind::Property(member),
-            ) => Some(member.owner),
+        match resolved?.kind {
+            vlie_hir_queries::DefKind::Function(member)
+            | vlie_hir_queries::DefKind::Field(member)
+            | vlie_hir_queries::DefKind::Property(member) => Some(member),
             _ => None,
         }
+    }
+
+    /// Whether the static type of expression `id` is `class` or holds it, as
+    /// `List<T>` and `T[]` hold `T`.
+    fn type_holds(&self, id: vlie_hir_queries::ExprId<'db>, class: TypeId<'db>) -> bool {
+        let mut parts: Vec<Type<'db>> = self.inference.expr_types.get(id).into_iter().collect();
+        // A capture's bound can name the capture.
+        let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
+        while let Some(part) = parts.pop() {
+            if !seen.insert(part) {
+                continue;
+            }
+            match part.capture_upper_bound(self.db).kind(self.db) {
+                TypeKind::Applied { base, args, outer } => {
+                    if *base == class {
+                        return true;
+                    }
+                    parts.extend(args.iter().filter_map(TypeArg::inner));
+                    parts.extend(outer);
+                }
+                TypeKind::Array(element) => parts.push(*element),
+                TypeKind::Intersection(bounds) => parts.extend(bounds),
+                _ => {}
+            }
+        }
+        false
     }
 
     /// The class of expression `id`'s static type.
     fn class_of(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<TypeId<'db>> {
         let ty = self.inference.expr_types.get(id)?;
         match ty.capture_upper_bound(self.db).kind(self.db) {
-            vlie_type_model::TypeKind::Applied { base, .. } => Some(*base),
+            TypeKind::Applied { base, .. } => Some(*base),
             _ => None,
         }
     }
@@ -292,9 +349,7 @@ impl<'db> Checks<'_, 'db> {
         let receiver = body.value_receiver(id)?;
         let tid = body.class_of(receiver)?;
         let package = tid.fqn(self.db).package;
-        if (reported.types.contains(&tid) || reported.star_packages.contains(&package))
-            && receiver_from_reported_type(body, receiver, reported)
-        {
+        if self.has_erroneous_type(body, receiver, tid, reported) {
             return None;
         }
         // From the unnamed module, javac finds a class of a package it
@@ -310,22 +365,147 @@ impl<'db> Checks<'_, 'db> {
         {
             return None;
         }
-        let site = match class_module(self.db, self.file_id(), tid, self.modules) {
-            ClassModule::Named(module) => Some(module),
-            ClassModule::ClassPath if reader.own.is_some() && reader.class_path_is_unnamed => None,
-            _ => return None,
+        let selection = || {
+            let name = body
+                .bwsm
+                .source_map
+                .member_name_at(&id, vlie_hir_queries::body_base_offset(self.db, body.owner))?;
+            Some(vlie_parse_queries::positioning::member_selection(
+                root, name,
+            ))
         };
-        let name = body
-            .bwsm
-            .source_map
-            .member_name_at(&id, vlie_hir_queries::body_base_offset(self.db, body.owner))?;
-        let at = vlie_parse_queries::positioning::member_selection(root, name);
-        match (reader.own, site) {
-            (Some(own), Some(module)) => self.member_of_named(own, module, tid, &package, at),
-            (Some(own), None) => self.member_of_unnamed(own, tid, &package, at),
-            (None, Some(module)) => self.member_from_unnamed(module, tid, &package, at),
-            (None, None) => None,
+        match (
+            class_module(self.db, self.file_id(), tid, self.modules),
+            reader.own,
+        ) {
+            (ClassModule::Named(module), Some(own)) => {
+                self.member_of_named(own, module, tid, &package, selection()?)
+            }
+            (ClassModule::Named(module), None) => {
+                self.member_from_unnamed(module, tid, &package, selection()?)
+            }
+            (ClassModule::ClassPath, Some(own)) if reader.class_path_is_unnamed => {
+                self.member_of_unnamed(own, tid, &package, selection()?)
+            }
+            _ => None,
         }
+    }
+
+    /// Whether javac gives `value`, of class `class`, an erroneous type,
+    /// whose members it says nothing about: a declaration of the file's own
+    /// module names a class it can't see, which is the error there, and the
+    /// value is what that declaration holds, or comes out of it, as an
+    /// element of a `List<T>` does. The same class is no error in a
+    /// signature of another module, so the value is followed to where it
+    /// comes from.
+    fn has_erroneous_type(
+        &self,
+        body: &BodyTypes<'_, 'db>,
+        value: vlie_hir_queries::ExprId<'db>,
+        class: TypeId<'db>,
+        reported: &ReportedVisibility<'db>,
+    ) -> bool {
+        let named_here = reported.types.contains(&class)
+            || reported.star_packages.contains(&class.fqn(self.db).package);
+        let mut seen: FxHashSet<vlie_hir_queries::ExprId<'db>> = FxHashSet::default();
+        let mut at = value;
+        while body.type_holds(at, class) && seen.insert(at) {
+            if let Some(local) = body.local(at) {
+                match body.initializers.get(&local) {
+                    Some(from) if from.gives_type && body.type_holds(from.value, class) => {
+                        at = from.value;
+                        continue;
+                    }
+                    _ => return named_here,
+                }
+            }
+            at = match &body.bwsm.body.exprs[at] {
+                vlie_hir_queries::Expr::Call { receiver, .. } => {
+                    if self.declared_with(body.member(at), class) {
+                        return true;
+                    }
+                    match receiver {
+                        Some(receiver) => *receiver,
+                        None => return false,
+                    }
+                }
+                vlie_hir_queries::Expr::FieldAccess { receiver, .. } => {
+                    if self.declared_with(body.member(at), class) {
+                        return true;
+                    }
+                    *receiver
+                }
+                vlie_hir_queries::Expr::Path(_) => {
+                    let member = body.member(at);
+                    // No member is a local of a body around this one.
+                    return match member {
+                        Some(_) => self.declared_with(member, class),
+                        None => named_here,
+                    };
+                }
+                vlie_hir_queries::Expr::Index { base, .. } => *base,
+                vlie_hir_queries::Expr::ForEach { source, .. } => *source,
+                vlie_hir_queries::Expr::New { .. } | vlie_hir_queries::Expr::Cast { .. } => {
+                    return named_here;
+                }
+                _ => return false,
+            };
+            // A static member of a class the file can't name.
+            if let Some(named) = body.inference.named_type(at) {
+                return reported.types.contains(&named);
+            }
+        }
+        false
+    }
+
+    /// Whether `member` is a source member of the file's own module whose
+    /// declared type names `class`.
+    fn declared_with(&self, member: Option<MemberId<'db>>, class: TypeId<'db>) -> bool {
+        let Some(member) = member else {
+            return false;
+        };
+        let DeclOrigin::Source(source) = member.owner.origin(self.db) else {
+            return false;
+        };
+        let owner = class_module(self.db, self.file_id(), member.owner, self.modules);
+        let own_module = match (owner, &self.modules.membership) {
+            (ClassModule::Named(module), Membership::Named(own)) => module.name == &own.name,
+            (ClassModule::UnnamedSource(source), Membership::Unnamed) => {
+                same_compilation(self.db, self.file_id(), source)
+            }
+            _ => false,
+        };
+        let (true, Some(source)) = (own_module, self.db.lookup_file(source)) else {
+            return false;
+        };
+        let Some(declared) = source_member_type(self.db, member.owner, member.index) else {
+            return false;
+        };
+        let imports = vlie_name_resolution::import_map::file_import_map(self.db, source);
+        let mut parts = vec![&declared];
+        while let Some(part) = parts.pop() {
+            match part.unannotated() {
+                named @ TypeRef::Named {
+                    type_args,
+                    qualifier_args,
+                    ..
+                } => {
+                    let named =
+                        vlie_name_resolution::resolve_type_ref_to_id(self.db, &imports, named);
+                    if named == Some(class) {
+                        return true;
+                    }
+                    parts.extend(type_args);
+                    parts.extend(qualifier_args.iter().flatten());
+                }
+                TypeRef::Array { element, .. } => parts.push(element),
+                TypeRef::Wildcard {
+                    bound: Some((_, bound)),
+                } => parts.push(bound),
+                _ => {}
+            }
+        }
+        false
     }
 
     /// The class `tid`'s qualified name, as javac's diagnostics give it.
@@ -492,37 +672,5 @@ impl<'db> Checks<'_, 'db> {
         } else {
             format_smolstr!("{}.{class}", fqn.package)
         }
-    }
-}
-
-/// Whether `receiver` reads a local/field/static-type binding whose type
-/// already received an inaccessible-package error in this file, matching
-/// javac's `ErrorType` suppression of follow-on member-access diagnostics.
-fn receiver_from_reported_type<'db>(
-    body: &BodyTypes<'_, 'db>,
-    receiver: vlie_hir_queries::ExprId<'db>,
-    reported: &ReportedVisibility<'db>,
-) -> bool {
-    match &body.bwsm.body.exprs[receiver] {
-        vlie_hir_queries::Expr::LocalRef(_) | vlie_hir_queries::Expr::Path(_) => true,
-        vlie_hir_queries::Expr::FieldAccess {
-            receiver: inner, ..
-        } => {
-            matches!(
-                body.bwsm.body.exprs[*inner],
-                vlie_hir_queries::Expr::This { .. }
-            ) || body
-                .inference
-                .named_type(*inner)
-                .is_some_and(|t| reported.types.contains(&t))
-        }
-        vlie_hir_queries::Expr::Call {
-            receiver: Some(inner),
-            ..
-        } => body
-            .inference
-            .named_type(*inner)
-            .is_some_and(|t| reported.types.contains(&t)),
-        _ => false,
     }
 }

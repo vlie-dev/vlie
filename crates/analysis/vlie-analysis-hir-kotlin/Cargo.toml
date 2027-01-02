@@ -11,9 +11,6 @@ description = "Kotlin typed-model diagnostic checks for opt-in usage, literals, 
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
@@ -32,6 +29,7 @@ vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"
+salsa = "0.28"
 smol_str = { workspace = true }
 vlie-analysis-declarations-kotlin = { path = "../vlie-analysis-declarations-kotlin" }
 vlie-analysis-hir-context = { path = "../vlie-analysis-hir-context" }

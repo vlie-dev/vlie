@@ -9,10 +9,11 @@
 //! declaration's `extends`/`implements` clauses (falling back to positional
 //! substitution only for providers that do not report clause arguments).
 
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
-use vlie_declaration_index::{ClassViewKey, type_decl_in};
+use rustc_hash::{FxHashSet, FxHasher};
+use vlie_declaration_index::{ClassViewKey, ViewDependence, type_decl_in};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{Type, TypeArg, TypeKind};
 
@@ -50,7 +51,6 @@ pub fn parameterized_supertypes<'db>(
     view: ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Arc<[Type<'db>]> {
-    use vlie_declaration_index::ViewDependence;
     let dependence = match ty.kind(db) {
         TypeKind::Applied { base, .. } => view_matters(db, *base),
         TypeKind::Intersection(_) => {
@@ -83,15 +83,92 @@ fn closure_in_view<'db>(
     }
 }
 
-/// [`view_matters`]'s value at the start of a cycle it heads: the walk
-/// depends on nothing until a step of the cycle finds what it does.
+/// What the classes from one on depend on in the class view reading them, up
+/// to the nearest ones that share their own answer.
+#[derive(Clone, PartialEq, Eq, salsa::SalsaValue)]
+struct ViewBlock<'db> {
+    dependence: ViewDependence<'db>,
+    /// The classes that [`shares_view_block`] holds for, where the block ends.
+    next: Box<[TypeId<'db>]>,
+}
+
+/// Whether the blocks of other classes end at `class`, so that they read what
+/// is above it from its own block. One class in 32 does. Which ones makes no
+/// difference to an answer, only to how much of a long chain two classes of it
+/// walk again.
+fn shares_view_block<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
+    let mut hasher = FxHasher::default();
+    class.fqn_ref(db).hash(&mut hasher);
+    hasher.finish().is_multiple_of(32)
+}
+
+fn walk_view_block<'db>(db: &'db dyn Db, class: TypeId<'db>) -> ViewBlock<'db> {
+    let mut dependence = ViewDependence::None;
+    let mut next = Vec::new();
+    let mut seen = FxHashSet::from_iter([class]);
+    let mut pending = vec![class];
+    while let Some(class) = pending.pop() {
+        let own = vlie_declaration_index::own_view_dependence(db, class);
+        dependence = dependence.join(db, own);
+        if dependence == ViewDependence::Compilation {
+            return ViewBlock {
+                dependence,
+                next: Box::default(),
+            };
+        }
+        let mut supertypes = direct_supertypes(db, ClassViewKey::POOL, class);
+        if matches!(own, ViewDependence::Copies(_)) {
+            supertypes.extend(vlie_declaration_index::later_copy_supertypes(db, class));
+        }
+        supertypes.extend(vlie_name_resolution::kotlin_side(
+            db,
+            ClassViewKey::POOL,
+            class,
+        ));
+        for supertype in supertypes {
+            if seen.insert(supertype) {
+                if shares_view_block(db, supertype) {
+                    next.push(supertype);
+                } else {
+                    pending.push(supertype);
+                }
+            }
+        }
+    }
+    ViewBlock {
+        dependence,
+        next: next.into(),
+    }
+}
+
+/// [`view_block`]'s value at the start of a cycle it heads: the walk depends
+/// on nothing until a step of the cycle finds what it does.
+fn view_block_cycle_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&ViewBlock<'db>>,
+    _class: TypeId<'db>,
+) -> ViewBlock<'db> {
+    ViewBlock {
+        dependence: ViewDependence::None,
+        next: Box::default(),
+    }
+}
+
+/// [`walk_view_block`] of a class that other blocks end at.
+#[salsa::tracked(returns(ref), cycle_initial = view_block_cycle_initial)]
+fn view_block<'db>(db: &'db dyn Db, class: TypeId<'db>) -> ViewBlock<'db> {
+    walk_view_block(db, class)
+}
+
+/// [`view_matters`]'s value at the start of a cycle it heads.
 fn view_matters_cycle_initial<'db>(
     _db: &'db dyn Db,
     _id: salsa::Id,
-    _previous: Option<&vlie_declaration_index::ViewDependence<'db>>,
+    _previous: Option<&ViewDependence<'db>>,
     _tid: TypeId<'db>,
-) -> vlie_declaration_index::ViewDependence<'db> {
-    vlie_declaration_index::ViewDependence::None
+) -> ViewDependence<'db> {
+    ViewDependence::None
 }
 
 /// What the supertypes of `class` depend on in the class view reading
@@ -100,31 +177,27 @@ fn view_matters_cycle_initial<'db>(
 /// pool's first copies name and those every other copy of a class whose
 /// copies differ names. A walk that meets no such class reads the same in
 /// every view.
+///
+/// A query that asks itself about each supertype would nest as deep as the
+/// chain is long, also when Salsa verifies it. This one reads the chain in
+/// blocks, one after another, so its use of the stack doesn't grow with the
+/// chain. Classes of one chain share the blocks above them.
 #[salsa::tracked(returns(copy), cycle_initial = view_matters_cycle_initial)]
-pub fn view_matters<'db>(
-    db: &'db dyn Db,
-    class: TypeId<'db>,
-) -> vlie_declaration_index::ViewDependence<'db> {
-    let own = vlie_declaration_index::own_view_dependence(db, class);
-    if own == vlie_declaration_index::ViewDependence::Compilation {
-        return own;
+pub fn view_matters<'db>(db: &'db dyn Db, class: TypeId<'db>) -> ViewDependence<'db> {
+    let ViewBlock {
+        mut dependence,
+        next,
+    } = walk_view_block(db, class);
+    let mut pending = next.into_vec();
+    let mut seen: FxHashSet<_> = pending.iter().copied().collect();
+    while dependence != ViewDependence::Compilation
+        && let Some(shared) = pending.pop()
+    {
+        let block = view_block(db, shared);
+        dependence = dependence.join(db, block.dependence);
+        pending.extend(block.next.iter().filter(|&&class| seen.insert(class)));
     }
-    let mut supertypes = direct_supertypes(db, ClassViewKey::POOL, class);
-    if matches!(own, vlie_declaration_index::ViewDependence::Copies(_)) {
-        for sup in vlie_declaration_index::later_copy_supertypes(db, class) {
-            if !supertypes.contains(&sup) {
-                supertypes.push(sup);
-            }
-        }
-    }
-    supertypes.extend(vlie_name_resolution::kotlin_side(
-        db,
-        ClassViewKey::POOL,
-        class,
-    ));
-    supertypes.into_iter().fold(own, |dependence, sup| {
-        dependence.join(db, view_matters(db, sup))
-    })
+    dependence
 }
 
 /// [`parameterized_supertypes`] under the view it settled on.
@@ -191,10 +264,12 @@ fn compute_supertypes<'db>(
             db,
             view,
             &mut out,
-            *base,
-            args,
-            *outer,
-            erases_raw_supertypes(view) && is_raw_class_type(db, view, ty),
+            Reached {
+                base: *base,
+                args,
+                outer: *outer,
+                raw: erases_raw_supertypes(view) && is_raw_class_type(db, view, ty),
+            },
         );
 
         Arc::from(out.result)
@@ -425,20 +500,35 @@ impl<'db> SupertypeCollector<'db> {
     }
 }
 
-/// Recursively collect supertypes with type args substituted. `current_raw`
-/// says the supertypes of `current_base` are erased (JLS 4.8): the walk starts
-/// from a raw type, a clause names `current_base` raw, or, to a Java reader,
-/// one of the types on the way to it is raw (see [`erases_raw_supertypes`]).
-/// A caller that wants the arguments a class's own clauses give starts from
-/// the class applied to its own type variables, not from the bare class.
-fn collect_supertypes<'db>(
+/// A class that the walk of its subtype's supertypes has reached.
+#[derive(Clone, Copy)]
+struct Reached<'a, 'db> {
+    base: TypeId<'db>,
+    args: &'a [TypeArg<'db>],
+    outer: Option<Type<'db>>,
+    /// Whether the supertypes of `base` are erased (JLS 4.8): the walk starts
+    /// from a raw type, a clause names `base` raw, or, to a Java reader, one of
+    /// the types on the way to it is raw (see [`erases_raw_supertypes`]).
+    raw: bool,
+}
+
+/// One supertype of a [`Reached`] class that the walk hasn't followed yet.
+enum SupertypeEdge<'db> {
+    /// A clause of a local or anonymous class, resolved with its arguments,
+    /// and whether it names the supertype raw.
+    Clause(Type<'db>, bool),
+    /// The Kotlin class that a mapped Java type is to a Kotlin reader.
+    KotlinSide(TypeId<'db>),
+    /// A supertype that a declaration gives.
+    Declared(TypeId<'db>),
+}
+
+/// Put the supertypes of `class` on `pending`, the first one on top.
+fn push_supertype_edges<'a, 'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    out: &mut SupertypeCollector<'db>,
-    current_base: TypeId<'db>,
-    current_args: &[TypeArg<'db>],
-    current_outer: Option<Type<'db>>,
-    current_raw: bool,
+    class: Reached<'a, 'db>,
+    pending: &mut Vec<(Reached<'a, 'db>, SupertypeEdge<'db>)>,
 ) {
     // A named local class (`DeclOrigin::Local`) or an anonymous class
     // (`DeclOrigin::Anonymous`) has no `DeclProvider` of its own — each is a
@@ -447,124 +537,107 @@ fn collect_supertypes<'db>(
     // `extends`/`implements` clause straight from that record, fully
     // resolved (type arguments included) against the declaring file's
     // imports — unlike an ordinary `DeclProvider`, there is no
-    // `supertype_type_args` to separately consult, so this step's own
-    // `current_args` substitution below does not apply to them at all: the
-    // clause was written with whatever type arguments it names already
+    // `supertype_type_args` to separately consult, so the substitution of
+    // `class.args` does not apply to them at all: the clause was written with
+    // whatever type arguments it names already
     // (`new WithMember<JsonProperty.Access>() { ... }`), not in terms of a
-    // type parameter this local/anonymous type would forward. A raw local
-    // class's supertypes are the erasures of its clause's (JLS 4.8), as a
-    // raw member class's are, so none of its own type variables escapes the
-    // walk unsubstituted.
-    if let Some(clauses) = local_or_anonymous_clauses(db, current_base, current_args) {
-        for (ty, clause_raw) in clauses {
-            let ty = vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty);
-            let ty = match ty.kind(db) {
-                TypeKind::Applied { base, .. } if current_raw => {
-                    erased_class_type(db, view, *base, ty.nullability(db))
-                }
-                _ => ty,
-            };
-            let next_raw = current_raw || clause_raw;
-            let TypeKind::Applied {
-                base: next_base,
-                args: next_args,
-                outer: next_outer,
-            } = ty.kind(db)
-            else {
-                continue;
-            };
-            if out.visited.insert((current_base, *next_base)) {
-                out.push(ty);
-                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
-            }
-        }
+    // type parameter this local/anonymous type would forward.
+    if let Some(clauses) = local_or_anonymous_clauses(db, class.base, class.args) {
+        pending.extend(
+            clauses
+                .into_iter()
+                .rev()
+                .map(|(ty, raw)| (class, SupertypeEdge::Clause(ty, raw))),
+        );
         return;
     }
-
-    // A mapped Java type is a Kotlin class to a Kotlin reader, whose members
-    // and supertypes it has first.
-    if let Some(kotlin) = vlie_name_resolution::kotlin_side(db, view, current_base)
-        && out.visited.insert((current_base, kotlin))
-    {
-        out.push(Type::new(
-            db,
-            TypeKind::Applied {
-                base: kotlin,
-                args: current_args.into(),
-                outer: None,
-            },
-            vlie_type_model::Nullability::NotNull,
-        ));
-        collect_supertypes(db, view, out, kotlin, current_args, None, current_raw);
-    }
-
     let vlie_declaration_index::DirectSupertypes {
         superclass,
         interfaces,
         ..
-    } = vlie_name_resolution::direct_supertypes_in(db, view, current_base);
+    } = vlie_name_resolution::direct_supertypes_in(db, view, class.base);
+    let declared = interfaces.iter().copied().rev().chain(superclass);
+    pending.extend(declared.map(|supertype| (class, SupertypeEdge::Declared(supertype))));
+    // A mapped Java type is a Kotlin class to a Kotlin reader, whose members
+    // and supertypes it has first.
+    pending.extend(
+        vlie_name_resolution::kotlin_side(db, view, class.base)
+            .map(|kotlin| (class, SupertypeEdge::KotlinSide(kotlin))),
+    );
+}
 
-    // Superclass
-    if let Some(super_type_id) = superclass {
-        let key = (current_base, super_type_id);
-        if out.visited.insert(key) {
-            let substituted = build_applied_with_substitution(
-                db,
-                view,
-                current_base,
-                super_type_id,
-                current_args,
-                current_outer,
-                current_raw,
-            );
-            if let Some((ty, next_raw)) = substituted {
-                // Recurse with *this* step's own substituted args, not the
-                // caller's `current_args` — `current_args` belongs to
-                // `current_base`, not `super_type_id`. Reusing it here would
-                // resolve `super_type_id`'s own forwarded type parameters
-                // (`class Mid<N> extends Grand<N>`) against the wrong
-                // argument list two hops up the chain, silently degrading
-                // every further-substituted type argument to `Star`/`Object`
-                // beyond the first supertype step.
-                let TypeKind::Applied {
-                    base: next_base,
-                    args: next_args,
-                    outer: next_outer,
-                } = ty.kind(db)
-                else {
-                    unreachable!("build_applied_with_substitution always returns Applied")
+/// Collect the supertypes of `start` with type arguments substituted, each
+/// followed by its own before the next one. The edges still to follow are on
+/// a list of their own, as a chain can be longer than the stack is deep.
+///
+/// A caller that wants the arguments a class's own clauses give starts from
+/// the class applied to its own type variables, not from the bare class.
+fn collect_supertypes<'a, 'db: 'a>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    out: &mut SupertypeCollector<'db>,
+    start: Reached<'a, 'db>,
+) {
+    let mut pending = Vec::new();
+    push_supertype_edges(db, view, start, &mut pending);
+    while let Some((from, edge)) = pending.pop() {
+        let (ty, raw) = match edge {
+            SupertypeEdge::Clause(ty, clause_raw) => {
+                let ty = vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty);
+                let TypeKind::Applied { base, .. } = ty.kind(db) else {
+                    continue;
                 };
-                out.push(ty);
-                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
-            }
-        }
-    }
-
-    // Interfaces
-    for iface_type_id in interfaces.iter().copied() {
-        let key = (current_base, iface_type_id);
-        if out.visited.insert(key) {
-            let substituted = build_applied_with_substitution(
-                db,
-                view,
-                current_base,
-                iface_type_id,
-                current_args,
-                current_outer,
-                current_raw,
-            );
-            if let Some((ty, next_raw)) = substituted {
-                let TypeKind::Applied {
-                    base: next_base,
-                    args: next_args,
-                    outer: next_outer,
-                } = ty.kind(db)
-                else {
-                    unreachable!("build_applied_with_substitution always returns Applied")
+                if !out.visited.insert((from.base, *base)) {
+                    continue;
+                }
+                // A raw local class's supertypes are the erasures of its
+                // clause's (JLS 4.8), as a raw member class's are, so none of
+                // its own type variables escapes the walk unsubstituted.
+                let ty = if from.raw {
+                    erased_class_type(db, view, *base, ty.nullability(db))
+                } else {
+                    ty
                 };
-                out.push(ty);
-                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
+                (ty, from.raw || clause_raw)
             }
+            SupertypeEdge::KotlinSide(kotlin) => {
+                if !out.visited.insert((from.base, kotlin)) {
+                    continue;
+                }
+                let ty = Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base: kotlin,
+                        args: from.args.into(),
+                        outer: None,
+                    },
+                    vlie_type_model::Nullability::NotNull,
+                );
+                (ty, from.raw)
+            }
+            SupertypeEdge::Declared(supertype) => {
+                if !out.visited.insert((from.base, supertype)) {
+                    continue;
+                }
+                let Some(substituted) = build_applied_with_substitution(
+                    db, view, from.base, supertype, from.args, from.outer, from.raw,
+                ) else {
+                    continue;
+                };
+                substituted
+            }
+        };
+        out.push(ty);
+        // The supertypes of `ty` name its own type parameters, so they take
+        // the arguments that this step gave them, not those of `from`.
+        if let TypeKind::Applied { base, args, outer } = ty.kind(db) {
+            let class = Reached {
+                base: *base,
+                args,
+                outer: *outer,
+                raw,
+            };
+            push_supertype_edges(db, view, class, &mut pending);
         }
     }
 }
@@ -1250,14 +1323,12 @@ fn header_scope_name<'db>(
             index,
         });
     }
-    if let Some((func, _)) = declared_in_body(db, class) {
+    if declared_in_body(db, class).is_some() {
         if let Some(tid) = sibling_local_class_in_scope(db, class, name) {
             return Some(SignatureTypeName::Class(tid));
         }
-        if let Some((params, owner)) = crate::declared_bounds::function_type_params(db, func)
-            && let Some(index) = type_param_index(params.iter().map(|tp| tp.name.as_str()), name)
-        {
-            return Some(SignatureTypeName::TypeVariable { owner, index });
+        if let Some(parameter) = crate::declared_bounds::declaring_body_parameter(db, class, name) {
+            return Some(parameter);
         }
     }
     let around = lexically_enclosing_class(db, class)?;
@@ -1311,11 +1382,10 @@ fn members_scope_name<'db>(
             vlie_hir_queries::declaring_body(db, n).map(|(func, _)| func) != declaring
         });
         if leaves_body
-            && let Some(func) = declaring
-            && let Some((params, owner)) = crate::declared_bounds::function_type_params(db, func)
-            && let Some(index) = type_param_index(params.iter().map(|tp| tp.name.as_str()), name)
+            && declaring.is_some()
+            && let Some(parameter) = crate::declared_bounds::declaring_body_parameter(db, c, name)
         {
-            return Some(SignatureTypeName::TypeVariable { owner, index });
+            return Some(parameter);
         }
         parameters = parameters.outside(db, view, c);
         current = next;
@@ -1533,7 +1603,8 @@ pub fn body_class_named<'db>(
     let parameters = vlie_declaration_index::TypeParameterScope::Hidden;
     match body_scope_name(db, view, func, body, parameters, name, Some(at))? {
         crate::type_resolve::BodyTypeName::Class(class) => Some(class),
-        crate::type_resolve::BodyTypeName::TypeVariable { .. } => None,
+        crate::type_resolve::BodyTypeName::TypeVariable { .. }
+        | crate::type_resolve::BodyTypeName::Unresolved => None,
     }
 }
 

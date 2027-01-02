@@ -327,9 +327,14 @@ fn kotlin_missing_package_member_and_bare_read_report_unresolved_reference() {
     let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[field] else {
         panic!("field access")
     };
-    path_and_field_attribution::report_missing_package_member::<InferenceWalk>(
-        &mut ctx, field, receiver, "missing",
-    );
+    path_and_field_attribution::infer_path::<InferenceWalk>(&mut ctx, receiver, &["p".into()]);
+    assert!(matches!(
+        ctx.in_progress.path_resolutions.get(receiver),
+        Some(vlie_name_resolution::ResolvedName::Package(package))
+            if package.segments().iter().map(|name| name.as_str()).eq(["p"])
+    ));
+    assert_eq!(ctx.in_progress.diagnostics.len(), 1);
+    path_and_field_attribution::report_missing_package_member(&mut ctx, field, receiver, "missing");
     assert_eq!(ctx.in_progress.diagnostics.len(), 2);
     for (diagnostic, name) in ctx
         .in_progress

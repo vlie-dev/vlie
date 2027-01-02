@@ -755,7 +755,8 @@ pub fn local_class_type_id<'db>(
         at,
     )? {
         vlie_inference_context::context::BodyTypeName::Class(tid) => Some(tid),
-        vlie_inference_context::context::BodyTypeName::TypeVariable { .. } => None,
+        vlie_inference_context::context::BodyTypeName::TypeVariable { .. }
+        | vlie_inference_context::context::BodyTypeName::Unresolved => None,
     }
 }
 
@@ -1227,7 +1228,10 @@ pub fn resolve_callable_name_as_type_id<'db>(
     let parameters = type_parameters(ctx).for_qualifier();
     match body_scope_type_name_in(ctx, parameters, name, at, true) {
         Some(vlie_inference_context::context::BodyTypeName::Class(tid)) => Some(tid),
-        Some(vlie_inference_context::context::BodyTypeName::TypeVariable { .. }) => None,
+        Some(
+            vlie_inference_context::context::BodyTypeName::TypeVariable { .. }
+            | vlie_inference_context::context::BodyTypeName::Unresolved,
+        ) => None,
         None => vlie_name_resolution::resolve_callable_type_name(
             ctx.db,
             ctx.fim(),
@@ -1402,11 +1406,12 @@ pub fn resolve_member_type_ref<'db>(
     owner_fim: &vlie_name_resolution::FileImportMap<'db>,
     type_ref: &vlie_item_tree::TypeRef,
 ) -> Type<'db> {
-    let declared = vlie_inference_context::context::resolve_type_ref_with_owner(
+    let declared = vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(
         ctx.db,
         owner_fim,
         type_ref,
         Some(owner),
+        ctx.file,
     );
     let read = consumer_visible_type(ctx, owner_fim.file, declared);
     if owner_fim.language.is_kotlin() {
@@ -1437,7 +1442,10 @@ pub fn resolve_name_as_type_id_in<'db>(
 ) -> Option<TypeId<'db>> {
     match body_scope_type_name_in(ctx, parameters, name, at, false) {
         Some(vlie_inference_context::context::BodyTypeName::Class(tid)) => Some(tid),
-        Some(vlie_inference_context::context::BodyTypeName::TypeVariable { .. }) => None,
+        Some(
+            vlie_inference_context::context::BodyTypeName::TypeVariable { .. }
+            | vlie_inference_context::context::BodyTypeName::Unresolved,
+        ) => None,
         None => {
             let type_ref = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
             vlie_name_resolution::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref)

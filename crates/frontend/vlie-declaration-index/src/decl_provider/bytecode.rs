@@ -510,10 +510,11 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 
     fn annotations(&self, _db: &dyn Db) -> Arc<[Annotation]> {
-        self.stub.kotlin_info.as_ref().map_or_else(
-            || Arc::from([]),
-            |info| Arc::from(decoded_annotations(&info.annotations)),
-        )
+        let annotations = match &self.stub.kotlin_info {
+            Some(info) => &info.annotations,
+            None => &self.stub.java_annotations,
+        };
+        Arc::from(decoded_annotations(annotations))
     }
 
     fn kotlin_api_availability(&self, _db: &dyn Db) -> KotlinApiAvailability {

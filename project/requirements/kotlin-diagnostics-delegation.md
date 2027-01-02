@@ -13,7 +13,11 @@ revised: 2026-12-29
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_final_class.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/interface_delegation.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/diagnostics/kotlin/16-delegation/DelegationInExpectClass_class_delegate.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationInInterface_class_delegate.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_final_class.kt,
   tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_open_class.kt,
   tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_value_class.kt]
 
@@ -28,7 +32,9 @@ DelegationNotToInterface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegationInInterface_interface_delegation.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/interface_delegation.rs,
+  tests/diagnostics/kotlin/16-delegation/DelegationInInterface_class_delegate.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationInInterface_interface_delegation.kt,
   tests/diagnostics/kotlin/16-delegation/DelegationInInterface_later_specifier.kt]
 
 When a Kotlin interface's supertype list contains a by delegation
@@ -82,7 +88,9 @@ analysis MUST report K16004 DelegateAnnotationTargetHasNoDelegate.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegationInExpectClass_expect_class.kt]
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/interface_delegation.rs,
+  tests/diagnostics/kotlin/16-delegation/DelegationInExpectClass_class_delegate.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationInExpectClass_expect_class.kt]
 
 When a Kotlin expect class's supertype list contains a by delegation
 specifier, the semantic analysis MUST report K16005

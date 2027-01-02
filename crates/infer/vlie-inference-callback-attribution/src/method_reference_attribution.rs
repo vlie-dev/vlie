@@ -12,7 +12,10 @@ use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_context::context::{InferenceContext, resolve_type_ref_with_type_params};
+use vlie_inference_context::context::InferenceContext;
+use vlie_type_hierarchy::type_resolve::{
+    resolve_classfile_type_ref, resolve_type_ref_with_type_params_for_reader,
+};
 
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::utils::substitute_type_params;
@@ -108,6 +111,13 @@ pub fn callback_at<'db>(
     })
 }
 
+/// The constructor's substituted declaration and its adaptation to the SAM.
+struct ConstructorReferenceSignature<'db> {
+    declared_params: Vec<Type<'db>>,
+    adapted_params: Vec<Type<'db>>,
+    result: Type<'db>,
+}
+
 /// The signature a constructor reference `C::new` converts to, read from the
 /// constructor at `member_idx` of `tid` that the reference names: its
 /// declared parameters, and the class it creates as its result (JLS
@@ -123,12 +133,13 @@ pub fn callback_at<'db>(
 ///
 /// `None` for a constructor with type parameters of its own, an unknown
 /// origin, or a parameter count the function type doesn't match.
-pub fn constructor_ref_signature<'db>(
+fn constructor_ref_signature<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     member_idx: u32,
     sam_params: &[Type<'db>],
-) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    qualifier: Option<Type<'db>>,
+) -> Option<ConstructorReferenceSignature<'db>> {
     let db = ctx.db;
     let class_params = vlie_hir_queries::class_type_params(db, ctx.view, tid);
     let names_owned: Vec<(String, u16)> = class_params
@@ -144,7 +155,8 @@ pub fn constructor_ref_signature<'db>(
         vlie_hir_queries::method_type_param_owner_in_view(db, ctx.view, tid, member_idx)
             .unwrap_or(tid);
     let no_names: &[(&str, u16)] = &[];
-    let (fim, refs, bounds, vararg, in_class) = match tid.origin(db) {
+    let in_class = Some((no_names, tid));
+    let (fim, refs, bounds, vararg) = match tid.origin(db) {
         DeclOrigin::Source(file) => {
             let sf = db.lookup_file(file)?;
             let tree = ctx.declarations(sf);
@@ -170,7 +182,6 @@ pub fn constructor_ref_signature<'db>(
                 c.params
                     .last()
                     .is_some_and(|p| p.modifiers.contains(vlie_item_tree::Modifiers::VARARG)),
-                Some((no_names, tid)),
             )
         }
         DeclOrigin::Bytecode => {
@@ -191,7 +202,6 @@ pub fn constructor_ref_signature<'db>(
                     .map(|tp| tp.bounds.to_vec())
                     .collect::<Vec<_>>(),
                 member.modifiers.contains(vlie_item_tree::Modifiers::VARARG),
-                None,
             )
         }
         DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
@@ -217,11 +227,14 @@ pub fn constructor_ref_signature<'db>(
                 c.params
                     .last()
                     .is_some_and(|p| p.modifiers.contains(vlie_item_tree::Modifiers::VARARG)),
-                None,
             )
         }
         _ => return None,
     };
+    let outer = qualifier.and_then(|qualifier| match qualifier.kind(db) {
+        TypeKind::Applied { base, outer, .. } if *base == tid => *outer,
+        _ => None,
+    });
     let resolve = |r: &TypeRef| {
         let ty = if vlie_hir_queries::is_local_or_anonymous(db, tid) {
             vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
@@ -232,10 +245,15 @@ pub fn constructor_ref_signature<'db>(
                 r,
                 Some((&names, cls_owner)),
             )
+        } else if matches!(tid.origin(db), DeclOrigin::Bytecode) {
+            resolve_classfile_type_ref(db, ctx.view, r, &names, cls_owner, in_class)
         } else {
-            resolve_type_ref_with_type_params(db, &fim, r, &names, cls_owner, in_class)
+            resolve_type_ref_with_type_params_for_reader(
+                db, &fim, r, &names, cls_owner, in_class, ctx.file,
+            )
         };
-        vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty)
+        let ty = vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty);
+        vlie_inference_context::context::substitute_enclosing(db, outer, ty)
     };
     let declared: Vec<Type<'db>> = refs.iter().map(resolve).collect();
     if declared.len() != sam_params.len() && !vararg {
@@ -248,7 +266,15 @@ pub fn constructor_ref_signature<'db>(
     // infer from the class's target (JLS 15.13.1 infers it as for a diamond,
     // whose target this reference's result is), so it stays unknown here
     // rather than taking its declared bound.
-    let solved: Vec<Type<'db>> = if names.is_empty() {
+    let qualifier_args = qualifier.and_then(|qualifier| match qualifier.kind(db) {
+        TypeKind::Applied { base, args, .. } if *base == tid && args.len() == names.len() => Some(
+            vlie_inference_context::context::type_args_as_types(db, tid, args),
+        ),
+        _ => None,
+    });
+    let solved: Vec<Type<'db>> = if let Some(args) = qualifier_args {
+        args
+    } else if names.is_empty() {
         Vec::new()
     } else {
         let sol = vlie_inference_overload_applicability::call_constraints::solve(
@@ -292,7 +318,7 @@ pub fn constructor_ref_signature<'db>(
         TypeKind::Applied {
             base: tid,
             args: solved.iter().map(|t| TypeArg::Invariant(*t)).collect(),
-            outer: None,
+            outer,
         },
         Nullability::NotNull,
     );
@@ -312,12 +338,17 @@ pub fn constructor_ref_signature<'db>(
                 let mut checker = vlie_type_relations::SubtypeChecker::new(db, ctx.view);
                 !checker.is_assignable(arg, subst(last))
             });
-    let params = if vararg && (declared.len() != sam_params.len() || vararg_takes_element) {
+    let declared_params = declared.iter().map(|&ty| subst(ty)).collect();
+    let adapted_params = if vararg && (declared.len() != sam_params.len() || vararg_takes_element) {
         sam_params.to_vec()
     } else {
         referenced_params(declared, sam_params, &solved, subst)
     };
-    Some((params, ret))
+    Some(ConstructorReferenceSignature {
+        declared_params,
+        adapted_params,
+        result: ret,
+    })
 }
 
 /// Infer the type of a method reference (`receiver::method`, `Type::method`,
@@ -400,6 +431,20 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
         .filter(|site| resolved.is_none_or(|ty| ty == site.self_ty))
         .or_else(|| ReferenceSite::compute(ctx, expr_id, resolved));
     let Some(site) = site else {
+        // An unresolved written constructor qualifier still has a type
+        // attribution. Retain it when there is no reference site to select.
+        if method_name == "new"
+            && receiver.is_none()
+            && let Some((qualifier, _)) =
+                vlie_inference_invocation_checks::functional_argument_checks::method_ref_qualifier(
+                    ctx, expr_id, resolved,
+                )
+        {
+            ctx.in_progress.type_ref_resolutions.insert(
+                vlie_hir_queries::TypeRefSource::ConstructorReference { expr: expr_id },
+                qualifier,
+            );
+        }
         return ctx.error_ty();
     };
 
@@ -530,7 +575,8 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
             // The member-of-arity recovery has no selected declaration.
             if ctx.record_lowering_facts && selected {
                 let signature = if method_name == "new" {
-                    constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params)
+                    constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params, qualifier_ty)
+                        .map(|signature| (signature.declared_params, ctx.unit_type()))
                 } else {
                     let explicit = method_ref_type_args(ctx, expr_id);
                     let member_of =
@@ -652,7 +698,8 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
             }
             if by_signature
                 && let Some((params, ret)) = if method_name == "new" {
-                    constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params)
+                    constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params, qualifier_ty)
+                        .map(|signature| (signature.adapted_params, signature.result))
                 } else {
                     referenced.map(|m| {
                         let (params, ret) = m.instantiate(ctx, &sam_params, &explicit);
@@ -685,6 +732,7 @@ pub fn infer_method_ref_combine<'db, Walk: vlie_inference_context::ExprWalk<'db>
                 .is_some_and(|m| m.member_index.is_none() && m.params.is_empty())
             && !sam_return_is_unsolved(ctx, expected_ty)
         {
+            vlie_inference_context::utils::record_java_default_constructor_signature(ctx, expr_id);
             return InferTy::Resolved(expected_ty);
         }
         // JLS 15.13.1: a Java method reference whose qualifier's methods of

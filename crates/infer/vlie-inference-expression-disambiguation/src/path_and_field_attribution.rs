@@ -32,11 +32,12 @@ use vlie_inference_member_attribution::member_access_and_type_resolution::kotlin
 use vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_property_hidden;
 use vlie_inference_member_attribution::member_access_and_type_resolution::name_resolves_as_type;
 use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates;
-use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates_for_use;
+use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates_at;
 use vlie_inference_member_attribution::member_access_and_type_resolution::record_context_name;
 use vlie_inference_member_attribution::member_access_and_type_resolution::report_bare_name_inaccessible;
 use vlie_inference_member_attribution::member_access_and_type_resolution::report_inaccessible_type;
 use vlie_inference_member_attribution::member_access_and_type_resolution::resolve_read_name_as_type_id;
+use vlie_inference_member_attribution::member_access_and_type_resolution::unavailable_initializing_member;
 use vlie_inference_type_attribution::member_type_projection::ClassifierValue;
 use vlie_inference_type_attribution::member_type_projection::KtQualifier;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;
@@ -54,7 +55,6 @@ use vlie_inference_type_attribution::member_type_projection::is_instance_member;
 use vlie_inference_type_attribution::member_type_projection::kotlin_classifier_in_value_position;
 use vlie_inference_type_attribution::member_type_projection::package_property;
 use vlie_inference_type_attribution::member_type_projection::path_scope;
-use vlie_inference_type_attribution::member_type_projection::qualifier_prefix_package;
 use vlie_inference_type_attribution::member_type_projection::qualifier_walk_reads_past;
 use vlie_inference_type_attribution::member_type_projection::sealed_object_leaves;
 use vlie_inference_type_lookup::body_scope_type_lookup::classify_classifier_value;
@@ -66,6 +66,35 @@ use vlie_inference_type_lookup::body_scope_type_lookup::member_scope_is_static_c
 use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_through_type;
 use vlie_inference_type_lookup::body_scope_type_lookup::type_var_qualifier_bound;
 use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
+
+/// A lexically enclosing instance member can supply a recovery binding even
+/// across a non-inner class boundary. It cannot shadow a classifier when no
+/// receiver in the lexical tower supplies that instance.
+fn inaccessible_outer_value<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    resolved: &ResolvedName<'db>,
+) -> bool {
+    use vlie_inference_receiver_lookup::receiver_scope::{
+        class_with_members_of, implicit_receivers,
+    };
+
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *resolved
+    else {
+        return false;
+    };
+    is_instance_member(ctx, owner, member_index)
+        && vlie_inference_context::utils::declared_enclosing_classes(ctx)
+            .into_iter()
+            .skip(1)
+            .any(|class| class_with_members_of(ctx, class, owner).is_some())
+        && !implicit_receivers(ctx, expr)
+            .into_iter()
+            .any(|receiver| class_with_members_of(ctx, receiver, owner).is_some())
+}
 
 /// Record a selected field or property on `expr_id`, run visibility and
 /// static-access checks, and apply smart-cast narrowing.
@@ -111,6 +140,7 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     expr_id: ExprId<'db>,
     segments: &[SmolStr],
 ) -> InferTy<'db> {
+    ctx.in_progress.implicit_it_reads.remove(&expr_id);
     if segments.is_empty() {
         return ctx.error_ty();
     }
@@ -119,7 +149,7 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let write = !vlie_inference_context::utils::is_java(ctx) && ctx.is_assignment_target(expr_id);
     let mut candidates = vlie_runtime::alloc_stats::measure_allocs(
         vlie_runtime::alloc_stats::Phase::ResolveNameInBody,
-        || path_candidates_for_use(ctx, scope, name, write),
+        || path_candidates_at(ctx, expr_id, name),
     );
 
     // `it` comes before what the name means around its lambda.
@@ -130,6 +160,8 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         && let Some(narrowed) =
             vlie_inference_receiver_lookup::implicit_parameter_types::implicit_it_type(ctx, it)
     {
+        ctx.in_progress.path_resolutions.remove(expr_id);
+        ctx.in_progress.implicit_it_reads.insert(expr_id);
         vlie_inference_type_attribution::implicit_parameter_inference::note_smart_cast(
             ctx, expr_id, it, narrowed,
         );
@@ -430,8 +462,11 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    if matches!(resolved, ResolvedName::Error)
-        && segments.len() == 1
+    if segments.len() == 1
+        && (matches!(resolved, ResolvedName::Error)
+            || (!vlie_inference_context::utils::is_java(ctx)
+                && (inaccessible_outer_value(ctx, expr_id, &resolved)
+                    || unavailable_initializing_member(ctx, expr_id, &resolved))))
         && let Some(tid) = resolve_read_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
     {
         // J04006 / K04004: `resolve_type_ref_to_id` (unlike `resolve_name_in_body`)
@@ -448,6 +483,20 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         && let Some(tid) = type_var_qualifier_bound(ctx, expr_id, name)
     {
         resolved = ResolvedName::Type(tid);
+    }
+    // A dotted Kotlin qualifier reaches the package namespace only after
+    // value and classifier lookup have both failed. Retain the namespace
+    // decision for each selection and the package-as-value check.
+    if matches!(resolved, ResolvedName::Error)
+        && ctx.fim().language.is_kotlin()
+        && segments.len() == 1
+        && ctx.kotlin_sites().dotted_names_in_body(&expr_id).is_some()
+        && !denotes_several_classifiers(ctx, name, ctx.expr_position(expr_id))
+        && vlie_declaration_index::package_exists(ctx.db, ctx.fim().language, name)
+    {
+        resolved = ResolvedName::Package(vlie_item_tree::PackageName(Box::new([
+            vlie_item_tree::Name::new(name.as_str()),
+        ])));
     }
     ctx.in_progress
         .path_resolutions
@@ -700,17 +749,15 @@ pub fn names_a_value_or_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Resolves a package-qualified Kotlin property. A local value or
 /// classifier with the first segment's name hides the package, as in a call.
-pub fn package_qualified_property<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub fn package_qualified_property<'db>(
     ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
     receiver: ExprId<'db>,
     name: &str,
     use_site: vlie_declaration_index::KotlinApiUseSite,
 ) -> Option<PackageProperty<'db>> {
-    let package = qualifier_prefix_package(ctx, receiver)?;
-    let property = package_property(ctx, &package, name, use_site)?;
-    let head = package.split('.').next()?;
-    (!names_a_value_or_type::<Walk>(ctx, expr, head)).then_some(property)
+    let package =
+        vlie_inference_type_attribution::member_type_projection::resolved_package(ctx, receiver)?;
+    package_property(ctx, &package, name, use_site)
 }
 
 /// Record the selected field and apply the getter contract on a Kotlin read.
@@ -747,21 +794,19 @@ pub fn record_selected_field<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// K06004 for a Kotlin `a.b.name` read where the package `a.b` declares
 /// nothing called `name`. A name another `.` segment follows is the
 /// qualifier walk's to report (`kotlin_classify_qualifier`).
-pub fn report_missing_package_member<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub fn report_missing_package_member<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
     name: &str,
 ) {
-    let Some(package) = qualifier_prefix_package(ctx, receiver) else {
+    let Some(package) =
+        vlie_inference_type_attribution::member_type_projection::resolved_package(ctx, receiver)
+    else {
         return;
     };
     let from = ctx.fim().file;
-    let Some(head) = package.split('.').next() else {
-        return;
-    };
     if qualifier_walk_reads_past(ctx, receiver, &package)
-        || !vlie_declaration_index::package_exists(ctx.db, ctx.fim().language, &package)
         || vlie_declarations_kotlin::package_type_alias(ctx.db, from, &package, name).is_some()
         || vlie_declaration_index::package_exists(
             ctx.db,
@@ -772,7 +817,6 @@ pub fn report_missing_package_member<'db, Walk: vlie_inference_context::ExprWalk
         || vlie_declaration_index::classpath_package_members(ctx.db, ctx.view, &package, name)
             .next()
             .is_some()
-        || names_a_value_or_type::<Walk>(ctx, expr_id, head)
     {
         return;
     }

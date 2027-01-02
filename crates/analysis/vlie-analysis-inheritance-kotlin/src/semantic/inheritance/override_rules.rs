@@ -77,7 +77,7 @@ impl SemanticVisitor for KotlinOverrideRulesVisitor {
         }
         let table = vlie_inference_bodies::override_table(cx.db(), cx.view(), tid);
         self.check_overrides(node, tid, item, &table, cx, out);
-        check_inherited(node, item, &table, cx, out);
+        check_inherited(node, tid, item, &table, cx, out);
     }
 }
 
@@ -265,8 +265,9 @@ fn overrides_nothing(
         })
 }
 
-/// The name of the Kotlin member that stands for the member `java` of a Java
-/// class that a mapped Kotlin type shows under another name.
+/// The name of the Kotlin member that stands for the member `java` of a mapped
+/// Java type and of every Java class below it. `Enum` has such members too, but
+/// they are final.
 fn mapped_member_name(java: &str) -> Option<&'static str> {
     Some(match java {
         "size" => "size",
@@ -274,10 +275,10 @@ fn mapped_member_name(java: &str) -> Option<&'static str> {
         "keySet" => "keys",
         "values" => "values",
         "entrySet" => "entries",
-        "ordinal" => "ordinal",
-        "name" => "name",
         "getMessage" => "message",
         "getCause" => "cause",
+        "getKey" => "key",
+        "getValue" => "value",
         "charAt" => "get",
         "byteValue" => "toByte",
         "shortValue" => "toShort",
@@ -299,24 +300,28 @@ fn stands_for_java_type(cx: &SemanticContext<'_>, class: TypeId<'_>) -> bool {
 }
 
 /// K13005 and K13006, the rules of what a class inherits.
-fn check_inherited(
+fn check_inherited<'db>(
     node: &SyntaxNode,
+    class: TypeId<'db>,
     item: &ClassItem,
-    table: &OverrideTable<'_>,
-    cx: &SemanticContext<'_>,
+    table: &OverrideTable<'db>,
+    cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if !table.complete {
+    // The entries of an enum class are what has to implement its members, and
+    // an `expect` class is no more than a promise.
+    if !table.complete
+        || matches!(item.kind, ClassKind::Enum | ClassKind::AnnotationDecl)
+        || item.modifiers.contains(Modifiers::EXPECT)
+    {
         return;
     }
-    // Only a concrete, instantiable class or object must implement what it
-    // inherits. The Parcelize plugin generates the members of `Parcelable`.
-    let must_implement = matches!(
-        item.kind,
-        ClassKind::Class | ClassKind::Object | ClassKind::CompanionObject
-    ) && ![Modifiers::ABSTRACT, Modifiers::SEALED, Modifiers::EXPECT]
-        .into_iter()
-        .any(|m| item.modifiers.contains(m))
+    // Only a concrete class or object must implement what it inherits. The
+    // Parcelize plugin generates the members of `Parcelable`.
+    let concrete = item.kind != ClassKind::Interface
+        && !item.modifiers.contains(Modifiers::ABSTRACT)
+        && !item.modifiers.contains(Modifiers::SEALED);
+    let must_implement = concrete
         && !item
             .annotations
             .iter()
@@ -352,32 +357,59 @@ fn check_inherited(
             });
         let mut class_concrete = false;
         let mut class_abstract = None;
-        let (mut interfaces, mut implemented) = (0, 0);
-        let mut required = None;
+        let mut required = Vec::new();
+        let mut implemented = Vec::new();
         for member in members {
-            if member.in_interface {
-                interfaces += 1;
-                if member.is_abstract {
-                    required.get_or_insert(member);
-                } else {
-                    implemented += 1;
+            match (member.in_interface, member.is_abstract) {
+                (true, true) => required.push(member),
+                (true, false) => implemented.push(member),
+                (false, true) => {
+                    class_abstract.get_or_insert(member);
                 }
-            } else if member.is_abstract {
-                class_abstract.get_or_insert(member);
-            } else {
-                class_concrete = true;
+                (false, false) => class_concrete = true,
             }
+        }
+        // Two implementations conflict, and so do one of an interface and an
+        // abstract member of another: neither says what the class inherits.
+        let from_interface = |members: &[&TableMember<'_>]| {
+            members.iter().any(|member| {
+                !vlie_inference_bodies::class_settles_arguments(
+                    cx.db(),
+                    cx.view(),
+                    class,
+                    member.owner,
+                )
+            })
+        };
+        let collide = usize::from(class_concrete) + implemented.len() > 1
+            || !implemented.is_empty()
+                && !required.is_empty()
+                && from_interface(&implemented)
+                && from_interface(&required);
+        if collide {
+            // A class that can leave members open leaves it to its subclass.
+            if class_abstract.is_none() || concrete {
+                conflict.get_or_insert(&table.inherited[slot.members[0]]);
+            }
+            continue;
         }
         let unimplemented = if class_concrete {
             None
         } else {
-            class_abstract.or_else(|| required.filter(|_| implemented == 0))
+            class_abstract.or_else(|| required.first().copied().filter(|_| implemented.is_empty()))
         };
         if let Some(member) = unimplemented {
-            let mapped = member
-                .is_java
-                .then(|| mapped_member_name(member.name.as_str()));
-            let stands = mapped.flatten().is_some_and(|kotlin| {
+            // Only a method that a mapped type declares has a Kotlin member
+            // for it: `java.util.AbstractCollection.size`, but no `size` of
+            // an unrelated Java type.
+            let mapped = mapped_member_name(member.name.as_str()).filter(|_| {
+                member.is_java
+                    && table
+                        .inherited
+                        .iter()
+                        .any(|other| other.mapped && other.name == member.name)
+            });
+            let stands = mapped.is_some_and(|kotlin| {
                 concrete_names
                     .get_or_insert_with(|| {
                         members_of(table)
@@ -389,14 +421,6 @@ fn check_inherited(
             if !stands {
                 missing.get_or_insert(member);
             }
-        }
-        let collide = if class_concrete {
-            implemented > 0
-        } else {
-            class_abstract.is_none() && interfaces > 1 && implemented > 0
-        };
-        if collide {
-            conflict.get_or_insert(&table.inherited[slot.members[0]]);
         }
     }
 

@@ -94,6 +94,8 @@ struct Handles {
     rename_options: vlie_core::config_defaults::RenameOptions,
     #[returns(copy)]
     extract_local_options: vlie_core::config_defaults::ExtractLocalOptions,
+    #[returns(ref)]
+    archive_source: crate::ArchiveSource,
 }
 
 impl VlieDatabase {
@@ -169,6 +171,7 @@ impl VlieDatabase {
             None,
             Default::default(),
             Default::default(),
+            crate::ArchiveSource::default(),
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -277,6 +280,19 @@ impl VlieDatabase {
                 .set_classpath(self)
                 .with_durability(salsa::Durability::HIGH)
                 .to(Some(classpath));
+        }
+    }
+
+    /// Replace the backing source of classpath archives. Equal snapshots
+    /// require no input write.
+    pub fn set_archive_source(&mut self, source: crate::ArchiveSource) {
+        if let Some(handles) = self.handles()
+            && handles.archive_source(self) != &source
+        {
+            handles
+                .set_archive_source(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(source);
         }
     }
 
@@ -652,6 +668,18 @@ impl crate::Db for VlieDatabase {
 
     fn set_classpath(&mut self, cp: ClasspathInput) {
         VlieDatabase::set_classpath(self, cp);
+    }
+
+    fn archive_source(&self) -> &crate::ArchiveSource {
+        self.handles()
+            .map_or(&crate::ArchiveSource::FileSystem, |handles| {
+                handles.archive_source(self)
+            })
+    }
+
+    fn archive_content(&self, path: &std::path::Path) -> crate::ArchiveContent {
+        let path = crate::InternedPath::new(self, SmolStr::new(path.to_string_lossy()));
+        crate::archive_source::archive_content_at(self, path)
     }
 
     fn module_assignments(&self) -> Option<ModuleAssignments> {

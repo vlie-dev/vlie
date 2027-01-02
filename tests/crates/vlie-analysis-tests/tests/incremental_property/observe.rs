@@ -13,8 +13,9 @@ use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb, TypeId};
 
 use super::Observed;
-use super::render::{function_address, observe_inference, render_origin, render_type};
+use super::render::{function_address, render_def, render_origin, render_type};
 use vlie_analysis::all_diagnostics;
+use vlie_analysis::module_graph;
 
 fn path(db: &dyn Db, file: FileId) -> String {
     db.lookup_file(file)
@@ -282,6 +283,52 @@ pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Observed {
     }
 }
 
+/// The inference of every function of `sf`, as text: each local's and
+/// expression's type and each resolved call's target, which is where a
+/// method type parameter's identity reaches a Salsa-stored result, and
+/// the return type a Kotlin expression body infers for itself.
+fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &mut Vec<String>) {
+    for func in vlie_hir_queries::file_functions(db.db(), sf).iter() {
+        let inference = vlie_inference_bodies::inference(db.db(), *func);
+        let slot = out.len();
+        for (binding, ty) in inference.binding_types.iter() {
+            out.push(format!(
+                "binding {slot}.{}: {}",
+                binding.into_raw().into_u32(),
+                render_type(db, *ty)
+            ));
+        }
+        for (expr, ty) in inference.expr_types.iter() {
+            out.push(format!(
+                "expr {slot}.{}: {}",
+                expr.into_raw().into_u32(),
+                render_type(db, ty)
+            ));
+        }
+        for (expr, def) in inference.call_resolutions.iter() {
+            out.push(format!(
+                "call {slot}.{}: {}",
+                expr.into_raw().into_u32(),
+                render_def(db, def)
+            ));
+        }
+        for (expr, def) in inference.operator_resolutions() {
+            out.push(format!(
+                "operator {slot}.{}: {}",
+                expr.into_raw().into_u32(),
+                render_def(db, def)
+            ));
+        }
+        if sf.language(db.db()) == vlie_salsa::Language::Kotlin {
+            let ret = vlie_inference_bodies::fn_inferred_return_type(db.db(), *func);
+            out.push(format!(
+                "inferred return {slot}: {}",
+                ret.map_or_else(|| "none".to_string(), |t| render_type(db, t))
+            ));
+        }
+    }
+}
+
 /// The supertype chain of `class`, declared as `tid`, and of its member types.
 /// This is the layer a backdating defect corrupts while many inputs report the
 /// same diagnostics.
@@ -324,3 +371,144 @@ fn observe_supertypes<'db>(
         }
     }
 }
+
+/// The module graph, each module with its directives and packages, and each
+/// of its descriptors by path.
+pub(super) fn observe_modules(db: &TestDb) -> Vec<String> {
+    let db: &dyn Db = db.db();
+    let graph = module_graph::module_graph(db);
+    let mut out = Vec::new();
+    for module in graph.modules.iter() {
+        out.push(format!(
+            "module {} of {}, {:?}",
+            module.name,
+            path(db, module.file),
+            module.deprecation
+        ));
+        out.extend(module.requires.iter().map(|d| format!("{d:?}")));
+        out.extend(module.exports.iter().map(|d| format!("{d:?}")));
+        out.extend(module.provides.iter().map(|d| format!("{d:?}")));
+        out.push(format!("packages {:?}", module.packages));
+        for descriptor in &module.descriptors {
+            out.push(format!(
+                "descriptor {} at {}, {:?}, test={}: {:?}, {:?}",
+                path(db, descriptor.file),
+                descriptor.root_dir,
+                descriptor.compilation,
+                descriptor.test,
+                descriptor.requires,
+                descriptor.exports
+            ));
+        }
+    }
+    let files = db.workspace().expect("a sealed workspace").files(db);
+    for &file in files.iter() {
+        let source = db.lookup_file(file).expect("a workspace file");
+        let owner = module_graph::file_module(db, source);
+        out.push(format!("{} is in {owner:?}", path(db, file)));
+    }
+    assert_eq!(graph.has_named_module, !graph.modules.is_empty());
+    out
+}
+
+/// The findings of the compilations, each by its module, code and level.
+pub(super) fn observe_compilation(db: &TestDb) -> Vec<String> {
+    vlie_analysis::compilation_diagnostics(db.db())
+        .iter()
+        .map(|found| format!("{found:?}"))
+        .collect()
+}
+
+// PROBE-BEGIN
+#[test]
+fn zz_probe_phases() {
+    use super::Texts;
+    fn cpu() -> f64 {
+        let s = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+        s.split(' ').next().unwrap().parse::<f64>().unwrap() / 1e6
+    }
+    let mut log = String::new();
+    let class = "interface I\nopen class V { operator fun plus(o: V): V = o; operator fun compareTo(o: V): Int = 0; operator fun get(i: Int): V = this; operator fun set(i: Int, v: V) {} }\nclass Sub : V(), I";
+    let object = "open class P { fun v(): Int = 1 }\nopen class Q\nfun run(p: P): Int {\n val obj = object {\n val pad: Int = 0\n fun <T : P> use(t: T): Int = t.v()\n fun <T : P> id(t: T): T = t\n }\n return obj.id(p).v()\n}\n";
+    for text in [class, object] {
+        let texts = Texts(vec![("src/V.kt", Some(text))]);
+        let db = texts.fresh();
+        let sf = db.db().lookup_file(super::file_id(0)).unwrap();
+        let mut warm = Vec::new();
+        let t = cpu();
+        observe(&db, sf);
+        log += &format!("\nfirst {:.1}", cpu() - t);
+        let db = db.db();
+        for f in vlie_hir_queries::file_functions(db, sf) {
+            observe_names(db, sf, f, &mut warm);
+        }
+        let map = vlie_name_resolution::file_import_map(db, sf);
+        for func in vlie_hir_queries::file_functions(db, sf) {
+            let body = vlie_hir_queries::function_body(db, func);
+            log += &format!("\n{}", function_address(db, func));
+            for (scope, _) in body.scopes.iter() {
+                for ns in [Namespace::Value, Namespace::Type, Namespace::Both] {
+                    let t = cpu();
+                    let names = vlie_name_completion::visible_names_at(
+                        db,
+                        func,
+                        scope,
+                        ns,
+                        None,
+                        &vlie_inference_bodies::InferredFacts,
+                    );
+                    let visible = cpu() - t;
+                    let t = cpu();
+                    for c in &names {
+                        candidate_site(db, func, &c.kind);
+                    }
+                    let site = cpu() - t;
+                    let mut each = Vec::new();
+                    let (mut one, mut any, mut text) = (0.0, 0.0, 0.0);
+                    for c in &names {
+                        let t = cpu();
+                        let a = vlie_name_resolution::resolve_name_in_body(
+                            db,
+                            &map,
+                            func,
+                            &body,
+                            scope,
+                            &c.name,
+                            ns,
+                            &vlie_inference_bodies::InferredFacts,
+                        );
+                        let t1 = cpu();
+                        vlie_name_resolution::resolve_name_in_body_any(
+                            db,
+                            &map,
+                            func,
+                            &body,
+                            scope,
+                            &c.name,
+                            ns,
+                            &vlie_inference_bodies::InferredFacts,
+                        );
+                        let t2 = cpu();
+                        for r in &a {
+                            describe(db, func, r);
+                        }
+                        let t3 = cpu();
+                        one += t1 - t;
+                        any += t2 - t1;
+                        text += t3 - t2;
+                        each.push((((t2 - t) * 1000.0) as u64, c.name.to_string()));
+                    }
+                    each.sort();
+                    each.reverse();
+                    each.truncate(4);
+                    log += &format!(
+                        "\n  {scope:?} {ns:?} n={} visible {visible:.2} site {site:.2} one {one:.2} any {any:.2} text {text:.2} {each:?}",
+                        names.len()
+                    );
+                }
+            }
+        }
+    }
+    panic!("{log}");
+}
+// PROBE-END

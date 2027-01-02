@@ -1443,7 +1443,10 @@ LSP 3.18 sections:
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs,
+  [tests/crates/vlie-analysis-documentation-tests/tests/it/documentation_references.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_references.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/kdoc_links.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/kdoc_parameters.rs,
   tests/crates/vlie-ide-tests/tests/it/document_link_address_boundaries.rs,
   tests/crates/vlie-ide-tests/tests/it/view_document_links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
@@ -2326,6 +2329,7 @@ and today no benchmark runs one.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_batch_rules.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs]
 
@@ -2360,7 +2364,9 @@ the workspace loads.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_shared_pool.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_batch_rules.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs]
 
@@ -3151,11 +3157,12 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/configuration_diagnostics.rs,
+  tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
-  tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
-  tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/folder_diagnostics.rs]
 
 With several workspace folders open, the LSP server MUST report each
 file's diagnostics at the severities of the `.vlie.toml` of the deepest

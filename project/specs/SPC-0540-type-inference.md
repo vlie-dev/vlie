@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-2200,
@@ -204,13 +204,34 @@ flowchart TD
     (`invocations`, `method_type_args`, `assignment_targets`,
     `argument_targets`, `functional_targets`, `lambda_targets`,
     `reference_sites`, `intrinsic_signatures`, `lambda_receiver_scopes`,
-    `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
-    extracted in
+    `captured_mutable_locals`, `ignored_component_types`, and validated
+    Java/Kotlin `coercions`), extracted in
     `crates/infer/vlie-inference-lowering-facts/src/lowering_facts.rs`.
     Every published lowering table type, including fallback callable
     reference qualifiers, is grounded before leaving the body, and
     recorded coercions (including unchecked-argument erasures and smart
     casts) omit identity, error, and solver-state entries.
+  - Java's condition and array-index conversions retain their written
+    operand's contextual target (`boolean` and `int`, respectively),
+    including dimensions of array creation. Selected implicit default
+    constructor calls and references retain their zero-parameter `void`
+    signatures even when no constructor member is declared.
+  - Java class references written in a declaration read its module's
+    access facts. A known unreadable or unexported class gives an error
+    type. Class file signatures and members read from another module
+    retain their resolved class identities, so a member-access check can
+    report how the consuming module reads the class. A literal checked
+    against an explicit error target retains that error type.
+  - Kotlin implicit default constructor signatures use the class's
+    identity and its empty formal parameter list. A wrong-arity receiver
+    call with one recovery declaration retains its signature. Native
+    Kotlin varargs retain their Kotlin array type in the declared
+    signature, including those read from bytecode metadata.
+  - An untyped positional `_` in a Kotlin destructuring declaration
+    retains its component's type when operator lookup supplies one.
+    Lookup takes place during opt-in fixup with the grounded receiver
+    type and lexical scope, without a component invocation, import use,
+    or diagnostic.
   - Never enters a Salsa cycle. Default batch checking leaves
     `collect_lowering_facts = false`, never executes
     `body_inference_with_facts`, and stores `None` for lowering facts in
@@ -410,16 +431,21 @@ continuation-passing complexity in the body worklist (where mismatched
   lexical value lookup applies class-private and protected access at
   each scope level, through `resolve_matching_kotlin_variable_in_body`
   when the coarse resolver answer supplies an inaccessible value. This
-  covers declared extension receivers, enclosing classes and their
-  inherited members, and receivers of function literals. A private
-  property of an enclosing class is reached through that class, with its
-  own type arguments, even inside a subclass. Local and anonymous class
-  properties use their HIR member declarations for both visibility and
-  value typing. Only when no accessible property is found does recovery
-  read the hidden property's type and diagnose its visibility, including
-  hidden lexical properties reached by the unfiltered resolver. The type
-  of a hidden property can depend on the body and is read only if
-  recovery selects it.
+  lookup observes setter availability for a plain assignment and getter
+  availability for a read. In constructor delegation arguments, an
+  inherited or declared instance member of the class being initialized
+  is unavailable unless another lexical receiver supplies that member.
+  The remaining lexical scopes can supply the value before recovery
+  selects the unavailable member. This covers declared extension
+  receivers, enclosing classes and their inherited members, and
+  receivers of function literals. A private property of an enclosing
+  class is reached through that class, with its own type arguments, even
+  inside a subclass. Local and anonymous class properties use their HIR
+  member declarations for both visibility and value typing. Only when no
+  accessible property is found does recovery read the hidden property's
+  type and diagnose its visibility, including hidden lexical properties
+  reached by the unfiltered resolver. The type of a hidden property can
+  depend on the body and is read only if recovery selects it.
 - **Kotlin calls of a value** (`vlie-inference-call-completion`,
   `function_value_dispatch.rs`): A property or local is called through
   its function type or an `invoke` operator, a member's or an
@@ -750,8 +776,10 @@ During fixup:
   `lambda_outcomes`, `nonlocal_loop_jumps`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
-  functional interface), `class_facts` (sorted deterministically by
-  class and target key), `class_aliases` (value identities at class
+  functional interface), `implicit_it_reads` (paths whose selected value
+  is the implicit lambda parameter, including a parameter captured from
+  an enclosing body), `class_facts` (sorted deterministically by class
+  and target key), `class_aliases` (value identities at class
   declarations), `initializer_flow` (the captured-place normal-exit
   facts, aliases and invalidations of a directly executed anonymous
   class initializer), `class_implicit_params` (the name-read result and
@@ -841,9 +869,10 @@ During fixup:
   `DefKind::Type` (filtering out bare type paths already present in
   `path_resolutions`), whereas `InferenceResult::named_type(expr)`
   excludes `ClassLiteral` so completion distinguishes static type
-  qualifiers from `Class<?>` values. Storing `type_names` in boxed
-  `InferenceExtras` keeps empty bodies zero-cost and preserves Salsa
-  backdating.
+  qualifiers from `Class<?>` values. A successful Java package-qualified
+  type lookup records every package prefix as `DefKind::Package` in
+  `path_resolutions`. Storing `type_names` in boxed `InferenceExtras`
+  keeps empty bodies zero-cost and preserves Salsa backdating.
 
 Inference records the declaration kind of a local or anonymous class
 member using `local_or_anon_members` in `member_def_id`, so reads of a

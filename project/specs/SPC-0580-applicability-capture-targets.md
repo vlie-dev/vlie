@@ -371,7 +371,14 @@ fixed.
   functions and properties through slot 0 alongside class and inner
   members and returns `None` when a body declares no type parameters.
   `InnerMethodTypeParams` exists because `ItemTree` does not index local
-  and anonymous classes directly.
+  and anonymous classes directly. Local Kotlin function type parameters
+  use `LocalFunctionTypeParams`, keyed by the declaring body and its
+  function binding. Callable reference attribution and declaration
+  diagnostics use that same owner. Declared bounds resolve in the
+  function's lexical scope, including enclosing local function
+  variables. Source type aliases have their own `TypeAliasTypeParams`
+  owner; their type parameters are read from the indexed alias
+  declaration.
 - Callee placeholders are substituted only in callee parameter, return,
   and bound types—never in argument types (`REQ-2442`), so a
   self-recursive bounded generic call preserves the caller's rigid type

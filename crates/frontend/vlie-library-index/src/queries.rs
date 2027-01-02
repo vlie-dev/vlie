@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
+use vlie_salsa::{ArchiveContent, ClasspathInput, Db, InternedPath, JarId};
 
 use crate::disk_cache::{self, default_cache_dir};
 use crate::library_callables::CallablesBuilder;
@@ -66,7 +66,15 @@ pub fn lookup_class_stub<'db>(
     // bounded sharded process-global memo serves hot JDK/stdlib stubs without
     // hitting LMDB or archive decoding on every database, while its
     // hard cap keeps process memory bounded over large workspaces (ADR-0874).
-    load_class_stub_cached(jar_path.as_str(), jar_hash, path_str)
+    let path = Path::new(jar_path.as_str());
+    load_class_stub_through(
+        &mut ClassReader::with_content(path, jar_hash, db.archive_content(path)),
+        jar_hash,
+        path_str,
+        Decoding::Lookup,
+    )
+    .ok()
+    .flatten()
 }
 
 /// Size this crate's memo capacities for `budget`.
@@ -120,7 +128,7 @@ fn load_class_stub_through(
 ) -> Result<Option<Arc<ClassStub>>, ReadError> {
     // An unreadable archive at scan time has no content identity. It can
     // become readable later, but no other archive can reuse that result.
-    if jar_hash == [0; 16] {
+    if jar_hash == [0; 16] || !reader.uses_filesystem() {
         return crate::timing::measure_decode(|| read_stub(reader, path_str));
     }
     let ready = |decoded: &Decoded| decoded.stored || decoding == Decoding::WholeArchive;
@@ -311,17 +319,22 @@ enum IndexState {
 #[salsa::tracked(returns(clone))]
 fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassIndex>, IndexState) {
     let jar_path = jar.path(db);
-    let built =
-        cached_jar_class_index_state(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
-    let index = built.index;
-    let state = if built.failure.is_some() {
-        IndexState::Unreadable
-    } else if built.current {
-        IndexState::Current
-    } else if jar.hash(db) == [0; 16] {
-        IndexState::Unhashed
-    } else {
-        IndexState::Replaced
+    let path = Path::new(jar_path.as_str());
+    let (index, state) = match db.archive_content(path) {
+        ArchiveContent::FileSystem => {
+            let built = cached_jar_class_index_state(path, jar.hash(db), jar.release(db));
+            let state = if built.failure.is_some() {
+                IndexState::Unreadable
+            } else if built.current {
+                IndexState::Current
+            } else if jar.hash(db) == [0; 16] {
+                IndexState::Unhashed
+            } else {
+                IndexState::Replaced
+            };
+            (built.index, state)
+        }
+        content => read_supplied_index(path, &content, jar.hash(db), jar.release(db)),
     };
     let index = match jar.source_set(db) {
         Some(source_set) => {
@@ -336,6 +349,46 @@ fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassI
     (index, state)
 }
 
+/// Index the actual bytes of an immutable supplied archive. These results
+/// stay in Salsa and never populate the process or persistent disk caches.
+fn read_supplied_index(
+    path: &Path,
+    content: &ArchiveContent,
+    hash: [u8; 16],
+    release: Option<u16>,
+) -> (Arc<JarClassIndex>, IndexState) {
+    let result = match content {
+        ArchiveContent::Zip(bytes) if !is_jimage_path(path) => {
+            let identity = ContentHash::of_archive_bytes(bytes);
+            vlie_binary_archives::jar::open_archive_bytes(bytes)
+                .and_then(|archive| match release {
+                    Some(release) if vlie_binary_archives::jar::is_ct_sym_path(path) => {
+                        JarClassIndex::build_from_ct_sym_archive(&archive, release)
+                    }
+                    _ => JarClassIndex::build_from_open_archive(path, archive, release),
+                })
+                .ok()
+                .map(|index| (index, identity))
+        }
+        ArchiveContent::Directory(directory) => Some((
+            directory_class_index(directory.entries().map(|(name, _)| name)),
+            directory.identity(),
+        )),
+        _ => None,
+    };
+    let Some((index, actual)) = result else {
+        return (Arc::default(), IndexState::Unreadable);
+    };
+    let state = if hash == [0; 16] {
+        IndexState::Unhashed
+    } else if actual.as_bytes() == &hash {
+        IndexState::Current
+    } else {
+        IndexState::Replaced
+    };
+    (Arc::new(index), state)
+}
+
 /// Salsa tracked query that returns the module a classpath JAR is: an
 /// explicit module with its own descriptor if genuinely modular, an automatic
 /// module otherwise. See [`vlie_binary_archives::automatic_module_name`].
@@ -347,7 +400,26 @@ pub fn jar_module<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Option<Arc<JarModule
     // classpath scan to whichever source file triggered it — `module-info.java`
     // read as the most expensive file in a project while containing no code.
     crate::timing::measure_decode(|| {
-        jar_module_once(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db))
+        let path = Path::new(jar_path.as_str());
+        match db.archive_content(path) {
+            ArchiveContent::FileSystem => jar_module_once(path, jar.hash(db), jar.release(db)),
+            ArchiveContent::Zip(bytes) if !is_jimage_path(path) => {
+                let mut archive = vlie_binary_archives::jar::open_archive_bytes(&bytes).ok()?;
+                vlie_binary_archives::automatic_module::archive_module(
+                    &mut archive,
+                    jar.release(db),
+                    Some(path),
+                )
+                .ok()
+                .flatten()
+                .map(Arc::new)
+            }
+            ArchiveContent::Directory(directory) => directory
+                .file("module-info.class")
+                .and_then(vlie_binary_archives::automatic_module::exploded_module_from_bytes)
+                .map(Arc::new),
+            _ => None,
+        }
     })
 }
 
@@ -393,7 +465,30 @@ pub fn jar_services<'db>(
     jar: JarId<'db>,
 ) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>> {
     let jar_path = jar.path(db);
-    crate::timing::measure_decode(|| services_once(Path::new(jar_path.as_str()), jar.hash(db)))
+    crate::timing::measure_decode(|| {
+        let path = Path::new(jar_path.as_str());
+        match db.archive_content(path) {
+            ArchiveContent::FileSystem => services_once(path, jar.hash(db)),
+            ArchiveContent::Zip(bytes) if !is_jimage_path(path) => Arc::new(
+                vlie_binary_archives::jar::open_archive_bytes(&bytes)
+                    .map(read_archive_services_from)
+                    .unwrap_or_default(),
+            ),
+            ArchiveContent::Directory(directory) => {
+                let mut services = Services::default();
+                for (name, bytes) in directory.entries() {
+                    if let Some(service) = classpath_service_name(name)
+                        && bytes.len() <= 4 << 20
+                        && let Ok(text) = std::str::from_utf8(bytes)
+                    {
+                        add_providers(&mut services, service, text);
+                    }
+                }
+                Arc::new(services)
+            }
+            _ => Arc::default(),
+        }
+    })
 }
 
 /// Each service an archive declares, with the binary names of its providers.
@@ -801,6 +896,19 @@ pub fn jar_symbol_index<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<LibrarySym
     let (classes, state) = jar_class_index_view(db, jar);
     let path = Path::new(jar.path(db).as_str());
     let cancelled = || db.unwind_if_revision_cancelled();
+    let content = db.archive_content(path);
+    if !matches!(&content, ArchiveContent::FileSystem) {
+        return build_archive_symbols_with_reader(
+            path,
+            [0; 16],
+            jar.release(db),
+            jar.source_set(db).as_ref(),
+            &classes,
+            &cancelled,
+            ClassReader::with_content(path, jar.hash(db), content),
+        )
+        .index;
+    }
     if state != IndexState::Current {
         // A transient class index describes the archive that was read. Do
         // not mix its classes with stubs or symbol indexes of the old key.
@@ -848,8 +956,13 @@ pub fn jar_callable_index<'db>(
 fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     let path = jar.path(db);
     let archive = Path::new(path.as_str());
+    let content = db.archive_content(archive);
     if (is_jimage_path(archive) || vlie_binary_archives::jar::is_ct_sym_path(archive))
-        && !archive.is_dir()
+        && !match &content {
+            ArchiveContent::FileSystem => archive.is_dir(),
+            ArchiveContent::Directory(_) => true,
+            _ => false,
+        }
     {
         return false;
     }
@@ -860,14 +973,24 @@ fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     match classes.kotlin_facades() {
         KotlinFacades::Present => true,
         KotlinFacades::Absent => false,
-        KotlinFacades::Unknown => has_kotlin_classes(
-            archive,
-            jar.hash(db),
-            jar.release(db),
-            jar.source_set(db).as_ref(),
-            &classes,
-            &|| db.unwind_if_revision_cancelled(),
-        ),
+        KotlinFacades::Unknown => {
+            if matches!(&content, ArchiveContent::FileSystem) {
+                has_kotlin_classes(
+                    archive,
+                    jar.hash(db),
+                    jar.release(db),
+                    jar.source_set(db).as_ref(),
+                    &classes,
+                    &|| db.unwind_if_revision_cancelled(),
+                )
+            } else {
+                let mut reader = ClassReader::with_content(archive, jar.hash(db), content);
+                let (found, complete) = scan_kotlin_classes(&classes, &mut reader, &|| {
+                    db.unwind_if_revision_cancelled();
+                });
+                found || !complete || !reader.current
+            }
+        }
     }
 }
 
@@ -896,24 +1019,7 @@ fn has_kotlin_classes(
         .flatten();
     KOTLIN_SEARCHES.fetch_add(1, Ordering::Relaxed);
     let mut reader = ClassReader::new(archive, hash);
-    let mut found = false;
-    let mut complete = true;
-    for (binary, entry) in classes.iter() {
-        cancelled();
-        if library_class_name(binary).is_none() {
-            continue;
-        }
-        match reader.read(entry.path()) {
-            Ok(bytes) if has_kotlin_metadata(&bytes) => {
-                found = true;
-                break;
-            }
-            Ok(_) => {}
-            // Whether an unreadable class is a facade is unknown, so the
-            // symbol index decides, and the answer isn't stored.
-            Err(_) => complete = false,
-        }
-    }
+    let (found, complete) = scan_kotlin_classes(classes, &mut reader, cancelled);
     // As for the indexes, bytes replaced after the scan hashed them must not
     // be filed under the earlier digest (REQ-3108).
     if complete
@@ -930,6 +1036,27 @@ fn has_kotlin_classes(
         );
     }
     found || !complete || !reader.current
+}
+
+fn scan_kotlin_classes(
+    classes: &JarClassIndex,
+    reader: &mut ClassReader<'_>,
+    cancelled: &dyn Fn(),
+) -> (bool, bool) {
+    let mut complete = true;
+    for (binary, entry) in classes.iter() {
+        cancelled();
+        if library_class_name(binary).is_none() {
+            continue;
+        }
+        match reader.read(entry.path()) {
+            Ok(bytes) if has_kotlin_metadata(&bytes) => return (true, complete),
+            Ok(_) => {}
+            // Whether an unreadable class is a facade is unknown.
+            Err(_) => complete = false,
+        }
+    }
+    (false, complete)
 }
 
 /// Whether the class file `bytes` can carry a `kotlin.Metadata` annotation,
@@ -983,6 +1110,26 @@ fn build_archive_symbols(
     classes: &JarClassIndex,
     cancelled: &dyn Fn(),
 ) -> BuiltSymbols {
+    build_archive_symbols_with_reader(
+        archive,
+        hash,
+        release,
+        source_set,
+        classes,
+        cancelled,
+        ClassReader::new(archive, hash),
+    )
+}
+
+fn build_archive_symbols_with_reader(
+    archive: &Path,
+    hash: [u8; 16],
+    release: Option<u16>,
+    source_set: Option<&SmolStr>,
+    classes: &JarClassIndex,
+    cancelled: &dyn Fn(),
+    mut reader: ClassReader<'_>,
+) -> BuiltSymbols {
     if hash != [0; 16]
         && let Some(index) = crate::symbol_cache::read_archive_symbols(
             &hash,
@@ -1000,7 +1147,6 @@ fn build_archive_symbols(
         .flatten();
     SYMBOL_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
     // The archive opens once for every class its stub cache misses.
-    let mut reader = ClassReader::new(archive, hash);
     let mut entries = Vec::new();
     let mut callables = CallablesBuilder::default();
     let facades = classes.module_facades();
@@ -1078,7 +1224,13 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
         return Arc::new(collector.finish());
     }
     let archive = Path::new(jar.path(db).as_str());
-    let (hash, release) = (jar.hash(db), jar.release(db));
+    let content = db.archive_content(archive);
+    let hash = if matches!(&content, ArchiveContent::FileSystem) {
+        jar.hash(db)
+    } else {
+        [0; 16]
+    };
+    let release = jar.release(db);
     let source_set = jar.source_set(db);
     if hash != [0; 16]
         && let Some(references) =
@@ -1089,7 +1241,7 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
     let publisher = (hash != [0; 16])
         .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
         .flatten();
-    let mut reader = ClassReader::new(archive, hash);
+    let mut reader = ClassReader::with_content(archive, jar.hash(db), content);
     let mut collector = vlie_class_file::class_references::Collector::default();
     let mut complete = true;
     for (binary, entry) in classes.iter() {
@@ -1556,6 +1708,7 @@ impl std::hash::Hash for IndexIdentity {
 pub struct ClassReader<'a> {
     path: &'a Path,
     expected: [u8; 16],
+    content: ArchiveContent,
     /// Whether every file read so far belonged to the requested identity.
     current: bool,
     source: Option<ClassSource>,
@@ -1570,6 +1723,7 @@ enum ClassSource {
     ),
     /// A class directory snapshot can verify each class by its own bytes.
     Directory(Option<Arc<DirectorySnapshot>>),
+    SuppliedDirectory(Arc<vlie_salsa::ArchiveDirectory>),
 }
 
 type DirectoryFiles = FxHashMap<String, ContentHash>;
@@ -1625,14 +1779,54 @@ impl<'a> ClassReader<'a> {
         Self::new_with_io(path, expected, &OS_CLASSPATH_IO)
     }
 
-    /// Open a classpath entry lazily using an explicit [`ClasspathIo`] port.
+    /// Open a classpath entry lazily using an explicit classpath I/O port.
     pub fn new_with_io(path: &'a Path, expected: [u8; 16], io: &'a dyn ClasspathIo) -> Self {
+        Self::with_content_and_io(path, expected, ArchiveContent::FileSystem, io)
+    }
+
+    fn with_content(path: &'a Path, expected: [u8; 16], content: ArchiveContent) -> Self {
+        Self::with_content_and_io(path, expected, content, &OS_CLASSPATH_IO)
+    }
+
+    fn with_content_and_io(
+        path: &'a Path,
+        expected: [u8; 16],
+        content: ArchiveContent,
+        io: &'a dyn ClasspathIo,
+    ) -> Self {
         ClassReader {
             path,
             expected,
+            content,
             current: true,
             source: None,
             io,
+        }
+    }
+
+    fn uses_filesystem(&self) -> bool {
+        matches!(self.content, ArchiveContent::FileSystem)
+    }
+
+    /// Open the supplied immutable archive without reading the filesystem.
+    fn open_supplied(path: &Path, content: &ArchiveContent) -> Result<ClassSource, ReadError> {
+        match content {
+            ArchiveContent::Zip(bytes) if !is_jimage_path(path) => {
+                let identity = ContentHash::of_archive_bytes(bytes);
+                let archive =
+                    vlie_binary_archives::jar::open_archive_bytes(bytes).map_err(ReadError::Jar)?;
+                Ok(ClassSource::Jar(
+                    Box::new(JarReader::from_archive(archive)),
+                    Some(identity),
+                ))
+            }
+            ArchiveContent::Directory(directory) => {
+                Ok(ClassSource::SuppliedDirectory(Arc::clone(directory)))
+            }
+            _ => Err(ReadError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "archive unavailable",
+            ))),
         }
     }
 
@@ -1664,6 +1858,9 @@ impl<'a> ClassReader<'a> {
     pub fn read(&mut self, class_path: &str) -> Result<Vec<u8>, ReadError> {
         let source = match &mut self.source {
             Some(source) => source,
+            None if !matches!(&self.content, ArchiveContent::FileSystem) => self
+                .source
+                .insert(Self::open_supplied(self.path, &self.content)?),
             None => self.source.insert(Self::open(self.path, self.expected)?),
         };
         match source {
@@ -1719,6 +1916,23 @@ impl<'a> ClassReader<'a> {
                     }
                 }
                 Ok(bytes)
+            }
+            ClassSource::SuppliedDirectory(directory) => {
+                let bytes = directory.file(class_path).ok_or_else(|| {
+                    ReadError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "class entry unavailable",
+                    ))
+                })?;
+                if bytes.len() as u64 > MAX_ENTRY_BYTES {
+                    return Err(ReadError::Jar(JarReadError::ParseFailed(
+                        "class file exceeds size limit".into(),
+                    )));
+                }
+                self.current &= self.expected == [0; 16]
+                    || directory.identity().as_bytes() == &self.expected
+                    || ContentHash::of_bytes(bytes).as_bytes() == &self.expected;
+                Ok(bytes.to_vec())
             }
         }
     }
@@ -1780,9 +1994,7 @@ pub fn jdk_has_class_at_with_io(
         cached_jar_class_index(&entry.path, entry.hash, Some(release))
     } else if entry.jdk_platform {
         let dir = entry.path.parent()?;
-        match classpath.iter().find(|jar| {
-            vlie_binary_archives::jar::is_ct_sym_path(&jar.path) && jar.path.parent() == Some(dir)
-        }) {
+        match adjacent_ct_sym(dir, classpath) {
             Some(jar) => cached_jar_class_index(&jar.path, jar.hash, Some(release)),
             None => index_from_path(&dir.join("ct.sym"), Some(release), io),
         }
@@ -1790,6 +2002,45 @@ pub fn jdk_has_class_at_with_io(
         return None;
     };
     (!index.is_empty()).then(|| index.contains(fqn))
+}
+
+/// A JDK release lookup that uses the database's classpath archive source.
+pub fn jdk_has_class_at_in(
+    db: &dyn Db,
+    entry: &vlie_salsa::JarEntry,
+    classpath: &[vlie_salsa::JarEntry],
+    release: u16,
+    fqn: &str,
+) -> Option<bool> {
+    let (path, hash) = if vlie_binary_archives::jar::is_ct_sym_path(&entry.path) {
+        (entry.path.clone(), Some(entry.hash))
+    } else if entry.jdk_platform {
+        let dir = entry.path.parent()?;
+        match adjacent_ct_sym(dir, classpath) {
+            Some(jar) => (jar.path.clone(), Some(jar.hash)),
+            None => (dir.join("ct.sym"), None),
+        }
+    } else {
+        return None;
+    };
+    let index = match db.archive_content(&path) {
+        ArchiveContent::FileSystem => match hash {
+            Some(hash) => cached_jar_class_index(&path, hash, Some(release)),
+            None => index_from_path(&path, Some(release), &OS_CLASSPATH_IO),
+        },
+        content => read_supplied_index(&path, &content, hash.unwrap_or([0; 16]), Some(release)).0,
+    };
+    (!index.is_empty()).then(|| index.contains(fqn))
+}
+
+/// The scanned signature archive beside the JDK runtime image.
+fn adjacent_ct_sym<'a>(
+    dir: &Path,
+    classpath: &'a [vlie_salsa::JarEntry],
+) -> Option<&'a vlie_salsa::JarEntry> {
+    classpath.iter().find(|jar| {
+        vlie_binary_archives::jar::is_ct_sym_path(&jar.path) && jar.path.parent() == Some(dir)
+    })
 }
 
 /// Index a class *directory* — a classpath entry that is a tree of `.class`
@@ -1806,16 +2057,23 @@ fn build_directory_index(
     hash: [u8; 16],
 ) -> std::io::Result<(JarClassIndex, Option<ContentHash>)> {
     let snapshot = directory_snapshot(root, hash, None, &OS_CLASSPATH_IO)?;
+    Ok((
+        directory_class_index(snapshot.files.keys().map(String::as_str)),
+        Some(snapshot.identity),
+    ))
+}
+
+fn directory_class_index<'a>(names: impl IntoIterator<Item = &'a str>) -> JarClassIndex {
     let mut index = JarClassIndex::default();
-    for rel in snapshot.files.keys() {
+    for rel in names {
         if classpath_service_name(rel).is_none()
             && let Some(stem) = rel.strip_suffix(".class")
         {
             // The index owns its path while the snapshot serves class reads.
-            index.insert(stem.replace('/', "."), rel.clone());
+            index.insert(stem.replace('/', "."), rel.to_owned());
         }
     }
-    Ok((index, Some(snapshot.identity)))
+    index
 }
 
 /// Error type for reading class bytes.

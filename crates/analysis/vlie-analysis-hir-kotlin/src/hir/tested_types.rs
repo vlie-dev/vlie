@@ -62,12 +62,12 @@ impl HirFileCheck for UnresolvedTestedType {
     }
 }
 
-/// The ranges of the `is` checks and `is` conditions of the file whose type
-/// inference resolved.
+/// The ranges of the `is` checks and `is` conditions of the file, a script's
+/// own statements included, whose type inference resolved.
 fn resolved_tests<'db>(cx: &SemanticContext<'db>) -> FxHashSet<TextRange> {
     let db = cx.db();
     let mut resolved = FxHashSet::default();
-    for func in cx.functions() {
+    for func in crate::navigation::file_bodies(db, cx.file()) {
         let body = vlie_hir_queries::function_body(db, func);
         let body_base = vlie_hir_queries::body_base_offset(db, func);
         let inference = vlie_inference_bodies::inference(db, func);

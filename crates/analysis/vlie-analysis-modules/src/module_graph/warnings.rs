@@ -3,12 +3,15 @@
 
 //! Configurable module and exported API warnings.
 
-use smol_str::SmolStr;
+use rustc_hash::FxHashSet;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
+use super::services::hidden_class;
+use super::sites::directive_type;
 use super::syntax::{directive_operands, first_operand_range, module_name};
 use super::{ModuleGraph, file_package, placement};
 
@@ -232,46 +235,33 @@ pub(super) fn emit_module_warnings(
     }
 
     if warning_runs(db, file, DiagnosticKind::ProvidedServiceNotExportedOrUsed) {
-        let used: Vec<SmolStr> = directives
+        let service_of = |directive: &SyntaxNode, wanted: &str| {
+            let (keyword, operands) = directive_operands(directive);
+            (keyword.as_deref() == Some(wanted))
+                .then(|| directive_type(db, file, operands.first()?))
+                .flatten()
+                .filter(|service| hidden_class(db, file.file_id(db), *service).is_none())
+        };
+        let used: FxHashSet<TypeId<'_>> = directives
             .iter()
-            .filter_map(|d| match directive_operands(d) {
-                (Some(kw), operands) if kw == "uses" => operands.first().cloned(),
-                _ => None,
-            })
+            .filter_map(|directive| service_of(directive, "uses"))
             .collect();
         for directive in &directives {
-            let (kw, operands) = directive_operands(directive);
-            if kw.as_deref() != Some("provides") {
+            // A name that gives the module no class is that error alone, and
+            // a service of another module is no concern here.
+            let Some(service) = service_of(directive, "provides") else {
+                continue;
+            };
+            let name = service.fqn(db);
+            if !node.packages.contains(&name.package) || used.contains(&service) {
                 continue;
             }
-            let Some(service) = operands.first() else {
-                continue;
-            };
-            // The service's package is the longest package of this module
-            // its qualified name starts with; a service of another module,
-            // or one named through an import, is no concern here.
-            let Some(package) = node
-                .packages
-                .iter()
-                .filter(|p| {
-                    service
-                        .strip_prefix(p.as_str())
-                        .is_some_and(|rest| rest.starts_with('.'))
-                })
-                .max_by_key(|p| p.len())
-            else {
-                continue;
-            };
-            let simple = service.rsplit('.').next().unwrap_or(service);
-            let exported = descriptor.exports.iter().any(|e| &e.package == package);
-            let used = used
-                .iter()
-                .any(|u| u == service || u.rsplit('.').next() == Some(simple));
-            if !exported && !used {
+            if !descriptor.exports.iter().any(|e| e.package == name.package) {
+                let class = name.class_path.join(".");
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::ProvidedServiceNotExportedOrUsed,
                     directive.text_range(),
-                    [service.clone()],
+                    [format_smolstr!("{}.{class}", name.package)],
                 ));
             }
         }

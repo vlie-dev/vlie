@@ -1,0 +1,35 @@
+## Source
+//! xlint: exports
+// ===== file: m/p/Types.kt =====
+package p
+
+private class Hidden
+
+internal class Shared
+// ===== file: m/q/Notes.kt =====
+package q
+
+@MustBeDocumented
+annotation class Shown
+
+annotation class Bare
+// ===== file: m/module-info.java =====
+module m { exports p; }
+// ===== file: m/p/C.java =====
+package p;
+
+// A client reads the class files: `internal` is `public` there, and
+// `@MustBeDocumented` is `@Documented`.
+@q.Bare
+@q.Shown
+//~^ J25021 kotlin-documented-annotation
+public class C {
+    public Hidden hidden;
+    //~^ J25020 kotlin-private-class
+    public Shared shared;
+}
+
+## Diagnostics
+  (count: 2)
+J25021    ExportedApiTypeNotExported           class 'q.Shown' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API.  23:3..23:9    ".Shown"
+J25020    ExportedApiTypeNotAccessible         class 'p.Hidden' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API.  26:12..26:18  "Hidden"

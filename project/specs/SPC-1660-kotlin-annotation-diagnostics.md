@@ -2,7 +2,7 @@
 id: SPC-1660
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states: [REQ-6301]
 ---
 
@@ -10,13 +10,13 @@ states: [REQ-6301]
 
 ## Status
 
-| Metric            | Value                                                                         |
-| ----------------- | ----------------------------------------------------------------------------- |
-| Theme             | `15` (`annotations`, compiler rule)                                           |
-| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                             |
-| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                              |
-| Gold fixtures     | `35`                                                                          |
-| Emitting crate    | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin.rs`) |
+| Metric            | Value                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| Theme             | `15` (`annotations`, compiler rule)                                                      |
+| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                                        |
+| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                         |
+| Gold fixtures     | `35`                                                                                     |
+| Emitting crate    | `vlie-analysis-hir-kotlin` (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin.rs`) |
 
 ## Scope
 
@@ -70,18 +70,29 @@ opting in.
   property or field reads. Safe-call expressions use the resolved call
   or field access they wrap.
 - **Marker resolution and level**: a marker is an annotation class
-  bearing `kotlin.RequiresOptIn` or `kotlin.Experimental`. Source
-  annotations resolve in the declaring class and file scope. Classpath
-  annotations carry qualified names and decoded argument values. The
-  level is read from the resolved enum constant in the source annotation
-  body or the decoded binary enum entry, by the entry's name alone,
-  whichever enum declares it. An entry named `WARNING` does not emit
-  K15001, any other entry does, and an unresolved source reference
-  leaves the level unknown. Omitting `level` defaults to `ERROR`. Marker
-  levels and class markers are shared by all bodies in the file's HIR
-  query. The query also caches accepted markers by syntax container and
-  applicable property or constructor part. These facts stay within one
-  compilation view and expire with the query run.
+  bearing `kotlin.RequiresOptIn` or `kotlin.Experimental`, whether
+  Kotlin or Java declares it. Source annotations resolve in the
+  declaring class and file scope. Classpath annotations carry qualified
+  names and decoded argument values, in the metadata of a Kotlin class
+  file and in the `RuntimeVisibleAnnotations` and
+  `RuntimeInvisibleAnnotations` attributes of a Java one. The level is
+  read from the resolved enum constant in the annotation body of a
+  Kotlin source, the enum constant a Java source names or the decoded
+  binary enum entry, by the entry's name alone, whichever enum declares
+  it. An entry named `WARNING` does not emit K15001, any other entry
+  does, and an unresolved source reference leaves the level unknown.
+  Omitting `level` defaults to `ERROR`. The `requires_opt_in` query
+  holds whether uses of what a marker marks require an opt-in, per
+  compilation view and marker, so the files of a compilation share it
+  and an edit to the marker's file that keeps the answer checks none of
+  them again (`SPC-0120`). Class markers and accepted markers, by syntax
+  container and applicable property or constructor part, are shared by
+  all bodies in the file's HIR query and expire with the query run.
+- **Java declarations**: a method, field or constructor requires the
+  markers on it, and a class those on it, from a Java source and from a
+  class file alike. A synthetic property, as `api.name` for `getName()`,
+  requires none of the markers on the accessors it calls, and those of
+  its receiver's class as any member does.
 - **Opt-in and propagation**: `remove_allowed` walks the syntax tree
   from the file to the use and takes the annotations of the file
   (`@file:...`), of every declaration around the use, a local function,
@@ -95,8 +106,13 @@ opting in.
   annotation on one statement or argument covers no other. An annotation
   suppresses `K15001` when it is the marker itself or an `@OptIn` or
   `@UseExperimental` whose class-literal argument resolves to the same
-  marker identity. Import aliases do not change marker identity. Binary
-  nested marker names resolve to the same declaration identity as their
+  marker identity. The literal can be an argument of its own, in
+  parentheses, or an element of an array that an argument holds or
+  spreads, as in `@OptIn(*[Marker::class])` and
+  `@OptIn(*arrayOf(Marker::class))`. Only the top-level classes of
+  `kotlin` named so accept a marker, and no class nested in another.
+  Import aliases do not change marker identity. Binary nested marker
+  names resolve to the same declaration identity as their
   source-qualified class literals.
 - **Module opt-in**: a marker whose fully qualified name the
   compilation's `-opt-in` or `-Xopt-in` compiler option lists
@@ -164,6 +180,12 @@ opting in.
 | `K15001` | `recovery`                         | recovery   | A reported call leaves a subsequent opted-in caller clean.                                                       |
 | `K15001` | -                                  | gate       | no language feature changes the result                                                                           |
 | `K15001` | `level-of-another-enum`            | fires      | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported.                      |
+| `K15001` | `java-library-declaration`         | binary     | A marked method, field, constructor or class of a Java class file requires opt-in.                               |
+| `K15001` | `java-synthetic-property`          | near-miss  | A property of marked Java accessors requires no opt-in.                                                          |
+| `K15001` | `java-warning-level`               | near-miss  | A Java marker with warning severity, and an annotation that is no marker.                                        |
+| `K15001` | `nested-opt-in-name`               | fires      | An annotation class named `OptIn` inside a class of `kotlin` accepts no marker.                                  |
+| `K15001` | `spread-opt-in`                    | near-miss  | An opt-in annotation spreads an array that names the marker.                                                     |
+| `K15001` | `spread-other-marker`              | fires      | An annotation spreads an array without the marker.                                                               |
 
 Choosing local opt-in or propagation changes the caller's experimental
 API obligations. No automatic `quickfix` code action is offered because

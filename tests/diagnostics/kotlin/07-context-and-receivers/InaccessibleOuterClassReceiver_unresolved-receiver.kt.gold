@@ -1,0 +1,20 @@
+## Source
+//! tests: K07004 unresolved-receiver
+//! verdict: kotlinc 2.5.0 reject h=943a796a629febda UNRESOLVED_REFERENCE@9:13 INACCESSIBLE_OUTER_CLASS_RECEIVER@9:35 INACCESSIBLE_OUTER_CLASS_RECEIVER@11:30
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Outer {
+    val value = 1
+
+    class Nested {
+        fun Missing.extension() = value //~ K07004
+        //  ^^^^^^^ K06001
+        fun String.known() = value //~ K07004
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  9:13..9:20    "Missing"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  9:35..9:40    "value"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  11:30..11:35  "value"

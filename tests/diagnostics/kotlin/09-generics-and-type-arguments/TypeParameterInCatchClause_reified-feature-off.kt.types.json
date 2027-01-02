@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"c1b324042abc3f75",
+"files":["TypeParameterInCatchClause_reified-feature-off.kt"],
+"records":[
+["5:36-43","d","kotlin.Unit!"],
+["5:46-10:2","e","kotlin.Unit!"],
+["6:5-9:6","e","kotlin.Unit!"],
+["6:9-7:6","e","kotlin.Unit!"],
+["7:20-9:6","e","kotlin.Unit!"]
+]
+}

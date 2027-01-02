@@ -2,7 +2,7 @@
 id: SPC-0710
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-1371,
@@ -109,6 +109,9 @@ The collector records delegated supertypes separately and stores
 type-use annotations on the written type references. Annotation
 arguments preserve numeric spelling and decoded constant strings,
 booleans, enum constants, class literals, nested annotations and arrays.
+An enum reference preserves every written name segment, from its
+qualifier to the entry, so consumers can distinguish a bare imported
+name from a qualified one.
 
 Constructor property extraction routes use-site annotations to their
 targets. Explicit getter and setter records and initializer blocks have

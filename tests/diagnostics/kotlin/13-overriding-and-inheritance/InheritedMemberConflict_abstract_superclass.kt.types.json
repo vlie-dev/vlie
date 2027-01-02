@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"cd5cedb34eb655f1",
+"files":["InheritedMemberConflict_abstract_superclass.kt"],
+"records":[
+["6:18-22","d","kotlin.Unit!"],
+["10:9-13","d","kotlin.Unit!"],
+["10:16-18","e","kotlin.Unit!"],
+["14:9-13","d","kotlin.Unit!"],
+["14:16-18","e","kotlin.Unit!"],
+["17:18-24","e","kotlin.Unit!"],
+["20:26-32","e","kotlin.Unit!"],
+["22:33-37","d","Kind!"]
+]
+}

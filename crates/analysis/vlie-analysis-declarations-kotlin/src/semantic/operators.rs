@@ -5,7 +5,6 @@
 //! (theme `18`). The `operator` modifier's rules need types and run in HIR
 //! analysis.
 
-use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
@@ -13,6 +12,7 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::{has_modifier, modifier_range};
+use super::receivers::decl_name;
 
 /// K18004: an `infix` function that is not a member or extension taking
 /// exactly one value parameter that isn't `vararg`, as kotlinc's
@@ -44,7 +44,7 @@ impl SemanticVisitor for KotlinInfixModifierVisitor {
         if !has_modifier(node, "infix") {
             return;
         }
-        let Some(name) = fun_name(node) else {
+        let Some(name) = decl_name(node) else {
             return;
         };
         let Some(params) = node
@@ -91,16 +91,4 @@ fn is_class_member(fun: &SyntaxNode) -> bool {
         }
     }
     false
-}
-
-/// The declared function name — the `IDENT` inside the `KT_NAME` child.
-fn fun_name(fun: &SyntaxNode) -> Option<SmolStr> {
-    fun.children()
-        .find(|c| c.kind() == SyntaxKind::KT_NAME)
-        .and_then(|n| {
-            n.children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
-        })
 }

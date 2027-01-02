@@ -323,9 +323,11 @@ ItemTree {
                                 ),
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "ERROR",
-                                    ),
+                                    [
+                                        Name(
+                                            "ERROR",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -375,9 +377,17 @@ ItemTree {
                                 ),
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "ERROR",
-                                    ),
+                                    [
+                                        Name(
+                                            "RequiresOptIn",
+                                        ),
+                                        Name(
+                                            "Level",
+                                        ),
+                                        Name(
+                                            "ERROR",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -423,9 +433,17 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "WARNING",
-                                    ),
+                                    [
+                                        Name(
+                                            "RequiresOptIn",
+                                        ),
+                                        Name(
+                                            "Level",
+                                        ),
+                                        Name(
+                                            "WARNING",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,

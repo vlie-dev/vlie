@@ -2,7 +2,7 @@
 id: SPC-1560
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states: [REQ-5801, REQ-5802, REQ-5803]
 ---
 
@@ -26,9 +26,10 @@ code has gold fixtures under
 ## Scope
 
 Theme `05` (`redeclaration-and-conflicts`) covers Kotlin declarations
-that cannot coexist in one scope: duplicate property names, duplicate
-classifier names, and functions with conflicting parameter-type
-signatures. The whole-catalog contract lives in `SPC-1500`.
+that cannot coexist in one scope: duplicate property names, a property
+and a classifier of one name, duplicate classifier names, and functions
+with conflicting parameter-type signatures. The whole-catalog contract
+lives in `SPC-1500`.
 
 ## Boundary
 
@@ -39,24 +40,28 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
   `ItemTree` summaries (`file_top_level_summary`). Each colliding
   top-level declaration is reported in its own declaring file.
   `expect`/`actual` pairs are excluded from top-level redeclaration
-  checks. Counts for each modifier combination determine whether another
-  declaration in a name bucket conflicts in linear time. Property
-  buckets count non-private declarations for the whole package and
-  private ones separately for each declaring file. Per-file collision
-  slices are ordered by declaration ID and name so query equality is
-  independent of hash-bucket iteration. A file's compilation scope is
-  its recorded compilation, its known build module when no compilation
-  is recorded, or the workspace when neither is known (`SPC-0150`).
-  Separate main and test compilations of one module may declare the same
-  classifier name. The diagnostic composition stage drops errors in
-  files outside the default build, including actual redeclarations
-  within nested inactive-profile modules (`SPC-0240`, REQ-9760).
+  checks, and a property and a classifier form such a pair too. Counts
+  for each modifier combination determine whether another declaration in
+  a name bucket conflicts in linear time. Property buckets, and the
+  property side of a property and a classifier, count non-private
+  declarations for the whole package and private ones separately for
+  each declaring file. Per-file collision slices are ordered by
+  declaration ID and name so query equality is independent of
+  hash-bucket iteration. A file's compilation scope is its recorded
+  compilation, its known build module when no compilation is recorded,
+  or the workspace when neither is known (`SPC-0150`). Separate main and
+  test compilations of one module may declare the same classifier name.
+  The diagnostic composition stage drops errors in files outside the
+  default build, including actual redeclarations within nested
+  inactive-profile modules (`SPC-0240`, REQ-9760).
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in
   `crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/redeclaration.rs`
-  during `semantic_diagnostics`, with scopes keyed by the enclosing CST
-  parent node's start offset (`node.parent.text_range.start`).
+  during `semantic_diagnostics`, with scopes keyed by the range of the
+  node that holds the declarations. The parameters of a primary
+  constructor belong to the scope of its class body, and so do the
+  entries of an `enum class`.
 - Cross-file duplicate classifiers reached through a named import are
   reported by `K03007` (`SPC-1540`); cross-file function overloads are
   outside `K05003`'s single-file pass.
@@ -77,27 +82,61 @@ analysis (`vlie-analysis`).
 
 - **Trigger**:
   - For top-level `.kt` properties, `package_top_level_redeclarations`
-    groups every non-synthetic, non-hidden property in the same
-    compilation scope and package by `(simple name, signature key)`
-    where the signature key canonicalizes extension receiver and
-    `context(...)` parameter types after typealias expansion via
-    `vlie_def::expand_type_alias`. A declaration is reported in its own
-    file when another declaration in the same bucket is visible there
-    (same file or non-`private`) and the two do not form an
-    `expect`/`actual` pair (`REQ-5801`).
+    groups every property in the same compilation scope and package that
+    isn't hidden by `(simple name, signature key)`, where the signature
+    key canonicalizes the extension receiver and the `context(...)`
+    parameter types after typealias expansion. A declaration is reported
+    in its own file when another declaration in the same bucket is
+    visible there (same file or non-`private`) and the two do not form
+    an `expect`/`actual` pair (`REQ-5801`).
+  - A top-level property without an extension receiver also collides
+    with each classifier of its name in the package, `typealias`es
+    included. Context parameters and `DeprecationLevel.HIDDEN` don't
+    separate the two. The property sees a classifier of any visibility
+    in every file, and a classifier sees a `private` property of its own
+    file alone. A classifier that collides with another classifier
+    reports `K05002` only, while the property still reports `K05001`.
   - For member, local, and `.kts` properties, `KotlinRedeclarationCheck`
-    visits `KT_PROPERTY_DECL` nodes in pre-order, bucketing by
-    `(parent scope offset, simple name, signature key)` with typealias
-    expansion, and flags every property declaration of a bucket that
-    holds more than one (`REQ-5801`).
+    buckets each declaration by its scope, simple name, and signature
+    key with typealias expansion, and flags every property declaration
+    of a bucket that holds more than one (`REQ-5801`). A `val` or `var`
+    of a primary constructor and an `enum` entry are properties of their
+    class. A constructor parameter without either keyword isn't.
+  - In the same scopes a property without an extension receiver collides
+    with a nested or local classifier of its name, a named companion
+    object included, under the same rules as at the top level. The top
+    level of a `.kts` script has no such collision, because its classes
+    and its properties are in different scopes.
   - A local or `.kts` property spelled `_` declares no name and joins no
     bucket (`is_unnamed_property`). A class member spelled `_`, and a
-    property named `` `_` `` in backticks, has that name.
+    property named `` `_` `` in backticks, has that name. The entries of
+    a destructuring declaration join no bucket.
   - The per-file buckets (`ScopeBuckets`), those of `K05002` and
     `K05003` included, compare names without backticks.
-  - A property annotated `@Deprecated(level = DeprecationLevel.HIDDEN)`
-    is excluded. Functions are excluded because same-named functions are
-    governed by overload resolution (`K05003`).
+  - Functions are excluded because same-named functions are governed by
+    overload resolution (`K05003`).
+- **Hidden declarations**:
+  - A property or function that `@Deprecated` hides gives its name up to
+    another property or function (`REQ-5801`, `REQ-5803`). The level is
+    the entry that the `level` argument names, through parentheses and
+    through the imports of its file, so `DeprecationLevel.HIDDEN`
+    imported under another name hides, and `DeprecationLevel.ERROR`
+    imported as `HIDDEN` doesn't. An entry import affects bare names
+    only; a qualified entry resolves its written qualifier.
+    `@DeprecatedSinceKotlin` hides from its `hiddenSince` API version
+    on.
+  - Only an annotation without a use-site target, or with `all`, hides a
+    property here. One with `property`, `get`, or `set`, and one on an
+    accessor, hides it from the code that uses it and not from another
+    declaration.
+  - A hidden member gives its name up only when it and the other
+    declaration are both effectively final. A member is effectively
+    final when it is `private` or `final`, when its class can have no
+    subclass, or when it isn't marked `open`, `abstract`, or `override`.
+    An interface member is when it is `private`, and an `enum class` has
+    subclasses in its entries.
+  - The annotation has no effect on a local declaration or on a
+    classifier.
 - **Message**:
   `"Conflicting declarations: '{0}' is declared more than once in this scope. Rename or remove one declaration."`
 - **Compiler ref**: `kotlinc` `REDECLARATION`.
@@ -107,25 +146,23 @@ analysis (`vlie-analysis`).
 - **Trigger**:
   - For top-level `.kt` classifiers (`class`, `interface`, `object`, and
     `typealias`), `package_top_level_redeclarations` groups every
-    non-synthetic classifier in the same compilation scope and package
-    by simple name, regardless of visibility, and reports each colliding
+    classifier in the same compilation scope and package by simple name,
+    regardless of visibility and deprecation, and reports each colliding
     classifier in its own file unless the only other declarations in the
     bucket form `expect`/`actual` pairs with it (`REQ-5802`).
   - For nested, local, and `.kts` classifiers,
-    `KotlinClassifierRedeclarationCheck` visits `KT_CLASS_DECL`,
-    `KT_OBJECT_DECL`, and `KT_TYPEALIAS_DECL` nodes in pre-order,
-    bucketing by `(parent scope offset, simple name)` via
-    `ScopeBuckets`, and flags every classifier declaration of a bucket
-    that holds more than one (`REQ-5802`).
+    `KotlinClassifierRedeclarationCheck` buckets each `KT_CLASS_DECL`,
+    `KT_OBJECT_DECL`, and `KT_TYPEALIAS_DECL` by its scope and simple
+    name via `ScopeBuckets`, and flags every classifier declaration of a
+    bucket that holds more than one (`REQ-5802`).
 - **Message**:
   `"Redeclaration: '{0}' is already declared as a classifier in this scope. Rename one declaration."`
 - **Compiler ref**: `kotlinc` `CLASSIFIER_REDECLARATION`.
 
 ### K05003 ConflictingOverloads
 
-- **Trigger**: `KotlinConflictingOverloadsCheck` visits `KT_FUN_DECL`
-  nodes in pre-order, bucketing by
-  `(parent scope offset, simple name, signature key)` via
+- **Trigger**: `KotlinConflictingOverloadsCheck` buckets each
+  `KT_FUN_DECL` by its scope, simple name, and signature key via
   `ScopeBuckets`, and flags every function declaration of a bucket that
   holds more than one (`REQ-5803`). `overload_signature_key` builds the
   key from the number of the function's type parameters
@@ -136,17 +173,17 @@ analysis (`vlie-analysis`).
   preserving nullability, arrays, and function types (`suspend`,
   receiver, parameter, and return types). Any function whose signature
   contains an unresolved type, type parameter, wildcard, or intersection
-  type is excluded from comparison, as is one annotated
-  `@Deprecated(level = DeprecationLevel.HIDDEN)`, and signatures are
-  compared after lexical `typealias` expansion, including the argument
-  and result types of function aliases. A declaration type parameter
-  shadows an alias of the same name. Expanded alias bodies resolve their
-  fully qualified class names independently of the use site, while
-  substituted type arguments resolve in the use-site scope. Package and
-  per-file callable checks share this canonicalization. JVM erasure and
-  `@JvmName` do not enter this source-signature comparison. Distinct JVM
-  names avoid backend method clashes without making identical Kotlin
-  signatures overloadable.
+  type is excluded from comparison, and a hidden one gives its name up
+  as a property does under `K05001`. Signatures are compared after
+  lexical `typealias` expansion, including the argument and result types
+  of function aliases. A declaration type parameter shadows an alias of
+  the same name. Expanded alias bodies resolve their fully qualified
+  class names independently of the use site, while substituted type
+  arguments resolve in the use-site scope. Package and per-file callable
+  checks share this canonicalization. JVM erasure and `@JvmName` do not
+  enter this source-signature comparison. Distinct JVM names avoid
+  backend method clashes without making identical Kotlin signatures
+  overloadable.
 - **Message**:
   `"Conflicting overloads: '{0}' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one."`
 - **Compiler ref**: `kotlinc` `CONFLICTING_OVERLOADS`.
@@ -189,6 +226,13 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K05001` | `cross-file-private-properties`              | `near-miss`  | two `private` top-level properties of one name in different files of one package do not collide                          |
 | `K05001` | `public-ignores-other-file-private`          | `near-miss`  | a public top-level property does not collide with a `private` property of the same name in another file                  |
 | `K05001` | `hidden-by-deprecation`                      | `near-miss`  | a property annotated `@Deprecated(..., level = DeprecationLevel.HIDDEN)` does not collide across files                   |
+| `K05001` | `hidden-level-forms`                         | `near-miss`  | a hidden level in parentheses, by position or through a renamed import hides, and another entry does not                 |
+| `K05001` | `hidden-use-site`                            | `fires`      | an annotation with the `property` or `get` target does not hide a property from its namesake                             |
+| `K05001` | `hidden-open-member`                         | `fires`      | a hidden member that a class can override keeps its name, and a final one gives it up                                    |
+| `K05001` | `property-and-classifier`                    | `fires`      | a property and a classifier of one name collide at both sites, an extension property and a function do not               |
+| `K05001` | `cross-file-property-and-classifier`         | `fires`      | a `private` property collides with the class of another file, which does not see it                                      |
+| `K05001` | `script-property-and-classifier`             | `near-miss`  | a property and a class at the top level of a script share a name, and members of its classes do not                      |
+| `K05001` | `constructor-property-and-enum-entry`        | `fires`      | a primary-constructor property and an `enum` entry collide with a member property                                        |
 | `K05001` | `expect-actual-pair`                         | `near-miss`  | an `expect`/`actual` top-level property pair in one package and compilation scope is excluded from `K05001`              |
 | `K05001` | `distinct-receivers-and-contexts`            | `near-miss`  | properties of one name with distinct extension receivers or context parameters do not collide                            |
 | `K05001` | `shadowed-typealias-in-class`                | `near-miss`  | a nested class shadowing a file-level `typealias` is not expanded to the alias's target in member receiver comparison    |
@@ -224,6 +268,9 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K05003` | `same-type-parameters`                       | `fires`      | two functions with the same type-parameter arity and parameter types conflict                                            |
 | `K05003` | `bounds-alone-differ`                        | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
 | `K05003` | `deeply-nested-generic-params`               | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
+| `K05003` | `hidden-level-forms`                         | `near-miss`  | a hidden level in parentheses or through a renamed import hides, and another entry does not                              |
+| `K05003` | `hidden-open-member`                         | `fires`      | a hidden member that a class can override conflicts, and a final one gives its name up                                   |
+| `K05003` | `function-type-nullability`                  | `near-miss`  | a nullable function type and one with a nullable result are distinct, and two nullable function types conflict           |
 | `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, nullability, or expanded function alias signatures do not conflict       |
 | `K05003` | `function-receiver-signature-overloads`      | `near-miss`  | Distinct function alias receiver signatures remain distinct declarations and callable overloads.                         |
 | `K05003` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
@@ -240,8 +287,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 - Top-level `.kt` checks report every colliding declaration in its own
   file at its `KT_NAME` range, resolved via `DeclarationNodeTable` from
   its `FileAstId`; single-file member/local/script and overload checks
-  report the first declaration of a bucket when the second one is
-  visited, then each later one, at its `KT_NAME` range.
+  report the declarations of each bucket at their `KT_NAME` ranges when
+  the walk over the file ends.
 - Under `SPC-1500`'s sound-subset policy, `K05001`–`K05003` prefer
   under-reporting over false positives on compiling Kotlin code:
   properties or functions with unresolved, type-parameter, wildcard, or

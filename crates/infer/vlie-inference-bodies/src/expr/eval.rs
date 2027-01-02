@@ -790,6 +790,9 @@ fn eval_one_counted<'db>(
                 sched_child(stack, r);
                 stack.push(Step::PushExpected(Expected::Nothing));
             } else {
+                if let Some(type_ref) = type_ref {
+                    vlie_inference_member_attribution::member_access_and_type_resolution::report_unresolved_type_ref(ctx, expr_id, type_ref);
+                }
                 let ty = infer_method_ref_combine::<crate::worklist_walk::WorklistWalk>(
                     ctx,
                     expr_id,

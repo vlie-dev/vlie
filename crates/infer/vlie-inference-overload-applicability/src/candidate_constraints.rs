@@ -681,20 +681,21 @@ impl<'db> Declared<'db> {
                     vlie_inference_receiver_lookup::visible_type_closure::consumer_visible_type(
                         ctx,
                         fim.file,
-                        resolve_type_ref_with_type_params(
+                        vlie_type_hierarchy::type_resolve::resolve_type_ref_with_type_params_for_reader(
                             ctx.db,
                             fim,
                             r,
                             &method_names,
                             m_owner,
                             Some((class_refs.as_slice(), owner)),
+                            ctx.file,
                         ),
                     )
                 }
                 (Scope::Source(fim), None) => vlie_inference_receiver_lookup::visible_type_closure::consumer_visible_type(
                     ctx,
                     fim.file,
-                    resolve_type_ref_with_owner(ctx.db, fim, r, Some(owner)),
+                    vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(ctx.db, fim, r, Some(owner), ctx.file),
                 ),
                 // A generic method of a local or anonymous class names its
                 // own type variables first, then what the class's member
@@ -715,16 +716,17 @@ impl<'db> Declared<'db> {
                 (Scope::Body, None) => {
                     vlie_inference_type_attribution::member_type_projection::resolve_body_class_signature_type(ctx, owner, r)
                 }
-                (Scope::ClassFile, Some(m_owner)) => resolve_type_ref_with_type_params(
+                (Scope::ClassFile, Some(m_owner)) => vlie_type_hierarchy::type_resolve::resolve_type_ref_with_type_params_for_reader(
                     ctx.db,
                     ctx.fim(),
                     r,
                     &method_names,
                     m_owner,
                     Some((class_refs.as_slice(), owner)),
+                            ctx.file,
                 ),
                 (Scope::ClassFile, None) => {
-                    resolve_type_ref_with_owner(ctx.db, ctx.fim(), r, Some(owner))
+                    vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(ctx.db, ctx.fim(), r, Some(owner), ctx.file)
                 }
             }
         };

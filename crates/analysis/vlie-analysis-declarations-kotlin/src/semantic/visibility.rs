@@ -14,13 +14,16 @@
 //! modifiers) are available without any expression inference, so this card is a
 //! sound structural subset.
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_declarations_kotlin::OverrideVisibilityIndex;
+use vlie_declaration_index::TypeAliasLoc;
+use vlie_declarations_kotlin::{ExpandedAliasType, ExpandedTypeArg, OverrideVisibilityIndex};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_item_tree::{TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_semantic_context::semantic::common::{
@@ -29,7 +32,12 @@ use vlie_analysis_semantic_context::semantic::common::{
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
+use super::receivers::decl_name;
 use super::resolution::{TypePositions, is_type_node, type_heads, user_type_name_token};
+
+mod inaccessible;
+
+pub use inaccessible::KotlinInaccessibleTypeCheck;
 
 /// Declarations whose header type references can leak a less-visible type.
 const DECL_KINDS: &[SyntaxKind] = &[
@@ -46,7 +54,11 @@ const DECL_KINDS: &[SyntaxKind] = &[
 /// code that uses it.
 #[derive(Clone, Default)]
 struct Access<'db> {
+    /// Nothing outside the file can use it.
     private: bool,
+    /// Nothing outside a class can use it: a class member on the way is
+    /// private. kotlinc takes all of these for equally visible.
+    private_in_class: bool,
     internal: bool,
     /// The classes a user must be, or be a subclass of, one for each
     /// `protected` declaration on the way. `None` when the class around a
@@ -61,7 +73,10 @@ impl<'db> Access<'db> {
         container: impl FnOnce() -> Option<TypeId<'db>>,
     ) {
         match visibility {
-            Visibility::Private => self.private = true,
+            Visibility::Private => {
+                self.private = true;
+                self.private_in_class |= container().is_some();
+            }
             Visibility::Internal => self.internal = true,
             Visibility::Protected => self.protected.push(container()),
             Visibility::Public | Visibility::PackagePrivate => {}
@@ -77,10 +92,20 @@ impl<'db> Access<'db> {
                 .iter()
                 .any(|own| own.is_none_or(|own| is_same_or_subclass(cx, own, required)))
         };
+        if self.private_in_class || referenced.private_in_class {
+            return !self.private_in_class;
+        }
         !self.private
             && (referenced.private
                 || (referenced.internal && !self.internal)
                 || !referenced.protected.iter().flatten().all(|&of| covered(of)))
+    }
+
+    /// Restrict to the class itself, as the constructors of a sealed or an enum
+    /// class are.
+    fn restrict_to_class(&mut self) {
+        self.private = true;
+        self.private_in_class = true;
     }
 }
 
@@ -140,8 +165,12 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
             return;
         }
         let access = effective_access(node, cx, &mut self.overrides);
-        // A private declaration can never over-expose (nothing is less visible).
-        if access.private {
+        // Nothing is less visible than a private member. kotlinc leaves out a
+        // private top-level declaration too, but not the header of a class.
+        let of_class = is_class_like(node.kind());
+        if access.private_in_class
+            || (!of_class && declared_visibility(node) == Some(Visibility::Private))
+        {
             return;
         }
         let named = if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
@@ -195,6 +224,7 @@ fn owned_type_positions(
             for c in node.children().filter(|c| is_type_node(c.kind())) {
                 out.push((c, "return"));
             }
+            context_types(node, &mut out);
             param_types(node, "parameter", &mut out);
             type_param_bounds(node, &mut out);
         }
@@ -203,6 +233,7 @@ fn owned_type_positions(
             for c in node.children().filter(|c| is_type_node(c.kind())) {
                 out.push((c, "property"));
             }
+            context_types(node, &mut out);
             type_param_bounds(node, &mut out);
         }
         SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL => {
@@ -247,6 +278,20 @@ fn param_types(
     }
 }
 
+/// The types of the context parameters a declaration takes.
+fn context_types(node: &SyntaxNode, out: &mut Vec<(SyntaxNode, &'static str)>) {
+    let params = node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST)
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == SyntaxKind::KT_PARAM);
+    for param in params {
+        for c in param.children().filter(|c| is_type_node(c.kind())) {
+            out.push((c, "parameter"));
+        }
+    }
+}
+
 /// One type of a constructor parameter.
 struct ConstructorParam<'db> {
     type_node: SyntaxNode,
@@ -279,7 +324,9 @@ fn constructor_params<'db>(
     let mut out = Vec::new();
     if secondary {
         let mut constructor = access.clone();
-        constructor.private |= private_constructors;
+        if private_constructors {
+            constructor.restrict_to_class();
+        }
         let mut types = Vec::new();
         param_types(node, "constructor parameter", &mut types);
         out.extend(types.into_iter().map(|(type_node, _)| ConstructorParam {
@@ -298,7 +345,9 @@ fn constructor_params<'db>(
             declared_visibility(&primary).unwrap_or(Visibility::Public),
             || declared_class(cx, &class),
         );
-        constructor.private |= private_constructors;
+        if private_constructors {
+            constructor.restrict_to_class();
+        }
         let params = primary
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
@@ -355,18 +404,27 @@ fn supertypes(
     }
 }
 
+/// The upper bounds of a declaration's type parameters, those of its `where`
+/// clause included.
 fn type_param_bounds(node: &SyntaxNode, out: &mut Vec<(SyntaxNode, &'static str)>) {
-    for list in node
+    let parameters = node
         .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-    {
-        for param in list
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        {
-            for c in param.children().filter(|c| is_type_node(c.kind())) {
-                out.push((c, "type-parameter bound"));
-            }
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::KT_TYPE_PARAM_LIST | SyntaxKind::KT_TYPE_CONSTRAINT_LIST
+            )
+        })
+        .flat_map(|list| list.children())
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::KT_TYPE_PARAM | SyntaxKind::KT_TYPE_CONSTRAINT
+            )
+        });
+    for parameter in parameters {
+        for c in parameter.children().filter(|c| is_type_node(c.kind())) {
+            out.push((c, "type-parameter bound"));
         }
     }
 }
@@ -400,33 +458,66 @@ fn check_named_head<'db>(
     if name.as_str().is_empty() {
         return;
     }
-    let Some(tid) = cx.resolve_type_ref_at(user_type, &type_ref) else {
+    let exposed = |class: &TypeId<'db>| access.exposes(cx, &type_access(cx, *class));
+    let named = cx.resolve_type_ref_at(user_type, &type_ref);
+    let name = if named.as_ref().is_some_and(exposed) {
+        SmolStr::new(name.as_str())
+    } else if let Some(class) = cx
+        .type_alias_loc_at(user_type, &type_ref)
+        .and_then(|alias| alias_part_classes(cx, alias).into_iter().find(exposed))
+    {
+        class
+            .fqn(cx.db())
+            .class_path
+            .last()
+            .map(|name| SmolStr::new(name.as_str()))
+            .unwrap_or_default()
+    } else {
         return;
     };
-    if !access.exposes(cx, &type_access(cx, tid)) {
-        return;
-    }
-    let range = user_type_name_token(user_type)
-        .map(|t| t.text_range())
-        .unwrap_or_else(|| user_type.text_range());
-    out.push(Diagnostic::with_args(
-        DiagnosticKind::KExposedVisibility,
-        range,
-        [
-            decl_name.clone(),
-            SmolStr::new_static(position),
-            SmolStr::new(name.as_str()),
-        ],
-    ));
+    out.extend(user_type_name_token(user_type).map(|at| {
+        let args = [decl_name.clone(), SmolStr::new_static(position), name];
+        Diagnostic::with_args(DiagnosticKind::KExposedVisibility, at.text_range(), args)
+    }));
 }
 
-/// The simple name of a declaration node (`KT_NAME`'s identifier).
-fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
-    let name = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME)?;
-    name.children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
+/// The classes that the type `alias` stands for is made of, its type arguments
+/// and the parts of a function type included.
+fn alias_part_classes<'db>(
+    cx: &SemanticContext<'db>,
+    alias: TypeAliasLoc<'db>,
+) -> Vec<TypeId<'db>> {
+    let from = cx.file().file_id(cx.db());
+    let Some(aliased) = vlie_declarations_kotlin::expanded_alias_decl(cx.db(), from, alias) else {
+        return Vec::new();
+    };
+    let mut classes = Vec::new();
+    let mut pending = vec![aliased.body];
+    let mut seen = FxHashSet::default();
+    while let Some(ty) = pending.pop() {
+        // Equal subtrees are shared, so each needs one visit.
+        if !seen.insert(Arc::as_ptr(&ty)) {
+            continue;
+        }
+        match ty.as_ref() {
+            ExpandedAliasType::Class { type_id, args, .. } => {
+                classes.push(*type_id);
+                pending.extend(args.iter().filter_map(|arg| match arg {
+                    ExpandedTypeArg::Invariant(ty)
+                    | ExpandedTypeArg::Covariant(ty)
+                    | ExpandedTypeArg::Contravariant(ty) => Some(Arc::clone(ty)),
+                    ExpandedTypeArg::Star => None,
+                }));
+            }
+            ExpandedAliasType::Function(function) => {
+                let parts = function.context.iter().chain(function.params.iter());
+                pending.extend(parts.chain(&function.receiver).map(Arc::clone));
+                pending.push(Arc::clone(&function.ret));
+            }
+            _ => {}
+        }
+    }
+    classes
 }
 
 /// The access `tid` and the classes around it require.
@@ -498,139 +589,6 @@ fn enclosing_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Opt
     declared_class(cx, &class)
 }
 
-/// K04004 — a type written in a type position resolves to a class its
-/// visibility hides from there. Inference reports the ones a value names.
-pub struct KotlinInaccessibleTypeCheck;
-
-impl SemanticCheck for KotlinInaccessibleTypeCheck {
-    fn name(&self) -> &'static str {
-        "KotlinInaccessibleTypeCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KInaccessibleType]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinInaccessibleTypeVisitor)
-    }
-}
-
-struct KotlinInaccessibleTypeVisitor;
-
-impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_USER_TYPE]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let type_ref = vlie_item_tree::kotlin_type_ref(node);
-        let TypeRef::Named { name, .. } = type_ref.unannotated() else {
-            return;
-        };
-        let Some(class) = cx.resolve_type_ref_at(node, &type_ref) else {
-            return;
-        };
-        let hidden = match cx.type_alias_loc_at(node, &type_ref) {
-            Some(alias) => hidden_alias_visibility(cx, alias),
-            None => hidden_type_visibility(cx, node, class),
-        };
-        let Some(hidden) = hidden else {
-            return;
-        };
-        let Some(at) = user_type_name_token(node) else {
-            return;
-        };
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::KInaccessibleType,
-            at.text_range(),
-            [SmolStr::new(name.as_str()), SmolStr::new_static(hidden)],
-        ));
-    }
-}
-
-/// The visibility of the source typealias `alias` when it hides the alias
-/// from this file. Name lookup leaves out a private one of another file.
-fn hidden_alias_visibility(
-    cx: &SemanticContext<'_>,
-    alias: vlie_declaration_index::TypeAliasLoc<'_>,
-) -> Option<&'static str> {
-    let db = cx.db();
-    let from = cx.file().file_id(db);
-    let declared = match alias {
-        vlie_declaration_index::TypeAliasLoc::Source { file, .. } => file,
-        vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => match owner.origin(db) {
-            DeclOrigin::Source(file) => file,
-            _ => return None,
-        },
-        vlie_declaration_index::TypeAliasLoc::Library { .. } => return None,
-    };
-    let visibility = vlie_declarations_kotlin::type_alias_decl(db, from, alias)?.visibility;
-    (visibility == Visibility::Internal && !vlie_salsa::can_read_internal(db, from, declared))
-        .then_some("internal")
-}
-
-/// The visibility of `class` when it hides the class from `at`, using
-/// the same origin-aware access rule as expression resolution.
-fn hidden_type_visibility(
-    cx: &SemanticContext<'_>,
-    at: &SyntaxNode,
-    class: TypeId<'_>,
-) -> Option<&'static str> {
-    let db = cx.db();
-    let from = cx.file().file_id(db);
-    let visibility = cx.type_decl(class).visibility(db);
-    let hidden = class.fqn(db);
-    // A private nested source class is visible inside its declaring class.
-    if visibility == Visibility::Private
-        && matches!(class.origin(db), DeclOrigin::Source(_))
-        && hidden.class_path.len() > 1
-    {
-        let (_, declaring) = hidden.class_path.split_last()?;
-        for node in ancestor_class_nodes(at)
-            .into_iter()
-            .filter(|node| !is_kotlin_local(node))
-        {
-            let Some(around) = declared_class(cx, &node).map(|id| id.fqn(db)) else {
-                continue;
-            };
-            if around.package == hidden.package && around.class_path[..] == *declaring {
-                return None;
-            }
-        }
-        return Some("private");
-    }
-    let from_package = cx
-        .import_map()
-        .package
-        .as_ref()
-        .map(|package| {
-            package
-                .segments()
-                .iter()
-                .map(|segment| segment.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .unwrap_or_default();
-    if vlie_name_resolution::visible_by_origin(db, class, visibility, from, &from_package) {
-        return None;
-    }
-    match visibility {
-        Visibility::Private => Some("private"),
-        Visibility::Internal => Some("internal"),
-        Visibility::PackagePrivate => Some("package-private"),
-        _ => None,
-    }
-}
-
 fn is_class_like(kind: SyntaxKind) -> bool {
     matches!(kind, SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL)
-}
-
-/// All enclosing class/object declaration nodes, innermost first.
-fn ancestor_class_nodes(node: &SyntaxNode) -> Vec<SyntaxNode> {
-    node.ancestors()
-        .filter(|a| is_class_like(a.kind()))
-        .collect()
 }

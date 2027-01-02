@@ -1,0 +1,116 @@
+## Source
+//! tests: K15001 java-library-declaration
+//! tests: K15001 java-synthetic-property
+//! tests: K15001 java-warning-level
+//! verdict: kotlinc 2.5.0 reject h=f2007bb1c428272c OPT_IN_USAGE_ERROR@80:9 OPT_IN_USAGE_ERROR@81:5 OPT_IN_USAGE_ERROR@82:9 OPT_IN_USAGE_ERROR@83:9 OPT_IN_USAGE_ERROR@84:9 OPT_IN_USAGE_ERROR@85:5 OPT_IN_USAGE_ERROR@86:5
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// Binary fixture compiled with javac 27.0.1.1, --release 8, from:
+// package library;
+// @kotlin.RequiresOptIn public @interface Hard {}
+// @kotlin.RequiresOptIn(level = kotlin.RequiresOptIn.Level.WARNING)
+// public @interface Mild {}
+// public @interface Plain {}
+// public class Api {
+//     @Hard public int field;
+//     public Api() {}
+//     @Hard public Api(int size) {}
+//     @Hard public void own() {}
+//     @Hard public static void shared() {}
+//     @Hard public int getBean() { return 1; }
+//     @Mild public void mild() {}
+//     @Plain public void plain() {}
+// }
+// @Hard public class Marked { public static void st() {} }
+// ===== file: classpath/library/library/Api.class =====
+cafebabe0000003400170a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e01000328295607000801000b6c
+6962726172792f4170690100056669656c640100014901001b52756e74696d65
+496e76697369626c65416e6e6f746174696f6e7301000e4c6c6962726172792f
+486172643b010004436f6465010004284929560100036f776e01000673686172
+65640100076765744265616e0100032829490100046d696c6401000e4c6c6962
+726172792f4d696c643b010005706c61696e01000f4c6c6962726172792f506c
+61696e3b0021000700020000000100010009000a0001000b000000060001000c
+000000070001000500060001000d0000001100010001000000052ab70001b100
+00000000010005000e0002000d0000001100010002000000052ab70001b10000
+0000000b000000060001000c00000001000f00060002000d0000000d00000001
+00000001b100000000000b000000060001000c00000009001000060002000d00
+00000d0000000000000001b100000000000b000000060001000c000000010011
+00120002000d0000000e000100010000000204ac00000000000b000000060001
+000c00000001001300060002000d0000000d0000000100000001b10000000000
+0b000000060001001400000001001500060002000d0000000d00000001000000
+01b100000000000b000000060001001600000000
+// ===== file: classpath/library/library/Hard.class =====
+cafebabe00000034000907000201000c6c6962726172792f4861726407000401
+00106a6176612f6c616e672f4f626a65637407000601001f6a6176612f6c616e
+672f616e6e6f746174696f6e2f416e6e6f746174696f6e01001b52756e74696d
+65496e76697369626c65416e6e6f746174696f6e730100164c6b6f746c696e2f
+52657175697265734f7074496e3b260100010003000100050000000000010007
+00000006000100080000
+// ===== file: classpath/library/library/Marked.class =====
+cafebabe00000034000d0a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e01000328295607000801000e6c
+6962726172792f4d61726b6564010004436f6465010002737401001b52756e74
+696d65496e76697369626c65416e6e6f746174696f6e7301000e4c6c69627261
+72792f486172643b002100070002000000000002000100050006000100090000
+001100010001000000052ab70001b1000000000009000a000600010009000000
+0d0000000000000001b1000000000001000b000000060001000c0000
+// ===== file: classpath/library/library/Mild.class =====
+cafebabe00000034001207000201000c6c6962726172792f4d696c6407000401
+00106a6176612f6c616e672f4f626a65637407000601001f6a6176612f6c616e
+672f616e6e6f746174696f6e2f416e6e6f746174696f6e01001b52756e74696d
+65496e76697369626c65416e6e6f746174696f6e730100164c6b6f746c696e2f
+52657175697265734f7074496e3b0100056c6576656c01001c4c6b6f746c696e
+2f52657175697265734f7074496e244c6576656c3b0100075741524e494e4701
+000c496e6e6572436c617373657307000e01001a6b6f746c696e2f5265717569
+7265734f7074496e244c6576656c0700100100146b6f746c696e2f5265717569
+7265734f7074496e0100054c6576656c26010001000300010005000000000002
+00070000000d000100080001000965000a000b000c0000000a0001000d000f00
+114019
+// ===== file: classpath/library/library/Plain.class =====
+cafebabe00000034000707000201000d6c6962726172792f506c61696e070004
+0100106a6176612f6c616e672f4f626a65637407000601001f6a6176612f6c61
+6e672f616e6e6f746174696f6e2f416e6e6f746174696f6e2601000100030001
+0005000000000000
+// ===== file: Use.kt =====
+import library.Api
+import library.Hard
+import library.Marked
+
+fun marked(api: Api) {
+    api.field //~ K15001
+    Api(1) //~ K15001
+    api.own() //~ K15001
+    Api.shared() //~ K15001
+    api.getBean() //~ K15001
+    Marked() //~ K15001
+    Marked.st() //~ K15001
+}
+
+fun unmarked(api: Api) {
+    Api()
+    api.bean
+    api.mild()
+    api.plain()
+}
+
+@OptIn(Hard::class)
+fun accepted(api: Api) {
+    api.field
+    Api(1)
+    api.own()
+    Marked.st()
+}
+
+@Hard
+fun propagated(api: Api) = api.own()
+
+## Diagnostics
+  (count: 7)
+K15001    KOptInUsageError                     'field' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  80:5..80:14   "api.field"
+K15001    KOptInUsageError                     'Api' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  81:5..81:11   "Api(1)"
+K15001    KOptInUsageError                     'own' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  82:5..82:14   "api.own()"
+K15001    KOptInUsageError                     'shared' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  83:5..83:17   "Api.shared()"
+K15001    KOptInUsageError                     'getBean' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  84:5..84:18   "api.getBean()"
+K15001    KOptInUsageError                     'Marked' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  85:5..85:13   "Marked()"
+K15001    KOptInUsageError                     'st' is experimental and requires opt-in. Add '@OptIn(Hard::class)' to the use site, or propagate '@Hard' to the caller.  86:5..86:16   "Marked.st()"

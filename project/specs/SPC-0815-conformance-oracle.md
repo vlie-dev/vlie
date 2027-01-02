@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-7071,
@@ -742,12 +742,20 @@ File, whole-project, javac example and Kotlin test-data runs capture
 inferred types from the same reference compiler releases and compilation
 options used for their verdicts. The javac helper reads attributed
 trees; the kotlinc plugin reads resolved FIR, including attributed
-expressions from rejected source files. The oracle's local `vlie check`
-requests a separate type-record output using the same project model and
-analyzed files. The engine serializes a buffered JSON array in selected
-file order, retaining the observations of only one file at a time. An
-empty selection produces an empty array, and output failures fail the
-check. The diagnostic stream and its pairing are independent of type
+expressions from rejected source files. Module declaration names and
+directive operands are syntax, so the javac helper emits no expression
+type records for them. Module annotation arguments retain their
+expression observations. Implicit zero-argument Java enum constructor
+calls have no written expression range. Kotlin type records include
+written script expressions, annotation application expressions and
+`when` type-test conditions. A bare enum entry has a declaration type at
+its name. Generated script containers and object initializer blocks have
+no written expression range. The oracle's local `vlie check` requests a
+separate type-record output using the same project model and analyzed
+files. The engine serializes a buffered JSON array in selected file
+order, retaining the observations of only one file at a time. An empty
+selection produces an empty array, and output failures fail the check.
+The diagnostic stream and its pairing are independent of type
 comparison.
 
 The shared source-range and semantic type representation is described in

@@ -29,7 +29,7 @@ pub(super) fn is_file_target(annotation: &SyntaxNode) -> bool {
 
 /// The use-site target of a `KT_ANNOTATION`: the identifier written before
 /// its colon, such as `get` in `@get:JvmName("title")`.
-pub(crate) fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
+pub fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
     let mut target = None;
     for child in annotation.children_with_tokens() {
         match child {
@@ -207,12 +207,33 @@ pub fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
     })
 }
 
+/// The facts of a `KT_VALUE_ARG`, or of an element of an array literal. An
+/// argument that spreads an array gives a `vararg` parameter its elements, so
+/// its value is that array.
 fn kt_argument(arg: &SyntaxNode) -> AnnotationArgument {
     let name = kt_value_arg_name(arg);
     let value = if arg.kind() == SyntaxKind::KT_VALUE_ARG {
-        arg.children().last().unwrap_or_else(|| arg.clone())
+        arg.children()
+            .skip(usize::from(name.is_some()))
+            .last()
+            .and_then(|value| match value.kind() {
+                SyntaxKind::KT_SPREAD_EXPR => value.first_child(),
+                _ => Some(value),
+            })
     } else {
-        arg.clone()
+        Some(arg.clone())
+    };
+    let Some(value) = value.and_then(unparenthesized) else {
+        return AnnotationArgument {
+            name,
+            class_literal: None,
+            enum_constant: None,
+            boolean: None,
+            number: None,
+            string_value: None,
+            elements: None,
+            annotation: None,
+        };
     };
     let boolean = (value.kind() == SyntaxKind::KT_LITERAL_EXPR)
         .then(|| value.text().to_string().trim().parse::<bool>().ok())
@@ -222,24 +243,10 @@ fn kt_argument(arg: &SyntaxNode) -> AnnotationArgument {
         .flatten();
     let elements = if value.kind() == SyntaxKind::KT_COLLECTION_LITERAL_EXPR {
         Some(value.children().map(|n| kt_argument(&n)).collect())
-    } else if annotation.as_ref().is_some_and(|a| {
-        matches!(
-            a.name.as_str(),
-            "arrayOf"
-                | "booleanArrayOf"
-                | "byteArrayOf"
-                | "charArrayOf"
-                | "shortArrayOf"
-                | "intArrayOf"
-                | "longArrayOf"
-                | "floatArrayOf"
-                | "doubleArrayOf"
-                | "ubyteArrayOf"
-                | "ushortArrayOf"
-                | "uintArrayOf"
-                | "ulongArrayOf"
-        )
-    }) {
+    } else if annotation
+        .as_ref()
+        .is_some_and(|a| is_kotlin_array_factory_name(a.name.as_str()))
+    {
         annotation.take().map(|a| a.arguments)
     } else {
         None
@@ -250,10 +257,39 @@ fn kt_argument(arg: &SyntaxNode) -> AnnotationArgument {
         elements,
         annotation,
         number: crate::collector::constants::number(&value),
-        class_literal: kt_class_literal_target(arg),
-        enum_constant: kt_enum_constant_target(arg),
+        class_literal: kt_class_literal_target(&value),
+        enum_constant: kt_enum_constant_target(&value),
         string_value: kt_string_value(&value),
     }
+}
+
+/// The simple names of the Kotlin standard library's annotation array factories.
+/// A consumer attributing a call must additionally resolve its declaration.
+pub fn is_kotlin_array_factory_name(name: &str) -> bool {
+    matches!(
+        name,
+        "arrayOf"
+            | "booleanArrayOf"
+            | "byteArrayOf"
+            | "charArrayOf"
+            | "shortArrayOf"
+            | "intArrayOf"
+            | "longArrayOf"
+            | "floatArrayOf"
+            | "doubleArrayOf"
+            | "ubyteArrayOf"
+            | "ushortArrayOf"
+            | "uintArrayOf"
+            | "ulongArrayOf"
+    )
+}
+
+/// `value` without the parentheses around it, `None` when they hold nothing.
+fn unparenthesized(mut value: SyntaxNode) -> Option<SyntaxNode> {
+    while value.kind() == SyntaxKind::KT_PAREN_EXPR {
+        value = value.first_child()?;
+    }
+    Some(value)
 }
 
 fn kt_string_value(value: &SyntaxNode) -> Option<smol_str::SmolStr> {
@@ -305,25 +341,23 @@ pub(super) fn kt_value_arg_name(arg: &SyntaxNode) -> Option<Name> {
     Some(Name::new(vlie_parse_queries::identifier_name(ident.text())))
 }
 
-/// If the value of annotation argument `arg` is a class-literal expression
-/// (`Foo::class`, `a.b.Foo::class`), the referenced type's written name segments
-/// (qualifier segments first, simple name last). The expression is a
-/// `KT_CALLABLE_REF` carrying a `class` keyword (`KT_CLASS_KW`); the receiver's
-/// `KT_NAME_REF` segments — in source order — are the class path. Returns `None`
-/// for any other argument shape (a named-argument label is a bare `KT_NAME_REF`,
-/// not a callable reference, so it is never mistaken for a class literal).
-pub(super) fn kt_class_literal_target(arg: &SyntaxNode) -> Option<Box<[Name]>> {
-    let callable_ref = std::iter::once(arg.clone())
-        .chain(arg.children())
-        .find(|c| c.kind() == SyntaxKind::KT_CALLABLE_REF)?;
-    let has_class_kw = callable_ref
+/// If `value` is a class-literal expression (`Foo::class`, `a.b.Foo::class`),
+/// the referenced type's written name segments (qualifier segments first,
+/// simple name last). The expression is a `KT_CALLABLE_REF` carrying a `class`
+/// keyword (`KT_CLASS_KW`); the receiver's `KT_NAME_REF` segments, in source
+/// order, are the class path. `None` for any other value.
+fn kt_class_literal_target(value: &SyntaxNode) -> Option<Box<[Name]>> {
+    if value.kind() != SyntaxKind::KT_CALLABLE_REF {
+        return None;
+    }
+    let has_class_kw = value
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .any(|t| t.kind() == SyntaxKind::KT_CLASS_KW);
     if !has_class_kw {
         return None;
     }
-    let segments: Vec<Name> = callable_ref
+    let segments: Vec<Name> = value
         .descendants()
         .filter(|d| d.kind() == SyntaxKind::KT_NAME_REF)
         .filter_map(|name_ref| {
@@ -340,35 +374,24 @@ pub(super) fn kt_class_literal_target(arg: &SyntaxNode) -> Option<Box<[Name]>> {
     Some(segments.into_boxed_slice())
 }
 
-/// If the value of annotation argument `arg` is a bare or dotted reference
-/// expression that is not a class literal (e.g. `RequiresOptIn.Level.ERROR`,
-/// `Level.ERROR`, `ERROR`), its last identifier segment (`"ERROR"`). `None` for
-/// a class-literal argument (mutually exclusive with
-/// [`kt_class_literal_target`]) or any shape other than a pure dotted-name
-/// reference — a call, a string/number literal, a collection literal, and so
-/// on all disqualify the argument, since only a token stream made solely of
-/// identifiers, dots, and (for a named argument) the label's `=` can be a bare
-/// reference expression. This conservative shape check means the field is
-/// `None` (never a wrong guess) whenever the value isn't unambiguously a
-/// dotted name.
-pub(super) fn kt_enum_constant_target(arg: &SyntaxNode) -> Option<Name> {
-    if kt_class_literal_target(arg).is_some() {
-        return None;
-    }
-    let mut idents: Vec<Name> = Vec::new();
-    for token in arg.descendants_with_tokens().filter_map(|c| c.into_token()) {
-        if token.kind().is_trivia() {
-            continue;
-        }
+/// If `value` is a bare or dotted reference expression that is not a class
+/// literal (e.g. `RequiresOptIn.Level.ERROR`, `Level.ERROR`, `ERROR`), its
+/// full identifier path. `None` for any other shape: only a
+/// token stream made solely of identifiers and dots can be a bare reference
+/// expression, so the field is never a wrong guess.
+fn kt_enum_constant_target(value: &SyntaxNode) -> Option<Box<[Name]>> {
+    let mut path = Vec::new();
+    for token in (value.descendants_with_tokens()).filter_map(|c| c.into_token()) {
         match token.kind() {
             SyntaxKind::IDENT => {
-                idents.push(Name::new(vlie_parse_queries::identifier_name(token.text())));
+                path.push(Name::new(vlie_parse_queries::identifier_name(token.text())));
             }
-            SyntaxKind::DOT | SyntaxKind::EQ => {}
+            SyntaxKind::DOT => {}
+            kind if kind.is_trivia() => {}
             _ => return None,
         }
     }
-    idents.pop()
+    (!path.is_empty()).then(|| path.into_boxed_slice())
 }
 
 pub(super) fn kt_user_type_name(node: &SyntaxNode) -> Option<(Vec<Name>, Name)> {

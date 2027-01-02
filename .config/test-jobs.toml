@@ -21,6 +21,34 @@ name = "HIR and name resolution"
 packages = ["vlie-hir-tests", "vlie-name-resolution-tests"]
 
 [[group]]
+name = "Kotlin declaration checks"
+packages = ["vlie-analysis-declarations-kotlin-tests"]
+
+[[group]]
+name = "Kotlin inheritance checks"
+packages = ["vlie-analysis-inheritance-kotlin-tests"]
+
+[[group]]
+name = "HIR check context"
+packages = ["vlie-analysis-hir-context-tests"]
+
+[[group]]
+name = "Kotlin HIR checks"
+packages = ["vlie-analysis-hir-kotlin-tests"]
+
+[[group]]
+name = "Module graph"
+packages = ["vlie-analysis-modules-tests", "vlie-jpms-tests"]
+
+[[group]]
+name = "Compilation diagnostics"
+packages = ["vlie-analysis-compilation-tests"]
+
+[[group]]
+name = "Documentation references"
+packages = ["vlie-analysis-documentation-tests"]
+
+[[group]]
 name = "Analysis and control flow"
 packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
 

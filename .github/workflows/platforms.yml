@@ -96,7 +96,7 @@ jobs:
       - run: |
           cargo test --locked -p vlie-project-tests --test it path_map::
       - run: |
-          cargo test --locked -p vlie-analysis-tests --test it configuration_diagnostics::
+          cargo test --locked -p vlie-analysis-compilation-tests --test it configuration_diagnostics::
       - run: |
           cargo test --locked -p vlied-tests --test it -- output_path_spellings:: path_translation::
       - run: |

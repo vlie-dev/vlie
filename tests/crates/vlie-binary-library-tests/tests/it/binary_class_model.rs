@@ -485,6 +485,8 @@ fn signature_polymorphic_predicate_matches_javac_rule() {
 
 #[test]
 fn class_stub_round_trips_through_rkyv_and_serde() {
+    use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue};
+
     let outer = TypeRef::generic(
         "p.Outer",
         vec![TypeArg::Type(TypeRef::TypeVariable("T".into()))],
@@ -560,6 +562,7 @@ fn class_stub_round_trips_through_rkyv_and_serde() {
                 jvm_descriptor: SmolStr::new("(Lp/Outer$Inner;)Ljava/lang/Object;"),
                 kotlin_only: false,
                 kotlin_info: None,
+                java_annotations: Vec::new(),
                 deprecation: Deprecation::ForRemoval,
                 preview: PreviewApi::Reflective,
                 restricted: true,
@@ -619,6 +622,7 @@ fn class_stub_round_trips_through_rkyv_and_serde() {
         documented: true,
         annotation_targets: Some(vec![SmolStr::new("TYPE"), SmolStr::new("METHOD")]),
         class_annotations: vec![SmolStr::new("p.Ann")],
+        java_annotations: Vec::new(),
         safe_varargs_members: vec![0],
         is_anonymous: false,
         requires_identity: RequiresIdentity {
@@ -648,12 +652,47 @@ fn class_stub_round_trips_through_rkyv_and_serde() {
         member_classes: vec![SmolStr::new("Child")],
     };
 
-    let archived = rkyv::to_bytes::<rkyv::rancor::Error>(&stub).expect("rkyv serialize");
-    let decoded: ClassStub =
-        rkyv::from_bytes::<ClassStub, rkyv::rancor::Error>(&archived).expect("rkyv deserialize");
-    assert_eq!(decoded, stub);
+    // A Java declaration carries the argument-bearing annotations directly
+    // in the stub. A Kotlin declaration retains them in Kotlin metadata.
+    let mut java_stub = stub.clone();
+    java_stub.kotlin_info = None;
+    java_stub.java_annotations = vec![KotlinAnnotation {
+        class: SmolStr::new("p.Ann"),
+        arguments: vec![(
+            SmolStr::new("mode"),
+            KotlinAnnotationValue::Enum {
+                class: SmolStr::new("p.Mode"),
+                entry: SmolStr::new("FAST"),
+            },
+        )],
+    }];
+    java_stub.members[0].java_annotations = vec![KotlinAnnotation {
+        class: SmolStr::new("p.MethodAnn"),
+        arguments: vec![(
+            SmolStr::new("value"),
+            KotlinAnnotationValue::Array(vec![
+                KotlinAnnotationValue::Class {
+                    class: SmolStr::new("p.Outer$Inner"),
+                    array_dimensions: 1,
+                },
+                KotlinAnnotationValue::Annotation(Box::new(KotlinAnnotation {
+                    class: SmolStr::new("p.NestedAnn"),
+                    arguments: vec![(
+                        SmolStr::new("value"),
+                        KotlinAnnotationValue::String(SmolStr::new("nested")),
+                    )],
+                })),
+            ]),
+        )],
+    }];
+    for stub in [stub, java_stub] {
+        let archived = rkyv::to_bytes::<rkyv::rancor::Error>(&stub).expect("rkyv serialize");
+        let decoded: ClassStub = rkyv::from_bytes::<ClassStub, rkyv::rancor::Error>(&archived)
+            .expect("rkyv deserialize");
+        assert_eq!(decoded, stub);
 
-    let json = serde_json::to_string(&stub).expect("serde serialize");
-    let from_json: ClassStub = serde_json::from_str(&json).expect("serde deserialize");
-    assert_eq!(from_json, stub);
+        let json = serde_json::to_string(&stub).expect("serde serialize");
+        let from_json: ClassStub = serde_json::from_str(&json).expect("serde deserialize");
+        assert_eq!(from_json, stub);
+    }
 }

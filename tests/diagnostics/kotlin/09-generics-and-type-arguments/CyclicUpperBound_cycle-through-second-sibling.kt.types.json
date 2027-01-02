@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"078e0bade052501f",
+"files":["CyclicUpperBound_cycle-through-second-sibling.kt"],
+"records":[
+["3:15-21","d","kotlin.Unit!"],
+["3:50-52","e","kotlin.Unit!"],
+["7:15-31","d","kotlin.Unit!"],
+["7:63-65","e","kotlin.Unit!"],
+["11:23-28","d","kotlin.Unit!"],
+["11:31-33","e","kotlin.Unit!"]
+]
+}

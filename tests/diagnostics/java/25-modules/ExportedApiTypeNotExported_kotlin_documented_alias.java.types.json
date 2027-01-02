@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.5.0"},
+"source_hash":"1345e9aa5157242e",
+"files":["q/Notes.kt"],
+"records":[
+["5:1-6","e","kotlin.annotation.MustBeDocumented!"],
+["10:1-12","e","q.Decoration!"]
+]
+}

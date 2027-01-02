@@ -586,6 +586,137 @@ pub fn local_or_anon_member_type<'db>(
     local_class_type_id(db, body, func, member)
 }
 
+/// The function literal of the local Kotlin function `binding` names.
+pub fn local_function<'db>(
+    body: &crate::BodyWithSourceMap<'db>,
+    binding: crate::BindingId<'db>,
+) -> Option<crate::ExprId<'db>> {
+    let &stmt = body.body.local_declarations.get(binding)?;
+    let crate::Stmt::Let {
+        initializer: Some(value),
+        ..
+    } = &body.body.stmts[stmt]
+    else {
+        return None;
+    };
+    body.source_map
+        .is_kotlin_local_function(binding)
+        .then_some(*value)
+}
+
+/// The canonical owner of a local function's own type parameters.
+pub fn local_function_type_param_owner<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    binding: crate::BindingId<'db>,
+) -> Option<TypeId<'db>> {
+    let body = crate::function_body(db, func);
+    let expr = local_function(&body, binding)?;
+    let crate::Expr::Lambda {
+        signature: Some(signature),
+        ..
+    } = &body.body.exprs[expr]
+    else {
+        return None;
+    };
+    if signature.type_params.is_empty() {
+        return None;
+    }
+    let loc = func.item_loc(db);
+    Some(TypeId::new(
+        db,
+        DeclOrigin::LocalFunctionTypeParams {
+            file: func.file(db),
+            top_level: loc.map(|loc| loc.top_level),
+            nesting: loc.map(|loc| loc.nesting.clone()).unwrap_or_default(),
+            owner: func.owner(db),
+            inner: func.inner(db).into(),
+            binding: binding.into_raw().into_u32(),
+        },
+        vlie_salsa::FqName::from_segments(
+            "<local-function-type-param>",
+            &[body.body.bindings[binding].name.as_str()],
+        ),
+    ))
+}
+
+/// Read the declaration and signature of a type-parameter owner belonging to
+/// a local Kotlin function. The address identifies the binding in its actual
+/// declaring body, including a body nested inside a local class.
+pub fn local_function_type_params<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+) -> Option<(
+    FunctionLoc<'db>,
+    crate::BindingId<'db>,
+    Box<[vlie_item_tree::TypeParam]>,
+)> {
+    let DeclOrigin::LocalFunctionTypeParams {
+        file,
+        top_level,
+        nesting,
+        owner,
+        inner,
+        binding,
+    } = owner.origin_ref(db)
+    else {
+        return None;
+    };
+    let func = FunctionLoc::new(
+        db,
+        *file,
+        top_level.map(|top_level| ItemLoc {
+            top_level,
+            nesting: nesting.clone(),
+        }),
+        *owner,
+        (!inner.is_empty()).then(|| inner.clone()),
+    );
+    let binding = crate::BindingId::from_raw(la_arena::RawIdx::from_u32(*binding));
+    let body = crate::function_body(db, func);
+    let expr = local_function(&body, binding)?;
+    let crate::Expr::Lambda {
+        signature: Some(signature),
+        ..
+    } = &body.body.exprs[expr]
+    else {
+        return None;
+    };
+    Some((func, binding, signature.type_params.clone()))
+}
+
+/// The generic local functions in this body enclosing a source site,
+/// innermost first. Resolve the pointer in the current CST and find the
+/// corresponding HIR bindings. Other bodies have separate scope frames.
+pub fn local_function_type_param_frames<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    site: &crate::CstPtr,
+) -> Vec<(TypeId<'db>, Box<[vlie_item_tree::TypeParam]>)> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return Vec::new();
+    };
+    if !file.language(db).is_kotlin() {
+        return Vec::new();
+    }
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+    let base = crate::body_base_offset(db, func);
+    let Some(node) = site.node_in_file(&root, base) else {
+        return Vec::new();
+    };
+    let body = crate::function_body(db, func);
+    node.ancestors()
+        .skip(1)
+        .take_while(|ancestor| ancestor.text_range().start() >= base)
+        .filter_map(|ancestor| {
+            let binding = body.source_map.binding_for_node(&ancestor, base)?;
+            let owner = local_function_type_param_owner(db, func, binding)?;
+            let (_, _, params) = local_function_type_params(db, owner)?;
+            Some((owner, params))
+        })
+        .collect()
+}
+
 /// The type parameters the class `tid` declares (JLS 8.1.2), the list every
 /// reader of a class's own type parameters asks for. A local class's are on
 /// its record in the declaring body, which `vlie_declaration_index::type_decl` can't read;
@@ -610,6 +741,9 @@ pub fn class_type_params<'db>(
                 .map(|tps| type_param_decls(db, source, &tps))
                 .unwrap_or_else(|| Arc::from([]))
         }
+        DeclOrigin::LocalFunctionTypeParams { file, .. } => local_function_type_params(db, tid)
+            .map(|(_, _, params)| type_param_decls(db, Some(*file), &params))
+            .unwrap_or_else(|| Arc::from([])),
         DeclOrigin::Local { file, .. } => {
             let source = Some(*file);
             declaring_body(db, tid)

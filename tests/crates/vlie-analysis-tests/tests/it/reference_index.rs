@@ -34,6 +34,85 @@ fn shared_index_resolves_javadoc_references_to_declarations() {
     );
 }
 
+/// Checks the documentation uses that the index of the file `text` holds of
+/// the symbol declared at each needle.
+fn assert_documented(language: vlie_core::Language, text: &str, expected: &[(&str, &[&str])]) {
+    let mut db = TestDb::new();
+    let (file, _) = db.add_file_lang(text, language);
+    db.seal_workspace();
+    let db = db.db();
+    let index = file_references(db, file);
+    for (declaration, uses) in expected {
+        let offset = text.find(declaration).expect("the declaration is written");
+        let offset = rowan::TextSize::try_from(offset).unwrap();
+        // The name of a local class is known by the class alone.
+        let symbol = vlie_analysis_symbols::navigation::symbol_at(db, file, offset)
+            .or_else(|| {
+                vlie_analysis_symbols::body_classes::body_class_at(db, file, offset)
+                    .map(DefKind::Type)
+            })
+            .unwrap_or_else(|| panic!("no symbol is declared at {declaration}"));
+        let found = index.documentation_of(&symbol).iter();
+        let found: Vec<&str> = found.map(|range| &text[*range]).collect();
+        assert_eq!(found, *uses, "{declaration}");
+    }
+}
+
+/// A KDoc link with parameter types is a use of the overload that takes
+/// them, and of no other.
+#[test]
+fn a_kdoc_link_with_parameter_types_is_a_use_of_its_overload() {
+    assert_documented(
+        vlie_core::Language::Kotlin,
+        "package p
+class Left
+class Right
+fun topLevel(left: Left) {}
+fun topLevel(right: Right) {}
+class K {
+    fun f(left: Left) {}
+    fun f(right: Right) {}
+    fun f(other: K) {}
+    /** [f(Right)] [K.f(Right)] [f] [topLevel(Right)] [topLevel(K)] [f(Left, Left)] */
+    fun g() {}
+}",
+        &[
+            ("topLevel(left", &[]),
+            ("topLevel(right", &["topLevel(Right)"]),
+            ("f(left", &["f"]),
+            ("f(right", &["f(Right)", "K.f(Right)"]),
+            ("f(other", &[]),
+        ],
+    );
+}
+
+/// So is a Javadoc reference to a member of a class that a body declares.
+#[test]
+fn a_javadoc_reference_to_a_member_of_a_local_class_is_a_use_of_it() {
+    assert_documented(
+        vlie_core::Language::Java,
+        "class A {
+    void m() {
+        class In {
+            int q;
+            void r(int a) {}
+            void r(String b) {}
+        }
+        class Use {
+            /** {@link In} {@link In#q} {@link In#r(String)} {@link In#gone} */
+            int x;
+        }
+    }
+}",
+        &[
+            ("In {", &["In"]),
+            ("q;", &["In#q"]),
+            ("r(int", &[]),
+            ("r(String b", &["In#r(String)"]),
+        ],
+    );
+}
+
 /// REQ-1332: `uses` and `provides ... with` name types (JLS 7.7.3, 7.7.4),
 /// written in full or imported, and the packages that qualify them.
 #[test]

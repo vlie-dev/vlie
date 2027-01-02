@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1075,
@@ -56,16 +56,6 @@ pub fn diagnostics_for<D>(
  units: &[SourceFile],
  schedule: &Schedule,
  jobs: Jobs,
-) -> BatchResult
-where
- D: Db + Clone + Send + 'static;
-
-pub fn diagnostics_for_streaming<D>(
- db: &D,
- units: &[SourceFile],
- schedule: &Schedule,
- jobs: Jobs,
- on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
  D: Db + Clone + Send + 'static;
@@ -185,19 +175,19 @@ omit capped files.
 | `Schedule::LongestFirst`  | Forces `vlie_inference_bodies::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
 
 The returned vector always follows caller order. `diagnostics_for` calls
-`diagnostics_for_streaming` with an empty callback. Streaming delivers
-each original input index and its report on the calling thread. Under
-`Schedule::Given` and `Schedule::PriorityFirst`, the delivery order is
-schedule order: serial execution computes and delivers one step at a
-time, and pool workers claim steps from an atomic cursor and send
-completions through a channel bounded by the worker count, which the
-caller buffers and delivers as each contiguous prefix of the schedule
-becomes available, independent of worker count (`REQ-1078`). Under
-`Schedule::LongestFirst`, workers claim tasks in work-list order. A file
-with bodies is collected by the worker that finishes its last body. A
-body-less file is collected when its task is claimed. Collection can
-finish in any order. The caller delivers reports in caller order on both
-paths.
+`diagnostics_for_streaming_at` at `AvailabilityLevel::FullSemantic` with
+an empty callback. Streaming delivers each original input index and its
+report on the calling thread. Under `Schedule::Given` and
+`Schedule::PriorityFirst`, the delivery order is schedule order: serial
+execution computes and delivers one step at a time, and pool workers
+claim steps from an atomic cursor and send completions through a channel
+bounded by the worker count, which the caller buffers and delivers as
+each contiguous prefix of the schedule becomes available, independent of
+worker count (`REQ-1078`). Under `Schedule::LongestFirst`, workers claim
+tasks in work-list order. A file with bodies is collected by the worker
+that finishes its last body. A body-less file is collected when its task
+is claimed. Collection can finish in any order. The caller delivers
+reports in caller order on both paths.
 
 `Schedule::LongestFirst`
 (`crates/analysis/vlie-analysis/src/driver/longest_first.rs`) forces

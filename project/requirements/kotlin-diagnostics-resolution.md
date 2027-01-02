@@ -350,12 +350,14 @@ ambiguous.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_package_in_expression_position.kt,
+  [tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/package_values.rs,
+  tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_mixed_qualifier.kt,
+  tests/diagnostics/kotlin/06-resolution/ExpressionExpectedPackageFound_package_in_expression_position.kt,
   tests/diagnostics/kotlin/06-resolution/PackageSpellingOfComputedReceiverIsClean.kt]
 
 When a Kotlin dotted path in value position names a package as a whole
-and no type, the semantic analysis MUST report K06010
-ExpressionExpectedPackageFound.
+and no type, and no value in scope hides the package, HIR analysis MUST
+report K06010 ExpressionExpectedPackageFound.
 
 ## REQ-5861
 

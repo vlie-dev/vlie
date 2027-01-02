@@ -92,6 +92,8 @@ declaration sequence.
 - revised: 2026-12-27
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/jvm_constructors.rs]
 
 The declaration layer MUST present each declaration in the calling
 language's view at the `DeclProvider` boundary: a Kotlin property as a
@@ -100,6 +102,8 @@ Java getter and setter, a Java field as a Kotlin property, a
 function as a member of its `FileKt` class, an internal Kotlin member
 function or accessor under its JVM name using the owning compilation's
 known Kotlin module name, and a Java platform type as a flexible type.
+The Java view MUST retain the implicit private constructor of Kotlin
+objects, companion objects, enums and sealed classes that declare none.
 
 ## REQ-3006
 

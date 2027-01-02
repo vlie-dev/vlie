@@ -51,12 +51,14 @@ pub fn member_type_from_index<'db>(
                 .or_else(|| decl.member_type_ref(ctx.db, member_index));
             return match ty {
                 Some(type_ref) => {
-                    let resolved = vlie_inference_context::context::resolve_type_ref_with_owner(
-                        ctx.db,
-                        ctx.fim(),
-                        &type_ref,
-                        Some(owner),
-                    );
+                    let resolved =
+                        vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(
+                            ctx.db,
+                            ctx.fim(),
+                            &type_ref,
+                            Some(owner),
+                            ctx.file,
+                        );
                     let canonical = vlie_inference_context::context::canonicalize_type_in_view(
                         ctx.db, ctx.view, resolved,
                     );
@@ -118,12 +120,14 @@ pub fn member_type_from_index<'db>(
         let decl = ctx.type_decl(owner);
         return match decl.member_type_ref(ctx.db, member_index) {
             Some(type_ref) => {
-                let resolved = vlie_inference_context::context::resolve_type_ref_with_owner(
-                    ctx.db,
-                    ctx.fim(),
-                    &type_ref,
-                    Some(owner),
-                );
+                let resolved =
+                    vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner_for_reader(
+                        ctx.db,
+                        ctx.fim(),
+                        &type_ref,
+                        Some(owner),
+                        ctx.file,
+                    );
                 InferTy::Resolved(vlie_inference_context::context::canonicalize_type_in_view(
                     ctx.db, ctx.view, resolved,
                 ))

@@ -7,3 +7,8 @@ fun destructuringLambda() {
         println(left + a + b.length)
     }
 }
+
+fun ignoredDestructuring(value: Pair2): Int {
+    val (left, _) = value
+    return left
+}

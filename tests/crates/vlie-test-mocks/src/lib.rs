@@ -22,7 +22,13 @@
 //! | `MemoryCostLedger` satisfies the `CostLedger` contract alongside `StoreCosts`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::cost_ledger_contract_holds_for_mock_and_store_costs` |
 //! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
+//! | `MemoryArchiveServiceReader` preserves service descriptor order and missing-entry behavior. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::archive_service_reader_contract_holds_for_mock_and_indexed_adapter` |
+//! | `MemoryArchiveSource` supports the same archive and directory reads as disk and backdates unchanged snapshots. | incremental recomputation | REQ-9422 | `tests/it/ports.rs::archive_source_holds_the_same_zip_and_directory_contracts_as_disk`, `tests/it/ports.rs::archive_source_snapshots_backdate_unchanged_paths_and_survive_rebuild` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
+
+/// JPMS test project, graph, and synthetic archive fixtures.
+#[cfg(feature = "jpms")]
+pub mod jpms;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,6 +45,11 @@ use vlie_extension_abi::{
 };
 use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
+
+#[cfg(feature = "archives")]
+mod memory_archive;
+#[cfg(feature = "archives")]
+pub use memory_archive::MemoryArchiveSource;
 
 pub use vlie_salsa::TestDb;
 
@@ -485,7 +496,12 @@ impl PathProbe for MockPathProbe {
 #[derive(Default)]
 pub struct MemoryCostLedger {
     costs: Mutex<FxHashMap<[u8; 17], std::time::Duration>>,
+    recalled: Mutex<Vec<Vec<vlie_analysis::CostKey>>>,
+    recorded: Mutex<Vec<CostBatch>>,
 }
+
+#[cfg(feature = "analysis")]
+type CostBatch = Vec<(vlie_analysis::CostKey, std::time::Duration)>;
 
 #[cfg(feature = "analysis")]
 impl MemoryCostLedger {
@@ -503,11 +519,22 @@ impl MemoryCostLedger {
     pub fn is_empty(&self) -> bool {
         self.costs.lock().is_empty()
     }
+
+    /// Returns and drains the key batches requested through the ledger.
+    pub fn take_recalled_batches(&self) -> Vec<Vec<vlie_analysis::CostKey>> {
+        std::mem::take(&mut *self.recalled.lock())
+    }
+
+    /// Returns and drains the measured batches received by the ledger.
+    pub fn take_recorded_batches(&self) -> Vec<Vec<(vlie_analysis::CostKey, std::time::Duration)>> {
+        std::mem::take(&mut *self.recorded.lock())
+    }
 }
 
 #[cfg(feature = "analysis")]
 impl vlie_analysis::CostLedger for MemoryCostLedger {
     fn recall(&self, keys: &[vlie_analysis::CostKey]) -> Vec<Option<std::time::Duration>> {
+        self.recalled.lock().push(keys.to_vec());
         let guard = self.costs.lock();
         keys.iter()
             .map(|key| guard.get(&key.to_bytes()).copied())
@@ -515,10 +542,47 @@ impl vlie_analysis::CostLedger for MemoryCostLedger {
     }
 
     fn record(&self, measured: &[(vlie_analysis::CostKey, std::time::Duration)]) {
+        self.recorded.lock().push(measured.to_vec());
         let mut guard = self.costs.lock();
         for &(key, duration) in measured {
             guard.insert(key.to_bytes(), duration);
         }
+    }
+}
+
+/// In-memory service descriptors of scanned binary archives, decoded with
+/// the same service-file parser as the indexed archive adapter.
+#[cfg(feature = "archives")]
+#[derive(Default)]
+pub struct MemoryArchiveServiceReader {
+    archives: FxHashMap<(PathBuf, [u8; 16]), vlie_library_index::queries::Services>,
+}
+
+#[cfg(feature = "archives")]
+impl MemoryArchiveServiceReader {
+    /// Add a service descriptor to the specified archive identity.
+    pub fn insert(&mut self, archive: &vlie_salsa::JarEntry, service: &str, text: &str) {
+        let services = self
+            .archives
+            .entry((archive.path.clone(), archive.hash))
+            .or_default();
+        vlie_library_index::queries::add_providers(services, service, text);
+    }
+}
+
+#[cfg(feature = "archives")]
+impl vlie_library_index::ArchiveServiceReader for MemoryArchiveServiceReader {
+    fn providers(
+        &self,
+        _db: &dyn vlie_salsa::Db,
+        archive: &vlie_salsa::JarEntry,
+        service: &str,
+    ) -> Vec<smol_str::SmolStr> {
+        self.archives
+            .get(&(archive.path.clone(), archive.hash))
+            .and_then(|services| services.get(service))
+            .cloned()
+            .unwrap_or_default()
     }
 }
 

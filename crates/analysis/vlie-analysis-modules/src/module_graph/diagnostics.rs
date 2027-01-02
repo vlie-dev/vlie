@@ -54,6 +54,10 @@ const MODULE_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::SignatureClassNotFound,
     DiagnosticKind::TypeNotVisibleAcrossModule,
     DiagnosticKind::UnnamedPackageInNamedModule,
+    DiagnosticKind::InaccessibleType,
+    DiagnosticKind::DuplicateUses,
+    DiagnosticKind::RepeatedProvidesForService,
+    DiagnosticKind::DuplicateServiceImplementation,
     DiagnosticKind::ServiceIsEnum,
     DiagnosticKind::ServiceImplementationNotInModule,
     DiagnosticKind::ServiceImplementationWithoutNoArgsConstructor,
@@ -278,6 +282,12 @@ fn emit_package_in_other_module(
     if !modules.has_module_system() {
         return;
     }
+    let Some(pkg_decl) = root
+        .children()
+        .find(|c| c.kind() == SyntaxKind::PACKAGE_DECL)
+    else {
+        return;
+    };
     let Some(pkg) = file_package(root) else {
         return;
     };
@@ -301,12 +311,6 @@ fn emit_package_in_other_module(
         .find(|visible| visible.package == &pkg)
         .map(|visible| visible.module.clone());
     let Some(other) = other else {
-        return;
-    };
-    let Some(pkg_decl) = root
-        .children()
-        .find(|c| c.kind() == SyntaxKind::PACKAGE_DECL)
-    else {
         return;
     };
     out.push(Diagnostic::with_args(

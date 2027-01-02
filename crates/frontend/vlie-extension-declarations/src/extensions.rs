@@ -151,8 +151,12 @@ pub struct ExtensionFact {
 pub struct ExtensionReport {
     /// The declaration it is reported at: a member's, or the class's.
     pub at: FileAstId,
-    /// The index, among that declaration's annotations, of the one it is
-    /// reported at, or `None` for the declaration itself (ADR-0688).
+    /// The index of the component it is about, where `at` is the record
+    /// whose header declares that component, which has no ID of its own.
+    pub component: Option<u32>,
+    /// The index, among the annotations of that declaration or component, of
+    /// the one it is reported at, or `None` for the declaration itself
+    /// (ADR-0688).
     pub annotation: Option<u32>,
     /// The extension that produced the diagnostic.
     pub extension: SmolStr,

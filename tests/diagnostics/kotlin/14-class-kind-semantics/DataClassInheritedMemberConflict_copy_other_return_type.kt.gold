@@ -1,0 +1,25 @@
+## Source
+//! tests: K14033 copy-other-return-type
+//! tests: K14033 copy-wider-return-type
+//! tests: K14034 copy-other-return-type
+//! verdict: kotlinc 2.5.0 reject h=7bd511d58d306a1a DATA_CLASS_OVERRIDE_CONFLICT@13:1 DATA_CLASS_OVERRIDE_DEFAULT_VALUES@13:1 DATA_CLASS_OVERRIDE_DEFAULT_VALUES@17:1
+open class Base {
+    open fun copy(x: Int): String = ""
+}
+
+interface Wide {
+    fun copy(x: Int): Any
+}
+
+data class Derived(val x: Int) : Base()
+        // ^^^^^^^ K14033 copy-other-return-type
+        // ^^^^^^^ K14034 copy-other-return-type
+
+data class Fitting(val x: Int) : Wide
+        // ^^^^^^^ K14034
+
+## Diagnostics
+  (count: 3)
+K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'copy': the member of that name inherited from 'Base' is final, so the compiler-generated member cannot override it. Adjust or remove 'Base''s 'copy', or drop 'data'.  13:12..13:19  "Derived"
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Base', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Base''s 'copy' final, or drop 'data'.  13:12..13:19  "Derived"
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Wide', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Wide''s 'copy' final, or drop 'data'.  17:12..17:19  "Fitting"

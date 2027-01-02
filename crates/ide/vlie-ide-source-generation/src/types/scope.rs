@@ -223,6 +223,8 @@ impl<'db> NameScope<'db> {
             DeclOrigin::Bytecode
             | DeclOrigin::Anonymous { .. }
             | DeclOrigin::BytecodeMethodTypeParams { .. }
+            | DeclOrigin::TypeAliasTypeParams { .. }
+            | DeclOrigin::LocalFunctionTypeParams { .. }
             | DeclOrigin::Schema { .. }
             | DeclOrigin::Error => false,
         }

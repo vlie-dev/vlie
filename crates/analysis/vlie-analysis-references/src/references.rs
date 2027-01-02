@@ -700,9 +700,7 @@ fn documentation_references<'db>(
                 let Some(name) = file.content(db).get(std::ops::Range::<usize>::from(range)) else {
                     continue;
                 };
-                let target =
-                    resolve_reference(db, file, &doc, name, |_, _, _, args| args.is_none());
-                found.push((range, target));
+                found.push((range, resolve_reference(db, file, &doc, name)));
             }
         }
     } else {

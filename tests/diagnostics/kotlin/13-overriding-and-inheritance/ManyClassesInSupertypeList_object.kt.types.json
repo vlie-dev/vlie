@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"8076022060b2d124",
+"files":["ManyClassesInSupertypeList_object.kt"],
+"records":[
+["10:25-31","e","kotlin.Unit!"]
+]
+}

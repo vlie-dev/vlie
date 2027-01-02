@@ -342,6 +342,15 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
     }
     if candidates.is_empty() {
         if default_only
+            && args.is_empty()
+            && matches!(
+                ctx.bwsm.body.exprs[expr_id],
+                Expr::New { .. } | Expr::NewAnonymous { .. }
+            )
+        {
+            vlie_inference_context::utils::record_java_default_constructor_signature(ctx, expr_id);
+        }
+        if default_only
             && !args.is_empty()
             && !vlie_inference_receiver_lookup::overload_inputs::has_missing_argument(ctx, args)
             && !vlie_inference_type_attribution::application_diagnostics::has_erroneous_argument(

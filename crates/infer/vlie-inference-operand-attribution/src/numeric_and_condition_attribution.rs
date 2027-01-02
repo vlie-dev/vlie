@@ -323,6 +323,10 @@ pub fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: Exp
         } if is_synthetic(ctx, condition) => *expr,
         _ => condition,
     };
+    if ctx.record_lowering_facts {
+        let expected = ctx.value_type(PrimitiveType::Boolean);
+        ctx.in_progress.assignment_targets.insert(tested, expected);
+    }
     let ty = ctx.expr_ty(tested);
     let found = match &ty {
         InferTy::Resolved(t) => {
@@ -745,6 +749,10 @@ pub fn check_java_conversion<'db>(
 /// other type that doesn't promote to `int` is `J08001`.
 pub fn check_java_index<'db>(ctx: &mut InferenceContext<'db>, index: ExprId<'db>) {
     use vlie_type_model::constant::Operand as O;
+    if ctx.record_lowering_facts {
+        let expected = ctx.value_type(PrimitiveType::Int);
+        ctx.in_progress.assignment_targets.insert(index, expected);
+    }
     let ty = ctx.expr_ty(index);
     let (kind, found) = match &ty {
         InferTy::IntLiteral => return,

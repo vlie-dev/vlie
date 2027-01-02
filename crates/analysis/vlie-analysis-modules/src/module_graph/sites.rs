@@ -174,6 +174,19 @@ fn imported_type<'db>(
     vlie_name_resolution::resolve_type_ref_to_id(db, fim, &import_type_ref(path)?)
 }
 
+/// The type a `uses` or `provides ... with` directive of `file` names
+/// `name`, simple or qualified (JLS 7.7.3, 7.7.4).
+pub(crate) fn directive_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let fim = vlie_name_resolution::import_map::file_import_map(db, file);
+    let segments: Vec<vlie_item_tree::Name> =
+        name.split('.').map(vlie_item_tree::Name::new).collect();
+    vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &import_type_ref(&segments)?)
+}
+
 /// Every import and package-qualified reference in `file` that JPMS
 /// visibility checks inspect: single-type, static, and star imports;
 /// package-qualified `CLASS_TYPE`, `ANNOTATION`, and `CLASS_LITERAL_EXPR`

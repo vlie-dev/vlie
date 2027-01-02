@@ -1,0 +1,27 @@
+[package]
+name = "vlie-jpms"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "JPMS module graphs, class ownership, readability, and exports shared by type attribution and diagnostics."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-declaration-index = { path = "../vlie-declaration-index" }
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
+vlie-binary-archives = { path = "../vlie-binary-archives" }
+vlie-library-index = { path = "../vlie-library-index" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+salsa = "0.28"

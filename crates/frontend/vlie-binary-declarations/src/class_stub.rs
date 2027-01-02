@@ -508,6 +508,9 @@ pub struct MemberStub {
     pub kotlin_only: bool,
     /// What Kotlin metadata says about the member.
     pub kotlin_info: Option<crate::kotlin_model::KotlinMemberInfo>,
+    /// The declaration annotations of a member of a class without Kotlin
+    /// metadata. Those of a Kotlin declaration are in [`Self::kotlin_info`].
+    pub java_annotations: Vec<crate::kotlin_model::KotlinAnnotation>,
     /// Whether the member is deprecated, and for removal.
     pub deprecation: Deprecation,
     /// Whether the member is a preview API.
@@ -620,6 +623,9 @@ pub struct ClassStub {
     /// Binary names of visible and invisible class annotations. Package
     /// segments use dots and nested classes keep their dollar signs.
     pub class_annotations: Vec<SmolStr>,
+    /// The same annotations with their arguments, for a class without Kotlin
+    /// metadata. Those of a Kotlin class are in [`Self::kotlin_info`].
+    pub java_annotations: Vec<crate::kotlin_model::KotlinAnnotation>,
     /// The indices into `members` of the methods and constructors that
     /// carry `@java.lang.SafeVarargs` (JLS 9.6.4.7), whose callers' varargs
     /// arrays javac doesn't report.

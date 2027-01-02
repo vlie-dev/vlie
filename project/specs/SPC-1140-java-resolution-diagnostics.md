@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5826,
@@ -68,7 +68,7 @@ code, including negative cases.
 | `J06007` | `UnresolvedTypeRef`                | Error | 151      | `vlie-inference-bodies`, `vlie-analysis`                         |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                                                  |
 | `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-name-resolution`, `vlie-analysis`, `vlie-inference-bodies` |
-| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-inference-bodies`                         |
+| `J06010` | `SourceFileWithoutClass`           | Error | 11       | `vlie-analysis`, `vlie-inference-bodies`                         |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`label.rs`),
   `vlie-name-resolution` (`import_map.rs`),
@@ -436,12 +436,16 @@ expressions, and module directives:
   Annotations wrapped in a parser `ERROR` node (such as a dangling
   `@Bar }` or `int x @A = 5`) are not attributed by javac and fire
   nothing.
-- **Expression-position type references**
-  (`vlie-inference-bodies/src/walk/resolve.rs`): reports an unresolved
-  `Named` type reference in a cast, `new`, `instanceof`, or
-  class-literal position that resolves to no source or classpath type
-  visible to the file's build module (REQ-4406), skipping in-scope type
-  parameters and resolved source, nested, local, or classpath types.
+- **Expression-position type references** (`report_unresolved_type_ref`
+  in `vlie-inference-member-attribution`): reports the class that the
+  type of a cast, `instanceof`, class literal, class or array creation,
+  or constructor reference names when it resolves to no source or
+  classpath type visible to the file's build module (REQ-4406), skipping
+  in-scope type parameters and resolved source, nested, local, or
+  classpath types. An array type names its element class, and each
+  component of an intersection cast is a type of its own. The report
+  covers the class type as written, and `reported_at` is the `.` before
+  a qualified name's last name, where javac's tree for the name stands.
 - **Module directives** (`vlie-analysis/src/module_graph/services.rs`):
   a type named by `uses` or `provides ... with` that resolves to no type
   reports `J06007` at its last segment (with `reported_at` on the
@@ -530,8 +534,10 @@ name `p.C` is looked up as written; a simple name `C` is looked up in
 the file's own package and then in each type-import-on-demand package.
 `JavaUnresolvedDeclarationTypeCheck`
 (`vlie-analysis/src/semantic/java/resolution.rs`) reports names in
-declaration signatures, and the inference walk
-(`vlie-inference-bodies/src/walk/resolve.rs`) reports names in bodies.
+declaration signatures and type arguments, and the inference walk
+(`report_unresolved_type_ref` in `vlie-inference-member-attribution`)
+reports names in expressions, both at the `.` before a qualified name's
+last name.
 
 Because javac's `JavaCompiler.complete` reads the file and reports
 `cant.access` only once, `keep_first_source_path_miss` in
@@ -795,6 +801,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06010` | `declaration-before-body`                                       | the same file creates `new A()` in a method above the field, and javac reports the field                                                                                                                                                                                                                                                                                       |
 | `J06010` | `once-per-file`                                                 | the same file names `A` again as a type argument, which javac doesn't report                                                                                                                                                                                                                                                                                                   |
 | `J06010` | `on-demand-import-in-body`                                      | `new A()` through `import p.*;`, where the source path's `p/A.java` declares only `B`                                                                                                                                                                                                                                                                                          |
+| `J06010` | `type-in-expression`                                            | a cast, a cast to an array and to an intersection, a type argument in a cast, an `instanceof` with and without a variable, a class literal, a class creation, an array creation and a constructor reference each name a class a source path file lacks, reported at the `.` before the name                                                                                    |
+| `J06010` | `type-in-expression-declared`                                   | near miss: the same expressions name a class the source path's file declares                                                                                                                                                                                                                                                                                                   |
 | `J06010` | `once-per-compilation`                                          | near miss in the analyzed file: two files name `p.A`, and javac reports only the first                                                                                                                                                                                                                                                                                         |
 | `J06010` | `source-path-file-declares-class`                               | near miss: the source path's `p/A.java` declares `p.A`                                                                                                                                                                                                                                                                                                                         |
 | `J06010` | `compiled-file-declares-class`                                  | near miss: a compiled `p/A.java` declares `p.A`, so javac never reads the source path's file                                                                                                                                                                                                                                                                                   |

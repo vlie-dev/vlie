@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-compilation
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Compilation requirements
@@ -14,7 +14,8 @@ revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/PreviewClassFileDisabled.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_findings.rs,
+  tests/diagnostics/java/33-compilation/PreviewClassFileDisabled.java,
   tests/diagnostics/java/33-compilation/PreviewClassFileUse.java,
   tests/diagnostics/java/33-compilation/PreviewClassFileUse_without_lint_negative.java]
 
@@ -58,7 +59,9 @@ gives `source.no.system.modules.path` only when
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/33-compilation/UnsupportedEncoding.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_precedence.rs,
+  tests/diagnostics/java/33-compilation/UnsupportedEncoding.java,
   tests/diagnostics/java/33-compilation/UnsupportedEncoding_alias_negative.java]
 
 When a build module's javac arguments pass `-encoding` with a name that
@@ -79,13 +82,14 @@ read.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/33-compilation/WarningsWithWerror.java,
-  tests/diagnostics/java/33-compilation/WarningsWithWerror_default_warning.java,
-  tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java,
-  tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/compilation_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/compiled_class_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
-  crates/analysis/vlie-analysis-compilation/src/class_files.rs,
-  tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs]
+  tests/diagnostics/java/33-compilation/WarningsWithWerror.java,
+  tests/diagnostics/java/33-compilation/WarningsWithWerror_default_warning.java,
+  tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java,
+  tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java]
 
 When a compilation's javac arguments pass `-Werror` and the
 compilation's files report at least one warning that mirrors a javac
@@ -130,7 +134,8 @@ option.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_second_copy.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_groups.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_second_copy.java,
   tests/diagnostics/java/33-compilation/TooManyPatchedModules.java,
   tests/diagnostics/java/33-compilation/TooManyPatchedModules_one_module_negative.java]
 
@@ -152,7 +157,8 @@ more than one, because single-module mode compiles one module.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java]
 
@@ -174,10 +180,11 @@ A module compiled at `--release 8` gets the warning, and one at
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
-  tests/diagnostics/java/33-compilation/ObsoleteTargetLevel_newer_explicit_target_negative.java,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java,
+  tests/diagnostics/java/33-compilation/ObsoleteTargetLevel_newer_explicit_target_negative.java]
 
 When a compilation's effective target is 8, the compilation MUST report
 the warning J33006 ObsoleteTargetLevel with the level, in javac's lint
@@ -197,7 +204,8 @@ An explicit newer target does not get it.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java]
 
@@ -217,7 +225,8 @@ A module at `--release 8` reports J33005, J33006 and J33007, one each.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/InternalProprietaryApiUse_source_8.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/InternalProprietaryApiUse_source_8.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/InternalProprietaryApiUse_source_8_negative.java,
   tests/diagnostics/java/33-compilation/NoJavaLang_source_8_negative.java]
 
@@ -240,9 +249,10 @@ serves a source level up to 8.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_27_negative.java,
-  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java]
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules.java,
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java,
+  tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_27_negative.java]
 
 When a compilation's Java level is at least 9 and below the compiling
 JDK's feature version, given as a source level and not by `--release`,
@@ -267,7 +277,8 @@ compiles with `--release`.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/IllegalArgumentForOption.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/IllegalArgumentForOption.java,
   tests/diagnostics/java/33-compilation/IllegalArgumentForOption_mismatched_braces.java,
   tests/diagnostics/java/33-compilation/IllegalArgumentForOption_valid_pattern_negative.java]
 
@@ -291,7 +302,8 @@ that module source path.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule_rejected_source_path.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java]
 
@@ -311,7 +323,8 @@ set, including when a module source path value was rejected.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ModuleNotFoundInModuleSourcePath.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/ModuleNotFoundInModuleSourcePath.java,
   tests/diagnostics/java/33-compilation/ModuleNotFoundInModuleSourcePath_found_negative.java]
 
 When a compilation passes `-m` with a class output directory and a
@@ -330,8 +343,9 @@ find.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
-  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/compilation_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java]
@@ -351,8 +365,9 @@ checks alone.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
-  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/compilation_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
@@ -373,7 +388,8 @@ takes precedence.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcessorPathWithProcessorModulePath.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/ProcessorPathWithProcessorModulePath.java,
   tests/diagnostics/java/33-compilation/ProcessorPathWithProcessorModulePath_one_negative.java]
 
 When a compilation's javac options pass both `-processorpath` or
@@ -390,7 +406,9 @@ are set.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/33-compilation/AddOpensIgnored.java,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/AddOpensIgnored.java,
   tests/diagnostics/java/33-compilation/AddOpensIgnored_absent_negative.java]
 
 When a compilation's javac options pass `--add-opens`, the compilation
@@ -403,19 +421,24 @@ MUST report the warning J33016 AddOpensIgnored, in javac's lint category
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/BadModuleNameForOption.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_precedence.rs,
+  tests/diagnostics/java/33-compilation/BadModuleNameForOption.java,
+  tests/diagnostics/java/33-compilation/BadModuleNameForOption_all_default.java,
   tests/diagnostics/java/33-compilation/BadModuleNameForOption_type_error_in_a_file.java,
+  tests/diagnostics/java/33-compilation/BadNameForOption_empty_item_negative.java,
   tests/diagnostics/java/33-compilation/BadNameForOption_valid_negative.java]
 
-Each name in a compilation's `--add-modules` other than `ALL-SYSTEM`,
-`ALL-MODULE-PATH` and `ALL-DEFAULT`, and each name in its
-`--limit-modules`, that isn't a qualified name of identifiers none of
-which is a keyword or a literal MUST be reported as J33017
-BadModuleNameForOption with the option and the name, because javac 25's
+Each name in a compilation's `--add-modules` other than `ALL-SYSTEM` and
+`ALL-MODULE-PATH`, and each name in its `--limit-modules`, that isn't
+empty and isn't a qualified name of identifiers none of which is a
+keyword or a literal MUST be reported as J33017 BadModuleNameForOption
+with the option and the name, because javac 25's
 `Arguments.validateAddModules` and `validateLimitModules` report
 `compiler.err.bad.name.for.option` for a name `SourceVersion.isName`
 rejects.
@@ -428,7 +451,10 @@ rejects.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/BadNameForOptionIgnored.java]
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_precedence.rs,
+  tests/diagnostics/java/33-compilation/BadNameForOptionIgnored.java]
 
 Each source module, package and target module of a compilation's
 `--add-exports`, and each source and target module of its `--add-reads`,
@@ -447,7 +473,8 @@ entry.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/AddExportsWithRelease.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/AddExportsWithRelease.java,
   tests/diagnostics/java/33-compilation/AddExportsWithRelease_without_release_negative.java]
 
 When a compilation compiles with `--release` and its `--add-exports`
@@ -465,7 +492,8 @@ modules isn't allowed.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/AddReadsWithRelease.java]
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/AddReadsWithRelease.java]
 
 When a compilation compiles with `--release` and its `--add-reads` names
 a known system module as the reading module, the compilation MUST report
@@ -477,47 +505,71 @@ when access into the system modules isn't allowed.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ModuleForOptionNotFound.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_resolution.rs,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound.java,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_not_required.java,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_not_required_at_release.java,
   tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_of_another_compilation.java,
-  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_the_compilation_compiles_negative.java]
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_required_negative.java,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_module_the_compilation_compiles_negative.java,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_outside_limit_modules.java,
+  tests/diagnostics/java/33-compilation/ModuleForOptionNotFound_within_limit_modules_negative.java,
+  tests/diagnostics/java/33-compilation/ModuleNotFound_add_modules.java,
+  tests/diagnostics/java/33-compilation/ModuleNotFound_add_modules_negative.java,
+  tests/diagnostics/java/33-compilation/ModuleNotFound_limit_modules.java,
+  tests/diagnostics/java/33-compilation/ModuleNotFound_limit_modules_negative.java]
 
 Each validly named module that a compilation's `--add-exports` or
 `--add-reads` names as its source or a target, other than `ALL-UNNAMED`,
-or that its `--limit-modules` names, and that is none of the system
-modules, the modules of the compilation's module path and the named
-modules the compilation itself compiles, MUST be reported once per
+and that the compilation doesn't resolve MUST be reported once per
 option as the warning J33021 ModuleForOptionNotFound, in javac's lint
-category `options`, because javac 25's `Modules.isKnownModule`,
-`initAddReads` and `setupAllModules` report
-`compiler.warn.module.for.option.not.found` for a module outside
-`allModules`, which `Modules.setupAllModules` fills from the system
-modules, the module path and the modules being compiled; a workspace
-module another compilation compiles is observable only through this
-compilation's module path. A source module not found leaves its entry's
-targets unread, as javac's does.
+category `options`, because javac 27's `Modules.isKnownModule` and
+`initAddReads` report `compiler.warn.module.for.option.not.found` for a
+module outside `allModules`. `Modules.setupAllModules` fills that set
+with the closure over `requires` of the modules being compiled, or of
+the unnamed module's default roots, and of the modules `--add-modules`
+names, within `--limit-modules`. A source module not resolved leaves its
+entry's targets unread, as javac's does, and is reported in place of
+J33019 and J33020.
+
+Each validly named module that a compilation's `--limit-modules` or
+`--add-modules` names, and that is none of the system modules, the
+modules of the compilation's module path and the named modules the
+compilation itself compiles, MUST be reported once for both options as
+the error J25001 ModuleNotFound with no position in a file, because
+javac 27's `Modules.computeTransitiveClosure` reports
+`compiler.err.module.not.found` for it. A workspace module another
+compilation compiles is found only through this compilation's module
+path. Where a compilation of a named module adds such a module and its
+module path lacks it, the module may be one that isn't built yet, and
+`--add-modules` MUST NOT report it.
 
 ## REQ-6925
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/AllModulePathInvalid.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/AllModulePathInvalid.java,
+  tests/diagnostics/java/33-compilation/AllModulePathInvalid_unfinished_descriptor_negative.java,
   tests/diagnostics/java/33-compilation/AllModulePathInvalid_unnamed_negative.java]
 
 When a compilation's `--add-modules` names `ALL-MODULE-PATH` and the
 compilation compiles a named module, because it holds a
-`module-info.java`, has a module source path or patches a module, the
-compilation MUST report J33022 AllModulePathInvalid, because javac 25's
-`Modules.checkNoAllModulePath` reports
-`compiler.err.addmods.all.module.path.invalid` on each path that enters
-a named root module.
+`module-info.java` without a syntax error, has a module source path or
+patches a module, the compilation MUST report J33022
+AllModulePathInvalid, because javac 25's `Modules.checkNoAllModulePath`
+reports `compiler.err.addmods.all.module.path.invalid` on each path that
+enters a named root module.
 
 ## REQ-6926
 
@@ -527,7 +579,8 @@ a named root module.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed.java,
   tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic.java,
   tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_automatic_without_jdk.java,
   tests/diagnostics/java/33-compilation/PackageClashFromRequiresInUnnamed_distinct_negative.java]
@@ -549,7 +602,9 @@ additional visible packages.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/diagnostics/java/33-compilation/PluginNotFound.java,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/PluginNotFound.java,
   tests/diagnostics/java/33-compilation/PluginNotFound_named_plugin.java,
   tests/diagnostics/java/33-compilation/PluginNotFound_named_plugin_negative.java]
 
@@ -601,7 +656,7 @@ processor on the stack.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/external_diagnostics.rs]
 
 A captured diagnostic with a position MUST be reported only while its
 file's text hashes to the hash the sync recorded for it, through a query
@@ -616,8 +671,10 @@ Salsa then drops the entry on the edit that changes the text.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [tests/diagnostics/java/33-compilation,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/captured_diagnostics.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/33-compilation]
 
 Each captured `proc.messager` diagnostic MUST be reported as J33025
 ProcessorError when javac reported it as an error and as J33026
@@ -674,7 +731,9 @@ stale.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-1481]
-- tests: [tests/diagnostics/java/33-compilation/ProcessorWrongType.java]
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/ProcessorWrongType.java]
 
 When a compilation requests annotation processing with no processor path
 and no processor module path, and the first processor it names with
@@ -694,7 +753,8 @@ the instance it loads to `Processor` and reports
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcessorCantInstantiate.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/ProcessorCantInstantiate.java,
   tests/diagnostics/java/33-compilation/ProcessorCantInstantiate_public_negative.java]
 
 When a compilation requests annotation processing with no processor path
@@ -716,7 +776,8 @@ exception.
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcOnlyWithoutProcessors.java]
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/ProcOnlyWithoutProcessors.java]
 
 When a compilation passes `-proc:only` with no processor path and no
 processor module path, and no processor loads — because none is named
@@ -736,8 +797,10 @@ set and no processor is available.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
-  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/captured_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/compilation_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_latest_negative.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_overridden_negative.java]
@@ -790,7 +853,8 @@ one claims depends on what its `process` returns
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard.java,
   tests/diagnostics/java/33-compilation/ProcessorRedundantTypesWithWildcard_alone_negative.java]
 
@@ -815,7 +879,9 @@ pattern of its own or to the one no-match pattern.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/annotation_processor_contract.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString.java,
   tests/diagnostics/java/33-compilation/ProcessorMalformedSupportedString_valid_negative.java]
 
@@ -843,7 +909,9 @@ valid import string (dot-separated identifiers with an optional final
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/annotation_processor_contract.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions.java,
   tests/diagnostics/java/33-compilation/ProcessorUnmatchedOptions_supported_negative.java]
 
@@ -871,7 +939,8 @@ build remains reported instead.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcClassNamesWithoutProcessing.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/ProcClassNamesWithoutProcessing.java,
   tests/diagnostics/java/33-compilation/ProcClassNamesWithoutProcessing_proc_none.java]
 
 When a compilation's javac arguments give class names as operands, and
@@ -895,9 +964,10 @@ answer.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/analysis/vlie-analysis-compilation/src/processing.rs,
-  tests/diagnostics/java/33-compilation/ProcCantFindClass_dollar_negative.java,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcCantFindClass.java,
+  tests/diagnostics/java/33-compilation/ProcCantFindClass_dollar_negative.java,
   tests/diagnostics/java/33-compilation/ProcCantFindClass_existing_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -921,8 +991,9 @@ it up in.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist_dollar_negative.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
   tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist.java,
+  tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist_dollar_negative.java,
   tests/diagnostics/java/33-compilation/ProcPackageDoesNotExist_existing_negative.java]
 
 When a compilation runs annotation processing with processors from its
@@ -1084,7 +1155,10 @@ result of a sync with the other.
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests:
-  [tests/diagnostics/java/33-compilation/ProcessorBadConfigFile.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/annotation_processor_contract.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
+  tests/diagnostics/java/33-compilation/ProcessorBadConfigFile.java,
   tests/diagnostics/java/33-compilation/ProcessorBadConfigFile_abstract.java,
   tests/diagnostics/java/33-compilation/ProcessorBadConfigFile_no_public_constructor.java]
 
@@ -1109,7 +1183,9 @@ javac 25's `JavacProcessingEnvironment.ServiceIterator` reports the
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests:
-  [tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_precedence.rs,
+  tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java,
   tests/diagnostics/java/33-compilation/SourceTargetConflict.java,
   tests/diagnostics/java/33-compilation/SourceTargetConflict_target_at_source_negative.java]
 
@@ -1130,7 +1206,11 @@ nothing more and compiles nothing.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_groups.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_precedence.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
 Each compilation-level check of a build module, the option checks, the
@@ -1156,7 +1236,9 @@ differ.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-1481]
-- tests: [tests/diagnostics/java/33-compilation/PluginNotFound.java,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/processor_discovery.rs,
+  tests/diagnostics/java/33-compilation/PluginNotFound.java,
   tests/diagnostics/java/33-compilation/PluginNotFound_named_plugin.java,
   tests/diagnostics/java/33-compilation/PluginNotFound_named_plugin_negative.java]
 
@@ -1188,6 +1270,8 @@ service entry naming a non-processor on each path, javac 25.0.5 reports
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-1481]
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs]
 
 Vlie MUST report J33055 once for each element of a compilation's
 `--module-path`, `--patch-module`, `-processorpath`, `-sourcepath` or
@@ -1221,6 +1305,9 @@ path when it runs javac, and junit-framework's
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-6924]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_observability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_observability.rs]
 
 A `requires`, an `import module` or the target of a qualified `exports`
 or `opens` MUST find a module of the workspace only when the build
@@ -1267,11 +1354,22 @@ it, which the Gradle cache does not hold, causing spring's
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/UnknownEnumConstant.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_annotations.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/compiled_class_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/source_class_notes.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_findings.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_files_by_compilation.rs,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstant.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason.java,
-  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_negative.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation_array_default.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation_empty_array_default_negative.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation_qualified_annotation.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation_single_static_import.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_enum_with_a_dollar_negative.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_classfile_lint.java,
-  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation.java]
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_negative.java,
+  tests/diagnostics/kotlin/15-annotations/JavaReadsKotlinClassFileWithSourceRetentionAlias_negative.kt]
 
 For each enum constant that an annotation in a class file a
 compilation's analysis completes names, Vlie MUST report, as a
@@ -1301,9 +1399,10 @@ one more `When` constant gets J33057.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/option_diagnostics.rs,
+  tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_rejected_source_path.java,
@@ -1325,9 +1424,17 @@ location, the check MUST remain silent.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_closure.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_findings.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_files_by_compilation.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/completed_class_file_accumulator.rs,
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion.java,
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_annotation_interface.java,
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_enclosing_class.java,
   tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_package_import_on_demand_negative.java,
-  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_type_import_on_demand.java]
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_type_import_on_demand.java,
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_type_parameter_bound.java,
+  tests/diagnostics/java/33-compilation/ClassFileBigMajorVersion_type_parameter_name_negative.java]
 
 For each class file a compilation's analysis completes, Vlie MUST report
 once, as a compilation-level diagnostic with no source position, each

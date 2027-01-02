@@ -13,8 +13,11 @@ revised: 2026-12-31
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/optin_marker_resolution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/kotlin_opt_in.rs,
+  [tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/opt_in_binary.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/opt_in_markers.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/opt_in_options.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/opt_in_receivers.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/opt_in_scopes.rs,
   tests/diagnostics/kotlin/15-annotations/CapturedAliasReceiverIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_class_opt_in.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_marked_class_member.kt,
