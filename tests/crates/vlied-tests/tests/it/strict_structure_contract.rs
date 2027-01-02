@@ -6,7 +6,6 @@ use vlied_check::{CheckError, strict::*};
 
 #[test]
 fn strict_check_reports_injected_arena_violation_in_each_language() {
-    let _cache = crate::engine_test_cache();
     for (mut db, file, path) in [
         {
             let (db, file) =

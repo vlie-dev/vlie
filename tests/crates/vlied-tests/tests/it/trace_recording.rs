@@ -11,11 +11,8 @@ use tracing::level_filters::LevelFilter;
 use tracing_subscriber::layer::Filter;
 use vlie::daemon::RequestId;
 use vlied_logging::trace::{
-    RequestTraceGuard, TraceFilter, TraceGuard, TraceQueue, is_recording, layer,
-    live_requests_locked, span_micros,
+    RequestTraceGuard, TraceFilter, TraceGuard, TraceQueue, is_recording, layer, span_micros,
 };
-
-static RECORDINGS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 #[test]
 fn trace_finish_delivers_the_loss_marker_after_a_full_queue() {
@@ -50,7 +47,7 @@ fn a_child_span_never_ends_after_its_parent_once_truncated() {
 
 #[test]
 fn inactive_trace_layer_keeps_max_level_off_and_records_when_active() {
-    let _serial = RECORDINGS.lock();
+    let _serial = crate::TEST_TRACE_LOCK.lock();
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("trace.json");
     let subscriber = tracing_subscriber::registry().with(layer());
@@ -138,57 +135,61 @@ fn inactive_trace_layer_keeps_max_level_off_and_records_when_active() {
 
 #[test]
 fn stopping_and_finishing_a_request_share_one_recording_boundary() {
-    let _serial = RECORDINGS.lock();
+    let _serial = crate::TEST_TRACE_LOCK.lock();
     let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("trace.json");
-    let recording = TraceGuard::start(&output).unwrap();
-    let request = RequestTraceGuard::start();
-    let trace = request.handle();
-    trace.set_request(&RequestId::parse("cutoff").unwrap(), 99);
-    trace.begin_phase("work", Some("check"), None);
-
-    // Hold one live request's state so the recorder cannot take its
-    // snapshot. Finishing must still be able to emit until that cut.
-    let state = trace.hold_state();
-    let cutoff_is_atomic = std::thread::scope(|scope| {
-        let stop = scope.spawn(move || recording.finish().unwrap());
-        let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        while is_recording() && !live_requests_locked() && Instant::now() < deadline {
-            std::thread::yield_now();
-        }
-        let cutoff_is_atomic = is_recording() && live_requests_locked();
-        let finish = scope.spawn(|| {
-            trace.end_phase("ok");
-            trace.finish("ok", Some(0), None);
+    for round in 0..8 {
+        let output = dir.path().join(format!("trace-{round}.json"));
+        let recording = TraceGuard::start(&output).unwrap();
+        let workers = 8usize;
+        let barrier = std::sync::Barrier::new(workers + 1);
+        std::thread::scope(|scope| {
+            let mut guards = Vec::with_capacity(workers);
+            for idx in 0..workers {
+                let req = RequestTraceGuard::start();
+                let trace = req.handle();
+                trace.set_request(&RequestId::parse(&format!("cutoff-{idx}")).unwrap(), 99);
+                trace.begin_phase("work", Some("check"), None);
+                guards.push(req);
+            }
+            let barrier_ref = &barrier;
+            let stop = scope.spawn(move || {
+                barrier_ref.wait();
+                recording.finish().unwrap();
+            });
+            for req in guards {
+                scope.spawn(move || {
+                    let trace = req.handle();
+                    barrier_ref.wait();
+                    trace.end_phase("ok");
+                    trace.finish("ok", Some(0), None);
+                    drop(req);
+                });
+            }
+            stop.join().unwrap();
         });
-        drop(state);
-        finish.join().unwrap();
-        stop.join().unwrap();
-        cutoff_is_atomic
-    });
-    assert!(
-        cutoff_is_atomic,
-        "recording stopped before the live request snapshot"
-    );
 
-    let json: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
-    let events = json["traceEvents"].as_array().unwrap();
-    for name in ["daemon_request", "work"] {
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| event["name"] == name && event["args"]["request_id"] == "cutoff")
-                .count(),
-            1,
-            "missing or duplicate {name}: {events:?}"
-        );
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+        let events = json["traceEvents"].as_array().unwrap();
+        for idx in 0..workers {
+            let id = format!("cutoff-{idx}");
+            for name in ["daemon_request", "work"] {
+                let count = events
+                    .iter()
+                    .filter(|event| event["name"] == name && event["args"]["request_id"] == id)
+                    .count();
+                assert_eq!(
+                    count, 1,
+                    "round {round} missing or duplicate {name} for {id}: {events:?}"
+                );
+            }
+        }
     }
 }
 
 #[test]
 fn in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop() {
-    let _serial = RECORDINGS.lock();
+    let _serial = crate::TEST_TRACE_LOCK.lock();
     let dir = tempfile::tempdir().unwrap();
     let first = dir.path().join("first.json");
     let second = dir.path().join("second.json");

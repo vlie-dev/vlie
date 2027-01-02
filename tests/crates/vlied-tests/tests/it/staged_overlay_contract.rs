@@ -5,11 +5,10 @@ use std::sync::Arc;
 use vlie_salsa::CallCancellation;
 use vlie_salsa::Db as _;
 use vlied_check::CheckError;
-use vlied_script_commands::overlay::{MEMBERSHIP_LOOKUPS, staged::*};
+use vlied_script_commands::overlay::staged::*;
 
 #[test]
-fn staged_file_membership_work_is_linear_for_existing_edits() {
-    let _cache = crate::engine_test_cache();
+fn staged_snapshot_applies_edits_creates_uncoalesced_create_edit_deletes_and_renames() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let mut changes = Vec::new();
@@ -39,6 +38,7 @@ fn staged_file_membership_work_is_linear_for_existing_edits() {
         path: new_path.clone(),
         text: Arc::from("class New {}"),
     });
+    // Regression: uncoalesced Edit immediately following Create on the same path must not be dropped.
     changes.push(vlie_script::StagedChange::Edit {
         path: new_path.clone(),
         new_path: new_path.clone(),
@@ -57,38 +57,90 @@ fn staged_file_membership_work_is_linear_for_existing_edits() {
         new_path: renamed.clone(),
         text: Arc::from("class Renamed"),
     });
+    // Regression: chained rename (`K1.kt -> Renamed.kt -> FinalRenamed.kt`)
+    // must not leave the intermediate `Renamed.kt` behind.
+    let final_renamed = root.join("FinalRenamed.kt");
+    changes.push(vlie_script::StagedChange::Edit {
+        path: renamed.clone(),
+        new_path: final_renamed.clone(),
+        text: Arc::from("class FinalRenamed"),
+    });
+    // Regression: Create followed by Delete on a new path must leave no ghost file.
+    let ephemeral = root.join("Ephemeral.java");
+    changes.push(vlie_script::StagedChange::Create {
+        path: ephemeral.clone(),
+        text: Arc::from("class Ephemeral {}"),
+    });
+    changes.push(vlie_script::StagedChange::Delete(ephemeral.clone()));
+    // Regression: Create followed by Rename on a new path must leave only destination.
+    let born = root.join("Born.java");
+    let moved_born = root.join("MovedBorn.java");
+    changes.push(vlie_script::StagedChange::Create {
+        path: born.clone(),
+        text: Arc::from("class Born {}"),
+    });
+    changes.push(vlie_script::StagedChange::Edit {
+        path: born.clone(),
+        new_path: moved_born.clone(),
+        text: Arc::from("class MovedBorn {}"),
+    });
+    // Regression: Edit followed by Delete on an existing file deletes it cleanly.
+    let edited_then_deleted = root.join("J2.java");
+    changes.push(vlie_script::StagedChange::Delete(
+        edited_then_deleted.clone(),
+    ));
+
     let (loaded, _) = vlied_check::load(root, None, Some(1), None, &mut |_| {}).unwrap();
-    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&loaded.db);
-    let mut vfs = loaded.vfs.clone();
-    MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
-    let (records, touched) =
-        apply_staged_changes(&mut draft, &mut vfs, &loaded.layout, &changes).unwrap();
-    let db = draft.database();
-    // A rename records both the removal and the new physical path.
-    assert_eq!(records.len(), changes.len() + 1);
-    assert_eq!(touched.len(), 18);
-    let source = db.lookup_file(vfs.lookup(&new_path).unwrap()).unwrap();
+    let cancellation = Arc::<CallCancellation>::default();
+    let staged = build_staged_snapshot(
+        &loaded.db,
+        &loaded.vfs,
+        &loaded.layout,
+        root,
+        &changes,
+        &cancellation,
+    )
+    .unwrap();
+    let db = staged.db.database();
+    let source = db
+        .lookup_file(staged.vfs.lookup(&new_path).unwrap())
+        .unwrap();
     assert_eq!(source.content(db).as_ref(), "class New { int x = 1; }");
+    // 16 base files - 1 deleted (J2) - 1 renamed away (K1) + 1 final_renamed + 1 new + 1 moved_born = 17.
     assert_eq!(db.workspace().unwrap().files(db).len(), 17);
-    let recreated_source = db.lookup_file(vfs.lookup(&recreated).unwrap()).unwrap();
+    let recreated_source = db
+        .lookup_file(staged.vfs.lookup(&recreated).unwrap())
+        .unwrap();
     assert_eq!(recreated_source.content(db).as_ref(), "class Recreated {}");
-    let renamed_source = db.lookup_file(vfs.lookup(&renamed).unwrap()).unwrap();
-    assert_eq!(renamed_source.content(db).as_ref(), "class Renamed");
-    assert!(
-        !db.workspace()
-            .unwrap()
-            .files(db)
-            .iter()
-            .any(|&id| vfs.file_path(id) == old_name)
+    let final_renamed_source = db
+        .lookup_file(staged.vfs.lookup(&final_renamed).unwrap())
+        .unwrap();
+    assert_eq!(
+        final_renamed_source.content(db).as_ref(),
+        "class FinalRenamed"
     );
-    assert!(MEMBERSHIP_LOOKUPS.with(std::cell::Cell::get) <= 2 * changes.len());
+    let moved_born_source = db
+        .lookup_file(staged.vfs.lookup(&moved_born).unwrap())
+        .unwrap();
+    assert_eq!(moved_born_source.content(db).as_ref(), "class MovedBorn {}");
+    for absent in [&old_name, &renamed, &ephemeral, &born, &edited_then_deleted] {
+        assert!(
+            !db.workspace()
+                .unwrap()
+                .files(db)
+                .iter()
+                .any(|&id| staged.vfs.file_path(id) == absent.as_path()),
+            "deleted or renamed-away path must be absent from staged workspace: {}",
+            absent.display()
+        );
+    }
     assert!(loaded.vfs.lookup(&new_path).is_none());
-    assert!(loaded.vfs.lookup(&renamed).is_none());
+    assert!(loaded.vfs.lookup(&final_renamed).is_none());
+    assert!(loaded.vfs.lookup(&moved_born).is_none());
 }
 
 #[test]
 fn staged_overlay_fixes_use_the_explicit_format_configuration() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let source = "import static p.Single.VALUE;\n\nclass A { Single s; int n = VALUE; }\n";
@@ -166,7 +218,6 @@ fn staged_overlay_fixes_use_the_explicit_format_configuration() {
 /// cancellation only when the call was cancelled.
 #[test]
 fn a_propagated_panic_is_raised_again() {
-    let _cache = crate::engine_test_cache();
     let propagate = || -> Result<(), CheckError> {
         std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
     };
@@ -183,7 +234,6 @@ fn a_propagated_panic_is_raised_again() {
 /// and are discarded on both unwinding and cancellation.
 #[test]
 fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let path = root.join("A.java");

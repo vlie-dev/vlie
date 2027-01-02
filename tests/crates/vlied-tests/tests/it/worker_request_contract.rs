@@ -68,7 +68,6 @@ fn with_reply<T>(reply: Option<ControlReply>, call: impl FnOnce(&Endpoint) -> T)
 
 #[test]
 fn worker_buffer_requests_distinguish_success_refusal_and_unexpected_replies() {
-    let _cache = crate::engine_test_cache();
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap().join("A.java");
     let sources = with_reply(

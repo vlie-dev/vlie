@@ -212,10 +212,9 @@ pub fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) {
     }
 }
 
-/// The info diagnostic that the project model of `project_root` is stale
-/// (REQ-1132), on the first diagnostic anchor. `changed` includes changed
-/// build files or the model path for missing hashes or an older feature
-/// level. `None` when no stale anchor exists or `min_severity` filters it.
+/// Convert compilation-level diagnostics (including `-Werror` summaries and
+/// class-file collision diagnostics) into `FileDiagnostic` values relative to
+/// `project_root` and filtered by `working_set`.
 pub fn compilation_reports_with_class_files<'a>(
     db: &VlieDatabase,
     project_root: &Path,

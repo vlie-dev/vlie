@@ -397,6 +397,7 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
+  tests/crates/vlied-tests/tests/it/transport_paths_contract.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,

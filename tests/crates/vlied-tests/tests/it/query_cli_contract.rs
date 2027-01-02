@@ -8,7 +8,6 @@ use vlied_navigation::navigation::{Query, Row};
 
 #[test]
 fn text_formats_rows_including_indented_and_untargeted_declarations() {
-    let _cache = crate::engine_test_cache();
     let loc = Row::Location(Location {
         path: "src/A.java".into(),
         line: 3,
@@ -56,7 +55,6 @@ fn text_formats_rows_including_indented_and_untargeted_declarations() {
 
 #[test]
 fn omitted_notice_uses_singular_and_plural_nouns() {
-    let _cache = crate::engine_test_cache();
     assert_eq!(
         omitted_notice(1, 1),
         "vlie: 1 more result in 1 file not shown; pass --limit 0 or narrow the target"
@@ -73,7 +71,6 @@ fn omitted_notice_uses_singular_and_plural_nouns() {
 
 #[test]
 fn run_rejects_non_directory_root_with_exit_2() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("does-not-exist");
     let code = run(

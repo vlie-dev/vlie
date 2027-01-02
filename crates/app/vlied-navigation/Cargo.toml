@@ -11,8 +11,11 @@ description = "Read-only workspace navigation, symbol search, outline, hover and
 [lints]
 workspace = true
 
+[features]
+test-utils = ["dep:tracing"]
+
 [dependencies]
-tracing = { workspace = true }
+tracing = { workspace = true, optional = true }
 vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
 vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }

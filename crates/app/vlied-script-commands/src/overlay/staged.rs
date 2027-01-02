@@ -9,12 +9,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
-use salsa::Setter as _;
 use vlie_core::{ContentHash, FileId};
 use vlie_ide_invalidation::dependents::{ChangedFile, dependent_files};
-use vlie_salsa::{
-    AnalysisDraft, Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes,
-};
+use vlie_salsa::{AnalysisDraft, Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::{SourceLayout, TemporarySource, stage_temporary_sources};
 
@@ -118,114 +115,6 @@ fn apply_text_to_db(
     Ok(())
 }
 
-/// Removes `path` and every compilation view of it from `(db, vfs)`.
-fn delete_path_from_db(
-    db: &mut VlieDatabase,
-    vfs: &mut Vfs,
-    members: &mut FxHashSet<FileId>,
-    path: &Path,
-) -> Option<Arc<str>> {
-    let file = vfs.lookup(path)?;
-    let before = db.lookup_file(file).map(|sf| Arc::clone(sf.content(db)));
-    let ids = vfs.ids_of(file);
-    let _ = vfs.remove_overlay(file);
-    vfs.mark_deleted(file);
-    for &id in &ids {
-        members.remove(&id);
-        if db.lookup_file(id).is_some() {
-            apply_vfs_changes(db, &[VfsChange::delete(id)]);
-        }
-    }
-    if let Some(workspace) = db.workspace() {
-        let kept: Arc<[FileId]> = workspace
-            .files(db)
-            .iter()
-            .copied()
-            .filter(|id| members.contains(id))
-            .collect();
-        workspace.set_files(db).to(kept);
-    }
-    before
-}
-
-/// Applies `changes` onto `(db, vfs)` and returns the change records and
-/// touched declaring file IDs for dependent-file selection.
-pub fn apply_staged_changes(
-    draft: &mut AnalysisDraft,
-    vfs: &mut Vfs,
-    layout: &SourceLayout,
-    changes: &[vlie_script::StagedChange],
-) -> io::Result<(Vec<ChangedFile>, FxHashSet<FileId>)> {
-    let db = draft.database_mut();
-    let mut changed_files = Vec::new();
-    let mut touched = FxHashSet::default();
-    let mut members = workspace_members(db)?;
-    for change in changes {
-        match change {
-            vlie_script::StagedChange::Edit {
-                path,
-                new_path,
-                text,
-            } if new_path == path => {
-                let before = vfs
-                    .lookup(path)
-                    .and_then(|id| db.lookup_file(id))
-                    .map(|sf| Arc::clone(sf.content(db)));
-                apply_text_to_db(db, vfs, layout, &mut members, path, text)?;
-                if let Some(id) = vfs.lookup(path) {
-                    touched.insert(vfs.file_of(id));
-                }
-                changed_files.push(ChangedFile {
-                    path: vlie_core::logical_path(path),
-                    before,
-                    after: Some(Arc::clone(text)),
-                });
-            }
-            vlie_script::StagedChange::Edit {
-                path,
-                new_path,
-                text,
-            } => {
-                let before = delete_path_from_db(db, vfs, &mut members, path);
-                changed_files.push(ChangedFile {
-                    path: vlie_core::logical_path(path),
-                    before,
-                    after: None,
-                });
-                apply_text_to_db(db, vfs, layout, &mut members, new_path, text)?;
-                if let Some(id) = vfs.lookup(new_path) {
-                    touched.insert(vfs.file_of(id));
-                }
-                changed_files.push(ChangedFile {
-                    path: vlie_core::logical_path(new_path),
-                    before: None,
-                    after: Some(Arc::clone(text)),
-                });
-            }
-            vlie_script::StagedChange::Delete(path) => {
-                let before = delete_path_from_db(db, vfs, &mut members, path);
-                changed_files.push(ChangedFile {
-                    path: vlie_core::logical_path(path),
-                    before,
-                    after: None,
-                });
-            }
-            vlie_script::StagedChange::Create { path, text } => {
-                apply_text_to_db(db, vfs, layout, &mut members, path, text)?;
-                if let Some(id) = vfs.lookup(path) {
-                    touched.insert(vfs.file_of(id));
-                }
-                changed_files.push(ChangedFile {
-                    path: vlie_core::logical_path(path),
-                    before: None,
-                    after: Some(Arc::clone(text)),
-                });
-            }
-        }
-    }
-    Ok((changed_files, touched))
-}
-
 /// Shared selection of touched files and their dependents within the workspace
 /// working set (used by `--overlay`, staged snapshots, and layered overlays).
 pub(super) fn select_dependent_scope(
@@ -294,12 +183,25 @@ fn temporary_sources<'a>(
     changes: &'a [vlie_script::StagedChange],
     created: &FxHashMap<PathBuf, FileId>,
 ) -> (Vec<TemporarySource>, Vec<ChangedFile>, Vec<&'a Path>) {
-    let mut sources = Vec::new();
-    let mut records = Vec::new();
-    let mut written = Vec::new();
+    enum PathState {
+        /// Existed in base `db` and has been modified or recreated with `text`.
+        Edited {
+            file: FileId,
+            before: Arc<str>,
+            after: Arc<str>,
+        },
+        /// Existed in base `db` and is currently deleted.
+        Deleted { file: FileId, before: Arc<str> },
+        /// Did not exist in base `db` and is currently created with `text`.
+        Created { after: Arc<str> },
+        /// Did not exist in base `db` and was created then deleted/moved away.
+        Absent,
+    }
+
     let held = |path: &Path| {
         let file = vfs.file_of(vfs.lookup(path)?);
-        Some((file, db.lookup_file(file)?))
+        let source = db.lookup_file(file)?;
+        Some((file, Arc::clone(source.content(db))))
     };
     let is_source = |path: &Path| {
         matches!(
@@ -307,61 +209,172 @@ fn temporary_sources<'a>(
             FileLanguage::Java | FileLanguage::Kotlin | FileLanguage::KotlinScript
         )
     };
+
+    let mut order: Vec<&'a Path> = Vec::new();
+    let mut states: FxHashMap<&'a Path, PathState> = FxHashMap::default();
+    let ensure_order =
+        |order: &mut Vec<&'a Path>, states: &FxHashMap<&'a Path, PathState>, path: &'a Path| {
+            if !states.contains_key(path) {
+                order.push(path);
+            }
+        };
+    let apply_delete =
+        |order: &mut Vec<&'a Path>, states: &mut FxHashMap<&'a Path, PathState>, path: &'a Path| {
+            ensure_order(order, states, path);
+            match states.get_mut(path) {
+                Some(state @ PathState::Edited { .. }) => {
+                    let PathState::Edited { file, before, .. } =
+                        std::mem::replace(state, PathState::Absent)
+                    else {
+                        unreachable!()
+                    };
+                    *state = PathState::Deleted { file, before };
+                }
+                Some(PathState::Deleted { .. } | PathState::Absent) => {}
+                Some(state @ PathState::Created { .. }) => {
+                    *state = PathState::Absent;
+                }
+                None => {
+                    if let Some((file, before)) = held(path) {
+                        states.insert(path, PathState::Deleted { file, before });
+                    } else {
+                        states.insert(path, PathState::Absent);
+                    }
+                }
+            }
+        };
+    let apply_write = |order: &mut Vec<&'a Path>,
+                       states: &mut FxHashMap<&'a Path, PathState>,
+                       path: &'a Path,
+                       text: &Arc<str>,
+                       require_held: bool| {
+        if !is_source(path) {
+            return;
+        }
+        ensure_order(order, states, path);
+        match states.get_mut(path) {
+            Some(PathState::Edited { after, .. } | PathState::Created { after }) => {
+                *after = Arc::clone(text);
+            }
+            Some(state @ PathState::Deleted { .. }) => {
+                let PathState::Deleted { file, before } =
+                    std::mem::replace(state, PathState::Absent)
+                else {
+                    unreachable!()
+                };
+                *state = PathState::Edited {
+                    file,
+                    before,
+                    after: Arc::clone(text),
+                };
+            }
+            Some(state @ PathState::Absent) => {
+                if !require_held {
+                    *state = PathState::Created {
+                        after: Arc::clone(text),
+                    };
+                }
+            }
+            None => {
+                if let Some((file, before)) = held(path) {
+                    states.insert(
+                        path,
+                        PathState::Edited {
+                            file,
+                            before,
+                            after: Arc::clone(text),
+                        },
+                    );
+                } else if !require_held {
+                    states.insert(
+                        path,
+                        PathState::Created {
+                            after: Arc::clone(text),
+                        },
+                    );
+                }
+            }
+        }
+    };
+
     for change in changes {
-        let (removed, added) = match change {
+        match change {
             vlie_script::StagedChange::Edit {
                 path,
                 new_path,
                 text,
             } if new_path == path => {
-                if let Some((file, source)) = held(path) {
-                    sources.push(TemporarySource::Edit {
-                        file,
-                        path: source.path(db).clone(),
-                        text: Arc::clone(text),
-                    });
-                    records.push(ChangedFile {
-                        path: vlie_core::logical_path(path),
-                        before: Some(Arc::clone(source.content(db))),
-                        after: Some(Arc::clone(text)),
-                    });
-                    written.push(path.as_path());
-                }
-                continue;
+                apply_write(&mut order, &mut states, path.as_path(), text, true);
             }
             vlie_script::StagedChange::Edit {
                 path,
                 new_path,
                 text,
-            } => (Some(path), Some((new_path, text))),
-            vlie_script::StagedChange::Delete(path) => (Some(path), None),
-            vlie_script::StagedChange::Create { path, text } => (None, Some((path, text))),
-        };
-        if let Some(path) = removed
-            && let Some((file, source)) = held(path)
-        {
-            sources.push(TemporarySource::Delete(file));
-            records.push(ChangedFile {
-                path: vlie_core::logical_path(path),
-                before: Some(Arc::clone(source.content(db))),
-                after: None,
-            });
+            } => {
+                apply_delete(&mut order, &mut states, path.as_path());
+                apply_write(&mut order, &mut states, new_path.as_path(), text, false);
+            }
+            vlie_script::StagedChange::Delete(path) => {
+                apply_delete(&mut order, &mut states, path.as_path());
+            }
+            vlie_script::StagedChange::Create { path, text } => {
+                apply_write(&mut order, &mut states, path.as_path(), text, false);
+            }
         }
-        if let Some((path, text)) = added
-            && is_source(path)
-        {
-            let logical = vlie_core::logical_path(path);
-            sources.push(TemporarySource::Create {
-                file: created.get(path).copied(),
-                path: logical,
-                text: Arc::clone(text),
-            });
-            records.push(ChangedFile {
-                path: vlie_core::logical_path(path),
-                before: None,
-                after: Some(Arc::clone(text)),
-            });
-            written.push(path.as_path());
+    }
+
+    let mut sources = Vec::new();
+    let mut records = Vec::new();
+    let mut written = Vec::new();
+    for path in order {
+        let Some(state) = states.remove(path) else {
+            continue;
+        };
+        match state {
+            PathState::Edited {
+                file,
+                before,
+                after,
+            } => {
+                let base_path = db
+                    .lookup_file(file)
+                    .map(|sf| sf.path(db).clone())
+                    .unwrap_or_else(|| vlie_core::logical_path(path));
+                sources.push(TemporarySource::Edit {
+                    file,
+                    path: base_path,
+                    text: Arc::clone(&after),
+                });
+                records.push(ChangedFile {
+                    path: vlie_core::logical_path(path),
+                    before: Some(before),
+                    after: Some(after),
+                });
+                written.push(path);
+            }
+            PathState::Deleted { file, before } => {
+                sources.push(TemporarySource::Delete(file));
+                records.push(ChangedFile {
+                    path: vlie_core::logical_path(path),
+                    before: Some(before),
+                    after: None,
+                });
+            }
+            PathState::Created { after } => {
+                let logical = vlie_core::logical_path(path);
+                sources.push(TemporarySource::Create {
+                    file: created.get(path).copied(),
+                    path: logical,
+                    text: Arc::clone(&after),
+                });
+                records.push(ChangedFile {
+                    path: vlie_core::logical_path(path),
+                    before: None,
+                    after: Some(after),
+                });
+                written.push(path);
+            }
+            PathState::Absent => {}
         }
     }
     (sources, records, written)

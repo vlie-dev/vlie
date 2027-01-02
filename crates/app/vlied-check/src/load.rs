@@ -15,14 +15,15 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
 pub use self::config::{
-    BaselineLoad, CheckConfiguration, LoadConfigError, load_diagnostics_config,
-    load_effective_baseline, record_classpath_warnings, record_extension_report,
-    record_model_warning,
+    BaselineLoad, LoadConfigError, load_effective_baseline, record_extension_report,
+};
+pub(crate) use self::config::{
+    CheckConfiguration, load_diagnostics_config, record_classpath_warnings, record_model_warning,
 };
 use crate::{CallCancellation, CheckError, SharingContext, SourceStats, Waves};
 
 /// The declaration indexes persisted to and loaded from the workspace store.
-pub fn declaration_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 2] {
+pub(crate) fn declaration_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 2] {
     [
         vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>(),
         vlie_item_tree::persist::erased::<vlie_item_tree::persist::TypeIndexPersist>(),
@@ -30,7 +31,7 @@ pub fn declaration_indexes() -> [&'static dyn vlie_item_tree::persist::StoredInd
 }
 
 /// The source files `ids` name.
-pub fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<vlie_salsa::SourceFile> {
+pub(crate) fn sources(db: &VlieDatabase, ids: &[FileId]) -> Vec<vlie_salsa::SourceFile> {
     ids.iter().filter_map(|&id| db.lookup_file(id)).collect()
 }
 
@@ -41,43 +42,29 @@ pub fn installed_diagnostics_config(db: &VlieDatabase) -> DiagnosticsConfig {
         .expect("invariant: load installs the diagnostic configuration")
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static TEST_WORKSPACE_CACHE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Scoped workspace cache override for an isolated test fixture.
-#[cfg(feature = "test-utils")]
-pub struct TestWorkspaceCache(Option<PathBuf>);
-
-#[cfg(feature = "test-utils")]
-impl Drop for TestWorkspaceCache {
-    fn drop(&mut self) {
-        TEST_WORKSPACE_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
-    }
-}
-
-/// Install an isolated cache until the returned guard is dropped.
-#[cfg(feature = "test-utils")]
-pub fn test_workspace_cache(path: PathBuf) -> TestWorkspaceCache {
-    TestWorkspaceCache(TEST_WORKSPACE_CACHE.with(|cache| cache.replace(Some(path))))
-}
-
 /// The workspace's persistent store, unless `VLIE_STORE=0` turns it off for
 /// a measurement of the cold path.
 pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<CheckoutStore>> {
+    open_store_in(
+        project_root,
+        &vlie_core::user_cache_dir(),
+        model_fingerprint,
+    )
+}
+
+/// Open the workspace's persistent store below `cache_dir`, unless
+/// `VLIE_STORE=0` turns it off.
+pub fn open_store_in(
+    project_root: &Path,
+    cache_dir: &Path,
+    model_fingerprint: u64,
+) -> Option<Arc<CheckoutStore>> {
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return None;
     }
-    #[cfg(feature = "test-utils")]
-    let cache = TEST_WORKSPACE_CACHE
-        .with(|cache| cache.borrow().clone())
-        .unwrap_or_else(vlie_core::user_cache_dir);
-    #[cfg(not(feature = "test-utils"))]
-    let cache = vlie_core::user_cache_dir();
     vlie_item_tree::persist::open_workspace_store_for_model_in(
         project_root,
-        &cache,
+        cache_dir,
         model_fingerprint,
         &vlie_ide_workspace_indexes::workspace_indexes(),
     )
@@ -777,7 +764,7 @@ pub fn warm_shared_queries(db: &mut VlieDatabase) {
 }
 
 /// Count classpath jars and their total on-disk bytes for `db`.
-pub fn classpath_jar_stats(db: &VlieDatabase) -> (usize, u64) {
+pub(crate) fn classpath_jar_stats(db: &VlieDatabase) -> (usize, u64) {
     let Some(classpath) = db.classpath() else {
         return (0, 0);
     };

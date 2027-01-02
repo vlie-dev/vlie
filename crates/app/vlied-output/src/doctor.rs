@@ -15,6 +15,7 @@ use vlie_sync_dispatch::sync::{Launcher, LauncherInspection, LauncherJvm, ModelI
 use vlie_sync_dispatch::{BuildSystem, ProjectConfig};
 
 use crate::project_cli::{format_error_chain, plain, report_failure};
+use crate::streams::emit;
 
 /// Status of one independent doctor inspection.
 #[derive(Copy, Clone, Serialize)]
@@ -194,9 +195,14 @@ pub fn run(project: &Path, config: Option<&Path>, format: OutputFormat) -> i32 {
         analysis: |_| inspect_jdk(),
         launcher: vlie_sync_dispatch::sync::inspect_launcher_jvm,
     };
-    match write_report(&root, config, format, &discovery, io::stdout().lock()) {
+    let mut out = Vec::new();
+    if let Err(error) = write_report(&root, config, format, &discovery, &mut out) {
+        return report_failure(error);
+    }
+    let rendered = String::from_utf8_lossy(&out);
+    match emit(format_args!("{rendered}")) {
         Ok(()) => 0,
-        Err(error) => report_failure(error),
+        Err(code) => code,
     }
 }
 
@@ -352,7 +358,6 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Sect
     Section::new(status, summary, hint, details)
 }
 
-/// Which settings file and proxy apply to the build tool's downloads.
 /// Inspect download configuration for the selected build system.
 pub fn network(root: &Path, system: BuildSystem) -> Section {
     let tool = match system {

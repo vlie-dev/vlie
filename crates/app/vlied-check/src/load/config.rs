@@ -17,7 +17,7 @@ use crate::CheckError;
 /// value that happens to match the default: absence defers to a
 /// lower-precedence surface, while a present value does not.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct AnalysisSettings {
+pub(crate) struct AnalysisSettings {
     /// `[analysis] jobs`.
     pub jobs: Option<usize>,
     /// `[analysis] memo_scale`.
@@ -30,7 +30,7 @@ pub struct AnalysisSettings {
 /// platform the check replaced with the detected JDK's (REQ-9471), or a
 /// dependency archive left off the classpath — and deliver it immediately to
 /// `on_warning` so a later configuration failure never drops it (REQ-8661).
-pub fn record_classpath_warnings(
+pub(crate) fn record_classpath_warnings(
     scanned: &[vlie_workspace::ClasspathWarning],
     warnings: &mut Vec<String>,
     on_warning: &mut dyn FnMut(&str),
@@ -46,7 +46,7 @@ pub fn record_classpath_warnings(
 /// convention detection, or that a newer Vlie wrote it (REQ-1127), and
 /// deliver it immediately to `on_warning`, which says it in the check's
 /// output.
-pub fn record_model_warning(
+pub(crate) fn record_model_warning(
     report: &vlie_workspace::BootstrapReport,
     warnings: &mut Vec<String>,
     on_warning: &mut dyn FnMut(&str),
@@ -59,7 +59,7 @@ pub fn record_model_warning(
 }
 
 /// Configuration and extension discovery results from loading a workspace.
-pub struct CheckConfiguration {
+pub(crate) struct CheckConfiguration {
     pub analysis: AnalysisSettings,
     pub starlark: vlie_sync_dispatch::StarlarkSection,
     pub skipped_extensions: Vec<PathBuf>,
@@ -155,7 +155,7 @@ pub fn load_effective_baseline(
 /// so the per-module version overrides it recorded survive the default
 /// override. Malformed TOML or an invalid `[lint.*]`/`[project.*]` value
 /// halts — see `project/specs/SPC-0770-vlie-toml-configuration.md`.
-pub fn load_diagnostics_config(
+pub(crate) fn load_diagnostics_config(
     db: &mut VlieDatabase,
     project_dir: &Path,
     config_path: Option<&Path>,

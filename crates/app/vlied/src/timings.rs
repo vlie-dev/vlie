@@ -61,11 +61,6 @@ pub fn report_phases(outcome: &vlied_check::CheckOutcome) {
     ));
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static RANKED_FILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Report what each file cost, either as a summary on stderr (`VLIE_TIMINGS=1`)
 /// or as JSON-lines to a path (`VLIE_TIMINGS=<path>`).
 ///
@@ -95,7 +90,11 @@ pub fn report_file_timings(timings: &[vlied_check::FileTiming], dest: &str) {
     }
 
     #[cfg(feature = "test-utils")]
-    RANKED_FILES.with(|ranked| ranked.set(ranked.get() + timings.len()));
+    tracing::trace!(
+        target: "vlied::timings::ranked_files",
+        count = timings.len(),
+        "ranking per-file timings"
+    );
     let mut sorted: Vec<&vlied_check::FileTiming> = timings.iter().collect();
     sorted.sort_by_key(|t| std::cmp::Reverse(t.wall));
     let share = |n: usize| -> f64 {

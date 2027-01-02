@@ -103,11 +103,6 @@ pub fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Fai
         })
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static SOURCE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Index provenance by relative path, retaining explicit overlay records
 /// ahead of the default text source for divergent editor files.
 pub fn merge_text_sources<'a>(
@@ -139,7 +134,11 @@ pub fn name_text_sources(items: &mut [EvalItem], sources: &BTreeMap<&str, &str>)
             && let Some(file) = object["file"].as_str()
         {
             #[cfg(feature = "test-utils")]
-            SOURCE_LOOKUPS.with(|count| count.set(count.get() + 1));
+            tracing::trace!(
+                target: "vlied::mcp::source_lookup",
+                file,
+                "looked up diagnostic text source"
+            );
             if let Some(source) = sources.get(file) {
                 object["text_source"] = serde_json::json!(source);
             }

@@ -16,7 +16,6 @@ use vlied_engine::WorkspaceSession;
 
 #[test]
 fn capped_views_are_incomplete_for_the_fixpoint() {
-    let _cache = crate::engine_test_cache();
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
         tmp.path().join("A.java"),
@@ -53,7 +52,6 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
 /// when the final diagnostic collection rebuilds the database.
 #[test]
 fn dry_run_reports_and_restores_overlays_after_rebuild() {
-    let _cache = crate::engine_test_cache();
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let original = "import p.Unused;\nclass C0 {}\n";
@@ -116,7 +114,7 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
     );
     assert_eq!(fixpoint.fixed_count, 1);
     let mut draft = draft.expect("the accepted fix creates a draft");
-    vlied_check::waves::seed_rebuild_pressure(draft.database());
+    crate::seed_rebuild_pressure(draft.database());
     let waves = Waves {
         formats: vlie_sync_dispatch::FormatConfigs::default(),
         actions: None,

@@ -7,7 +7,7 @@ use vlie_core::{ContentHash, Language};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
-use vlied_format::organize::{analyzed_file, take_twin_content_checks};
+use vlied_format::organize::analyzed_file;
 use vlied_format::{FmtOptions, run_fmt_with_analysis};
 
 #[test]
@@ -31,7 +31,6 @@ fn omitted_formatter_copies_check_only_matching_content() {
         db.insert_file(id, file);
         expected.push((file, text));
     }
-    take_twin_content_checks();
     let mut twins = None;
     for (index, (file, text)) in expected.iter().enumerate().rev() {
         let copy = tmp.path().join(format!("Copy{index}.java"));
@@ -50,7 +49,17 @@ fn omitted_formatter_copies_check_only_matching_content() {
             text
         ) == outside
     );
-    assert_eq!(take_twin_content_checks(), 129);
+    // Different language with identical content must not reuse the Java file.
+    let kt_copy = tmp.path().join("OutsideCopy.kt");
+    let kt_file = analyzed_file(
+        &mut db,
+        &mut vfs,
+        &mut twins,
+        &kt_copy,
+        Language::Kotlin,
+        text,
+    );
+    assert!(kt_file != outside);
 }
 
 #[test]

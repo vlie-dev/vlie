@@ -51,9 +51,16 @@ fn workspaces(host: &DaemonHost) -> Vec<(tempfile::TempDir, Arc<WorkspaceSlot>)>
         .collect()
 }
 
+fn is_hibernated(host: &DaemonHost, slot: &WorkspaceSlot) -> bool {
+    let root = slot.root().to_string_lossy();
+    host.sessions()
+        .into_iter()
+        .find(|session| session.root == root)
+        .is_some_and(|session| session.hibernated)
+}
+
 #[test]
 fn past_the_budget_the_least_recently_used_session_is_hibernated_first() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let [(old_dir, old), (new_dir, new)] = &sessions[..] else {
@@ -65,21 +72,20 @@ fn past_the_budget_the_least_recently_used_session_is_hibernated_first() {
 
     // Memory is past the budget until a session has given up its database.
     let rss = || {
-        let hibernated = old.is_hibernated() || new.is_hibernated();
+        let hibernated = is_hibernated(&host, old) || is_hibernated(&host, new);
         Some(if hibernated { 1 } else { 100 })
     };
     host.reclaim(Instant::now(), Some(10), rss);
-    assert!(old.is_hibernated());
-    assert!(!new.is_hibernated());
+    assert!(is_hibernated(&host, old));
+    assert!(!is_hibernated(&host, new));
     assert!(check(new, new_dir.path()).0, "the newer one stayed warm");
 
     assert_eq!(check(old, old_dir.path()), (false, found));
-    assert!(!old.is_hibernated());
+    assert!(!is_hibernated(&host, old));
 }
 
 #[test]
 fn an_idle_session_is_swept_and_later_hibernated() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let (dir, slot) = &sessions[0];
@@ -88,17 +94,19 @@ fn an_idle_session_is_swept_and_later_hibernated() {
 
     host.reclaim(used + IDLE_STAGE / 2, None, || None);
     assert!(!slot.is_swept() && !slot.is_hibernated());
+    assert!(!is_hibernated(&host, slot));
     host.reclaim(used + IDLE_STAGE, None, || None);
     assert!(slot.is_swept() && !slot.is_hibernated());
+    assert!(!is_hibernated(&host, slot));
     assert!(check(slot, dir.path()).0, "a swept session stays warm");
     assert!(!slot.is_swept());
     host.reclaim(slot.last_used() + IDLE_STAGE * 2, None, || None);
     assert!(slot.is_hibernated());
+    assert!(is_hibernated(&host, slot));
 }
 
 #[test]
 fn a_session_a_call_holds_is_left_alone() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let (dir, slot) = &sessions[0];
@@ -107,19 +115,19 @@ fn a_session_a_call_holds_is_left_alone() {
         host.reclaim(Instant::now() + IDLE_STAGE * 2, Some(0), || Some(1));
     })
     .unwrap();
-    assert!(!slot.is_hibernated());
+    assert!(!is_hibernated(&host, slot));
 
     // A call waiting for batch admission already owns this root.
     let _admitted = slot.admission().try_lock().unwrap();
     host.reclaim(Instant::now() + IDLE_STAGE * 2, Some(0), || Some(1));
     assert!(!slot.is_swept() && !slot.is_hibernated());
+    assert!(!is_hibernated(&host, slot));
 }
 
 /// A call that ends after its session was chosen keeps it from being
 /// degraded as idle.
 #[test]
 fn a_session_used_since_it_was_chosen_is_left_alone() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let (dir, slot) = &sessions[0];
@@ -130,12 +138,12 @@ fn a_session_used_since_it_was_chosen_is_left_alone() {
 
     host.degrade(&chosen, used + IDLE_STAGE * 2, || false, |_| 0);
     assert!(!slot.is_swept() && !slot.is_hibernated());
+    assert!(!is_hibernated(&host, slot));
 }
 
 /// A call that ends between two stages takes its session out of them.
 #[test]
 fn a_call_during_a_reclaim_keeps_its_session() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let [(old_dir, old), (new_dir, new)] = &sessions[..] else {
@@ -153,11 +161,12 @@ fn a_call_during_a_reclaim_keeps_its_session() {
     });
     assert!(!old.is_swept() && !old.is_hibernated());
     assert!(new.is_hibernated());
+    assert!(!is_hibernated(&host, old));
+    assert!(is_hibernated(&host, new));
 }
 
 #[test]
 fn every_archive_goes_only_when_no_session_is_awake() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let sessions = workspaces(&host);
     let (dir, slot) = &sessions[0];
@@ -179,29 +188,47 @@ fn every_archive_goes_only_when_no_session_is_awake() {
     .unwrap();
     let batch = host.scheduler().batch().try_acquire_owned().unwrap();
     assert_eq!(evicted(true), [IDLE_STAGE * 3]);
-    assert!(slot.is_hibernated());
+    assert!(is_hibernated(&host, slot));
     drop(batch);
     assert_eq!(evicted(true), [IDLE_STAGE * 3, Duration::ZERO]);
 }
 
 #[test]
 fn each_editor_is_asked_for_memory_while_the_budget_is_passed() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let over = || host.reclaim(Instant::now(), Some(10), || Some(100));
-    let first = host.lsp_link();
+    let first_dir = tempfile::tempdir().unwrap();
+    let (first_endpoint, _) = host.lsp_roots();
+    first_endpoint
+        .set_roots(&[first_dir.path().to_path_buf()])
+        .unwrap();
+    let first = first_endpoint
+        .attached_actor()
+        .unwrap()
+        .host_link()
+        .unwrap();
     over();
     assert!(first.relief_pending());
-    let joined = host.lsp_link();
+    let second_dir = tempfile::tempdir().unwrap();
+    let (second_endpoint, _) = host.lsp_roots();
+    second_endpoint
+        .set_roots(&[second_dir.path().to_path_buf()])
+        .unwrap();
+    let joined = second_endpoint
+        .attached_actor()
+        .unwrap()
+        .host_link()
+        .unwrap();
     over();
     assert!(first.relief_pending() && joined.relief_pending());
     host.reclaim(Instant::now(), Some(10), || Some(1));
     assert!(!first.relief_pending() && !joined.relief_pending());
+    first_endpoint.detach();
+    second_endpoint.detach();
 }
 
 #[test]
 fn the_budget_is_configured_or_half_of_physical_memory() {
-    let _cache = crate::engine_test_cache();
     assert_eq!(budget(None, Some(8 << 30)), Some(4 << 30));
     assert_eq!(budget(Some(100), Some(8 << 30)), Some(100 << 20));
     assert_eq!(budget(Some(0), Some(8 << 30)), None);

@@ -197,7 +197,7 @@ grouped directories under `crates/` plus root `vlie` (omitting
 graph TD
   CLI["root: vlie"]
   AGENT["crates/app: vlie-agent-setup"]
-  APP["crates/app: vlied, vlied-engine, vlied-format, vlied-logging, vlied-transport, vlied-output, vlie-lsp*, vlie-mcp"]
+  APP["crates/app: vlied, vlied-engine, vlied-check, vlied-navigation, vlied-watch, vlied-edit-commands, vlied-script-commands, vlied-format, vlied-logging, vlied-transport, vlied-output, vlie-lsp*, vlie-mcp"]
   EXT["crates/ext: vlie-script, vlie-extension-starlark, vlie-extension-wasm, vlie-extension-abi"]
   IDE["crates/ide: vlie-ide-*"]
   ANA["crates/analysis: vlie-analysis*, vlie-cfg-*"]
@@ -972,9 +972,9 @@ hygiene rules at compile time (`REQ-6213`, verified by
   what its caller must show back as data or through a caller-supplied
   sink: `vlie_workspace::apply_classpath` returns each
   `ClasspathWarning`, `vlie_analysis::forcing_totals` returns the
-  forcing pass's measurements, `vlied::run_check_scoped` and
-  `vlied::Session::open` deliver classpath and extension warnings to the
-  caller's sink at discovery, and
+  forcing pass's measurements, `vlied_engine::run_check_scoped` and
+  `vlied_check::Session::open` deliver classpath and extension warnings
+  to the caller's sink at discovery, and
   `vlie_sync_dispatch::SyncOptions::with_progress` takes the caller's
   sink for sync progress lines. Only the three CLI binary crate roots
   (`crates/tools/vlie-xtask/src/main.rs`,

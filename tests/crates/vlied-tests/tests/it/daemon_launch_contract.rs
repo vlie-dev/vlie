@@ -8,7 +8,6 @@ use vlied::daemon::launch::wait_until_live;
 
 #[test]
 fn startup_reports_early_exit_and_expired_deadline() {
-    let _cache = crate::engine_test_cache();
     const CHILD: &str = "VLIE_TEST_STARTUP_CHILD";
     if let Ok(mode) = std::env::var(CHILD) {
         if mode == "wait" {

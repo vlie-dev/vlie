@@ -269,6 +269,8 @@ declaration.
 - tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
   tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
+  tests/crates/vlied-tests/tests/it/navigation_inspection_contract.rs,
+  tests/crates/vlied-tests/tests/it/navigation_listing_contract.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
 Every declaration target printed by the CLI or MCP MUST resolve back to
@@ -450,6 +452,7 @@ diagnostic code space reserved for source diagnostics.
   tests/crates/vlied-tests/tests/it/fix_selection_contract.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlied-tests/tests/it/fix_edit_commands_contract.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 
 Every offered diagnostic fix MUST carry a stable identifier that remains
@@ -468,6 +471,7 @@ changes from breaking fix application.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/output_rendering_contract.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -937,6 +941,7 @@ workspace and run analysis only for the file `<PATH>` names.
 - verification: behavioural
 - tests:
   [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlied-tests/tests/it/output_severity_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop
@@ -981,6 +986,7 @@ character offsets, following the LSP convention.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `compact` output format MUST print one diagnostic per line as
@@ -1008,6 +1014,7 @@ identifier.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
+  tests/crates/vlied-tests/tests/it/output_severity_contract.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 Every output format MUST print file paths relative to the project root,
@@ -1136,6 +1143,8 @@ exit codes of file-based mode.
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
+  tests/crates/vlied-tests/tests/it/daemon_command_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlied-tests/tests/it/load_error_contract.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
@@ -1220,6 +1229,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs,
   tests/crates/vlied-tests/tests/it/script_transaction_contract.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
+  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
@@ -1370,7 +1380,6 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlied-tests/tests/it/rename_cli_contract.rs,
@@ -1517,6 +1526,7 @@ GitHub into cache directories under the workspace root.
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
+  tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/editorconfig_parser_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
@@ -1539,6 +1549,7 @@ apply to whole-document formatting.
   tests/crates/vlie-tests/tests/it/environment_public.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlied-tests/tests/it/logging_log_contract.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 The `vlie` binary MUST initialize a logging subscriber filtered by
@@ -1588,6 +1599,7 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs,
+  tests/crates/vlied-tests/tests/it/logging_trace_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
@@ -1664,6 +1676,7 @@ output changes nothing.
   [tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlied-tests/tests/it/fix_edit_commands_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the
@@ -1776,6 +1789,8 @@ so the descriptor is the file the user edits to fix them.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/doctor_cli.rs,
+  tests/crates/vlied-tests/tests/it/output_cli_surface_contract.rs,
+  tests/crates/vlied-tests/tests/it/output_doctor_project_contract.rs,
   crates/app/vlied-output/src/doctor.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs]
 

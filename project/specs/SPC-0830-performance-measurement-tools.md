@@ -114,7 +114,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                                                         | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
 | `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                                                        | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on `disruptor`, `hikaricp`, `vavr`, `jackson-databind`, and `pmd` (`REQ-0774`)                  |
 | `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                                                         | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
-| `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                                                          | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
+| `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                                                          | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied_check::Session`)                                                                                                      |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                                                         | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
 | `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                                                          | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
 | `cargo xtask bench infer`                              | `vlie-bench/src/bench/infer.rs`                                                                                         | In-process per-body cold type inference latency (p50/p95/p99/max vs. 1 ms target)                                                                                                                                                      |
@@ -793,7 +793,7 @@ generic call adapters, lambdas, and cross-language interop.
 flowchart LR
  X["cargo xtask bench"] --> B["vlie-bench"]
  B --> C["check (vlie check + /usr/bin/time)"]
- B --> E["edit (vlie check --file + vlied::Session)"]
+ B --> E["edit (vlie check --file + vlied_check::Session)"]
  B --> P["parse (vlie-parse-queries in-process)"]
  B --> K["keystroke (incremental_reparse in-process)"]
  B --> F["format (format_source in-process)"]
@@ -899,11 +899,11 @@ is, so such a record compares only with one that names the same machine.
   to edit. Runs `vlie check --file` in fresh processes (`--runs`,
   default `3`; `--cold` clears stub cache per run) for `open:total`,
   `open:fixed`, and `open:analysis`. Then loads the project once
-  in-process via `vlied::Session`, warms all diagnostics, and measures a
-  one-line body edit (`body:file`, `body:project`) and a method or
-  function rename (`signature:file`, `signature:project`) plus per-phase
-  rerun counters split between the single-file and whole-project
-  refreshes (`<edit>:file:rerun:<phase>:<counter>` and
+  in-process via `vlied_check::Session`, warms all diagnostics, and
+  measures a one-line body edit (`body:file`, `body:project`) and a
+  method or function rename (`signature:file`, `signature:project`) plus
+  per-phase rerun counters split between the single-file and
+  whole-project refreshes (`<edit>:file:rerun:<phase>:<counter>` and
   `<edit>:project:rerun:<phase>:<counter>`). The report compares
   `body:file` with the 50 ms budget (`REQ-7112`); `--all-diagnostics`
   enables every configurable diagnostic, in generated files too, before
@@ -971,14 +971,14 @@ is, so such a record compares only with one that names the same machine.
 - **`bench infer`:** Times `vlie_inference_bodies::inference_uncached`
   on every function body in each probe project, in process (a
   declaration with no body is not counted) (`REQ-3901`). It loads each
-  project once via `vlied::Session::open` on a thread with the analysis
-  stack and warms workspace item trees and shared queries untimed.
-  Before timing each body in each run (`--runs`, default `3`), it runs
-  `vlie_inference_bodies::inference`, `vlie_resolve::file_import_map`
-  and `vlie_hir_queries::function_body` untimed so every prerequisite
-  the body reads — including body-only library stubs, supertype
-  hierarchies across incomplete edges, implicit return types of callees,
-  and LRU-bounded queries — is warm, then times
+  project once via `vlied_check::Session::open` on a thread with the
+  analysis stack and warms workspace item trees and shared queries
+  untimed. Before timing each body in each run (`--runs`, default `3`),
+  it runs `vlie_inference_bodies::inference`,
+  `vlie_resolve::file_import_map` and `vlie_hir_queries::function_body`
+  untimed so every prerequisite the body reads — including body-only
+  library stubs, supertype hierarchies across incomplete edges, implicit
+  return types of callees, and LRU-bounded queries — is warm, then times
   `vlie_inference_bodies::inference_uncached` cold without reading or
   storing that body's Salsa inference memo. It reports the median
   (`p50`, the typical function), 95th and 99th percentile and maximum of

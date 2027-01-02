@@ -26,12 +26,16 @@ use std::sync::OnceLock;
 /// that runs its own executable again gives the new process the environment it
 /// needs, so a process that has the variable keeps its environment.
 pub const TEST_CONFIG_HOME_ENV: &str = "VLIE_TEST_CONFIG_HOME";
+/// Names the cache root of the test process that made one.
+pub const TEST_CACHE_HOME_ENV: &str = "VLIE_TEST_CACHE_HOME";
 
 const CONFIG_HOME_ENV: &str = "XDG_CONFIG_HOME";
+const CACHE_HOME_ENV: &str = "XDG_CACHE_HOME";
 const MISE_CONFIG_ENV: &str = "MISE_GLOBAL_CONFIG_FILE";
 
-/// The directory this process made and removes when it ends.
+/// The directories this process made and removes when it ends.
 static CONFIG_HOME: OnceLock<PathBuf> = OnceLock::new();
+static CACHE_HOME: OnceLock<PathBuf> = OnceLock::new();
 
 // SAFETY: these are the sections of function pointers that the C runtime calls
 // once each before `main`: ELF passes arguments that `isolate` ignores, and
@@ -58,47 +62,66 @@ unsafe extern "C" {
 /// process here, because no caller could catch it, and a test never runs with
 /// the developer's settings.
 extern "C" fn isolate() {
-    if env::var_os(TEST_CONFIG_HOME_ENV).is_some() {
-        return;
-    }
-    let home = match create() {
-        Ok(home) => home,
-        Err(error) => panic!("no configuration directory for this test process: {error}"),
-    };
-    let mise_config = mise_config(
-        env::var_os(MISE_CONFIG_ENV).as_deref(),
-        env::var_os(CONFIG_HOME_ENV).as_deref(),
-        env::home_dir().as_deref(),
-    );
-    // SAFETY: `main` hasn't started, so the process has one thread and nothing
-    // reads the environment meanwhile.
-    unsafe {
-        if let Some(config) = mise_config {
-            env::set_var(MISE_CONFIG_ENV, config);
+    let mut register_atexit = false;
+    if env::var_os(TEST_CONFIG_HOME_ENV).is_none() {
+        let home = match create("vlie-test-config") {
+            Ok(home) => home,
+            Err(error) => panic!("no configuration directory for this test process: {error}"),
+        };
+        let mise_config = mise_config(
+            env::var_os(MISE_CONFIG_ENV).as_deref(),
+            env::var_os(CONFIG_HOME_ENV).as_deref(),
+            env::home_dir().as_deref(),
+        );
+        // SAFETY: `main` hasn't started, so the process has one thread and nothing
+        // reads the environment meanwhile.
+        unsafe {
+            if let Some(config) = mise_config {
+                env::set_var(MISE_CONFIG_ENV, config);
+            }
+            env::set_var(CONFIG_HOME_ENV, &home);
+            env::set_var(TEST_CONFIG_HOME_ENV, &home);
         }
-        env::set_var(CONFIG_HOME_ENV, &home);
-        env::set_var(TEST_CONFIG_HOME_ENV, &home);
+        if CONFIG_HOME.set(home).is_ok() {
+            register_atexit = true;
+        }
     }
-    // A directory that can't be registered stays in the temporary directory,
-    // which is no reason to run no test.
-    if CONFIG_HOME.set(home).is_ok() {
+    if env::var_os(TEST_CACHE_HOME_ENV).is_none() {
+        let cache = match create("vlie-test-cache") {
+            Ok(cache) => cache,
+            Err(error) => panic!("no cache directory for this test process: {error}"),
+        };
+        // SAFETY: `main` hasn't started, so the process has one thread and nothing
+        // reads the environment meanwhile.
+        unsafe {
+            env::set_var(CACHE_HOME_ENV, &cache);
+            env::set_var(TEST_CACHE_HOME_ENV, &cache);
+        }
+        if CACHE_HOME.set(cache).is_ok() {
+            register_atexit = true;
+        }
+    }
+    if register_atexit {
         atexit(remove);
     }
 }
 
-/// Remove the directory of this process. Windows ends a process that calls
+/// Remove the directories of this process. Windows ends a process that calls
 /// `std::process::exit` without this, as the test harness does after a
-/// failure, and the directory stays in the temporary directory.
+/// failure, and the directories stay in the temporary directory.
 extern "C" fn remove() {
     if let Some(home) = CONFIG_HOME.get() {
         // Nothing can act on a failure while the process ends.
         fs::remove_dir_all(home).ok();
     }
+    if let Some(cache) = CACHE_HOME.get() {
+        fs::remove_dir_all(cache).ok();
+    }
 }
 
 /// A new directory that only this user can open. An ended process with the
 /// same id may have left one, so the first free number names it.
-fn create() -> io::Result<PathBuf> {
+fn create(prefix: &str) -> io::Result<PathBuf> {
     // A test compares paths below the root with resolved ones. Windows has no
     // links in the path of its temporary directory, and resolving it there
     // gives a verbatim path that other tools don't read.
@@ -109,7 +132,7 @@ fn create() -> io::Result<PathBuf> {
     };
     let mut number = 0_u32;
     loop {
-        let home = parent.join(format!("vlie-test-config-{}-{number}", std::process::id()));
+        let home = parent.join(format!("{prefix}-{}-{number}", std::process::id()));
         match create_private(&home) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
             created => return created.map(|()| home),

@@ -47,7 +47,7 @@ mod unix {
     /// Catches `SIGINT` for the watch and restores the previous disposition
     /// on drop.
     pub struct Guard {
-        previous: libc::sighandler_t,
+        previous: libc::sigaction,
         _lease: super::HandlerLease,
     }
 
@@ -55,16 +55,19 @@ mod unix {
         pub fn install() -> std::io::Result<Self> {
             let lease = super::HandlerLease::acquire()?;
             INTERRUPTED.store(false, Ordering::SeqCst);
+            // SAFETY: `sigaction` and `sigset_t` are plain C POD structs that
+            // are valid when zero-initialized; `sigemptyset` initializes the
+            // signal mask before `sigaction` reads it.
+            let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+            action.sa_sigaction = handle_sigint as *const () as libc::sighandler_t;
+            // SAFETY: `&mut action.sa_mask` is a valid, aligned `sigset_t`.
+            unsafe { libc::sigemptyset(&mut action.sa_mask) };
+            // SAFETY: `previous` is initialized by `libc::sigaction` on success.
+            let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
             // SAFETY: `handle_sigint` is an `extern "C"` function that performs
             // only an async-signal-safe atomic store to `INTERRUPTED` and never
             // unwinds or accesses non-signal-safe state.
-            let previous = unsafe {
-                libc::signal(
-                    libc::SIGINT,
-                    handle_sigint as *const () as libc::sighandler_t,
-                )
-            };
-            if previous == libc::SIG_ERR {
+            if unsafe { libc::sigaction(libc::SIGINT, &action, &mut previous) } != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(Self {
@@ -80,9 +83,9 @@ mod unix {
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            // SAFETY: `self.previous` is the valid `sighandler_t` returned by
-            // `libc::signal` in `Guard::install`, so restoring it is sound.
-            if unsafe { libc::signal(libc::SIGINT, self.previous) } == libc::SIG_ERR {
+            // SAFETY: `self.previous` is the valid `libc::sigaction` populated by
+            // `libc::sigaction` in `Guard::install`, so restoring it is sound.
+            if unsafe { libc::sigaction(libc::SIGINT, &self.previous, std::ptr::null_mut()) } != 0 {
                 tracing::warn!(
                     error = %std::io::Error::last_os_error(),
                     "could not restore the interrupt handler"

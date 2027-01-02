@@ -43,14 +43,10 @@ pub fn translate(text: &str, map: &PathMap) -> String {
                         let whitespace = &tail[..tail_end];
                         if whitespace.trim().is_empty() {
                             translator.json(&mut value);
-                            if remaining[..end].contains('\n') {
-                                output.push_str(
-                                    &serde_json::to_string_pretty(&value)
-                                        .unwrap_or_else(|_| value.to_string()),
-                                );
-                            } else {
-                                output.push_str(&value.to_string());
-                            }
+                            output.push_str(
+                                &serde_json::to_string_pretty(&value)
+                                    .unwrap_or_else(|_| value.to_string()),
+                            );
                             output.push_str(whitespace);
                             consumed += end + tail_end;
                             continue;
@@ -470,7 +466,7 @@ fn csi_length(text: &str) -> Option<usize> {
 ///
 /// # Errors
 /// Returns an error when the worker policy cannot be decoded.
-pub fn in_worker(text: &str) -> std::io::Result<String> {
+pub(super) fn in_worker(text: &str) -> std::io::Result<String> {
     match vlie_sync_dispatch::path_map::SessionPaths::in_worker()? {
         Some(session) => Ok(translate(text, session.map())),
         None => Ok(text.to_owned()),

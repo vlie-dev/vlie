@@ -11,9 +11,6 @@ description = "Daemon and command logging, bounded relay, and request tracing."
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }

@@ -302,7 +302,6 @@ fn staging_uses_its_selected_verification_on_an_owned_workspace() {
 /// one isolated source revision, including when a transaction creates a file.
 #[test]
 fn staged_reads_and_final_delta_share_one_draft() {
-    let _cache = crate::engine_test_cache();
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_salsa::observe_draft_queries;
 
@@ -364,7 +363,6 @@ fn staged_reads_and_final_delta_share_one_draft() {
 /// revision, including when the script asks for staged diagnostics.
 #[test]
 fn empty_or_unchanged_staging_never_allocates_a_draft() {
-    let _cache = crate::engine_test_cache();
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_salsa::observe_draft_queries;
 
@@ -406,7 +404,6 @@ fn empty_or_unchanged_staging_never_allocates_a_draft() {
 /// Repeated overlays of a different text share their own independent trial.
 #[test]
 fn staged_explicit_overlays_reuse_equal_source_states() {
-    let _cache = crate::engine_test_cache();
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_salsa::observe_draft_queries;
 

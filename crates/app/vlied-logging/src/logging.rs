@@ -399,7 +399,15 @@ pub fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
         Some(Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         }) => ("bench query", project_dir.clone()),
+        Some(Commands::Bench {
+            scenario: BenchScenario::Workspace { project_dir, .. },
+        }) => ("bench workspace", project_dir.clone()),
         Some(Commands::Sync { project_dir, .. }) => ("sync", project_dir.clone()),
+        Some(Commands::Init { .. }) => ("init", here()),
+        Some(Commands::Doctor { project }) => ("doctor", project.clone()),
+        Some(Commands::Rename { workspace, .. }) => ("rename", workspace.root.clone()),
+        Some(Commands::Refactor { root, .. }) => ("refactor", root.clone().unwrap_or_else(here)),
+        Some(Commands::Agent { .. }) => ("agent", here()),
         Some(Commands::Run { workspace, .. }) => ("run", workspace.root.clone()),
         Some(Commands::Eval { workspace, .. }) => ("eval", workspace.root.clone()),
         Some(Commands::Def(query)) => ("def", query.workspace.root.clone()),

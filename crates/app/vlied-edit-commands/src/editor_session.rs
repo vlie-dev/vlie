@@ -29,11 +29,6 @@ const QUERY_PATIENCE: Duration = Duration::from_secs(30);
 /// serves its editor regardless.
 const REGISTRATION_PATIENCE: Duration = Duration::from_secs(10);
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static PATH_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// The buffers of `held` whose file is one of `paths`, each named as `paths`
 /// names it, with its session.
 #[must_use]
@@ -54,7 +49,10 @@ pub fn among(
     }
     held.filter_map(|buffer| {
         #[cfg(feature = "test-utils")]
-        PATH_LOOKUPS.with(|count| count.set(count.get() + 1));
+        tracing::trace!(
+            target: "vlied_edit_commands::editor_session::path_lookup",
+            "checked unsaved editor buffer path"
+        );
         let path = asked.get(&buffer.path)?;
         Some(((*path).clone(), buffer.session))
     })

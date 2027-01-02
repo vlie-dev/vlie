@@ -87,8 +87,7 @@ pub fn attach(
 /// Translate the file a declaration target names, and keep it in the workspace.
 fn translate_target(session: &SessionPaths, root: &Path, target: &mut String) -> io::Result<()> {
     if let Some((path, suffix)) = vlie_ide_navigation_targets::target::target_path(target) {
-        let resolved = session.model_target(root, Path::new(path))?;
-        session.check_workspace(&resolved)?;
+        let resolved = session.workspace_model_target(root, Path::new(path))?;
         *target = format!("{}{suffix}", vlie_core::logical_path(&resolved));
     }
     Ok(())
@@ -169,7 +168,7 @@ pub fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result<()> {
                 workspace(path)?;
             }
             for (path, file) in overlay {
-                *path = session.model_target(project, path)?;
+                *path = session.workspace_model_target(project, path)?;
                 if file.as_path() != Path::new("-") {
                     read(file)?;
                 }
@@ -258,15 +257,13 @@ pub fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result<()> {
         }
         Some(Commands::Outline(query)) => {
             workspace(&mut query.workspace.root)?;
-            query.path = session.model_target(&query.workspace.root, &query.path)?;
-            session.check_workspace(&query.path)?;
+            query.path = session.workspace_model_target(&query.workspace.root, &query.path)?;
             query.workspace.no_sync = true;
         }
         Some(Commands::Symbols(query)) => {
             workspace(&mut query.workspace.root)?;
             if let Some(directory) = &mut query.source_root {
-                *directory = session.model_target(&query.workspace.root, directory)?;
-                session.check_workspace(directory)?;
+                *directory = session.workspace_model_target(&query.workspace.root, directory)?;
             }
             query.workspace.no_sync = true;
         }

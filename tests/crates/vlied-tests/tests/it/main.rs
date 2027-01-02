@@ -10,25 +10,81 @@ use vlie_test_support as _;
 /// Serialize tests that install the process-wide interrupt handler.
 static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
+/// Serialize tests that start or stop the process-global live trace recorder
+/// or observe `tracing` callsites via `with_default`.
+pub(crate) static TEST_TRACE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Run `work` under a thread-local subscriber that counts `tracing` events
+/// matching `target`, serialized with [`TEST_TRACE_LOCK`] and rebuilding the
+/// callsite interest cache so concurrent tests cannot hide trace probes.
+pub(crate) fn count_trace_target<R>(target: &'static str, work: impl FnOnce() -> R) -> (R, usize) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    struct TargetCounter {
+        target: &'static str,
+        count: Arc<AtomicUsize>,
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TargetCounter {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == self.target {
+                self.count.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    let _guard = TEST_TRACE_LOCK.lock();
+    let count = Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(TargetCounter {
+        target,
+        count: Arc::clone(&count),
+    });
+    let result = tracing::subscriber::with_default(subscriber, || {
+        tracing::callsite::rebuild_interest_cache();
+        work()
+    });
+    (result, count.load(Ordering::Relaxed))
+}
+
 mod agent_output;
 mod baseline_output;
 mod body_edit;
+mod check_core_contract;
 mod check_engine;
 mod check_fix_engine;
 mod cst_dump_engine;
 mod diagnostics_engine;
 mod doctor_public;
 mod editor_script;
+mod fix_edit_commands_contract;
 mod fmt_engine;
+mod format_cli_options_contract;
 mod gitlab_output;
 mod init_output;
 mod load_engine;
+mod load_scope_contract;
 mod logging_contract;
+mod logging_log_contract;
 mod logging_runtime;
+mod logging_trace_contract;
+mod output_agent_index;
+mod output_cli_surface_contract;
+mod output_doctor_project_contract;
 mod output_fix_lines;
 mod output_formats;
+mod output_github_property;
 mod output_limit;
+mod output_limit_property;
+mod output_list_groups_contract;
 mod output_path_spellings;
+mod output_rendering_contract;
+mod output_severity_contract;
 mod output_streams;
 mod overlay_engine;
 mod path_translation;
@@ -42,8 +98,11 @@ mod toolchain_engine;
 mod transaction_engine;
 mod transport_listen;
 mod transport_path_stream;
+mod transport_paths_contract;
 mod transport_pipes;
 mod transport_streams;
+mod transport_streams_listen_contract;
+mod watch_lifecycle_contract;
 mod watch_output_engine;
 mod watch_session_engine;
 mod worker_client_engine;
@@ -320,28 +379,34 @@ fn oneshot_reports_usage_errors_as_vlie() {
 }
 mod watch_engine;
 mod waves_engine;
+mod waves_worker_contract;
 
 mod format_organization;
 mod format_selection;
-mod output_agent_index;
-mod output_github_property;
-mod output_limit_property;
 mod trace_recording;
 mod transport_listening;
 
-/// Isolate cache writes of a relocated engine fixture.
-fn engine_test_cache() -> (tempfile::TempDir, vlied_check::load::TestWorkspaceCache) {
-    let dir = tempfile::tempdir().unwrap();
-    let cache = vlied_check::load::test_workspace_cache(dir.path().to_path_buf());
-    (dir, cache)
+/// Simulate the retained interned data of a large check to cross the real
+/// rebuild ceiling with only a few waves of small sources.
+pub(crate) fn seed_rebuild_pressure(db: &vlie_salsa::VlieDatabase) {
+    for i in 0..=vlied_check::RebuildCeiling::CHECK.structs {
+        vlie_salsa::TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::Bytecode,
+            vlie_salsa::FqName::from_segments("rebuild_test", &[&format!("C{i}")]),
+        );
+    }
 }
 mod check_fix_rebuild_contract;
 mod check_rebuild_contract;
+mod daemon_command_contract;
+mod daemon_control_contract;
 mod daemon_editors_contract;
 mod daemon_host_contract;
 mod daemon_invocation_contract;
 mod daemon_launch_contract;
 mod daemon_lifecycle_contract;
+mod daemon_mcp_host_contract;
 mod daemon_mcp_stream_contract;
 mod daemon_mcp_sync_contract;
 mod daemon_pressure_linux_contract;
@@ -360,6 +425,7 @@ mod fix_selection_contract;
 mod interrupt_handler_contract;
 mod load_error_contract;
 mod mcp_provenance_contract;
+mod navigation_inspection_contract;
 mod navigation_listing_contract;
 mod navigation_locations_contract;
 mod overlay_validation_contract;

@@ -57,21 +57,6 @@ const SCOPE_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_SECONDARY_CONSTRUCTOR,
 ];
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static AGENT_LINE_INDEX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static RECOVERY_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Read and reset line-index and recovery-walk work done on this thread.
-#[cfg(feature = "test-utils")]
-pub fn take_agent_work() -> (usize, usize) {
-    (
-        AGENT_LINE_INDEX_BUILDS.with(|builds| builds.replace(0)),
-        RECOVERY_VISITS.with(|visits| visits.replace(0)),
-    )
-}
-
 /// Renders diagnostics as one structured JSON object per line (schema version
 /// 1), each carrying `partial_ast`, `enclosing_scope`, `expected_tokens`,
 /// `recovery`, and the `codeActions` of the `json` format (`REQ-9801`) alongside the fields [`crate::output::format_json`] emits.
@@ -101,8 +86,6 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
             (d, start_line, start_char, end_line, end_char, message)
         })
         .collect();
-    #[cfg(feature = "test-utils")]
-    AGENT_LINE_INDEX_BUILDS.with(|builds| builds.set(builds.get() + line_indices.len()));
     located.sort_by(|a, b| {
         (
             &a.0.path,
@@ -356,8 +339,6 @@ impl RecoveryIndex {
 fn recovery_ranges(root: &SyntaxNode) -> Vec<TextRange> {
     let mut ranges: Vec<TextRange> = Vec::new();
     for node in root.descendants() {
-        #[cfg(feature = "test-utils")]
-        RECOVERY_VISITS.with(|visits| visits.set(visits.get() + 1));
         if node.kind() == SyntaxKind::ERROR {
             let range = node.text_range();
             if ranges

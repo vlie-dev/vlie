@@ -34,7 +34,8 @@ daemon-backed calls to diverge from standalone runs.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlied-tests/tests/it/daemon_control_contract.rs]
 
 The user MUST be able to stop the running `vlied` daemon, or unload a
 single workspace hosted by it, with one command.
@@ -161,6 +162,7 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  tests/crates/vlied-tests/tests/it/daemon_control_contract.rs,
   tests/crates/vlied-tests/tests/it/rotating_log.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
@@ -234,7 +236,9 @@ unsaved overlay is open.
   tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
+  tests/crates/vlied-tests/tests/it/daemon_control_contract.rs,
   tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/worker_request_contract.rs,
   tests/crates/vlied-tests/tests/it/worker_client_engine.rs,

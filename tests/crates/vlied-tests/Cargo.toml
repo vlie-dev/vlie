@@ -30,7 +30,7 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 
 [dev-dependencies]
 vlie-lsp-delivery = { path = "../../../crates/app/vlie-lsp-delivery" }
-vlied-navigation = { path = "../../../crates/app/vlied-navigation" }
+vlied-navigation = { path = "../../../crates/app/vlied-navigation", features = ["test-utils"] }
 vlied-script-commands = { path = "../../../crates/app/vlied-script-commands", features = ["test-utils"] }
 vlied-watch = { path = "../../../crates/app/vlied-watch" }
 vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands", features = ["test-utils"] }
@@ -75,16 +75,18 @@ vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
 vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 vlied = { path = "../../../crates/app/vlied", features = ["test-utils"] }
 vlied-engine = { path = "../../../crates/app/vlied-engine", features = ["test-utils"] }
-vlied-format = { path = "../../../crates/app/vlied-format", features = ["test-utils"] }
-vlied-output = { path = "../../../crates/app/vlied-output", features = ["test-utils"] }
-vlied-logging = { path = "../../../crates/app/vlied-logging", features = ["test-utils"] }
+vlied-format = { path = "../../../crates/app/vlied-format" }
+vlied-output = { path = "../../../crates/app/vlied-output" }
+vlied-logging = { path = "../../../crates/app/vlied-logging" }
 vlied-transport = { path = "../../../crates/app/vlied-transport", features = ["test-utils"] }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }

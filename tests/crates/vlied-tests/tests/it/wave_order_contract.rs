@@ -12,7 +12,6 @@ use vlied_check::{Session, waves::*};
 /// database rebuild between every wave.
 #[test]
 fn waves_run_in_cost_order_and_report_in_caller_order() {
-    let _cache = crate::engine_test_cache();
     use vlie_analysis::CostLedger;
 
     let tmp = tempfile::TempDir::new().unwrap();
@@ -136,7 +135,6 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
 
 #[test]
 fn capped_file_collection_never_forces_inference() {
-    let _cache = crate::engine_test_cache();
     let tmp = tempfile::TempDir::new().unwrap();
     let text = format!(
         "class A {{ void f() {{ {} }} int bad = true; }}",

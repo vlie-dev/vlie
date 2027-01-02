@@ -10,14 +10,13 @@ use vlied_tests::editor::{Editor, folder};
 
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 use vlied_engine::WorkspaceSession;
-use vlied_script_commands::script::transaction::{REVISION_LOOKUPS, changed_buffer, inverse_edits};
+use vlied_script_commands::script::transaction::{changed_buffer, inverse_edits};
 
 mod sharing;
 
 /// REQ-6221: split commits compare each touched connection-owned buffer once.
 #[test]
 fn editor_transaction_revision_membership_is_indexed_by_connection_and_path() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let file = root.join("A.java");
@@ -44,12 +43,12 @@ fn assert_buffer_revision_work(buffer: &OpenBuffer) {
         .collect();
     let mut current = pinned.clone();
     let pinned_refs: Vec<_> = pinned.iter().collect();
-    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
-    assert!(changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>()).is_none());
-    assert_eq!(
-        REVISION_LOOKUPS.with(std::cell::Cell::get),
-        pinned.len() * 2
+    let (changed, lookups) = crate::count_trace_target(
+        "vlied_script_commands::transaction::revision_lookup",
+        || changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>()),
     );
+    assert!(changed.is_none());
+    assert_eq!(lookups, pinned.len() * 2);
     current[5].version += 1;
     assert_eq!(
         changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
@@ -95,9 +94,11 @@ fn assert_buffer_revision_work(buffer: &OpenBuffer) {
     published[3].version -= 1;
     published[4].text = "user change".into();
     published[5].owner += 1;
-    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
-    let inverse = inverse_edits(&applied.iter().collect::<Vec<_>>(), &published);
-    assert_eq!(REVISION_LOOKUPS.with(std::cell::Cell::get), pinned.len());
+    let (inverse, inv_lookups) = crate::count_trace_target(
+        "vlied_script_commands::transaction::revision_lookup",
+        || inverse_edits(&applied.iter().collect::<Vec<_>>(), &published),
+    );
+    assert_eq!(inv_lookups, pinned.len());
     assert_eq!(inverse.len(), pinned.len() - 3);
     for (buffer, text) in inverse {
         assert_eq!(text, pinned[0].text.as_ref());

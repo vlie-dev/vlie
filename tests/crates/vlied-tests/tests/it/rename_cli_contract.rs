@@ -6,7 +6,6 @@ use vlied::rename_cli::*;
 
 #[test]
 fn run_returns_exit_2_for_non_directory_root() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("no-such-workspace");
     let code = run(
@@ -33,7 +32,6 @@ fn run_returns_exit_2_for_non_directory_root() {
 #[cfg(unix)]
 #[test]
 fn run_reads_the_configuration_above_a_linked_root() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("root");
     let links = dir.path().join("links");

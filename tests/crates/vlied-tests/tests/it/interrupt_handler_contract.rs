@@ -5,7 +5,6 @@ use vlied_watch::watch::interrupt::Guard;
 
 #[test]
 fn only_one_watch_owns_the_process_interrupt_handler() {
-    let _cache = crate::engine_test_cache();
     let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let first = Guard::install().unwrap();
     assert!(Guard::install().is_err());

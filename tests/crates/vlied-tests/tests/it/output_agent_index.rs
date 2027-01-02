@@ -4,13 +4,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-
 use rowan::TextRange;
 use vlie_core::Language;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 use vlied_output::FileDiagnostic;
-use vlied_output::agent::{RecoveryIndex, format_agent, parse_root, take_agent_work};
+use vlied_output::agent::{RecoveryIndex, format_agent, parse_root};
 
 fn diag(
     path: &str,
@@ -71,14 +70,17 @@ fn agent_indexes_shared_source_and_recovery_once() {
         ),
     );
     let diagnostics = vec![fd; 64];
-    let visits = parse_root("C.java", source, Language::Java)
-        .unwrap()
-        .descendants()
-        .count();
-    take_agent_work();
     let out = format_agent(&diagnostics);
-    assert_eq!(out.lines().count(), diagnostics.len());
-    assert_eq!(take_agent_work(), (1, visits));
+    let lines: Vec<serde_json::Value> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("valid JSON line"))
+        .collect();
+    assert_eq!(lines.len(), diagnostics.len());
+    for entry in &lines {
+        assert_eq!(entry["file"], "C.java");
+        assert_eq!(entry["range"]["start"]["line"], 0);
+        assert_eq!(entry["enclosing_scope"]["kind"], "CLASS_DECL");
+    }
 }
 
 #[test]

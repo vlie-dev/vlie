@@ -22,7 +22,6 @@ fn base_args(project_dir: PathBuf) -> FixCliArgs {
 
 #[test]
 fn run_returns_exit_2_for_usage_and_non_directory_errors() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let argv = [OsString::from("vlie"), OsString::from("fix")];
 

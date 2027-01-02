@@ -7,7 +7,6 @@ use vlied::daemon::worker::worker_handoff;
 
 #[test]
 fn worker_handoff_forwards_stdout_and_stderr_terminal_state() {
-    let _cache = crate::engine_test_cache();
     for (stdout_terminal, stderr_terminal) in [(true, true), (true, false), (false, true)] {
         let call = Call {
             request_id: vlie::daemon::RequestId::generate(),

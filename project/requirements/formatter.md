@@ -101,6 +101,7 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
+  tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode. A source

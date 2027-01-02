@@ -25,7 +25,7 @@ use {
     vlie_ide_symbol_queries::navigation::{Destination, declaration_for_target, symbol_at},
 };
 
-pub mod inspection;
+mod inspection;
 
 pub use inspection::Declaration;
 
@@ -181,7 +181,7 @@ pub fn answer(db: &VlieDatabase, root: &Path, request: &Request) -> Answer {
 }
 
 /// Cut the sorted `locations` to `limit`, counting what goes.
-pub fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
+fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
     let shown = limit.map_or(locations.len(), |limit| limit.get().min(locations.len()));
     let left = &locations[shown..];
     let omitted = Omitted {
@@ -213,17 +213,25 @@ impl<'a> Workspace<'a> {
         let up = path
             .components()
             .any(|part| part == std::path::Component::ParentDir);
-        let under = path
+        let below_root = path
             .to_str()
             .and_then(|path| path.strip_prefix(root))
-            .is_some_and(|rest| rest.starts_with('/'));
-        if up || path.is_absolute() && !under {
+            .and_then(|rest| rest.strip_prefix('/'));
+        if up || (path.is_absolute() && below_root.is_none()) {
             let canonical = vlie_vfs::Vfs::canonical_path(&self.directory.join(path));
             vlie_core::logical_path(&canonical).to_string()
-        } else if under {
-            path.to_string_lossy().into_owned()
         } else {
-            format!("{root}/{}", vlie_core::logical_path(path))
+            let relative = below_root.map_or(path, Path::new);
+            let normalized = vlie_core::logical_path(relative);
+            if normalized.is_empty() {
+                if root.is_empty() {
+                    "/".to_owned()
+                } else {
+                    root.to_owned()
+                }
+            } else {
+                format!("{root}/{normalized}")
+            }
         }
     }
 
@@ -247,7 +255,7 @@ impl<'a> Workspace<'a> {
             .map_err(|error| self.failure(error))
     }
 
-    pub fn position(
+    fn position(
         &self,
         path: String,
         text: &str,
@@ -301,13 +309,13 @@ impl<'a> Workspace<'a> {
     }
 }
 
-pub fn shown_path<'a>(path: &'a str, root: &str) -> &'a str {
+fn shown_path<'a>(path: &'a str, root: &str) -> &'a str {
     path.strip_prefix(root.trim_end_matches('/'))
         .and_then(|below| below.strip_prefix('/'))
         .unwrap_or(path)
 }
 
-pub fn map_target_path(target: &str, map: impl FnOnce(&str) -> String) -> String {
+fn map_target_path(target: &str, map: impl FnOnce(&str) -> String) -> String {
     target_path(target).map_or_else(
         || target.to_owned(),
         |(path, suffix)| format!("{}{suffix}", map(path)),
@@ -459,13 +467,13 @@ fn position_of(workspace: &Workspace<'_>, nav: Destination, target: String) -> O
 
 /// Caches line indices for source and library documents in one navigation answer.
 #[derive(Default)]
-pub struct LocationIndex {
+struct LocationIndex {
     indices: FxHashMap<String, LineIndex>,
 }
 
 impl LocationIndex {
     /// Maps a byte offset to one-based line and Unicode scalar column.
-    pub fn position(
+    fn position(
         &mut self,
         path: String,
         text: &str,
@@ -473,6 +481,7 @@ impl LocationIndex {
         target: String,
     ) -> Option<Location> {
         let index = self.indices.entry(path.clone()).or_insert_with(|| {
+            #[cfg(feature = "test-utils")]
             tracing::trace!(target: "vlied_navigation::location_index", "built line index");
             LineIndex::new(text)
         });

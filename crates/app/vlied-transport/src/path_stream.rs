@@ -137,7 +137,7 @@ pub struct DisplayStream {
     frame: DisplayFrame,
 }
 
-#[derive(Default)]
+#[derive(Copy, Clone, Default)]
 enum DisplayFrame {
     #[default]
     Start,
@@ -234,29 +234,43 @@ impl DisplayStream {
     }
 
     /// Consume the next output chunk and return complete display records.
+    /// On error, the stream state is left unchanged so no partial frame or
+    /// invalid bytes remain buffered.
     ///
     /// # Errors
     /// Returns an error for invalid UTF-8 or an oversized display record.
     pub fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        let prev_len = self.pending.len();
         self.pending.extend_from_slice(bytes);
+        let mut frame = self.frame;
         let mut consumed = 0;
         for index in self.scanned..self.pending.len() {
             let record = &self.pending[consumed..=index];
             if record.len() > MAX_RECORD {
+                self.pending.truncate(prev_len);
                 return Err(invalid("CLI output record is too large"));
             }
-            if self.frame.advance(self.pending[index], record) {
+            if frame.advance(self.pending[index], record) {
                 consumed = index + 1;
-                self.frame = DisplayFrame::default();
+                frame = DisplayFrame::default();
             }
         }
-        self.scanned = self.pending.len() - consumed;
         if consumed == 0 {
+            self.frame = frame;
+            self.scanned = self.pending.len();
             return Ok(Vec::new());
         }
-        let text = std::str::from_utf8(&self.pending[..consumed]).map_err(io::Error::other)?;
+        let text = match std::str::from_utf8(&self.pending[..consumed]) {
+            Ok(text) => text,
+            Err(error) => {
+                self.pending.truncate(prev_len);
+                return Err(io::Error::other(error));
+            }
+        };
         let translated = vlied_output::output::path_translation::translate(text, self.paths.map());
         self.pending.drain(..consumed);
+        self.frame = frame;
+        self.scanned = self.pending.len();
         Ok(vec![translated.into_bytes()])
     }
 

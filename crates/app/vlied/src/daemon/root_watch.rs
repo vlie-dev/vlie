@@ -27,15 +27,63 @@ pub struct Registration;
 #[derive(Default)]
 pub struct WatchedRoots {
     by_parent: FxHashMap<PathBuf, FxHashMap<PathBuf, Arc<Registration>>>,
-    #[cfg(feature = "test-utils")]
-    candidates_examined: std::cell::Cell<usize>,
 }
 
 impl WatchedRoots {
-    /// Number of candidate registrations inspected during the last selection.
-    #[cfg(feature = "test-utils")]
-    pub fn candidates_examined(&self) -> usize {
-        self.candidates_examined.get()
+    /// Insert or replace `registration` for `root`. Returns `true` when
+    /// `root`'s parent directory was not previously watched.
+    pub fn insert(&mut self, root: PathBuf, registration: Arc<Registration>) -> bool {
+        let parent = root.parent().unwrap_or(&root);
+        if let Some(children) = self.by_parent.get_mut(parent) {
+            if let Some(current) = children.get_mut(&root) {
+                *current = registration;
+            } else {
+                children.insert(root, registration);
+            }
+            false
+        } else {
+            let parent = parent.to_path_buf();
+            self.by_parent
+                .insert(parent, FxHashMap::from_iter([(root, registration)]));
+            true
+        }
+    }
+
+    /// Remove `registration` for `root` if it is still the active entry.
+    /// Returns `Some(true)` if the parent directory has no remaining watched
+    /// roots and was removed, `Some(false)` if the parent still has other
+    /// watched roots, or `None` if `registration` was not active.
+    pub fn remove(&mut self, root: &Path, registration: &Arc<Registration>) -> Option<bool> {
+        let parent = root.parent().unwrap_or(root);
+        let children = self.by_parent.get_mut(parent)?;
+        if !children
+            .get(root)
+            .is_some_and(|current| Arc::ptr_eq(current, registration))
+        {
+            return None;
+        }
+        children.remove(root);
+        if children.is_empty() {
+            self.by_parent.remove(parent);
+            Some(true)
+        } else {
+            Some(false)
+        }
+    }
+
+    /// Number of watched roots across all parent directories.
+    pub fn len(&self) -> usize {
+        self.by_parent.values().map(FxHashMap::len).sum()
+    }
+
+    /// Whether no roots are currently watched.
+    pub fn is_empty(&self) -> bool {
+        self.by_parent.is_empty()
+    }
+
+    /// Number of distinct parent directories currently watched.
+    pub fn parent_count(&self) -> usize {
+        self.by_parent.len()
     }
 
     pub fn candidates(
@@ -43,8 +91,6 @@ impl WatchedRoots {
         event: Option<&Path>,
         lost_events: bool,
     ) -> Vec<(PathBuf, Arc<Registration>)> {
-        #[cfg(feature = "test-utils")]
-        self.candidates_examined.set(0);
         if lost_events {
             return self
                 .by_parent
@@ -62,13 +108,22 @@ impl WatchedRoots {
         if let Some(parent) = path.parent()
             && let Some(registration) = self.by_parent.get(parent).and_then(|roots| roots.get(path))
         {
+            #[cfg(feature = "test-utils")]
+            tracing::trace!(
+                target: "vlied::daemon::root_watch::candidate",
+                root = %path.display(),
+                "selected watched root candidate"
+            );
             candidates.push((path.to_path_buf(), Arc::clone(registration)));
         }
         if let Some(children) = self.by_parent.get(path) {
             for (root, registration) in children {
                 #[cfg(feature = "test-utils")]
-                self.candidates_examined
-                    .set(self.candidates_examined.get() + 1);
+                tracing::trace!(
+                    target: "vlied::daemon::root_watch::candidate",
+                    root = %root.display(),
+                    "selected watched root candidate"
+                );
                 candidates.push((root.clone(), Arc::clone(registration)));
             }
         }
@@ -89,12 +144,6 @@ pub struct RootWatcher {
 }
 
 impl RootWatcher {
-    /// Hold the event-selection index while a fixture examines it.
-    #[cfg(feature = "test-utils")]
-    pub fn test_watched(&self) -> parking_lot::MutexGuard<'_, WatchedRoots> {
-        self.watched.lock()
-    }
-
     /// Start watching roots and call `on_removed` whenever a watched root no
     /// longer exists on disk. `on_removed` returns `true` when teardown
     /// completed and the root should be unwatched, or `false` when teardown
@@ -177,23 +226,10 @@ impl RootWatcher {
         if !is_current() {
             return;
         }
-        let should_watch = {
-            let mut watched = self.watched.lock();
-            if let Some(children) = watched.by_parent.get_mut(parent) {
-                if let Some(current) = children.get_mut(root) {
-                    *current = Arc::clone(registration);
-                } else {
-                    children.insert(root.to_path_buf(), Arc::clone(registration));
-                }
-                false
-            } else {
-                watched.by_parent.insert(
-                    parent.to_path_buf(),
-                    FxHashMap::from_iter([(root.to_path_buf(), Arc::clone(registration))]),
-                );
-                true
-            }
-        };
+        let should_watch = self
+            .watched
+            .lock()
+            .insert(root.to_path_buf(), Arc::clone(registration));
         if should_watch
             && let Some(watcher) = backend.as_mut()
             && let Err(error) = watcher.watch_children(parent)
@@ -208,24 +244,16 @@ impl RootWatcher {
         unwatch_locked(&self.backend, &self.watched, root, registration);
     }
 
+    /// Number of roots currently tracked by the watcher.
     #[cfg(feature = "test-utils")]
-    /// Whether this precise slot still has a watch.
-    pub fn watches(&self, root: &Path, registration: &Arc<Registration>) -> bool {
-        self.watched
-            .lock()
-            .by_parent
-            .get(root.parent().unwrap_or(root))
-            .and_then(|children| children.get(root))
-            .is_some_and(|current| Arc::ptr_eq(current, registration))
+    pub fn watched_root_count(&self) -> usize {
+        self.watched.lock().len()
     }
 
+    /// Number of distinct parent directories currently watched.
     #[cfg(feature = "test-utils")]
-    pub fn tracked_counts(&self) -> (usize, usize) {
-        let watched = self.watched.lock();
-        (
-            watched.by_parent.values().map(FxHashMap::len).sum(),
-            watched.by_parent.len(),
-        )
+    pub fn watched_parent_count(&self) -> usize {
+        self.watched.lock().parent_count()
     }
 }
 
@@ -237,24 +265,8 @@ fn unwatch_locked(
 ) {
     let mut backend = backend.lock();
     let parent = root.parent().unwrap_or(root);
-    let unwatch_parent = {
-        let mut guard = watched.lock();
-        let Some(children) = guard.by_parent.get_mut(parent) else {
-            return;
-        };
-        if !children
-            .get(root)
-            .is_some_and(|current| Arc::ptr_eq(current, registration))
-        {
-            return;
-        }
-        children.remove(root);
-        if children.is_empty() {
-            guard.by_parent.remove(parent);
-            true
-        } else {
-            false
-        }
+    let Some(unwatch_parent) = watched.lock().remove(root, registration) else {
+        return;
     };
     if unwatch_parent
         && let Some(watcher) = backend.as_mut()
@@ -262,6 +274,13 @@ fn unwatch_locked(
     {
         tracing::debug!(path = %parent.display(), %error, "cannot unwatch workspace root parent");
     }
+    tracing::debug!(
+        target: "vlied::daemon::root_watch",
+        event = "unwatched",
+        root = %root.display(),
+        parent_unwatched = unwatch_parent,
+        "stopped watching workspace root"
+    );
 }
 
 impl Drop for RootWatcher {

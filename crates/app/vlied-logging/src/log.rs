@@ -28,7 +28,9 @@ const CUT: &[u8] = b"~\n";
 /// Opens the log at `path` to add to it, creating it and its directory for
 /// this user alone.
 fn open(path: &Path) -> io::Result<File> {
-    if let Some(directory) = path.parent() {
+    if let Some(directory) = path.parent()
+        && !directory.as_os_str().is_empty()
+    {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -195,12 +197,17 @@ pub fn stderr(path: &Path) -> io::Result<Stdio> {
 /// one, which ends once the daemon serves.
 fn spawn_relay(path: &Path) -> io::Result<PipeWriter> {
     let (input, output) = io::pipe()?;
+    let abs_path = std::path::absolute(path)?;
+    let work_dir = match abs_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg(RELAY_ARG)
-        .arg(path)
+        .arg(&abs_path)
         // Like the daemon, it keeps no client's directory in use.
-        .current_dir(path.parent().unwrap_or(path))
+        .current_dir(work_dir)
         .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::null());

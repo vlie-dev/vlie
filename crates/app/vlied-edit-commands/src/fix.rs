@@ -666,11 +666,6 @@ fn find_position_action(
     None
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static OFFERED_MEMBERSHIP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Keep the first offered action for each ID and position in discovery order.
 #[derive(Default)]
 pub struct OfferedFixes {
@@ -686,7 +681,10 @@ impl OfferedFixes {
 
     pub fn push(&mut self, candidate: OfferedFix) {
         #[cfg(feature = "test-utils")]
-        OFFERED_MEMBERSHIP.with(|steps| steps.set(steps.get() + 1));
+        tracing::trace!(
+            target: "vlied_edit_commands::fix::offered_lookup",
+            "checked offered fix membership"
+        );
         if self.seen.insert((candidate.id.clone(), candidate.position)) {
             self.ordered.push(candidate);
         }

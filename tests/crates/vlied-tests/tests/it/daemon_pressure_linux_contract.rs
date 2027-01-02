@@ -8,7 +8,6 @@ use vlied::daemon::pressure::linux::{SAMPLE, read_stall_total, stall_total, warn
 
 #[test]
 fn stall_totals_handle_boundaries_and_malformed_samples() {
-    let _cache = crate::engine_test_cache();
     for total in [0, 1, 200_000, u64::MAX] {
         let sample = format!("some avg10=0.00 total={total}\nfull total=1\n");
         assert_eq!(stall_total(&sample), Some(total));
@@ -28,7 +27,6 @@ fn stall_totals_handle_boundaries_and_malformed_samples() {
 
 #[test]
 fn pressure_file_samples_are_bounded_and_complete() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("pressure");
     assert_eq!(read_stall_total(&path), None);
@@ -59,7 +57,6 @@ fn pressure_file_samples_are_bounded_and_complete() {
 
 #[test]
 fn a_tenth_of_the_time_stalled_is_a_warning() {
-    let _cache = crate::engine_test_cache();
     let text = "some avg10=0.00 avg60=0.00 avg300=0.00 total=1234\n\
                 full avg10=0.00 avg60=0.00 avg300=0.00 total=99\n";
     assert_eq!(stall_total(text), Some(1234));

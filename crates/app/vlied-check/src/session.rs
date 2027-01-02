@@ -231,7 +231,11 @@ impl Session {
         let (reported, completed_for_call) = {
             let cache = self.cache.lock();
             let mut reported = Vec::new();
+            let mut emitted = FxHashSet::default();
             for &file_id in files {
+                if !emitted.insert(file_id) {
+                    continue;
+                }
                 if let Some(partial_findings) = ephemeral.get(&file_id) {
                     reported.extend(partial_findings.iter().cloned().map(|d| (file_id, d)));
                 } else if let Some(entry) = cache.findings.get(&file_id) {

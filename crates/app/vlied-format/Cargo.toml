@@ -11,9 +11,6 @@ description = "Daemon formatting and import organization for workspace documents
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 globset = "0.4"

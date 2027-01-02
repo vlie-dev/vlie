@@ -9,7 +9,6 @@ use vlied_check::Session;
 
 #[test]
 fn partial_report_is_not_cached_and_retries_on_next_call() {
-    let _cache = crate::engine_test_cache();
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
         tmp.path().join("A.java"),
