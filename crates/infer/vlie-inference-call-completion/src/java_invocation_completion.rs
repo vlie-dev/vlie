@@ -50,7 +50,7 @@ use vlie_inference_type_attribution::java_postponed_arguments::variables_in;
 /// its results join the bound set. `problem` builds the invocation's own
 /// problem in full mode from its pairs and fixed variables, its target
 /// included.
-pub fn attribute_in_order<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn attribute_in_order<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     owner: TypeId<'db>,
     count: usize,
@@ -191,7 +191,7 @@ pub fn attribute_in_order<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Attributes the waiting argument `arg` against `target`, its formal with
 /// its input variables resolved; `open` when `target`'s result still names
 /// the callee's variables, which `owner` owns.
-pub fn attribute_waiting<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn attribute_waiting<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     arg: ExprId<'db>,
     target: Type<'db>,
@@ -316,7 +316,7 @@ pub fn check_against_formal<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// reference and each nested invocation or diamond are typed against their
 /// formal, so the types recorded for them are this inference's, never a
 /// provisional one's (REQ-5831).
-pub fn finish<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn finish<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
     owner: TypeId<'db>,
@@ -364,7 +364,7 @@ pub fn finish<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// 18.5.2.2). An explicitly typed lambda keeps its declared parameters
 /// (JLS 15.27.1). A result that converts to that result only by unchecked
 /// conversion makes the invocation unchecked (JLS 15.12.2.6).
-pub fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
     lambda: ExprId<'db>,
@@ -373,14 +373,23 @@ pub fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) {
     let mut worklist = vec![(lambda, formal, generic)];
     while let Some((lambda, formal, generic)) = worklist.pop() {
-        let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+        let Expr::Lambda {
+            body, ref params, ..
+        } = ctx.bwsm.body.exprs[lambda]
+        else {
             continue;
         };
+        let written_arity = params.len();
         let Some((params, ret)) =
             vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(formal, ctx)
         else {
             continue;
         };
+        // A rejected arity supplies no result target, including for a
+        // standalone lambda whose body did not need deferred attribution.
+        if params.len() != written_arity {
+            continue;
+        }
         let implicit =
             vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(
                 ctx, lambda,

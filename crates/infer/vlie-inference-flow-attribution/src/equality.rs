@@ -25,7 +25,7 @@ use vlie_type_relations::functional::redeclares_object_method;
 
 /// Which comparison Kotlin code writes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Equality {
+pub(crate) enum Equality {
     /// `==`, `!=` and a condition of a `when` with a subject, which call
     /// `equals`.
     Structural,
@@ -36,7 +36,7 @@ pub enum Equality {
 /// The facts that hold where `lhs` and `rhs` compared equal and each has the
 /// type of the other: those about `lhs`, and those about `rhs`. A comparison
 /// with `null` gives other facts (`null_comparison_subject`).
-pub fn equal_type_facts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn equal_type_facts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     lhs: ExprId<'db>,
     rhs: ExprId<'db>,

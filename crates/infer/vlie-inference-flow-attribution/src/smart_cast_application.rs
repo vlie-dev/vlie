@@ -65,7 +65,7 @@ pub fn apply_local_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Apply smart-cast narrowing and stability reporting for a member or
 /// qualified property read, computing `stability` only after confirming the
 /// read is a Kotlin non-assignment with an active narrowing that changes `base`.
-pub fn apply_member_smartcast<
+fn apply_member_smartcast<
     'db,
     Walk: vlie_inference_context::ExprWalk<'db>,
     F: FnOnce(

@@ -785,7 +785,9 @@ values.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST apply public, protected, package-private, internal,
 and private visibility at every step of the resolution order.
@@ -808,7 +810,8 @@ Kotlin references to Java declarations.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverBinaryPropertyReference.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
@@ -1580,7 +1583,9 @@ enum entries, companion members, or matching extensions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report wrong-kind references: an enum entry
 used as a type, a classifier used as a value, a nested class reached
@@ -1595,7 +1600,8 @@ annotation constructor.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
+  [tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverCandidateResult.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
@@ -1615,6 +1621,8 @@ extension called on the wrong receiver type.
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
   tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
   crates/infer/vlie-inference-constraints-kotlin/src/literal.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/06-resolution/ScopeTowerAndImplicitReceiversProbeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/AnvilReceiverSequenceSeed.kt,
@@ -1819,6 +1827,7 @@ the error type.
   tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a

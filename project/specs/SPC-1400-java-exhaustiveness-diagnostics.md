@@ -184,11 +184,11 @@ statement lacking a `default` or total pattern (REQ-5051): any switch
 statement with a pattern or `null` label, or a selector type outside
 legacy constant switches (the
 `InferenceResult::java_exhaustive_switches` set computed by
-`vlie-inference-bodies/src/flow_match.rs`). A legacy constant enum
-switch statement is exempt, whereas adding `case null` makes it enhanced
-and requires every constant or `default`. Open selector types follow
-`J22001` (so `switch (o) { case String s -> ... }` over `Object` fires).
-Enum constants are read from the enum's declaration in source or
+`vlie-inference-branch-coverage/src/flow_match.rs`). A legacy constant
+enum switch statement is exempt, whereas adding `case null` makes it
+enhanced and requires every constant or `default`. Open selector types
+follow `J22001` (so `switch (o) { case String s -> ... }` over `Object`
+fires). Enum constants are read from the enum's declaration in source or
 bytecode, nested or top-level.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)

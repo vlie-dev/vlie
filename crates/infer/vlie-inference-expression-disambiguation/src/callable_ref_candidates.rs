@@ -41,7 +41,7 @@ enum ReceiverMode {
 }
 
 /// Input site description for collecting Kotlin callable-reference candidates.
-pub struct RefSite<'a, 'db> {
+pub(crate) struct RefSite<'a, 'db> {
     pub expr_id: ExprId<'db>,
     pub receiver: Option<ExprId<'db>>,
     pub resolved_receiver: Option<Type<'db>>,
@@ -92,7 +92,7 @@ pub struct RefCandidate<'db> {
 }
 
 /// The candidates collected for one Kotlin callable reference.
-pub struct CallableCandidates<'db> {
+pub(crate) struct CallableCandidates<'db> {
     pub candidates: Vec<RefCandidate<'db>>,
     /// A known constructor that was rejected during collection.
     pub constructor_failure: Option<ConstructorFailure<'db>>,
@@ -104,7 +104,10 @@ pub struct CallableCandidates<'db> {
 
 /// Whether a callable reference whose collected candidates are empty matched at
 /// least one declaration that Kotlin API-version availability hid.
-pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_, 'db>) -> bool {
+pub(crate) fn has_api_hidden_target<'db>(
+    ctx: &InferenceContext<'db>,
+    site: &RefSite<'_, 'db>,
+) -> bool {
     let use_site = vlie_declaration_index::KotlinApiUseSite::Reference;
     if site.receiver.is_none() && site.type_ref.is_none() {
         let pos = ctx.expr_position(site.expr_id);
@@ -221,7 +224,7 @@ pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_
 }
 
 /// Collect all candidate declarations for a Kotlin callable reference at `site`.
-pub fn collect_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn collect_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     site: &RefSite<'_, 'db>,
 ) -> CallableCandidates<'db> {
@@ -234,7 +237,7 @@ pub fn collect_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The declarations that the source has for a Kotlin callable reference at
 /// `site`.
-pub fn declared_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn declared_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     site: &RefSite<'_, 'db>,
 ) -> CallableCandidates<'db> {
@@ -743,7 +746,7 @@ fn property_candidate<'db>(
 }
 
 /// From function candidate.
-pub fn from_function_candidate<'db>(
+pub(crate) fn from_function_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidate: Candidate<'db>,
     receiver_param: Option<Type<'db>>,
@@ -799,7 +802,7 @@ pub fn from_function_candidate<'db>(
 }
 
 /// Compute signature known.
-pub fn compute_signature_known<'db>(
+pub(crate) fn compute_signature_known<'db>(
     db: &'db dyn vlie_salsa::Db,
     ret: Type<'db>,
     params: &[Type<'db>],

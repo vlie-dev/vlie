@@ -21,15 +21,15 @@ use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 
 use crate::kotlin_call_callee::{CallSite, callee};
 use vlie_inference_call_selection::postponed_argument_facts::{collect_branch_leaves, lambda_tail};
-use vlie_inference_call_snapshots::call_snapshot::{SavedCallState, clear_call_state};
+use vlie_inference_call_snapshots::call_snapshot::{clear_call_state, try_call_attribution};
 
 /// The argument positions still waiting for attribution on a call candidate.
 #[derive(Default)]
-pub struct PostponedAtoms(Vec<usize>);
+struct PostponedAtoms(Vec<usize>);
 
 impl PostponedAtoms {
     /// Collect the candidate's unfinished function-literal arguments.
-    pub fn of<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> Self {
+    fn of<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> Self {
         Self(
             args.iter()
                 .enumerate()
@@ -43,12 +43,12 @@ impl PostponedAtoms {
     }
 
     /// Whether all atoms have been attributed.
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// The first atom with known input types, if any.
-    pub fn ready<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    fn ready<'db>(
         &self,
         ctx: &InferenceContext<'db>,
         args: &[ExprId<'db>],
@@ -68,7 +68,7 @@ impl PostponedAtoms {
     /// (`transformToAtomWithNewFunctionExpectedType`), so in
     /// `with(block = {}, receiver = { 1 })` the second literal decides the
     /// receiver of the first.
-    pub fn forced<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    fn forced<'db>(
         &self,
         ctx: &InferenceContext<'db>,
         args: &[ExprId<'db>],
@@ -149,19 +149,19 @@ pub struct Targets<'db> {
     /// Projected expected types in the call's argument order.
     pub types: Vec<Expected<'db>>,
     /// Body variables fixed by attribution of the corresponding callback.
-    pub input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
+    pub(crate) input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
     /// Callback inputs whose lookup representative is known but whose final type remains open.
-    pub input_views:
+    pub(crate) input_views:
         Vec<vlie_inference_receiver_lookup::callback_signatures::CallbackInputView<'db>>,
     /// Atoms whose bodies have yet to be attributed.
-    pub postponed: PostponedAtoms,
+    postponed: PostponedAtoms,
     /// A unique generic candidate can propagate its pending atoms to an enclosing call.
-    pub can_suspend: bool,
+    pub(crate) can_suspend: bool,
 }
 
 impl<'db> Targets<'db> {
     /// Targets for a function value, SAM constructor, or unresolved callee.
-    pub fn recovery<Walk: vlie_inference_context::ExprWalk<'db>>(
+    pub(crate) fn recovery(
         ctx: &InferenceContext<'db>,
         args: &[ExprId<'db>],
         types: Vec<Expected<'db>>,
@@ -176,9 +176,44 @@ impl<'db> Targets<'db> {
     }
 }
 
+#[cfg(feature = "test-utils")]
+impl<'db> Targets<'db> {
+    /// Input fixations carried by this target instantiation.
+    pub fn input_fixations(&self) -> &[(ExprId<'db>, InferVarId, Type<'db>)] {
+        &self.input_fixations
+    }
+
+    /// Input views carried by this target instantiation.
+    pub fn input_views(
+        &self,
+    ) -> &[vlie_inference_receiver_lookup::callback_signatures::CallbackInputView<'db>] {
+        &self.input_views
+    }
+
+    /// First remaining atom whose input types are known.
+    pub fn ready_atom(
+        &self,
+        ctx: &InferenceContext<'db>,
+        args: &[ExprId<'db>],
+        targets: &[Expected<'db>],
+    ) -> Option<usize> {
+        self.postponed.ready(ctx, args, targets)
+    }
+
+    /// First atom selected by recovery when no atom is ready.
+    pub fn forced_atom(
+        &self,
+        ctx: &InferenceContext<'db>,
+        args: &[ExprId<'db>],
+        targets: &[Expected<'db>],
+    ) -> Option<usize> {
+        self.postponed.forced(ctx, args, targets)
+    }
+}
+
 /// Record the nested invocations' instantiations and any containing lambda
 /// result types from the completed joint system without rewalking their bodies.
-pub fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
     solution: &vlie_inference_overload_applicability::call_constraints::Solution<'db>,
@@ -219,13 +254,13 @@ pub fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             Expr::Call { args, .. } => {
                 for &arg in args {
                     refresh_lambda_result::<Walk>(ctx, arg);
-                    refresh_branch_expr::<Walk>(ctx, arg);
+                    refresh_branch_expr(ctx, arg);
                 }
             }
             expr => {
                 if let Some(arg) = vlie_inference_context::utils::convention_argument(expr) {
                     refresh_lambda_result::<Walk>(ctx, arg);
-                    refresh_branch_expr::<Walk>(ctx, arg);
+                    refresh_branch_expr(ctx, arg);
                 }
             }
         }
@@ -233,10 +268,7 @@ pub fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 }
 
 /// Refresh branch expr.
-pub fn refresh_branch_expr<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
-    ctx: &mut InferenceContext<'db>,
-    expr: ExprId<'db>,
-) {
+pub(crate) fn refresh_branch_expr<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     let Some(leaves) = collect_branch_leaves(ctx, expr) else {
         return;
     };
@@ -272,7 +304,7 @@ fn refresh_lambda_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return;
     };
     for value in values.iter().flatten() {
-        refresh_branch_expr::<Walk>(ctx, *value);
+        refresh_branch_expr(ctx, *value);
     }
     let Some(result) = values
         .iter()
@@ -608,7 +640,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .find(|&i| proper_completion_target(ctx, &agreed[i]));
     let ready = ready_nested
         .into_iter()
-        .chain(targets.postponed.ready::<Walk>(ctx, args, &agreed))
+        .chain(targets.postponed.ready(ctx, args, &agreed))
         .min();
     let selected = match ready {
         Some(i) => Some(i),
@@ -624,7 +656,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .first()
             .copied()
             .into_iter()
-            .chain(targets.postponed.forced::<Walk>(ctx, args, &agreed))
+            .chain(targets.postponed.forced(ctx, args, &agreed))
             .min(),
     };
     let Some(i) = selected else {
@@ -701,44 +733,23 @@ fn proper_completion_target<'db>(ctx: &InferenceContext<'db>, target: &Expected<
 /// Propagate an incomplete nested candidate's bounds. Its actual argument
 /// attribution and diagnostics resume once the enclosing candidate gives it
 /// more information.
-pub fn suspend_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn suspend_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
 ) -> bool {
-    let before = ctx.in_progress.diagnostics.len();
-    let saved = SavedCallState::snapshot(ctx, call);
-    clear_call_state(ctx, call);
-    ctx.pcla.begin_trial();
-    let suspended = ctx
-        .typed_if_chosen(|ctx| {
-            Walk::post_call_args(ctx, call);
-            ctx.nested_calls.contains_key(&call).then_some(())
-        })
-        .is_some();
-    ctx.in_progress.diagnostics.truncate(before);
-    vlie_inference_context::pcla::finish_trial(ctx, suspended);
-    if suspended {
-        // Diagnostics emitted during speculative suspension were truncated, so
-        // `reported_calls` must not suppress later diagnostics on resumption.
-        if saved.was_reported() {
-            ctx.in_progress.reported_calls.insert(call);
-        } else {
-            ctx.in_progress.reported_calls.remove(&call);
-        }
-        ctx.kotlin_suspended
-            .insert(call, ctx.refinements.freeze_point());
-        true
-    } else {
-        // This was an attempted suspension; recovery attributes the call
-        // again and must own the diagnostics and resolution state of that
-        // final attribution.
-        saved.restore(ctx);
-        false
+    if !try_call_attribution(ctx, call, |ctx| {
+        Walk::post_call_args(ctx, call);
+        ctx.nested_calls.contains_key(&call)
+    }) {
+        return false;
     }
+    ctx.kotlin_suspended
+        .insert(call, ctx.refinements.freeze_point());
+    true
 }
 
 /// Postponed completion operations on `KotlinCandidate`.
-pub trait KotlinCandidatePostponedOps<'db>: Sized {
+pub(crate) trait KotlinCandidatePostponedOps<'db>: Sized {
     /// Instantiate the targets of this candidate with its currently known
     /// arguments, retaining the atoms that have not yet been attributed.
     fn completion_targets<Walk: vlie_inference_context::ExprWalk<'db>>(

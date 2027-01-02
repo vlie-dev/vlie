@@ -912,3 +912,122 @@ fn memory_script_analysis_preserves_workspace_findings_and_refuses_cancelled_rea
         None
     );
 }
+
+#[cfg(feature = "inference")]
+#[test]
+fn inference_walk_contract_holds_for_mock_and_real_worklist() {
+    use vlie_hir_queries::Expr;
+    use vlie_inference_bodies::worklist_walk::WorklistWalk;
+    use vlie_inference_context::{ExprWalk, InferenceContext};
+    use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+    use vlie_name_resolution::ResolvedName;
+    use vlie_test_mocks::{InferenceWalk, TestDb, inference::context};
+    use vlie_type_model::{InferTy, PrimitiveType};
+
+    fn assert_contract<'db, W: ExprWalk<'db>>(ctx: &mut InferenceContext<'db>) {
+        let condition = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| {
+                matches!(
+                    expr,
+                    Expr::BinaryOp {
+                        op: vlie_hir_queries::BinaryOp::Ne,
+                        ..
+                    }
+                )
+                .then_some(id)
+            })
+            .unwrap();
+        let (call, arg) = ctx
+            .bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                Expr::Call {
+                    method_name, args, ..
+                } if method_name == "selected" => Some((id, args[0])),
+                _ => None,
+            })
+            .unwrap();
+        let int = ctx.value_type(PrimitiveType::Int);
+        ctx.in_progress.record_expr(arg, InferTy::Resolved(int));
+        assert_eq!(W::infer_expr(ctx, arg), InferTy::Resolved(int));
+        W::post_call_args(ctx, call);
+        assert_eq!(ctx.expr_ty(call), InferTy::Resolved(int));
+
+        let binding = ctx
+            .bwsm
+            .body
+            .bindings
+            .iter()
+            .find_map(|(id, binding)| (binding.name == "x").then_some(id))
+            .unwrap();
+        let (yes, no) = W::narrowings_of(ctx, condition);
+        assert_eq!(
+            yes.as_slice(),
+            &[(NarrowTarget::Local(binding), Narrowing::NotNull)]
+        );
+        assert_eq!(
+            no.as_slice(),
+            &[(NarrowTarget::Local(binding), Narrowing::Null)]
+        );
+
+        let owner =
+            vlie_declaration_index::workspace_type_index(ctx.db).lookup("", "Properties")[0];
+        let property = ResolvedName::Member {
+            owner,
+            member_index: 0,
+        };
+        assert_eq!(
+            W::most_specific_extension_property(ctx, &[], None, int),
+            None
+        );
+        assert_eq!(
+            W::most_specific_extension_property(ctx, std::slice::from_ref(&property), None, int),
+            Some(property)
+        );
+    }
+
+    let (mut fixture, source) = TestDb::single_kotlin(
+        "fun f(x: String?): Int { if (x != null) selected(17); return 1 }\n\
+         fun selected(n: Int): Int = n\n\
+         class Properties { val Int.mark: Int get() = 1 }",
+    );
+    fixture.seal_workspace();
+    let mut real = context(fixture.db(), source, 0);
+    assert_contract::<WorklistWalk>(&mut real);
+
+    let mut mock = context(fixture.db(), source, 0);
+    InferenceWalk::with_post_call_args(
+        |ctx, call| {
+            let int = ctx.value_type(PrimitiveType::Int);
+            ctx.in_progress.record_expr(call, InferTy::Resolved(int));
+        },
+        || {
+            InferenceWalk::with_narrowings_of(
+                |ctx, _| {
+                    let binding = ctx
+                        .bwsm
+                        .body
+                        .bindings
+                        .iter()
+                        .find_map(|(id, binding)| (binding.name == "x").then_some(id))
+                        .unwrap();
+                    (
+                        [(NarrowTarget::Local(binding), Narrowing::NotNull)]
+                            .into_iter()
+                            .collect(),
+                        [(NarrowTarget::Local(binding), Narrowing::Null)]
+                            .into_iter()
+                            .collect(),
+                    )
+                },
+                || assert_contract::<InferenceWalk>(&mut mock),
+            );
+        },
+    );
+}

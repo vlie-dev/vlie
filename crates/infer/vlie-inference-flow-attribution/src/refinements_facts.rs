@@ -5,18 +5,14 @@
 //! reads.
 
 use rustc_hash::FxHashSet;
-use smallvec::SmallVec;
-use vlie_declaration_index::ClassViewKey;
-use vlie_hir_queries::{BindingId, Body, BodyScopes, Expr, ExprId};
-use vlie_salsa::Db;
-use vlie_type_model::{InferTy, Type, TypeKind};
+use vlie_hir_queries::{Expr, ExprId};
+use vlie_type_model::{InferTy, Type};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target;
-use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, place_read};
 
-/// Facts established by one outcome of a boolean condition.
-pub type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+use vlie_inference_flow_facts::excludes_null;
 
 /// The facts that hold once `expr` gave a non-null value: the place it names
 /// isn't null, the selector of a safe call ran, the operand of a safe cast
@@ -176,127 +172,4 @@ fn collect_local_not_null_implications<'db>(
             }
         }
     }
-}
-
-/// Whether `ty` is known and none of its values is null.
-pub fn excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
-    type_excludes_null(db, view, ty)
-}
-
-/// Whether the type's structure and declared bounds prove it excludes null.
-pub fn type_excludes_null<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
-    // As in Kotlin's canBeNull, a single non-null intersection component
-    // or upper bound excludes null. The outer flag alone is insufficient
-    // for compound types and unresolved variables. A bounded walk also
-    // covers recursively declared bounds without claiming an unknown fact.
-    const MAX_PROOF_TYPES: usize = 256;
-    let mut pending: SmallVec<[Type<'db>; 4]> = smallvec::smallvec![ty];
-    let mut visited = FxHashSet::default();
-    for _ in 0..MAX_PROOF_TYPES {
-        let Some(ty) = pending.pop() else {
-            return false;
-        };
-        if ty.nullability(db) == vlie_type_model::Nullability::Nullable || !visited.insert(ty) {
-            continue;
-        }
-        match ty.kind(db) {
-            TypeKind::Error | TypeKind::InferVar { .. } => {}
-            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
-            TypeKind::Flexible { upper, .. } => pending.push(*upper),
-            TypeKind::Captured { .. }
-                if ty.nullability(db) == vlie_type_model::Nullability::NotNull =>
-            {
-                pending.extend(ty.captured_upper(db));
-            }
-            TypeKind::TypeParam { owner, index } => {
-                if ty.nullability(db) == vlie_type_model::Nullability::NotNull
-                    && let Some(bounds) =
-                        vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
-                            db, view, *owner, *index,
-                        )
-                {
-                    pending.extend(bounds);
-                }
-            }
-            _ if ty.nullability(db) == vlie_type_model::Nullability::NotNull
-                && (!ty.has_error(db)
-                    || matches!(
-                        ty.kind(db),
-                        TypeKind::Applied { base, .. }
-                            if vlie_declaration_index::is_kotlin_builtin(base.fqn_ref(db))
-                    )) =>
-            {
-                // Modeled Kotlin builtin types (Any, String, etc.) can carry an
-                // unresolved declaration origin without a stdlib JAR even though
-                // their non-null forms exclude `null`.
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// The expression that reads the value of `expr`. A successful safe call
-/// reads its selector, and a non-null assertion keeps its operand's identity.
-pub fn place_read<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
-    loop {
-        match &body.exprs[expr] {
-            Expr::SafeCall { call, .. } | Expr::NotNullAssert(call) => expr = *call,
-            _ => return expr,
-        }
-    }
-}
-
-/// Bool literal.
-pub fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
-    match &exprs[expr_id] {
-        Expr::Literal(lit) => match lit.kind {
-            vlie_hir_queries::LiteralKind::Bool(b) => Some(b),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Whether `expr` has a resolved, non-null Kotlin `Boolean` type (so a failed
-/// `== true` test guarantees `false`, and a failed `== false` test guarantees
-/// `true`).
-pub fn is_non_null_bool<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
-    let db = ctx.db;
-    matches!(
-        ctx.expr_ty(expr),
-        vlie_type_model::InferTy::Resolved(t)
-            if !t.has_error(db)
-                && t.nullability(db) == vlie_type_model::Nullability::NotNull
-                && vlie_type_views::kotlin_view::primitive_of(db, t)
-                    == Some(vlie_type_model::PrimitiveType::Boolean)
-    )
-}
-
-/// Resolve an expression to the local binding it references directly against
-/// `scopes`, handling both `Expr::LocalRef` and single-segment `Expr::Path`.
-///
-/// Active inference walks resolve locals through
-/// [`vlie_inference_context::context::InferenceContext::resolve_local`] instead so conditional
-/// Java pattern scopes are judged on demand against the walk's live facts.
-pub fn resolve_local<'db>(
-    expr_id: ExprId<'db>,
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
-) -> Option<BindingId<'db>> {
-    match &body.exprs[expr_id] {
-        Expr::LocalRef(b) => Some(*b),
-        Expr::Path(p) if p.segments.len() == 1 => scopes.local_named(expr_id, &p.segments[0]),
-        _ => None,
-    }
-}
-
-/// Is null expr.
-pub fn is_null_expr<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> bool {
-    matches!(&exprs[expr_id], Expr::Literal(lit) if matches!(lit.kind, vlie_hir_queries::LiteralKind::Null))
 }

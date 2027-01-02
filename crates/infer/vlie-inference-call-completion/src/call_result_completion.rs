@@ -81,7 +81,7 @@ use vlie_inference_type_attribution::invocation_types::value_name_in_scope;
 /// canonical `invoke` declaration. K2 keeps the last occurrence of a
 /// declaration even if its function type arguments differ. Different arities
 /// or suspension kinds name different declarations.
-pub fn additional_function_values<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn additional_function_values<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     site: &vlie_name_resolution::UseSite<'_, 'db>,
     expr: ExprId<'db>,
@@ -186,7 +186,7 @@ pub fn additional_function_values<'db, Walk: vlie_inference_context::ExprWalk<'d
 /// function type, a property of the receiver, or a value in scope of a
 /// function type with a receiver. `None` when `site` has a function `name`
 /// that takes the shape of `args`.
-pub fn called_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn called_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Option<ExprId<'db>>,
@@ -459,7 +459,7 @@ pub fn finalize_nested_kotlin_args_against_params<
             ctx.nested_calls.remove(&leaf_expr);
         }
         if solved_branch && !ctx.nested_calls.contains_key(&arg_expr) {
-            crate::kotlin_call_postponed::refresh_branch_expr::<Walk>(ctx, arg_expr);
+            crate::kotlin_call_postponed::refresh_branch_expr(ctx, arg_expr);
         }
     }
 }
@@ -646,7 +646,7 @@ pub fn infer_call_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// The local `binding` of a function type taking `params` and giving `ret`,
 /// as the candidate of `call`. `None` when it doesn't accept the call's
 /// arguments through Kotlin argument mapping and applicability.
-pub fn local_candidate<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn local_candidate<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir_queries::BindingId<'db>,
     params: &[Type<'db>],
@@ -721,7 +721,7 @@ pub fn local_extension<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// The local function `binding` as the candidate of `call`, without the
 /// receiver of an extension. `None` when it is no function or doesn't accept
 /// the call's arguments.
-pub fn local_function_candidate<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn local_function_candidate<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir_queries::BindingId<'db>,
     call: &ReceiverCall<'_, 'db>,
@@ -1872,7 +1872,7 @@ pub fn type_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// The type of the value that the bare call `expr_id` of `name` calls, when
 /// the name is that of a value in scope and not of a declared function.
-pub fn value_in_scope<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn value_in_scope<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &str,

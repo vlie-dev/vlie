@@ -1,0 +1,27 @@
+[package]
+name = "vlie-inference-branch-coverage-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-inference-branch-coverage."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-inference-branch-coverage = { path = "../../../crates/infer/vlie-inference-branch-coverage" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-core = { path = "../../../crates/base/vlie-core" }

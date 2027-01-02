@@ -17,7 +17,8 @@ revised: 2026-12-20
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_002.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_static_initializers.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super.java,
-  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super_negative.java]
+  tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_this_and_super_negative.java,
+  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs]
 
 When a Java instance member, `this`, or `super` requires a receiver
 across a static boundary, inference MUST report J07001

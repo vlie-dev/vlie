@@ -60,7 +60,7 @@ use vlie_inference_type_attribution::functional_targets::standalone_result;
 /// target when `open_result` says the result still names the callee's
 /// variables. Returns whether `target` is a functional interface whose
 /// arity the lambda's matches, and the lambda was attributed.
-pub fn attribute_java_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn attribute_java_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     target: Type<'db>,
@@ -115,7 +115,7 @@ pub fn attribute_java_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// before it isn't attributed again, and against other ones what the first
 /// attribution recorded inside it is forgotten first. Whether `target` is a
 /// functional interface whose arity the lambda's matches.
-pub fn attribute_java_lambda_once<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn attribute_java_lambda_once<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     target: Type<'db>,
@@ -131,7 +131,7 @@ pub fn attribute_java_lambda_once<'db, Walk: vlie_inference_context::ExprWalk<'d
         let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
             return false;
         };
-        forget_lambda_body::<Walk>(ctx, lambda, body);
+        forget_lambda_body(ctx, lambda, body);
     }
     if !attribute_java_lambda::<Walk>(ctx, lambda, target, open_result) {
         return false;
@@ -405,7 +405,7 @@ pub fn call_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// parameter types (already mapped into call-site order for Kotlin calls),
 /// with a generic method's own type parameters solved from what the call
 /// already says (`generic_param_types`).
-pub fn candidate_expected_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn candidate_expected_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     candidate: &Candidate<'db>,
@@ -416,7 +416,7 @@ pub fn candidate_expected_types<'db, Walk: vlie_inference_context::ExprWalk<'db>
 }
 
 /// Candidate target instantiation.
-pub fn candidate_target_instantiation<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn candidate_target_instantiation<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     candidate: &Candidate<'db>,
@@ -715,7 +715,7 @@ pub fn expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     }
     // Whichever function `listOf({ it })` calls, the lambda has no target.
     targetless.then(|| {
-        crate::kotlin_call_postponed::Targets::recovery::<Walk>(
+        crate::kotlin_call_postponed::Targets::recovery(
             ctx,
             args,
             args.iter()
@@ -732,7 +732,7 @@ pub fn expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>
 /// result, as for the standard library's `sumOf` overloads. Bind their common
 /// input types after receiver and plain-argument inference, then let the body
 /// decide its own result for selection.
-pub fn extension_expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn extension_expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     args: &[ExprId<'db>],
@@ -926,7 +926,7 @@ pub fn finish_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// lambda, so that attributing it again against another target replaces the
 /// first attribution whole, as javac attributes the lambda's tree afresh in
 /// its check phase.
-pub fn forget_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn forget_lambda_body<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
     body: ExprId<'db>,
@@ -1068,7 +1068,7 @@ pub fn forget_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// back from later: `Pcla::variable` is stable for the owning body, call
 /// expression and type-parameter index. Calls in private nested body
 /// attribution occupy a separate expression namespace.
-pub fn generic_param_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn generic_param_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     candidate: &vlie_inference_context::state::Candidate<'db>,
@@ -1442,7 +1442,7 @@ pub fn infer_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// lambda against the winner: in `take({ x -> .. })`, a function type
 /// parameter wins over a `vararg` of a `fun interface`. Every other argument
 /// has to be typed, since an untyped one fits each candidate.
-pub fn narrow_by_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn narrow_by_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     args: &[ExprId<'db>],
@@ -1568,7 +1568,7 @@ pub fn resolve_call_targets<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     vlie_inference_interface::counters::record_call_site();
     match call_candidates::<Walk>(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys) {
         CallCandidates::SamConstructor(function) => {
-            Some(crate::kotlin_call_postponed::Targets::recovery::<Walk>(
+            Some(crate::kotlin_call_postponed::Targets::recovery(
                 ctx,
                 args,
                 vec![Expected::Type(InferTy::Resolved(function))],
@@ -1605,7 +1605,7 @@ pub fn resolve_call_targets<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// gives where `target` is expected of it. Returns the declared type of
 /// what it reads when it is given by that, as one with no expected type, or
 /// one the call around the literal has yet to infer, is.
-pub fn settle_lambda_result<'db>(
+fn settle_lambda_result<'db>(
     ctx: &mut InferenceContext<'db>,
     body: ExprId<'db>,
     target: Option<&InferTy<'db>>,
@@ -1629,7 +1629,7 @@ pub fn settle_lambda_result<'db>(
 /// Whether a function that the Kotlin call `expr_id` of `method_name` can
 /// mean takes arguments of the types `known_arg_tys`, as far as they are
 /// known.
-pub fn takes_known_args<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn takes_known_args<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_ty: Option<&InferTy<'db>>,

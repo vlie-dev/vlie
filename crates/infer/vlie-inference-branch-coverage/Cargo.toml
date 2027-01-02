@@ -27,4 +27,3 @@ vlie-inference-context = { path = "../vlie-inference-context" }
 rustc-hash = { workspace = true }
 smallvec = "1"
 vlie-inference-candidate-mapping = { path = "../vlie-inference-candidate-mapping" }
-vlie-inference-flow-attribution = { path = "../vlie-inference-flow-attribution" }

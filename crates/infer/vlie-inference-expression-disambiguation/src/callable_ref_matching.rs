@@ -71,7 +71,7 @@ pub fn standalone_params<'db>(
 }
 
 /// Match candidate.
-pub fn match_candidate<'db>(
+pub(crate) fn match_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidate: RefCandidate<'db>,
     expected: &ExpectedCallable<'db>,
@@ -106,7 +106,7 @@ pub fn match_candidate<'db>(
     None
 }
 
-pub fn kind_fits_target(kind: CallableKind, target: &TargetKind<'_>) -> bool {
+fn kind_fits_target(kind: CallableKind, target: &TargetKind<'_>) -> bool {
     match target {
         TargetKind::ReflectionProperty { mutable: req_mut } => {
             matches!(kind, CallableKind::Property { mutable } if !req_mut || mutable)
@@ -542,7 +542,7 @@ fn vararg_elem_and_array<'db>(
 }
 
 /// Select matched.
-pub fn select_matched<'db>(
+pub(crate) fn select_matched<'db>(
     ctx: &InferenceContext<'db>,
     mut matched: Vec<MatchedCandidate<'db>>,
 ) -> SelectionOutcome<'db> {
@@ -674,7 +674,7 @@ pub fn result_type_for<'db>(
 /// Check a reference against its target with enclosing declaration variables
 /// fixed, as required by Kotlin callable reference applicability. Only the
 /// referenced declaration's own inference variables can be instantiated.
-pub fn target_checker<'db>(ctx: &InferenceContext<'db>) -> SubtypeChecker<'db> {
+pub(crate) fn target_checker<'db>(ctx: &InferenceContext<'db>) -> SubtypeChecker<'db> {
     SubtypeChecker::with_rigid(
         ctx.db,
         ctx.view,
@@ -729,6 +729,6 @@ fn standalone_type<'db>(
 }
 
 /// Is concrete type.
-pub fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+pub(crate) fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     !vlie_inference_functional::reference_targets::type_is_unsolved(ctx, ty)
 }

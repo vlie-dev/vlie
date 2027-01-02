@@ -44,11 +44,8 @@ vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inferenc
 vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
 vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
 vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
-vlie-inference-branch-coverage = { path = "../../../crates/infer/vlie-inference-branch-coverage" }
 vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
-vlie-inference-expression-disambiguation = { path = "../../../crates/infer/vlie-inference-expression-disambiguation" }
-vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
 vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
 vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
 vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints", features = ["test-utils"] }

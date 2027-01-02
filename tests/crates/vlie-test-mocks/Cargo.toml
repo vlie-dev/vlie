@@ -17,16 +17,26 @@ test-tools = ["jdk"]
 workspace = true
 
 [features]
-default = ["analysis", "ide", "mcp", "script"]
+default = ["analysis", "ide", "mcp", "script", "inference"]
 analysis = ["dep:vlie-analysis"]
 ide = ["dep:vlie-ide-declaration-rendering"]
 mcp = ["dep:vlie-mcp", "dep:serde_json"]
 script = ["dep:vlie-script-execution", "dep:serde_json"]
 xtask = ["dep:vlie-xtask-core", "dep:anyhow"]
+inference = ["dep:vlie-declaration-types", "dep:vlie-inference-member-attribution", "dep:vlie-inference-contract-attribution-kotlin", "dep:vlie-hir-queries", "dep:vlie-inference-context", "dep:vlie-inference-flow-facts", "dep:vlie-item-tree", "dep:vlie-name-resolution", "dep:vlie-type-model"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core", optional = true }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types", optional = true }
+vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution", optional = true }
+vlie-inference-contract-attribution-kotlin = { path = "../../../crates/infer/vlie-inference-contract-attribution-kotlin", optional = true }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model", optional = true }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution", optional = true }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree", optional = true }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", optional = true }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", optional = true }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries", optional = true }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", optional = true }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
@@ -44,6 +54,8 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-script-execution = { path = "../../../crates/ext/vlie-script-execution", optional = true }
 
 [dev-dependencies]
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlied-check = { path = "../../../crates/app/vlied-check" }
 vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
 serde_json = { workspace = true }

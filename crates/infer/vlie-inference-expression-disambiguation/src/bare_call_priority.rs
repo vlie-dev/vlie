@@ -111,7 +111,7 @@ pub fn mapped_candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'d
 /// by name alone, never has: in
 /// `fun List<String>.f(s: Scope) = with(s) { pick() }`, `pick` is a member of
 /// `Scope` that extends the list.
-pub fn nearer_extensions<'db>(
+fn nearer_extensions<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,

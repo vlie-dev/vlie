@@ -41,7 +41,8 @@ coverage, as does a `default` label.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/22-exhaustiveness/CaseConstantIncompatibleWithSelector.java,
+  [tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  tests/diagnostics/java/22-exhaustiveness/CaseConstantIncompatibleWithSelector.java,
   tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_ok.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nested_record.java,

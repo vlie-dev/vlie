@@ -140,7 +140,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
@@ -198,7 +199,8 @@ that type, the type inference MUST report K12005 UnsafeOperatorCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeCall_selected_nullable_operator_result.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
-  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When Kotlin code invokes a local or grounded expression whose
 flow-narrowed type is a nullable function type without an explicit
@@ -218,7 +220,8 @@ type inference MUST report K12006 UnsafeImplicitInvokeCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-method-call-on-nullable.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_binary-infix.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_on-nullable-local.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_recovery.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_recovery.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin infix call has a receiver whose flow-narrowed type is
 nullable, type inference MUST report K12008 UnsafeInfixCall instead of

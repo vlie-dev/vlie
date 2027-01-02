@@ -152,9 +152,13 @@ pub fn type_receiver_call_among<'db, Walk: vlie_inference_context::ExprWalk<'db>
         && (fallback == ArityFallback::OrdinaryOnly
             || lookups.iter().any(|l| {
                 l.written.is_some_and(|receiver| {
-                    crate::extension_applicability::has_ordinary_extension::<Walk>(
-                        ctx, call, receiver,
+                    !crate::extension_applicability::call_names::<Walk>(
+                        ctx,
+                        call,
+                        receiver,
+                        ArityFallback::OrdinaryOnly,
                     )
+                    .is_empty()
                 })
             }))
     {

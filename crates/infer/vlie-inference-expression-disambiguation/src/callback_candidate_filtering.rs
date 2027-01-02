@@ -599,7 +599,7 @@ pub fn partial_instantiation<'db>(
 
 /// The [`receiver_member_candidates`] that the body under inference can
 /// access through `receiver`.
-pub fn reachable_members<'db>(
+pub(crate) fn reachable_members<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Type<'db>,

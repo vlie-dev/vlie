@@ -29,6 +29,12 @@ mod script;
 #[cfg(feature = "script")]
 pub use script::MemoryScriptAnalysis;
 
+/// In-memory expression-walk substitutes and test inputs.
+#[cfg(feature = "inference")]
+pub mod inference;
+#[cfg(feature = "inference")]
+pub use inference::InferenceWalk;
+
 /// In-memory [`TextLoader`] substitute that serves a pre-seeded file text and
 /// counts how many times it was loaded.
 #[derive(Default)]

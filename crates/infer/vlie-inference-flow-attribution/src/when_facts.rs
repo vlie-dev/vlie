@@ -90,7 +90,7 @@ pub fn record_writes<'db>(
 
 /// Whether `subject` is the `true` that lowering gives a `when` without a
 /// subject, or with one that is destructured.
-pub fn is_subjectless<'db>(ctx: &InferenceContext<'db>, subject: ExprId<'db>) -> bool {
+pub(crate) fn is_subjectless<'db>(ctx: &InferenceContext<'db>, subject: ExprId<'db>) -> bool {
     vlie_inference_context::utils::is_synthetic(ctx, subject)
         && matches!(&ctx.bwsm.body.exprs[subject], Expr::Literal(_))
 }
@@ -218,13 +218,13 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
                         facts.matched.extend(contract.on_true.iter().cloned());
-                        if crate::refinements_facts::is_non_null_bool(ctx, subject) {
+                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
                             facts.failed.extend(contract.on_false.iter().cloned());
                         }
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
                         facts.matched.extend(contract.on_false.iter().cloned());
-                        if crate::refinements_facts::is_non_null_bool(ctx, subject) {
+                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
                             facts.failed.extend(contract.on_true.iter().cloned());
                         }
                     }
@@ -243,13 +243,13 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
                         facts.matched.extend(imp.on_true.iter().cloned());
-                        if crate::refinements_facts::is_non_null_bool(ctx, subject) {
+                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
                             facts.failed.extend(imp.on_false.iter().cloned());
                         }
                     }
                     Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
                         facts.matched.extend(imp.on_false.iter().cloned());
-                        if crate::refinements_facts::is_non_null_bool(ctx, subject) {
+                        if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
                             facts.failed.extend(imp.on_true.iter().cloned());
                         }
                     }
@@ -271,7 +271,7 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     );
                 let (matched_facts, failed_facts) = if expected { (pos, neg) } else { (neg, pos) };
                 facts.matched.extend(matched_facts);
-                if crate::refinements_facts::is_non_null_bool(ctx, subject) {
+                if vlie_inference_context::refinements::is_non_null_bool(ctx, subject) {
                     facts.failed.extend(failed_facts);
                 }
             }

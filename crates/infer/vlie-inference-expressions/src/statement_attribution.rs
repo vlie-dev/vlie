@@ -710,9 +710,7 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
     {
         Narrowing::IsType(stored)
-    } else if vlie_inference_flow_attribution::refinements_facts::excludes_null(
-        ctx.db, ctx.view, stored,
-    ) {
+    } else if vlie_inference_flow_facts::facts::excludes_null(ctx.db, ctx.view, stored) {
         Narrowing::NotNull
     } else {
         return Some(declared);
@@ -1222,10 +1220,8 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // Restore the left operand's exit before applying that outcome,
         // since writes on the non-completing right path cannot reach here.
         ctx.refinements.follow_continuation();
-        if vlie_inference_flow_attribution::refinements_facts::bool_literal(
-            lhs,
-            &ctx.bwsm.body.exprs,
-        ) == Some(op == BinaryOp::And)
+        if vlie_inference_flow_facts::facts::bool_literal(lhs, &ctx.bwsm.body.exprs)
+            == Some(op == BinaryOp::And)
         {
             ctx.refinements.end_normal_flow();
         } else {

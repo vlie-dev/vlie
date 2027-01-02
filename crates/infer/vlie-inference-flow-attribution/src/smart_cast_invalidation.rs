@@ -23,7 +23,7 @@ pub fn alias_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     target: &NarrowTarget<'db>,
     value: ExprId<'db>,
 ) {
-    let read = crate::refinements_facts::place_read(&ctx.bwsm.body, value);
+    let read = vlie_inference_flow_facts::place_read(&ctx.bwsm.body, value);
     if !vlie_inference_contract_attribution_kotlin::narrow_places::is_stable_sink::<Walk>(
         ctx, value,
     ) {
@@ -373,7 +373,7 @@ pub fn record_ruled_out<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     {
         return;
     }
-    let read = crate::refinements_facts::place_read(&ctx.bwsm.body, subject);
+    let read = vlie_inference_flow_facts::place_read(&ctx.bwsm.body, subject);
     let Some(target) =
         vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<Walk>(
             ctx, read,
