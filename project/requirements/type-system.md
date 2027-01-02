@@ -65,7 +65,7 @@ null pointer exception.
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs,
-  tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs,
+  tests/crates/vlie-type-nullability-java-tests/tests/it/source_enhancement.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
@@ -209,10 +209,10 @@ never cascades into a second.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_alias-subtyping.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_initializer-type.kt,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_initializer-type.kt]
 
 The subtype checker MUST apply its thirteen subtyping rules in the order
 identity, alias transparency, error absorption, bottom, top,
@@ -226,7 +226,7 @@ intersection, function types, and flexible types.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs]
 
 An intersection type `A & B` MUST be a subtype of `T` when any one of
 its components is a subtype of `T` (JLS 4.9).
@@ -313,8 +313,7 @@ analyzer MUST report `TypeMismatch`.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+- tests: [tests/crates/vlie-type-relations-tests/tests/it/functional.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_sealed_interface_target.java,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-bounded-type-parameter.kt,
@@ -401,8 +400,7 @@ every declared bound, not only the first.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
+- tests: [tests/crates/vlie-type-hierarchy-tests/tests/it/supertypes.rs]
 
 The parameterized supertype closure of an intersection type MUST be the
 union of its components' closures.
@@ -425,7 +423,8 @@ component in declaration order, the first match winning (JLS 4.9).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/styles_parts_and_depth.rs]
 
 A new `TypePrinter` MUST default to a maximum depth of 3, Kotlin-style
 display, and short names.
@@ -436,7 +435,9 @@ display, and short names.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/generics_and_captures.rs,
+  tests/crates/vlie-type-display-tests/tests/it/primitives_and_kinds.rs]
 
 The type printer MUST display each type kind according to the following
 Kotlin-style and Java-style conventions:
@@ -461,7 +462,8 @@ Kotlin-style and Java-style conventions:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/primitives_and_kinds.rs]
 
 The type printer MUST append `?` to a `Nullable` type, `!` to an
 `Unknown` type, and nothing to a `NotNull` type, after the kind display
@@ -473,7 +475,8 @@ and before truncation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/generics_and_captures.rs]
 
 The type printer MUST display a covariant argument as `out T` in Kotlin
 style and `? extends T` in Java style, a contravariant argument as
@@ -485,7 +488,8 @@ style and `? extends T` in Java style, a contravariant argument as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/primitives_and_kinds.rs]
 
 When a function type or an intersection type carries a nullability
 suffix, the type printer MUST wrap it in parentheses, so `((A) -> B)?`
@@ -497,7 +501,8 @@ and `(A & B)?` read differently from `(A) -> B?` and `A & B?`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/styles_parts_and_depth.rs]
 
 When display recursion exceeds the printer's maximum depth, measured by
 nesting of applied type arguments, intersection components, array
@@ -511,8 +516,9 @@ print `...` in place of the inner type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_primitive-array-type.kt,
-  tests/crates/vlie-type-tests/tests/it/type_display.rs]
+  [tests/crates/vlie-type-display-tests/tests/it/primitives_and_kinds.rs,
+  tests/crates/vlie-type-display-tests/tests/it/styles_parts_and_depth.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_primitive-array-type.kt]
 
 With short names on, the type printer MUST display an applied type by
 the last segment of its class path, and with short names off, by its
@@ -549,9 +555,9 @@ type table MUST answer with no members rather than inventing any.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt]
 
 The analyzer MUST treat a Kotlin core type and its JVM mapped
 counterpart, such as `kotlin.collections.List<String>` and
@@ -564,7 +570,8 @@ other. The same MUST hold for a type argument.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs]
+- tests:
+  [tests/crates/vlie-type-display-tests/tests/it/styles_parts_and_depth.rs]
 
 The type printer MUST show the Kotlin spelling of a mapped type in a
 Kotlin file and the Java spelling in a Java file.
@@ -693,8 +700,8 @@ inference variable (JLS 5.1.10), as for
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/infer/vlie-inference-constraints/src/lib.rs,
-  tests/crates/vlie-inference-tests/tests/it/java_type_views.rs,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-type-views-tests/tests/it/java_view.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
@@ -745,7 +752,7 @@ the types' structure.
 - tests:
   [crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_builtins.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs,
-  tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
+  tests/crates/vlie-type-views-tests/tests/it/kotlin_view.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java-primitive-result.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt]
 
@@ -760,8 +767,8 @@ chains.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_reduction.rs,
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_reduction.rs,
+  tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,

@@ -33,12 +33,12 @@ states:
 
 ## Status
 
-| Field                           | Value                                                                                                                                                                                                                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                           | Implemented                                                                                                                                                                                                                                                                     |
-| Owning crates                   | `vlie-type-model` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                                                                                    |
-| Consuming cross-language layers | `vlie-declaration-index` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`, `decl_provider`), `vlie-inference-bodies` (`java_view`, `kotlin_view`, `java_nullability`, `subtype_checker`, `table`, `type_printer`), `vlie-library-index` (`nullability`) |
-| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                                                                                              |
+| Field                           | Value                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                           | Implemented                                                                                                                                                                                                                                                                                                                             |
+| Owning crates                   | `vlie-type-model` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                                                                                                                                            |
+| Consuming cross-language layers | `vlie-declaration-index` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`, `decl_provider`), `vlie-type-views`, `vlie-type-hierarchy`, `vlie-type-relations`, `vlie-type-overrides`, `vlie-type-nullability-java`, `vlie-type-display`, `vlie-inference-bodies` (`table`), `vlie-library-index` (`nullability`) |
+| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                                                                                                                                                      |
 
 Core interned types, three-state nullability, wildcards and projections,
 capture conversion, transient `InferTy`, Java constant folding, and
@@ -66,7 +66,7 @@ Prerequisites are declarations (`SPC-0700`–`SPC-0720`) and HIR lowering
 flowchart LR
  Salsa["vlie-salsa (TypeId, DeclOrigin)"] --> Types["vlie-type-model (Type, TypeKind, Nullability, TypeArg, InferTy, mapping, constant)"]
  Types --> Def["vlie-declaration-index (jvm_projection, jvm_names, collector::types, source_nullability)"]
- Types --> Infer["vlie-inference-bodies (java_view, kotlin_view, table, subtype_checker, type_printer)"]
+ Types --> Infer["type-relations stack (vlie-type-views, vlie-type-hierarchy, vlie-type-relations, vlie-type-overrides, vlie-type-nullability-java, vlie-type-display) and vlie-inference-bodies"]
  Def --> Infer
 ```
 

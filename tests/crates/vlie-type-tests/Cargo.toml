@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public type model, type display, and Java and Kotlin type view tests."
+description = "Public type model tests."
 
 [lints]
 workspace = true
@@ -19,5 +19,3 @@ serde = { version = "1", features = ["derive"] }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model", features = ["test-utils"] }
-vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }
-vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }

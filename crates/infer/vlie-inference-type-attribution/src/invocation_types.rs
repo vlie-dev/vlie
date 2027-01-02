@@ -238,13 +238,10 @@ pub fn explicit_superclass_type<'db>(
     }
     let superclass = ctx.supertypes_of(*base).superclass?;
     if vlie_inference_receiver_lookup::overload_inputs::member_of_raw_type(ctx, superclass, own) {
-        return Some(Type::new(
+        return Some(vlie_type_hierarchy::supertypes::erased_class_type(
             ctx.db,
-            TypeKind::Applied {
-                base: superclass,
-                args: Box::new([]),
-                outer: None,
-            },
+            ctx.view,
+            superclass,
             vlie_type_model::Nullability::NotNull,
         ));
     }

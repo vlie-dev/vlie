@@ -16,6 +16,7 @@ revised: 2027-01-02
   [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
+  tests/diagnostics/java/08-type-compatibility/IncompatibleTypes_cross_interface_generic_sam_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_member_negative.java,

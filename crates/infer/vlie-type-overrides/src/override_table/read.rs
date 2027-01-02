@@ -435,6 +435,10 @@ fn read_class_file<'db>(
             .chain(decl.kotlin_context_parameter_types(index))
             .map(|r| read(&r))
             .collect();
+        if !property && signature.is_none() {
+            complete = false;
+            continue;
+        }
         let parameters = match (&signature, &member.kind) {
             (Some(signature), MemberDeclKind::Method { params, .. }) => signature
                 .params

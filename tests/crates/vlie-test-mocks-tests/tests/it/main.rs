@@ -5,5 +5,6 @@
 
 use vlie_test_support as _;
 
+mod classpath_port;
 mod mocks_unit;
 mod ports;

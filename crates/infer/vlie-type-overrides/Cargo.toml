@@ -28,6 +28,5 @@ vlie-type-views = { path = "../vlie-type-views" }
 vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 rustc-hash = { workspace = true }
-smallvec = "1"
 smol_str = { workspace = true }
 salsa = "0.28"

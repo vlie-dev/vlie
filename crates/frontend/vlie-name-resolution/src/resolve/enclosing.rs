@@ -236,8 +236,11 @@ pub(super) fn anonymous_class_scope<'db>(
         }
 
         // In Kotlin, `Lookup::captured` already searched every enclosing
-        // body's locals ahead of class layers. Only Java captures locals
-        // interleaved between class layers.
+        // body's locals ahead of class layers. In Java, a captured variable
+        // or parameter in `creator_body` precedes a same-named local class
+        // in `creator_body` for expression / `Namespace::Both` lookups
+        // (JLS 6.5.2), while `Namespace::Type` (or `Namespace::Both` with no
+        // captured value) falls through to the local class below.
         if !is_kotlin && want_values {
             let scope = capture_scope(&creator_body, outermost);
             let is_enhanced = |switch| facts.switch_is_enhanced(db, creator, switch);
@@ -266,6 +269,69 @@ pub(super) fn anonymous_class_scope<'db>(
             .unwrap_or_default();
             if !captured.is_empty() {
                 return captured;
+            }
+        }
+
+        // Local classes declared in `creator_body` in scope at `outermost`'s
+        // declaration shadow outer enclosing classes and imports (JLS 6.3, 6.5.5).
+        if include_types && !creator_body.body.local_classes.is_empty() {
+            let scope = capture_scope(&creator_body, outermost);
+            let at = match outermost {
+                InnerClass::Anonymous(index) => creator_body
+                    .body
+                    .anonymous_classes
+                    .get(index as usize)
+                    .and_then(|info| info.declaration_site.as_ref())
+                    .map(|site| site.start_in_body()),
+                InnerClass::Local(index) => creator_body
+                    .body
+                    .local_classes
+                    .get(index as usize)
+                    .map(|info| info.declaration_site.start_in_body()),
+            };
+            let mut best: Option<(ScopeIdx<'db>, vlie_salsa::TypeId<'db>)> = None;
+            for (index, local_cls) in creator_body.body.local_classes.iter().enumerate() {
+                if local_cls.name != name
+                    || local_cls.parent_local_index.is_some()
+                    || local_cls.parent_anonymous_index.is_some()
+                {
+                    continue;
+                }
+                if let Some(at) = at
+                    && local_cls.declaration_site.start_in_body() > at
+                {
+                    continue;
+                }
+                let Some(block) = creator_body
+                    .scopes
+                    .local_class_scopes
+                    .get(index)
+                    .and_then(|&s| creator_body.scopes.block_scope(s))
+                else {
+                    continue;
+                };
+                if block != scope && !creator_body.scopes.strictly_encloses(block, scope) {
+                    continue;
+                }
+                let Ok(idx_u32) = u32::try_from(index) else {
+                    continue;
+                };
+                let Some(tid) =
+                    vlie_hir_queries::local_class_type_id(db, &creator_body.body, creator, idx_u32)
+                else {
+                    continue;
+                };
+                if best.is_none_or(|(prev_block, _)| {
+                    creator_body.scopes.strictly_encloses(prev_block, block)
+                }) {
+                    best = Some((block, tid));
+                }
+            }
+            if let Some((_, tid)) = best {
+                let found = keep(smallvec![ResolvedName::Type(tid)]);
+                if !found.is_empty() {
+                    return found;
+                }
             }
         }
         current = creator;

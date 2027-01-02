@@ -1,0 +1,15 @@
+## Source
+//! tests: J09003 erroneous-intersection-bound-suppresses-bound-check
+//! verdict: javac 27.0.1.1 reject h=d565883588002fb7 compiler.err.intf.expected.here@6:30
+interface Marker {}
+class Concrete {}
+
+class Box<T extends Marker & Concrete> {} //~ J14009 class-as-additional-bound
+
+class Use {
+    Box<String> b = null;
+}
+
+## Diagnostics
+  (count: 1)
+J14009    InterfaceExpected                    Interface expected here: 'Concrete' is a class. Name an interface, or move the class to the first bound or to 'extends'.  6:30..6:38    "Concrete"

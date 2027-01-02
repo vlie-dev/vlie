@@ -847,9 +847,9 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_lub_glb.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt]
 
 When two types share no nearer common supertype, the least-upper-bound
 computation MUST return `java.lang.Object` for Java code and
@@ -1196,8 +1196,8 @@ check narrows regardless of unrelated assignments in the loop.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
-  tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_entry.rs,
+  tests/crates/vlie-type-hierarchy-tests/tests/it/declared_bounds.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
@@ -1310,8 +1310,8 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
 The assignability check MUST accept a `List<String>` where a
@@ -1984,6 +1984,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-runtime-tests/tests/it/depth.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/crates/vlie-type-tests/tests/type_kind_model.rs,
+  tests/crates/vlie-type-views-tests/tests/it/owner_subst.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
   tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
@@ -1992,7 +1993,6 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
   tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
-  tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,

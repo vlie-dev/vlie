@@ -13,10 +13,25 @@
 //! while its [`vlie_type_model::WarningEnhancement`] carries the enhanced
 //! type checked by the mismatch and receiver helpers in the call
 //! checks.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Module, package, enclosing-class, method, and parameter JSpecify/JSR-305 scope defaults cascade outermost to innermost. | pure data structure or algorithm | REQ-2004 | `tests/it/source_scopes/defaults_and_type_use.rs::scope_defaults_cascade_across_module_package_class_method_and_parameter` |
+//! | Conflicting `@NullMarked` and `@NullUnmarked` in the same scope resolve to unmarked regardless of annotation order. | pure data structure or algorithm | REQ-2004 | `tests/it/source_scopes/null_marked_hierarchy.rs::same_scope_conflicting_null_marked_and_null_unmarked_stays_unmarked_regardless_of_order` |
+//! | Legacy `org.jspecify.nullness.NullMarked` marks scopes while nonexistent `org.jspecify.nullness.NullUnmarked` is ignored across source and bytecode, matching `kotlinc`. | pure data structure or algorithm | REQ-2004 | `tests/it/source_scopes/null_marked_hierarchy.rs::legacy_jspecify_null_marked_and_nonexistent_legacy_null_unmarked_match_kotlinc` |
+//! | A bare Java type variable under `@NullMarked` keeps its argument's nullability while explicit non-null and JSR-305 qualifiers require `T & Any`. | pure data structure or algorithm | REQ-2004 | `tests/it/source_enhancement/annotations_and_nesting.rs::null_marked_keeps_bare_type_variable_distinct_from_explicit_non_null_and_bounds` |
+//! | Java source record implicit accessors propagate component `TYPE_USE` annotations and enclosing record scope defaults. | pure data structure or algorithm | REQ-2004 | `tests/it/source_enhancement/mutability_modes_and_records.rs::java_record_implicit_accessor_propagates_component_type_use_and_record_scope_annotations` |
+//! | Bytecode record accessors read `javac`-written declaration annotations (`@CheckForNull`) cleanly. | pure data structure or algorithm | REQ-2004 | `tests/it/bytecode_and_inherited/bytecode_annotations.rs::bytecode_record_accessor_with_check_for_null_annotation_enhances_to_nullable` |
+//! | Bytecode type-use annotations on returns, parameters, fields, and nested type-argument paths enhance platform positions accurately. | pure data structure or algorithm | REQ-2004 | `tests/it/bytecode_and_inherited/bytecode_annotations.rs::bytecode_type_annotations_return_param_field_and_nested_paths` |
+//! | Inherited predefined JDK signatures enhance both direct and subclassed Java methods without dropping modeled builtins. | pure data structure or algorithm | REQ-2004 | `tests/it/bytecode_and_inherited/inherited_predefined_and_bytecode.rs::inherited_predefined_jdk_signatures_direct_and_subclassed` |
+//! | Explicit nullable Java type arguments become flexible with `ExplicitTypeArgument` warning projections before Kotlin 2.4. | pure data structure or algorithm | REQ-2004 | `tests/it/collections_and_explicit_args/explicit_type_args.rs::adapt_explicit_java_type_args_makes_nullable_flexible_with_explicit_type_arg_warning` |
+//! | `read_only_collection_type` maps all fourteen mutable/Java collection inputs across every nullability. | pure data structure or algorithm | REQ-2004 | `tests/it/collections_and_explicit_args/fqn_and_collections.rs::read_only_collection_type_maps_all_fourteen_inputs_across_nullabilities` |
 
 mod inherited;
-pub use inherited::Flexibility;
-pub mod source;
+use inherited::Flexibility;
+mod source;
 mod source_scopes;
 
 use smol_str::SmolStr;
@@ -46,12 +61,12 @@ pub struct NullabilityScope<'a, 'db> {
 
 impl<'a, 'db> NullabilityScope<'a, 'db> {
     /// Declarations of `sf` in this scope's class view.
-    pub fn declarations(&self, sf: vlie_salsa::SourceFile) -> &'db vlie_item_tree::ItemTree {
+    pub(crate) fn declarations(&self, sf: vlie_salsa::SourceFile) -> &'db vlie_item_tree::ItemTree {
         vlie_declaration_index::declarations_in(self.db, self.view, sf)
     }
 
     /// Type declaration of `owner` in this scope's class view.
-    pub fn type_decl(
+    pub(crate) fn type_decl(
         &self,
         owner: TypeId<'db>,
     ) -> std::sync::Arc<vlie_declaration_index::TypeDecl> {
@@ -59,7 +74,7 @@ impl<'a, 'db> NullabilityScope<'a, 'db> {
     }
 
     /// The caller's file import map.
-    pub fn fim(&self) -> &'a FileImportMap<'db> {
+    pub(crate) fn fim(&self) -> &'a FileImportMap<'db> {
         self.fim
     }
 }
@@ -173,14 +188,17 @@ pub fn enhance_java_member_signature<'db>(
                 _ => Vec::new(),
             };
             let (member_anns, param_anns): (&[Annotation], Vec<&[Annotation]>) = match member {
-                MemberItem::Method(m) => (
-                    if component_annotations.is_empty() {
+                MemberItem::Method(m) => {
+                    let anns: &[Annotation] = if component_annotations.is_empty() {
                         &m.annotations
                     } else {
                         &component_annotations
-                    },
-                    m.params.iter().map(|p| p.annotations.as_ref()).collect(),
-                ),
+                    };
+                    (
+                        anns,
+                        m.params.iter().map(|p| p.annotations.as_ref()).collect(),
+                    )
+                }
                 MemberItem::Constructor(c) => (
                     &c.annotations,
                     c.params.iter().map(|p| p.annotations.as_ref()).collect(),
@@ -372,8 +390,8 @@ pub fn adapt_explicit_java_type_args<'db>(
 /// The type of a Java declaration at one position, and which of its positions
 /// stay platform types even where an overridden declaration states a
 /// nullability.
-pub struct Enhanced<'db> {
-    pub ty: Type<'db>,
+pub(crate) struct Enhanced<'db> {
+    pub(crate) ty: Type<'db>,
     flexibility: Flexibility,
 }
 
@@ -389,23 +407,23 @@ impl<'db> From<Type<'db>> for Enhanced<'db> {
 /// Whether the bounds of a declaration's type variables show the annotations
 /// written on them. Those of a class file don't.
 #[derive(Copy, Clone, PartialEq, Eq)]
-pub enum VariableBounds {
+pub(crate) enum VariableBounds {
     Annotated,
     Bare,
 }
 
 /// What the annotations of one Java type come to in the compilation that
 /// reads it, before the default of its scope.
-pub struct Qualifiers {
-    pub nullness: Option<JavaQualifier<JavaNullness>>,
-    pub read_only: Option<JavaQualifier<()>>,
+pub(crate) struct Qualifiers {
+    pub(crate) nullness: Option<JavaQualifier<JavaNullness>>,
+    pub(crate) read_only: Option<JavaQualifier<()>>,
 }
 
 impl Qualifiers {
     /// Give `base`, a type of platform nullability, these qualifiers, or the
     /// nullability of `default` where its annotations come to none. `inside`
     /// has the positions inside it that stay platform types.
-    pub fn apply<'db>(
+    pub(crate) fn apply<'db>(
         &self,
         ctx: NullabilityScope<'_, 'db>,
         base: Type<'db>,

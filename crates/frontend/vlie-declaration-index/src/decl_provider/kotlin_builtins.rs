@@ -135,6 +135,7 @@ const KOTLIN: &[Builtin] = &[
         ..class("Any", &[])
     },
     interface("Annotation", &[], &[]),
+    interface("Cloneable", &[], &[]),
     Builtin {
         modifiers: Modifiers::ABSTRACT,
         type_params: INV,

@@ -115,6 +115,21 @@ pool thundering herd, which `prefetch_archives` and the per-archive
 single-flight `OnceLock` memo mitigate.
 
 `crates/frontend/vlie-library-index/src/{queries.rs, jdk_modules.rs}`
+also reads archives through the optional `vlie_salsa::ClasspathReader`
+port (`Db::classpath_reader`), bypassing disk archive readers and shared
+LMDB caches for any archive path that the installed reader claims.
+Claimed archives apply `vlie_binary_archives::jar::release_entry` for
+multi-release entry selection (`Multi-Release: true` manifest plus
+`META-INF/versions/<N>/...` entries up to `jar.release(db)`), honor
+`jar.source_set(db)` filtering, resolve `module-info.class` or
+`META-INF/MANIFEST.MF` / `.jar` filename automatic module names in
+`jar_module`, and decode `<module>/module-info.class` entries in
+`jdk_module_descriptors_for_archive`. Swapping or clearing the reader
+bumps `classpath_reader_epoch` and invalidates all memoized library and
+JDK module queries. `DirectoryClasspathReader` is the filesystem
+production adapter for class directories.
+
+`crates/frontend/vlie-library-index/src/{queries.rs, jdk_modules.rs}`
 exposes seven `#[salsa::tracked(returns(clone))]` queries (plus the
 readers `jdk_module_descriptors_for_file` and
 `jdk_module_descriptors_for_release`, and the per-compilation JDK

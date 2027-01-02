@@ -878,6 +878,12 @@ fn as_super<'db>(
     if *base == target {
         return Some(ty);
     }
+    if let Some(&sup) = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, ty)
+        .iter()
+        .find(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if *base == target))
+    {
+        return Some(sup.with_top_nullability(db, Nullability::NotNull));
+    }
     let args = match vlie_type_hierarchy::supertypes::supertype_view(db, view, *base, args, target)?
     {
         SupertypeView::Args(args) => args,
@@ -1232,6 +1238,21 @@ fn erasure_depth<'db>(
             TypeKind::Array(erasure_depth(db, view, *elem, depth + 1)),
             Nullability::NotNull,
         ),
+        TypeKind::TypeParam { owner, index } => {
+            let bound = vlie_type_hierarchy::declared_bounds::leftmost_declared_bound(
+                db, view, *owner, *index,
+            )
+            .unwrap_or_else(|| vlie_type_hierarchy::supertypes::object_type(db, view));
+            erasure_depth(db, view, bound, depth + 1)
+        }
+        TypeKind::Captured { upper, .. } => {
+            let upper = ty.captured_upper(db).unwrap_or(*upper);
+            erasure_depth(db, view, upper, depth + 1)
+        }
+        TypeKind::Intersection(parts) => parts
+            .first()
+            .map(|first| erasure_depth(db, view, *first, depth + 1))
+            .unwrap_or_else(|| vlie_type_hierarchy::supertypes::object_type(db, view)),
         _ => ty,
     }
 }

@@ -107,6 +107,7 @@ pub struct TypePrinter<'db> {
 }
 
 impl<'db> TypePrinter<'db> {
+    /// Creates a printer with Kotlin style, short names, and `max_depth = 3`.
     pub fn new(db: &'db dyn Db) -> Self {
         TypePrinter {
             db,
@@ -117,16 +118,19 @@ impl<'db> TypePrinter<'db> {
         }
     }
 
+    /// Sets the maximum nesting depth before emitting `...`.
     pub fn with_max_depth(mut self, depth: usize) -> Self {
         self.max_depth = depth;
         self
     }
 
+    /// Chooses Kotlin-style (`true`) or Java-style (`false`) syntax.
     pub fn with_kotlin_style(mut self, yes: bool) -> Self {
         self.use_kotlin_style = yes;
         self
     }
 
+    /// Chooses short simple names (`true`) or fully-qualified names (`false`).
     pub fn with_short_names(mut self, yes: bool) -> Self {
         self.use_short_names = yes;
         self

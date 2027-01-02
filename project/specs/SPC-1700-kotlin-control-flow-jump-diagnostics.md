@@ -168,12 +168,14 @@ category and `Counterpart::Kotlinc` in
   non-local return to the enclosing function.
 - A lambda not in call-argument position is always opaque; for a
   call-argument lambda, `lambda_frame` queries
-  `vlie_inference_bodies::inline_argument_kind` (which
+  `vlie_type_relations::inline_argument::inline_argument_kind` (which
   `inline_argument_is_transparent` delegates to), passing
   `InlineCallee::Function` from `infer.call_resolutions` or
   `InlineCallee::Constructor` from `infer.constructor_resolution`. It
   maps the argument index to its 0-based Kotlin value parameter through
-  `vlie_def::map_kotlin_call_args`, recognizes Kotlin's 2-parameter
+  `vlie_item_tree::map_kotlin_arguments` (treating `MappedParam::Vararg`
+  as `InlineParamKind::NonInline`, because Kotlin vararg functional
+  parameters cannot be inlined), recognizes Kotlin's 2-parameter
   array-initializer constructors (`kotlin.Array` and the primitive array
   classes) as `InlineParamKind::Inline` for their initializer parameter,
   classifies bytecode callees via
@@ -186,18 +188,17 @@ category and `Counterpart::Kotlinc` in
   `Noinline`, `Crossinline`, `Inline`), and demotes
   `Inline`/`Crossinline` to `NonInline` when the resolved declared
   parameter type is not a non-nullable Kotlin functional type
-  (`vlie_inference_bodies::is_kotlin_function_type`, covering function
-  types and explicit `kotlin.FunctionN`/`SuspendFunctionN` classes),
-  falling back to explicit-receiver source top-level class method lookup
-  when neither resolution table has an entry, and defaulting `None` to
+  (`vlie_type_views::is_kotlin_function_type`, covering function types
+  and explicit `kotlin.FunctionN`/`SuspendFunctionN` classes), falling
+  back to explicit-receiver source top-level class method lookup when
+  neither resolution table has an entry, and defaulting `None` to
   opaque.
 - `Walker::check_call` also checks every call inside a clean body that
   references an enclosing `inline` function's or `inline` property
   setter's inlinable non-`crossinline`, non-nullable functional
-  parameter (classified by
-  `vlie_inference_bodies::is_kotlin_function_type` and collected from
-  `func` and any enclosing `inline` ancestor across object-literal or
-  local-class boundaries via `FunctionLoc::parent`):
+  parameter (classified by `vlie_type_views::is_kotlin_function_type`
+  and collected from `func` and any enclosing `inline` ancestor across
+  object-literal or local-class boundaries via `FunctionLoc::parent`):
   - Invoking the parameter implicitly (`block(...)` or `a block b`,
     resolved via `infer.value_callee`, anchored on the `ValueCall`
     convention site), explicitly (`block.invoke(...)`, anchored on the
@@ -463,6 +464,7 @@ category and `Counterpart::Kotlinc` in
 | `K19009` | `invoke-inline-setter-param`                 | fires      | An `inline` setter's parameter invoked there                              |
 | `K19009` | `invoke-in-local-class`                      | fires      | The parameter invoked in a member of a local class                        |
 | `K19009` | `forward-to-stdlib-run-in-standalone-lambda` | fires      | The parameter forwarded to `run` from such a lambda                       |
+| `K19009` | `vararg-lambda-rejects-non-local-return`     | fires      | A lambda passed to a `vararg` parameter beside a trailing inline lambda   |
 | `K19009` | `inline-lambda`                              | near-miss  | The lambda of an `inline` function                                        |
 | `K19009` | `nested-inline-lambdas`                      | near-miss  | Only inline lambdas are crossed                                           |
 | `K19009` | `anonymous-function`                         | near-miss  | The `return` leaves the anonymous function                                |

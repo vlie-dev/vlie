@@ -132,6 +132,7 @@ label follows.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_non_inline_inside_inline.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view_android.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_vararg_lambda_and_trailing_inline.kt,
   tests/crates/vlie-tests/tests/it/multiplatform.rs,
   tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs]
 

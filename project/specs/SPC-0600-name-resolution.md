@@ -255,11 +255,14 @@ workspace declares, and the modeled builtin when none does, so a
 compilation without the standard library still knows the members its
 classes inherit. A qualified Java anonymous creation
 (`outer.new Inner() {}`) needs the inferred type of its enclosing
-instance and contributes no written edge here; `vlie-inference-bodies`
+instance and contributes no written edge here; `vlie-type-hierarchy`
 (`qualified_anonymous`) supplies the inferred supertype and inherited
 nested types for both the qualified creation and any local or anonymous
 class lexically enclosed by it whose header depends on that enclosing
-hierarchy.
+hierarchy. Inside a class nested within a method of a qualified
+anonymous creation, a local class declared in scope in that creating
+method shadows an inherited member type of the enclosing qualified
+anonymous supertype when both share the same simple name.
 
 Member-type lookup stops a branch at a declaration of the name, even
 when that member is inaccessible (JLS 8.5). It deduplicates common
@@ -1295,21 +1298,29 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    `func` belongs to a local or anonymous class declared inside a
    creating method, walks each nested body-local class layer (own and
    inherited members via `members_over_type_closure`, backed by
-   `resolved_superclass` and `resolved_interfaces`), then captured
-   locals (`ResolvedName::Captured`, using
+   `resolved_superclass` and `resolved_interfaces`), then in Java
+   searches the creating body's captured locals
+   (`ResolvedName::Captured`, using
    `completion::local_named_in_force_matching` with `ResolutionFacts`
    and the caller's acceptance predicate for conditional pattern
-   bindings in creating bodies) from the creating body outward. In
-   Kotlin the captured locals of every body around come before the
-   members of these classes, of implicit receivers and of enclosing
-   classes (`captured`), as kotlinc orders them (`REQ-6912`), and
-   completion lists them in that order (`resolve/visible_names.rs`). The
-   resolver and Java inference share `class_layers` (which breaks
-   malformed parent cycles in linear time with a visited set) so both
-   visit member classes of local and anonymous classes in the same
-   order. Inference checks the selected member against the nearest class
-   that declares or inherits it and reports a missing instance across a
-   static boundary (`SPC-1160`).
+   bindings) ahead of local classes declared in scope in that creating
+   body (`ResolvedName::Type`), and continues from the creating body
+   outward. Checking captured locals before creator-body local classes
+   preserves JLS 6.5.2 precedence when an unqualified expression
+   (`Namespace::Both`) resolves a name declared as both a local variable
+   and a local class in the same creating method, while
+   `Namespace::Type` (or `Namespace::Both` with no captured variable)
+   resolves the creator-body local class ahead of outer enclosing
+   classes and imports. In Kotlin the captured locals of every body
+   around come before the members of these classes, of implicit
+   receivers and of enclosing classes (`captured`), as kotlinc orders
+   them (`REQ-6912`), and completion lists them in that order
+   (`resolve/visible_names.rs`). The resolver and Java inference share
+   `class_layers` (which breaks malformed parent cycles in linear time
+   with a visited set) so both visit member classes of local and
+   anonymous classes in the same order. Inference checks the selected
+   member against the nearest class that declares or inherits it and
+   reports a missing instance across a static boundary (`SPC-1160`).
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
    the static receivers the function's declaration supplies: the

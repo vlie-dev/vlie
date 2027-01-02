@@ -14,7 +14,8 @@ mod read;
 
 pub use compare::Comparer;
 use delegated::delegated_members;
-pub use delegated::{delegates_member, replaced_by_delegation};
+pub(crate) use delegated::delegates_member;
+pub use delegated::replaced_by_delegation;
 use read::read_members;
 
 use std::sync::Arc;
@@ -36,7 +37,7 @@ use vlie_type_relations::member_parameters::{declared_signature, parameter_erasu
 
 /// Whether two signatures are one, as far as the model can tell.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum SignatureMatch {
+pub(super) enum SignatureMatch {
     /// The signatures override one another.
     Same,
     /// No override relates the two.
@@ -126,11 +127,6 @@ struct TableTypeParameter<'db> {
 }
 
 impl TableMember<'_> {
-    /// How many type parameters the member declares.
-    pub fn type_parameters(&self) -> usize {
-        self.type_parameters.len()
-    }
-
     /// The simple name of the declaring type.
     pub fn owner_name(&self, db: &dyn Db) -> SmolStr {
         self.owner
@@ -406,11 +402,14 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     }
     let hides = |lower: &TableMember<'db>, upper: &TableMember<'db>| {
         !lower.from_any
-            && !upper.from_any
-            && lower.owner != upper.owner
-            && ancestors
-                .get(&lower.owner)
-                .is_some_and(|above| above.contains(&upper.owner))
+            && if upper.from_any {
+                !lower.in_interface || !lower.is_abstract
+            } else {
+                lower.owner != upper.owner
+                    && ancestors
+                        .get(&lower.owner)
+                        .is_some_and(|above| above.contains(&upper.owner))
+            }
     };
     let maximal = |positions: &[usize]| -> Vec<usize> {
         // A supertype reached on two paths brings its members once.

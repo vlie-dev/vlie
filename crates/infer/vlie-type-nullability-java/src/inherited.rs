@@ -66,7 +66,7 @@ impl<'db> Signature<'db> {
 /// unspecified. Each position answers for itself, so the value is shaped
 /// like the type.
 #[derive(Clone, Debug, Default)]
-pub struct Flexibility {
+pub(crate) struct Flexibility {
     /// The type itself.
     pub(super) here: bool,
     /// Its type arguments followed by its enclosing type, or its array element.
@@ -294,7 +294,9 @@ fn inherit_type<'db>(
     let inherited: Vec<_> = inherited
         .iter()
         .copied()
-        .filter(|evidence| !evidence.ty.has_error(db))
+        .filter(|evidence| {
+            vlie_type_views::kotlin_view::type_is_known_for_comparison(db, evidence.ty)
+        })
         .collect();
     if inherited.is_empty() {
         return ty;

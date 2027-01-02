@@ -193,7 +193,7 @@ pub fn first_unimplemented_abstract<'db>(
     None
 }
 /// Closure members.
-pub fn closure_members<'db>(
+pub(crate) fn closure_members<'db>(
     db: &'db dyn Db,
     from: FileId,
     class: TypeId<'db>,
@@ -881,7 +881,7 @@ fn source_or_local_kind(db: &dyn Db, class: TypeId<'_>) -> Option<ClassKind> {
 }
 
 /// The item that declares the source class `t`.
-pub fn source_class<'db>(
+pub(crate) fn source_class<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     t: TypeId<'db>,

@@ -39,12 +39,12 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                                                                                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State                    | Implemented                                                                                                                                                                                                                                                                                                              |
-| Owning crate and modules | `vlie-inference-bodies`: `subtype_checker` (`mod.rs`, `functional.rs`, `functions.rs`, `integer_literal.rs`, `lub.rs`, `primitives.rs`), `supertypes.rs`, `castability.rs`, `declared_bounds.rs`, `override_return.rs`; conversion and lint callers in `walk/flow.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/lint.rs` |
-| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                         |
-| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                                                                                                          |
+| Field                    | Value                                                                                                                                                                                                                                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                    | Implemented                                                                                                                                                                                                                                                                                                |
+| Owning crate and modules | `vlie-type-hierarchy` (`supertypes/`, `declared_bounds.rs`, `type_resolve.rs`), `vlie-type-relations` (`subtype_checker/`, `functional.rs`, `castability.rs`, `override_return.rs`, `member_parameters.rs`, `inline_argument.rs`, `type_tests.rs`); conversion and lint callers in `vlie-inference-bodies` |
+| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                           |
+| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                                                                                            |
 
 Core subtyping, rigid type variables, strict containment, JLS §4.10.4
 `jls_lub` with intersections and `lcta` merging, assignability
@@ -88,9 +88,9 @@ constraint solving and overload applicability policies live in
 
 ## Boundary
 
-- `SubtypeChecker`, `is_functional_interface`,
-  `parameterized_supertypes`, and `castability` live in
-  `vlie-inference-bodies`.
+- `SubtypeChecker`, `is_functional_interface`, and `castability` live in
+  `vlie-type-relations`; `parameterized_supertypes` and
+  `declared_bounds` live in `vlie-type-hierarchy`.
 - Kotlin overload specificity for declared and converted functional
   signatures and the receiver check of an extension
   (`walk/delegate.rs::solve_receiver`) use the checker's
@@ -99,7 +99,7 @@ constraint solving and overload applicability policies live in
   none of the extension's own type parameters. A platform subtype can
   satisfy a non-null target in those comparisons, including the
   parameter and return components of a function type.
-- **SAM rule (`subtype_checker/functional.rs`)**:
+- **SAM rule (`functional.rs`)**:
   `SamRule::{Java, Kotlin, KotlinUnsealed}` names the language whose
   rule decides which interfaces a lambda or method reference converts
   to. `SamRule::of(language, versions)` gives `KotlinUnsealed` for a
@@ -120,18 +120,21 @@ constraint solving and overload applicability policies live in
   supertype it writes. Member parameter erasure on the JVM maps a Kotlin
   non-null primitive to its JVM primitive, a nullable primitive to its
   boxed class, and a specialized array to the JVM primitive array.
-  Erasure preserves the substituted nullability of a type variable,
-  applies a nullable occurrence or definitely non-null intersection to
-  its argument or bound, and expands Kotlin aliases before choosing the
-  canonical name. A Kotlin declaration can also override a Java platform
-  wrapper parameter with its non-null primitive type. That comparison
-  applies to a declaration and the method it overrides; distinct
-  inherited JVM signatures remain distinct. Kotlin also admits its
-  function-type classes `kotlin.FunctionN` and
-  `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function
-  types. Any other Kotlin-declared interface has the shape
-  `FunctionalShape::NotFunInterface`. `is_functional_interface` and the
-  `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
+  Erasure of a type variable follows the leftmost bound in
+  `declared_bounds_as_written` across same-owner and enclosing-owner
+  type parameters up to the depth and cycle guards (falling back to
+  `java.lang.Object` when unbounded), preserves the substituted
+  nullability of the type variable, applies a nullable occurrence or
+  definitely non-null intersection to its argument or bound, and expands
+  Kotlin aliases before choosing the canonical name. A Kotlin
+  declaration can also override a Java platform wrapper parameter with
+  its non-null primitive type. That comparison applies to a declaration
+  and the method it overrides; distinct inherited JVM signatures remain
+  distinct. Kotlin also admits its function-type classes
+  `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin
+  reads as function types. Any other Kotlin-declared interface has the
+  shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
+  and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
   `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
   another. When deduplicating or filtering override-equivalent methods
   of the same name and arity across superinterfaces or declared
@@ -140,19 +143,25 @@ constraint solving and overload applicability policies live in
   excludes `static`, `private`, and `Object` methods, eliminates
   abstract methods overridden by any abstract or default declaration in
   a strict subinterface, merges surviving override-equivalent abstract
-  methods, and propagates `None` whenever either method's parameter
-  erasures or distinct substituted signatures of one interface cannot be
-  read. The latter comparison reads source declarations through their
-  own imports and class-file declarations directly in the class view.
-  `functional_shape` and `is_functional_interface` return `None` for
-  that unknown state, `sam_target` distinguishes `SamTarget::Unknown`
-  from `SamTarget::NotFunctional` (and carries the abstract method's
+  methods (comparing cross-interface generic signatures after
+  substituting supertype arguments), and propagates `None` whenever
+  either method's parameter erasures or distinct substituted signatures
+  of one interface cannot be read. The latter comparison reads source
+  declarations through their own imports and class-file declarations
+  directly in the class view. `functional_shape` and
+  `is_functional_interface` return `None` for that unknown state,
+  `sam_target` distinguishes `SamTarget::Unknown` from
+  `SamTarget::NotFunctional` (and carries the abstract method's
   `suspend` modifier alongside its arity) so
   `SubtypeChecker::is_assignable` avoids false-positive mismatches on
   broken overrides and rejects `suspend` functions against non-suspend
   SAM targets, and `descriptor_arity` also checks that the surviving
   abstract method's parameter erasures are readable so `J11009` skips
   interfaces with an unreadable lone abstract method.
+- **Override return reachability (`override_return.rs`)**:
+  `has_parameterized_supertype_of` checks both direct type arguments and
+  parameterized enclosing outer types of inner classes while rejecting
+  chains that pass through a raw supertype or raw enclosing outer class.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and

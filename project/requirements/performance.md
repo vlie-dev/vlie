@@ -1562,8 +1562,9 @@ pull request.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/arity_ladder.rs]
 
 The count of `parameterized_supertypes` calls per generic call site MUST
 NOT grow with the arity of the generic types involved.
@@ -1572,8 +1573,9 @@ NOT grow with the arity of the generic types involved.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/arity_ladder.rs]
 
 The count of `parameterized_supertypes` calls per subtype check SHOULD
 approach 1 or fall below it.

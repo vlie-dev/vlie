@@ -9,8 +9,6 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Type-use and declaration annotations before a Java array qualify the element and array respectively. | pure data structure or algorithm | REQ-2004 | `tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs::java_source_null_marked_reference_array_enhances_element_type` |
-//! | A bare Java type variable under `@NullMarked` keeps its argument's nullability while explicit non-null and JSR-305 qualifiers require `T & Any`. | pure data structure or algorithm | REQ-2004 | `tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs::null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null` |
-//! | Deep owner substitution and renaming leave no variable of the original owner. | property over generated input | REQ-9889 | `tests/crates/vlie-inference-tests/tests/restored/context.rs::map_owner_type_params_survives_deep_nesting` |
 //! | A proper outer fixation constrains variables inside nested result bounds. | pure data structure or algorithm | REQ-2409 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs::kotlin_fixation_constrains_other_nested_variables` |
 //! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-inference-tests/tests/it/dataframe_schema.rs::generated_schema_property_types_follow_inherited_receiver_arguments` |
 //! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
@@ -18,18 +16,12 @@
 //! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::compound_mentions_checks_every_position` |
 //! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::compound_substitution_replaces_fixed_variables` |
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::compound_replace_var_rewrites_all_occurrences` |
-//! | Owner substitution rewrites compound bounds while preserving capture self-placeholders. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::compound_owner_substitution_rewrites_bounds` |
 //! | Platform occurrences retain warning projections in owner and inference substitution. | pure data structure or algorithm | REQ-7460 | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::platform_occurrence_preserves_warning_projection` |
-//! | A Kotlin flexible Java reference array projects back to a JVM array type for Java readers. | pure data structure or algorithm | REQ-7460 | `tests/crates/vlie-inference-tests/tests/it/java_type_views.rs::flexible_java_reference_array_maps_to_jvm_array` |
-//! | Positional declaration renaming keeps each occurrence's nullability. | pure data structure or algorithm | REQ-2443 | `tests/crates/vlie-inference-tests/tests/restored/context.rs::declaration_renaming_preserves_occurrence_nullability` |
 //! | Final fixup replaces solved and unsolved inference variables in every compound type position. | pure data structure or algorithm | REQ-2204, REQ-2401 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::fixup_substitutes_inference_variables_in_every_compound_position` |
 //! | Final fixup settles a definitely non-null intersection when its inference variable is resolved or missing. | pure data structure or algorithm | REQ-2204, REQ-2401 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::fixup_settles_a_definitely_non_null_inference_variable` |
-//! | Wildcard containment retries with stripped nullability when platform nullability occurs inside an intersection or captured bound. | pure data structure or algorithm | REQ-8473 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::bounded_argument_retries_nullability_inside_intersection_and_capture` |
 //! | Checked-exception diagnostics preserve handler, rethrow, resource, and lambda scopes in traversal order. | pure data structure or algorithm | REQ-2903 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::checked_exception_walk_preserves_scoped_diagnostics` |
 //! | Inference reports a checked throw deeper than the recursion budget on a default-size stack. | property over generated input | REQ-9889 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::checked_exception_walk_reports_deep_throw_on_default_stack` |
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
-//! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `tests/crates/vlie-inference-tests/tests/it/known_subtypes.rs::final_sealed_and_private_java_types_are_closed` |
-//! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `tests/crates/vlie-inference-tests/tests/it/known_subtypes.rs::editing_a_method_body_runs_the_query_no_more` |
 //! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
 //! | An overloaded method reference accepts an inferred boxed input by unboxing and widening and records the invocation result. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs::java_overloaded_method_reference_unboxes_and_widens` |
 //! | Upward projection of a recursive wildcard capture projects self-placeholders to `?` so covariant interface `clone()` propagates its substituted return type. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/it/java_covariant_clone.rs::covariant_clone_on_recursively_bounded_wildcard_receiver` |
@@ -39,7 +31,6 @@
 //! | Closing a capture keeps a sibling the target type names. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_capture_keeps_the_sibling_the_target_keeps` |
 //! | Closing mutually bounded captures ends and leaves none of them. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_cycle_of_captures_leaves_none_of_them` |
 //! | Closing a capture projects a position that leads back to it to `?`, or to `Object` inside an array. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_capture_projects_each_position_that_leads_back_to_it` |
-//! | The least containing argument of a mutually bounded capture names whole captures. | pure data structure or algorithm | REQ-2446 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::least_containing_argument_of_a_mutually_bounded_capture_names_whole_captures` |
 //! | A capture whose bounds are one type is that type for the parameters declared after it. | pure data structure or algorithm | REQ-6890 | `tests/crates/vlie-inference-tests/tests/it/java_captured_wildcard_calls.rs::an_exact_capture_is_its_bound_for_the_parameters_declared_after_it` |
 //! | A call an unresolved argument leaves open has the error type. | pure data structure or algorithm | REQ-4657 | `tests/crates/vlie-inference-tests/tests/it/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_open_has_the_error_type` |
 //! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/crates/vlie-inference-tests/tests/it/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
@@ -77,14 +68,10 @@
 //! | Structural captured-type approximation traverses deeply nested types iteratively on the heap while bounding nested capture-bound unfolding and recursive self-placeholders. | property over generated input | REQ-6055, REQ-9889 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_approximation.rs::captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_limit` |
 //! | Post-solve declared-bound checking records each distinct violating type parameter at most once (`K10005`), respects intersection nullability, and skips unresolved bounds. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_solved_bounds.rs::solved_approximated_argument_violating_declared_bound_is_flagged_as_declared_bound` |
 //! | Recorded `kotlinc` verdicts on the captured-type gold fixtures match their fixture source hashes. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs::captured_type_gold_fixture_verdicts_match_source` |
-//! | Star wildcard containment checks every component of an intersection supertype. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::star_within_upper_bound_checks_every_intersection_component` |
-//! | Kotlin captured-type and intersection nullability separates all-nullable intersections from mixed nullable/non-null intersections. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::kotlin_captured_intersection_nullability_respects_all_nullable_vs_mixed` |
 //! | Kotlin star capture preserves intersection nullability for all-nullable versus mixed bounds while Java capture retains `java.lang.Object`. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::kotlin_star_capture_preserves_all_nullable_vs_mixed_intersection_nullability` |
 //! | Distinct joined Kotlin invocations allocate unique `CaptureSite::JoinedArgument` identities and unresolved declared bounds emit no `K10005`. | pure data structure or algorithm | REQ-6054, REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::joined_kotlin_invocations_mint_distinct_argument_capture_sites` |
 //! | Kotlin result-type substitution keeps widened and error/unconstrained solutions while projecting transient captures on direct and joined calls. | pure data structure or algorithm | REQ-2415, REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::kotlin_result_type_preserves_widened_error_and_projected_captures` |
-//! | Symmetric invariant generic comparisons stay linear via memoization even after a reused checker's memo cache saturates. | pure data structure or algorithm | REQ-9311 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::saturated_memo_stays_linear_on_fresh_deep_invariant_generics` |
 //! | Shared SAM descriptor adaptation erases raw functional interface signatures and preserves partially resolved wildcard bounds. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs::sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_bounds` |
-//! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/override_delegation_uncertainty.rs::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
 
 pub mod call_entry;
 mod changed_signature;
@@ -135,11 +122,11 @@ pub use vlie_type_nullability_java::java_null_marked;
 pub use vlie_type_overrides::{
     Comparer, DelegatedMember, InheritedConflict, InheritedConflictReason, InheritedImplementation,
     InheritedMethod, InheritedMethodClosure, MemberOverrides, MemberSlot, OverrideTable,
-    ParameterizedCollision, ParameterizedCollisionKind, SignatureMatch, SuperAccess, TableMember,
-    TableParameter, UnimplementedAbstract, deprecation_checked_overrides,
-    first_unimplemented_abstract, inherited_interface_conflicts,
-    inherited_interface_implementations, inherited_method_closure, intersection_conflict,
-    kotlin_super_candidates, overridden_methods, override_table, parameterized_collisions,
+    ParameterizedCollision, ParameterizedCollisionKind, SuperAccess, TableMember, TableParameter,
+    UnimplementedAbstract, deprecation_checked_overrides, first_unimplemented_abstract,
+    inherited_interface_conflicts, inherited_interface_implementations, inherited_method_closure,
+    intersection_conflict, kotlin_super_candidates, overridden_methods, override_table,
+    parameterized_collisions,
 };
 pub use vlie_type_relations::functional::is_functional_interface;
 pub use vlie_type_relations::inline_argument::{InlineCallee, inline_argument_kind};

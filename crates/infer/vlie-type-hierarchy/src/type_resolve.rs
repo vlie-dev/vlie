@@ -8,7 +8,6 @@ use vlie_salsa::Db;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 pub use vlie_type_views::owner_subst::{rename_owner_type_params, substitute_owner_type_params};
-pub use vlie_type_views::platform_reading::canonicalize_type_in_view;
 
 /// Enclosing type of.
 pub fn enclosing_type_of<'db>(
@@ -334,7 +333,7 @@ fn enclosing_args_seen_from<'db>(
 /// Resolve a `TypeRef` to a `Type`, covering primitives, named types, nullable, arrays, etc.
 /// The type of a primitive keyword, as Java declares it. Kotlin source has
 /// none, so a Kotlin reader of one reads a Java declaration, whose types
-/// [`canonicalize_type_in_view`] gives it.
+/// [`vlie_type_views::platform_reading::canonicalize_type_in_view`] gives it.
 pub fn primitive_type<'db>(db: &'db dyn Db, primitive: vlie_item_tree::PrimitiveType) -> Type<'db> {
     use vlie_item_tree::PrimitiveType as DefPrim;
     let p = match primitive {
@@ -947,18 +946,11 @@ fn resolve_nested_in_lexical_scope<'db>(
         {
             return Some(tid);
         }
-        // Strictly shrinks the class path each step, so this terminates.
-        let fqn = o.fqn(db);
-        current = (fqn.class_path.len() > 1).then(|| {
-            vlie_salsa::TypeId::new(
-                db,
-                o.origin(db),
-                vlie_salsa::FqName::new(
-                    fqn.package.clone(),
-                    fqn.class_path[..fqn.class_path.len() - 1].into(),
-                ),
-            )
-        });
+        current = if vlie_hir_queries::is_local_or_anonymous(db, o) {
+            crate::supertypes::lexically_enclosing_class(db, o)
+        } else {
+            vlie_declaration_index::enclosing_class_type_id_in(db, view, o)
+        };
     }
     None
 }
@@ -1464,7 +1456,7 @@ fn resolve_type_arg_bounded<'db>(
 }
 
 /// Preserve wildcard variance while resolving a signature's type arguments.
-pub fn resolve_signature_type_arg<'db>(
+pub(crate) fn resolve_signature_type_arg<'db>(
     type_ref: &vlie_item_tree::TypeRef,
     resolve: &impl Fn(&vlie_item_tree::TypeRef) -> Type<'db>,
 ) -> TypeArg<'db> {

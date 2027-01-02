@@ -213,7 +213,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
-  tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
+  tests/crates/vlie-type-hierarchy-tests/tests/it/kotlin_nullability.rs,
   tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
@@ -1130,11 +1130,13 @@ stale report.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-type-views-tests/tests/it/type_keys.rs,
+  tests/crates/vlie-type-views-tests/tests/it/platform_and_keys_edge_cases.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Bound sets and fixation order MUST NOT depend on hash iteration order.
@@ -1507,8 +1509,7 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+- tests: [tests/crates/vlie-type-relations-tests/tests/it/functional.rs,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method
@@ -1595,7 +1596,7 @@ variables.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-inference-tests/tests/restored/context.rs,
+- tests: [tests/crates/vlie-type-views-tests/tests/it/owner_subst.rs,
   tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
@@ -2301,9 +2302,9 @@ enclosing invocation with that variable resolved, so
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-type-relations-tests/tests/it/subtype_lub_glb.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw.java,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw_negative.java,
-  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw_negative.java]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
 depend on the order of the types, so `pick3(li, ll, ln)` and

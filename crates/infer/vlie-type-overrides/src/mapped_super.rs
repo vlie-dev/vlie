@@ -83,7 +83,7 @@ pub fn mapped_java_super_member<'db>(
     let Some(member) = java_decl.member(db, index) else {
         return false;
     };
-    let MemberDeclKind::Method { params, .. } = &member.kind else {
+    let MemberDeclKind::Method { .. } = &member.kind else {
         return false;
     };
     if member.modifiers.contains(Modifiers::STATIC)
@@ -115,8 +115,8 @@ pub fn mapped_java_super_member<'db>(
         return false;
     }
     let mut erased: Option<Option<Box<[String]>>> = None;
-    let property = params
-        .is_empty()
+    let property = descriptor
+        .starts_with("()")
         .then(|| vlie_item_tree::jvm_names::kotlin_property_of_java_getter(member.name.as_str()))
         .flatten()
         .map(Name::new);

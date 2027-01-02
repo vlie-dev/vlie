@@ -66,12 +66,12 @@ Core declaration methods:
   partial list.
 - **Members:** `members`, `member`, `members_by_name`,
   `members_named_in`, `member_type_ref`, `member_param_type_refs`,
-  `java_member_nullability_info`, `member_param_names`,
-  `member_param_count`, `member_declares_type_params`,
-  `member_generic_signature` (returning `Option<Box<[TypeParamDecl]>>`,
-  the member's own declared type parameters without re-converting
-  parameter types), `member_throws`, `member_constant`,
-  `member_is_kotlin_property`,
+  `java_class_null_marked`, `java_member_nullability_info`,
+  `member_param_names`, `member_param_count`,
+  `member_declares_type_params`, `member_generic_signature` (returning
+  `Option<Box<[TypeParamDecl]>>`, the member's own declared type
+  parameters without re-converting parameter types), `member_throws`,
+  `member_constant`, `member_is_kotlin_property`,
   `member_is_kotlin_synthetic_or_property_part`,
   `member_kotlin_param_shape`, `member_kotlin_value_params`,
   `member_contract`, `member_inline_param_kind`,
@@ -699,8 +699,12 @@ Kotlin property names (`kotlin_property_of_java_getter`,
   annotations outermost-to-innermost within the declaring archive
   (`module-info` -> `<pkg>.package-info` -> lexical `enclosing_class`
   chain with cycle guard -> class) so inner `@NullUnmarked` overrides
-  outer `@NullMarked` while top-level classes containing `$` in their
-  simple name do not inherit unrelated outer defaults. Default
+  outer `@NullMarked`, same-scope conflicting `@NullMarked` and
+  `@NullUnmarked` resolve to unmarked, and top-level classes containing
+  `$` in their simple name do not inherit unrelated outer defaults.
+  `BytecodeTypeDecl::java_class_null_marked` exposes the resulting
+  class-level `@NullMarked` state directly for Java class files without
+  Kotlin metadata (including memberless classes and interfaces). Default
   nullability stamps named types, type arguments, and every nested array
   dimension (`stub_type_ref_to_def_type_ref_with`). For Java source
   classes, `ItemTree::file_annotations` captures annotations on

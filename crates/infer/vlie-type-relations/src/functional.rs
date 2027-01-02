@@ -10,6 +10,8 @@ use vlie_salsa::TypeId;
 
 use vlie_core::{KotlincChange, TargetVersions};
 
+use vlie_type_views::function_class::is_kotlin_function_class;
+
 /// The rule that decides which interfaces a lambda or method reference
 /// converts to, that of the language the converted code is written in.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -265,7 +267,7 @@ impl<'db> AbstractMethod<'db> {
         comparison: MethodComparison,
         erased_cache: &mut ErasedParamCache<'db>,
     ) -> Option<bool> {
-        if self.name != other.name || self.arity != other.arity {
+        if self.name != other.name || self.arity != other.arity || self.suspend != other.suspend {
             return Some(false);
         }
         if self.owner == other.owner && self.member_index == other.member_index {
@@ -291,22 +293,28 @@ impl<'db> AbstractMethod<'db> {
             .get(&(other.owner, other.member_index))
             .and_then(|v| v.as_deref())?;
         if own == inherited {
-            // Distinct declarations of one interface can acquire the same
-            // signature in a parameterized subinterface (JLS 9.8). Their
-            // substituted types must actually be override-equivalent, since
-            // List<String> and List<Integer> have one erasure but two signatures.
+            let read = |m: &AbstractMethod<'db>| {
+                crate::member_parameters::member_parameters_in_view(
+                    db,
+                    view,
+                    root,
+                    m.owner,
+                    m.member_index,
+                )
+            };
+            // Distinct declarations (within one interface or across inherited
+            // interfaces, JLS 8.4.2, 9.8) must be override-equivalent, since
+            // `List<String>` and `List<Integer>` share an erasure without
+            // having the same signature.
             if self.owner == other.owner {
-                let read = |m: &AbstractMethod<'db>| {
-                    crate::member_parameters::member_parameters_in_view(
-                        db,
-                        view,
-                        root,
-                        m.owner,
-                        m.member_index,
-                    )
-                };
                 let (a, b) = (read(self)?, read(other)?);
                 return Some(a.subsignature(db, root, &b)? || b.subsignature(db, root, &a)?);
+            }
+            if let (Some(a), Some(b)) = (read(self), read(other))
+                && let (Some(ab), Some(ba)) =
+                    (a.subsignature(db, root, &b), b.subsignature(db, root, &a))
+            {
+                return Some(ab || ba);
             }
             return Some(true);
         }
@@ -600,5 +608,3 @@ pub fn redeclares_object_method<'db>(
         _ => false,
     }
 }
-
-pub use vlie_type_views::function_class::{is_kotlin_function_class, is_kotlin_function_type};

@@ -28,32 +28,36 @@ pub fn java_null_marked<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, owner: Ty
         DeclOrigin::Source(file) => db.lookup_file(file).is_some_and(|file| {
             let imports = vlie_name_resolution::file_import_map(db, file);
             // Override generation needs the declaration's marking even when
-            // the caller ignores annotations.
+            // the caller ignores annotations. A single scope carrying both
+            // `@NullMarked` and `@NullUnmarked` is conflicting and leaves the
+            // scope unmarked per JSpecify.
             let mut marked = false;
             visit_class_scopes(db, view, owner, &imports, |imports, annotations| {
+                let mut saw_marked = false;
+                let mut saw_unmarked = false;
                 for ann in annotations {
                     let Some((_, fqn)) = resolve_annotation_target(db, view, imports, ann) else {
                         continue;
                     };
                     match fqn.as_str() {
                         "org.jspecify.annotations.NullMarked"
-                        | "org.jspecify.nullness.NullMarked" => marked = true,
-                        "org.jspecify.annotations.NullUnmarked"
-                        | "org.jspecify.nullness.NullUnmarked" => marked = false,
+                        | "org.jspecify.nullness.NullMarked" => saw_marked = true,
+                        "org.jspecify.annotations.NullUnmarked" => saw_unmarked = true,
                         _ => {}
                     }
+                }
+                if saw_marked && saw_unmarked {
+                    marked = false;
+                } else if saw_marked {
+                    marked = true;
+                } else if saw_unmarked {
+                    marked = false;
                 }
             });
             marked
         }),
-        // A class file states the default of its scope with each member.
         DeclOrigin::Bytecode => {
-            let class = vlie_declaration_index::type_decl_in(db, view, owner);
-            class
-                .members(db)
-                .iter()
-                .find_map(|member| class.java_member_nullability_info(db, member.member_index))
-                .is_some_and(|info| info.scopes.null_marked)
+            vlie_declaration_index::type_decl_in(db, view, owner).java_class_null_marked(db)
         }
         _ => false,
     }

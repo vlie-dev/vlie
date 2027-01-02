@@ -11,10 +11,6 @@ description = "Subtype, cast, member, and SAM relations."
 [lints]
 workspace = true
 
-[features]
-default = []
-test-utils = []
-
 [dependencies]
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
@@ -34,3 +30,4 @@ rustc-hash = { workspace = true }
 smallvec = "1"
 smol_str = { workspace = true }
 salsa = "0.28"
+tracing = { workspace = true }

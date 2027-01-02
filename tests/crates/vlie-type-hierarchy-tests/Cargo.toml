@@ -1,0 +1,34 @@
+[package]
+name = "vlie-type-hierarchy-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for type-reference resolution, supertypes, bounds, subtypes, and body class signatures."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["inference-hooks"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views" }

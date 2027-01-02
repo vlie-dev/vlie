@@ -6,10 +6,7 @@
 use vlie_salsa::Db;
 use vlie_type_model::{Type, TypeArg, TypeKind};
 
-pub use vlie_type_views::function_class::{
-    class_arguments, function_class, is_kotlin_function_class, is_kotlin_function_type,
-    is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class,
-};
+use vlie_type_views::function_class::function_class;
 
 /// Extract `(params, ret, suspend)` from a function value type: either a
 /// native `TypeKind::Function` (with no extension receiver, or including the
@@ -148,9 +145,11 @@ pub fn function_value_signature_in_view<'db>(
                 }
             }
             TypeKind::TypeParam { owner, index } => {
-                if let Some(bounds) = vlie_type_hierarchy::declared_bounds::declared_bound_types(
-                    db, view, *owner, *index,
-                ) {
+                if let Some(bounds) =
+                    vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
+                        db, view, *owner, *index,
+                    )
+                {
                     pending.extend(bounds);
                 }
             }

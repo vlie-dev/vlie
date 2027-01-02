@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c7c4afbe909fb212",
+"files":["TypeArgumentNotWithinBounds_erroneous_intersection_bound_negative.java"],
+"records":[
+["9:21-25","e",":bottom?"],
+["9:21-25","x","Box<java.lang.String>"]
+]
+}

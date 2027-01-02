@@ -88,6 +88,7 @@ report J06004 UnresolvedName. This includes the simple receiver in
 - tests:
   [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java,
+  tests/diagnostics/java/06-resolution/CreatorLocalVariableShadowsLocalClassInAnonymous.java,
   tests/diagnostics/java/06-resolution/EnumSuperMethod.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name_positive.java,

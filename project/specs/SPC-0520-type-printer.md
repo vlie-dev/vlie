@@ -20,12 +20,12 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                   | Implemented                                                                                                                                                                              |
-| Owning crate and module | `vlie-type-views`: `crates/infer/vlie-type-display/src/type_printer.rs` (re-exported as `vlie_type_views::{TypePrinter, TypePart}` and `vlie_inference_bodies::{TypePrinter, TypePart}`) |
-| Parent specification    | `SPC-0500` (type representation)                                                                                                                                                         |
-| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints)                                                                           |
+| Field                   | Value                                                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                   | Implemented                                                                                                                                                                                  |
+| Owning crate and module | `vlie-type-display`: `crates/infer/vlie-type-display/src/type_printer.rs` (re-exported as `vlie_type_display::{TypePrinter, TypePart}` and `vlie_inference_bodies::{TypePrinter, TypePart}`) |
+| Parent specification    | `SPC-0500` (type representation)                                                                                                                                                             |
+| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints)                                                                               |
 
 `TypePrinter` and structured `TypePart` rendering cover all 13
 `TypeKind` variants, Kotlin and Java styles, nullability suffixes,
@@ -43,9 +43,9 @@ help, and inlay hints in Kotlin or Java style. It is a child of
 
 ## Boundary
 
-- `TypePrinter` and `TypePart` live in `vlie-type-views`
+- `TypePrinter` and `TypePart` live in `vlie-type-display`
   (`type_printer.rs`) and are re-exported at the crate roots of
-  `vlie-type-views` and `vlie-inference-bodies`.
+  `vlie-type-display` and `vlie-inference-bodies`.
 - `Type` does not implement `std::fmt::Display` because rendering a
   Salsa-interned type requires `&dyn Db` (to resolve class and
   type-parameter names) together with a caller-selected language style,
@@ -198,11 +198,11 @@ The class name of an `Applied` base is spelled in the language of the
 requesting file (REQ-2152):
 
 - **Kotlin style** renders a mapped JVM class by its Kotlin name, using
-  `vlie_def::kotlin_mapped_name`: `java.util.List<java.lang.String>`
-  reads `List<String>` (short) or
+  `vlie_metadata_kotlin::kotlin_mapped_name`:
+  `java.util.List<java.lang.String>` reads `List<String>` (short) or
   `kotlin.collections.List<kotlin.String>` (qualified).
 - **Java style** renders a mapped Kotlin class by its JVM name, using
-  `vlie_def::jvm_mapped_name` for the JVM platform:
+  `vlie_declaration_types::jvm_mapped_name` for the JVM platform:
   `kotlin.collections.List<kotlin.String>` reads `List<String>` (short)
   or `java.util.List<java.lang.String>` (qualified).
 - A class that is not mapped renders its stored `FqName` in both styles.

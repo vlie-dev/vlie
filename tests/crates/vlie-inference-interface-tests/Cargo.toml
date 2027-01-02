@@ -1,0 +1,26 @@
+[package]
+name = "vlie-inference-interface-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for body-inference hook dispatch and inference work counters."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+parking_lot = { workspace = true }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["inference-hooks"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

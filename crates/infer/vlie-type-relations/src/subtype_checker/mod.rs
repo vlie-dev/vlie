@@ -22,16 +22,12 @@ pub mod functions;
 pub mod glb;
 /// Integer literal.
 pub mod integer_literal;
-/// Lub.
-pub mod lub;
+mod lub;
 /// Primitives.
 pub mod primitives;
 
-pub use crate::functional::{SamRule, SamTarget};
-pub use vlie_type_views::function_class::{
-    function_class, is_kotlin_function_class, is_kotlin_function_type,
-    is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class,
-};
+use crate::functional::{SamRule, SamTarget};
+use vlie_type_views::function_class::{function_class, is_kotlin_function_class};
 
 pub use self::functions::{function_value_signature, function_value_signature_in_view};
 
@@ -235,9 +231,6 @@ pub struct SubtypeChecker<'db> {
     /// [`MAX_SUBTYPE_DEPTH`], preventing the current frame from memoizing its
     /// conservative result.
     hit_cycle_or_limit: bool,
-    /// Step counter for `Self::invariant_arg_compatible` complexity tests.
-    #[cfg(feature = "test-utils")]
-    pub invariant_steps: usize,
 }
 
 impl<'db> SubtypeChecker<'db> {
@@ -259,8 +252,6 @@ impl<'db> SubtypeChecker<'db> {
             subtype_memo: FxHashMap::default(),
             invariant_memo: FxHashMap::default(),
             hit_cycle_or_limit: false,
-            #[cfg(feature = "test-utils")]
-            invariant_steps: 0,
         }
     }
 
@@ -290,8 +281,6 @@ impl<'db> SubtypeChecker<'db> {
             subtype_memo: FxHashMap::default(),
             invariant_memo: FxHashMap::default(),
             hit_cycle_or_limit: false,
-            #[cfg(feature = "test-utils")]
-            invariant_steps: 0,
         }
     }
 
@@ -604,13 +593,17 @@ impl<'db> SubtypeChecker<'db> {
                     (None, Some(b)) if a_base == b_base => !self.strict || !has_type_args(db, *b),
                     // A subclass reaches `b_base` through its supertypes, which
                     // carry the enclosing type the subclass's own gives them.
-                    (_, Some(b)) => supertypes::parameterized_supertypes(self.db, self.view, sub)
-                        .iter()
-                        .find_map(|s| match s.kind(self.db) {
-                            TypeKind::Applied { base, outer, .. } if base == b_base => *outer,
-                            _ => None,
-                        })
-                        .is_none_or(|a| self.check_subtype(at(a, *b), *b)),
+                    (_, Some(b)) => {
+                        match supertypes::parameterized_supertypes(self.db, self.view, sub)
+                            .iter()
+                            .find_map(|s| match s.kind(self.db) {
+                                TypeKind::Applied { base, outer, .. } if base == b_base => *outer,
+                                _ => None,
+                            }) {
+                            Some(a) => self.check_subtype(at(a, *b), *b),
+                            None => !self.strict || !has_type_args(db, *b),
+                        }
+                    }
                     _ => true,
                 };
                 outers_compatible
@@ -1355,9 +1348,12 @@ impl<'db> SubtypeChecker<'db> {
         {
             return false;
         }
-        let sub = sub.with_nullability_stripped(self.db);
-        let sup = sup.with_nullability_stripped(self.db);
-        self.check_subtype(sub, sup)
+        let stripped_sub = sub.with_nullability_stripped(self.db);
+        let stripped_sup = sup.with_nullability_stripped(self.db);
+        if stripped_sub == sub && stripped_sup == sup {
+            return false;
+        }
+        self.check_subtype(stripped_sub, stripped_sup)
     }
 
     /// Whether two types occupying the same **invariant** type-argument
@@ -1398,10 +1394,6 @@ impl<'db> SubtypeChecker<'db> {
     /// Unresolved markers retain the applicability leniency, including its
     /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
-        #[cfg(feature = "test-utils")]
-        {
-            self.invariant_steps += 1;
-        }
         if a == b {
             return true;
         }
@@ -1410,6 +1402,7 @@ impl<'db> SubtypeChecker<'db> {
         if let Some(&cached) = self.invariant_memo.get(&(lo, hi, mode)) {
             return cached;
         }
+        tracing::trace!(target: "vlie_type_relations::subtype", "invariant_arg_compatible_miss");
         let prev_cycle = self.hit_cycle_or_limit;
         self.hit_cycle_or_limit = false;
         let result = self.invariant_arg_compatible_impl(a, b);
@@ -1518,7 +1511,7 @@ impl<'db> SubtypeChecker<'db> {
             || matches!(b_kind, TypeKind::Function { .. }))
             && vlie_type_views::kotlin_view::is_kotlin(self.view)
         {
-            let class = |ty: Type<'db>| functions::function_class(self.db, self.view, ty);
+            let class = |ty: Type<'db>| function_class(self.db, self.view, ty);
             let (a_class, b_class) = (class(a), class(b));
             return (a_class.is_some() || b_class.is_some())
                 && self.invariant_arg_compatible(a_class.unwrap_or(a), b_class.unwrap_or(b));
@@ -1546,12 +1539,15 @@ impl<'db> SubtypeChecker<'db> {
     }
 
     /// Whether `a` and `b` are the same type variable. A platform variable
-    /// also matches its definitely non-null occurrence, including in an
-    /// invariant signature position.
+    /// or a type variable that cannot hold null also matches its definitely
+    /// non-null occurrence, including in an invariant signature position.
     fn same_type_variable(&self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
         let variable = |ty: Type<'db>, other: Type<'db>| {
-            if other.nullability(db) == Nullability::Unknown
+            let matches_definite = other.nullability(db) == Nullability::Unknown
+                || (other.nullability(db) == Nullability::NotNull
+                    && !vlie_type_hierarchy::kotlin_nullability::holds_null(db, self.view, other));
+            if matches_definite
                 && let TypeKind::Intersection(parts) = ty.kind(db)
                 && let [variable, any] = parts.as_ref()
                 && any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
