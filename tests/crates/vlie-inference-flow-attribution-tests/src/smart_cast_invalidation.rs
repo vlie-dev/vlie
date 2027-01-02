@@ -48,6 +48,26 @@ fn assignment_kills_written_local_and_its_qualified_paths_only() {
 }
 
 #[test]
+fn java_loop_entry_clears_assignment_and_increment_targets() {
+    let (mut fixture, sf) = TestDb::single_java(
+        "class C { void f(Integer x, Object y, Object z) { while(true) { x++; y = null; } } }",
+    );
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    let z = local(&ctx, "z");
+    for target in [&x, &y, &z] {
+        ctx.refinements.narrow_target(target, Narrowing::NotNull);
+    }
+    clear_loop_narrowings(&mut ctx, loop_id);
+    assert!(!ctx.refinements.has_narrowing(&x));
+    assert!(!ctx.refinements.has_narrowing(&y));
+    assert!(ctx.refinements.has_narrowing(&z));
+}
+
+#[test]
 fn aliasing_a_stable_read_shares_its_current_narrowing() {
     let (mut fixture, sf) = TestDb::single_kotlin("fun f(x: String?, y: String?) = x");
     fixture.seal_workspace();
@@ -259,6 +279,32 @@ fn candidate_receiver_nullability_comes_from_the_declared_extension_receiver() {
         &Reached::declared(ResolvedName::Error),
         actual
     ));
+}
+
+#[test]
+fn extension_function_value_requires_an_appropriate_receiver() {
+    use vlie_inference_flow_attribution::smart_cast_invalidation::extension_accepts_nullable_receiver;
+    use vlie_inference_overload_applicability::receiver_reachability::Reached;
+    use vlie_name_resolution::ResolvedName;
+
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "class C\nfun f(x: C?, g: C?.() -> Unit) = x.g()",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let call = expr(&ctx, |e| matches!(e, Expr::Call { .. }));
+    let actual = crate::fixture::named(&ctx, "", "C", Nullability::Nullable);
+    let nonnull = actual.with_top_nullability(db, Nullability::NotNull);
+    let binding = binding(&ctx, "g");
+    let candidate = Reached::declared(ResolvedName::Local(binding));
+    for (receiver, accepts) in [(Some(actual), true), (Some(nonnull), false), (None, false)] {
+        let callee = vlie_test_mocks::inference::function_type(
+            db, receiver, &[], Type::new_unit(db), false, Nullability::NotNull,
+        );
+        ctx.binding_types.insert(binding, InferTy::Resolved(callee));
+        assert_eq!(extension_accepts_nullable_receiver(&ctx, call, &candidate, actual), accepts);
+    }
 }
 
 #[test]

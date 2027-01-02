@@ -89,6 +89,7 @@ body preserves the stability of a final val.
   tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_unqualified_read_and_guard.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableSmartcastNotDemandedByNullableOrPlatformTarget.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs]
 
 When a Kotlin read needs a smart cast on a delegated val member property

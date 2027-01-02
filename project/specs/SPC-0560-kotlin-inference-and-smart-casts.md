@@ -1720,8 +1720,9 @@ pub(crate) enum Narrowing<'db> {
   own writes and facts update the normal continuation (or leave the
   `try` diverging when `finally` diverges).
 - A loop prepass uses a worklist to collect written targets, including
-  writes in nested expressions. Java includes all written locals and
-  properties. Kotlin's repeatable-scope scan follows FIR's effectively
+  writes in nested expressions. Java collects written local bindings,
+  including increment, decrement, and augmented assignment targets.
+  Kotlin's repeatable-scope scan follows FIR's effectively
   local variable assignment analysis and clears only those bindings at
   entry (`REQ-2253`, `REQ-8458`). Mutable property reads before an
   actual write retain the candidate guard and its stability requirement.

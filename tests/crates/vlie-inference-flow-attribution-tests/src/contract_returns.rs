@@ -132,6 +132,29 @@ fn unresolved_calls_and_calls_without_contracts_leave_facts_unchanged() {
 }
 
 #[test]
+fn invalid_argument_mapping_does_not_apply_selected_contract() {
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "import kotlin.contracts.*\nfun guard(a: String?) { contract { returns() implies (a != null) } }\nfun f(x: String?) = guard(unknown = x)",
+    );
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 1);
+    let call = ctx.bwsm.body.body_expr.expect("call");
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
+    let args = args.clone();
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn { file: ctx.file, item_index: 0 },
+    );
+    let x = local(&ctx, "x");
+    ctx.refinements.narrow_target(&x, Narrowing::Null);
+    apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
+    assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), [(x, Narrowing::Null)]);
+    assert!(!ctx.call_contract_narrowings.contains_key(&call));
+}
+
+#[test]
 fn getter_contracts_cannot_refine_the_target_of_an_assignment() {
     let (mut fixture, sf) =
         TestDb::single_kotlin("class C(var p: String?)\nfun f(x: C) { x.p = null }");

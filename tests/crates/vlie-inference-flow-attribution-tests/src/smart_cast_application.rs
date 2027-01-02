@@ -43,6 +43,32 @@ fn local_smartcast_records_the_narrowed_read_and_clears_stale_markers() {
 }
 
 #[test]
+fn delegated_local_read_records_deferred_property_stability() {
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "fun f(delegate: Any) { val x by delegate; x }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 0);
+    let binding = binding(&ctx, "x");
+    let read = ctx.bwsm.body.exprs.iter().find_map(|(id, _)| {
+        (ctx.resolve_local(id) == Some(binding)).then_some(id)
+    }).expect("delegated read");
+    let owner = ctx.func;
+    let base = named(&ctx, "kotlin", "String", Nullability::Nullable);
+    let narrowed = base.with_top_nullability(db, Nullability::NotNull);
+    let target = NarrowTarget::Local(binding);
+    ctx.refinements.narrow_target(&target, Narrowing::NotNull);
+    assert_eq!(apply_local_smartcast::<InferenceWalk>(&mut ctx, read, owner, binding, base, narrowed), narrowed);
+    assert!(!ctx.smart_casts.contains(&read));
+    let pending = ctx.in_progress.unstable_smartcasts.get(&read).expect("deferred diagnostic");
+    assert_eq!(pending.declared, base);
+    assert_eq!(pending.report.kind, DiagnosticKind::KDelegatedPropertySmartcastImpossible);
+    assert_eq!(pending.report.range, ctx.expr_diagnostic_range(read));
+    assert!(ctx.in_progress.diagnostics.is_empty());
+}
+
+#[test]
 fn member_stability_is_checked_only_after_a_narrowing_changes_the_read() {
     for (property, stable) in [("val", true), ("var", false)] {
         let source = format!("class C({property} p: String?)\nfun f(x: C) = x.p");

@@ -197,3 +197,54 @@ fn selected_inline_parameter_controls_whether_lambda_break_can_exit_the_loop() {
         );
     }
 }
+
+#[test]
+fn recorded_lambda_break_requires_a_registered_and_transparent_argument() {
+    use vlie_inference_context::context::{Expected, LambdaReturnFrame};
+    use vlie_hir_queries::ReturnScope;
+
+    for (registered, transparent, function_expression, exits) in [
+        (false, true, false, false),
+        (true, false, false, false),
+        (true, true, false, true),
+        (true, true, true, false),
+    ] {
+        let (mut fixture, sf) = TestDb::single_kotlin(
+            "inline fun run(block: () -> Unit) {}\nfun f() { outer@ while(true) { run { break@outer } } }",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let mut ctx = context(db, sf, 1);
+        let lambda = expr(&ctx, |e| matches!(e, Expr::Lambda { .. }));
+        let loop_id = expr(&ctx, |e| matches!(e, Expr::Loop { .. }));
+        let jump = expr(&ctx, |e| matches!(e, Expr::Break { label: Some(_), .. }));
+        assert_eq!(ctx.refinements.jump_owner(jump), Some(loop_id));
+        ctx.refinements.begin_loop(loop_id, 0);
+        let scope = if function_expression {
+            ReturnScope::KotlinFunction { label: None }
+        } else {
+            ReturnScope::KotlinLambda {
+                label: None,
+                call_label: None,
+            }
+        };
+        ctx.lambda_return_frames.push(LambdaReturnFrame {
+            lambda,
+            scope,
+            target: Expected::Nothing,
+            invocation: None,
+            return_exits: Vec::new(),
+            returns: Vec::new(),
+        });
+        if registered {
+            ctx.loop_lambda_args.insert(lambda);
+        }
+        if transparent {
+            ctx.inline_loop_lambdas.insert(lambda);
+        }
+        record_jump(&mut ctx, jump, LoopJump::Break);
+        ctx.refinements.end_normal_flow();
+        ctx.refinements.finish_loop(loop_id, &ctx.inline_loop_lambdas);
+        assert_eq!(ctx.refinements.has_normal_flow(), exits);
+    }
+}

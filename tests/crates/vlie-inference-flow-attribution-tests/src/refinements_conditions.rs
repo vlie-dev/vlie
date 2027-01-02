@@ -77,6 +77,33 @@ fn conjunction_and_disjunction_keep_only_the_facts_of_the_reached_outcome() {
 }
 
 #[test]
+fn diverging_right_operand_keeps_only_the_short_circuit_outcome() {
+    use vlie_hir_queries::{HirNode, flow::FlowPoint};
+
+    for (condition, short_circuits_true) in [
+        ("x != null || error(\"missing\")", true),
+        ("x == null && error(\"missing\")", false),
+    ] {
+        let source = format!("fun f(x: String?) = {condition}");
+        let (mut fixture, sf) = TestDb::single_kotlin(&source);
+        fixture.seal_workspace();
+        let mut ctx = context(fixture.db(), sf, 0);
+        let root = ctx.bwsm.body.body_expr.expect("condition");
+        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[root] else {
+            panic!("condition");
+        };
+        ctx.refinements.record_point(FlowPoint::Exit(HirNode::Expr(lhs)));
+        ctx.refinements.end_normal_flow();
+        ctx.refinements.record_point(FlowPoint::Exit(HirNode::Expr(rhs)));
+        assert!(ctx.refinements.right_ends_normal_flow(lhs, rhs));
+        let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, root, |_| None);
+        let (reached, diverging) = if short_circuits_true { (yes, no) } else { (no, yes) };
+        assert_eq!(reached, [(local(&ctx, "x"), Narrowing::NotNull)]);
+        assert!(diverging.is_empty());
+    }
+}
+
+#[test]
 fn type_tests_record_both_polarities_and_java_only_records_pattern_variable() {
     for (source, negated) in [
         ("fun f(x: Any) = x is String", false),

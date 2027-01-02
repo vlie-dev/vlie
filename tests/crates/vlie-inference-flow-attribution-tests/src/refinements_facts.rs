@@ -236,3 +236,30 @@ fn nested_safe_cast_backtracks_to_original_place_without_using_unresolved_cast_t
         [(x, Narrowing::NotNull)]
     );
 }
+
+#[test]
+fn elvis_through_outer_cast_preserves_original_receiver_facts_once() {
+    let source = "class C(val p: Any?)\nfun f(x: Any?) = ((x as? C)?.p as? String) ?: return null";
+    let (mut fixture, sf) = TestDb::single_kotlin(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let mut ctx = context(db, sf, 1);
+    let chain = expr(&ctx, |e| matches!(e, Expr::SafeCall { .. }));
+    let Expr::SafeCall { receiver: inner, .. } = ctx.bwsm.body.exprs[chain] else {
+        panic!("safe call");
+    };
+    let outer = expr(&ctx, |e| matches!(e, Expr::Cast { expr, safe: true, .. } if *expr == chain));
+    let c = named(&ctx, "", "C", Nullability::NotNull);
+    let string = named(&ctx, "kotlin", "String", Nullability::Nullable);
+    record(&mut ctx, inner, c.with_top_nullability(db, Nullability::Nullable));
+    record(&mut ctx, outer, string);
+    let x = local(&ctx, "x");
+    ctx.refinements.defer_continuation();
+    ctx.refinements.narrow_target(&x, Narrowing::IsType(c));
+    ctx.refinements.narrow_target(&x, Narrowing::NotNull);
+    ctx.refinements.join_safe_call(chain);
+    let facts = elvis_non_null_facts::<InferenceWalk>(&ctx, outer);
+    for wanted in [(x.clone(), Narrowing::IsType(c)), (x, Narrowing::NotNull)] {
+        assert_eq!(facts.iter().filter(|fact| **fact == wanted).count(), 1);
+    }
+}

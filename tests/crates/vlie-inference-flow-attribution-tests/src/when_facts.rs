@@ -364,3 +364,35 @@ fn when_boolean_expression_without_stored_implications_extracts_its_condition() 
         assert_eq!(no, [(x, Narrowing::Null)]);
     }
 }
+
+#[test]
+fn when_null_condition_transfers_local_implications_and_else_adds_no_facts() {
+    let (mut fixture, sf) = TestDb::single_kotlin(
+        "fun f(x: String?, y: String?) = when(x) { null -> 1; else -> 2 }",
+    );
+    fixture.seal_workspace();
+    let mut ctx = context(fixture.db(), sf, 0);
+    let when = ctx.bwsm.body.body_expr.expect("when");
+    let Expr::Match { scrutinee, arms, .. } = &ctx.bwsm.body.exprs[when] else {
+        panic!("when");
+    };
+    let subject = *scrutinee;
+    let (null, otherwise) = (arms[0].pat, arms[1].pat);
+    let x = local(&ctx, "x");
+    let y = local(&ctx, "y");
+    let id = binding(&ctx, "x");
+    ctx.refinements.record_implications(
+        id,
+        VariableImplications {
+            on_null: vec![(y.clone(), Narrowing::Null)],
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, null);
+    assert_eq!(facts.matched, [(y.clone(), Narrowing::Null), (x.clone(), Narrowing::Null)]);
+    assert_eq!(facts.failed, [(x, Narrowing::NotNull), (y, Narrowing::NotNull)]);
+    let facts = of_entry::<InferenceWalk>(&mut ctx, when, subject, otherwise);
+    assert!(facts.matched.is_empty());
+    assert!(facts.failed.is_empty());
+}
