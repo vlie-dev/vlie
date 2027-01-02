@@ -12,6 +12,8 @@
 //! result, as a call, an import (aliased or on a line of its own), or a
 //! function value.
 
+use std::path::PathBuf;
+
 use vlie_gold::layer::workspace_root;
 
 use crate::sources;
@@ -69,6 +71,36 @@ fn the_matcher_reads_every_call_path_and_import() {
     }
 }
 
+fn inference_read_offenders(files: &[PathBuf]) -> Vec<String> {
+    files
+        .iter()
+        .flat_map(|f| {
+            let text = sources::read(f);
+            text.lines()
+                .enumerate()
+                .filter(|(_, line)| reads_inference(line))
+                .map(|(i, line)| format!("{}:{}: {}", f.display(), i + 1, line.trim()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn inference_read_scan_rejects_offending_semantic_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let clean = dir.path().join("clean.rs");
+    let dirty = dir.path().join("dirty.rs");
+    std::fs::write(&clean, "pub fn check() { let _ = type_inference(db); }\n").unwrap();
+    std::fs::write(
+        &dirty,
+        "pub fn check() {\n    let _ = vlie_inference_bodies::inference(db, func);\n}\n",
+    )
+    .unwrap();
+    let offenders = inference_read_offenders(&[clean, dirty]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    assert!(offenders[0].contains("dirty.rs:2:"));
+}
+
 #[test]
 fn no_semantic_check_reads_an_inference_result() {
     let analysis_root = workspace_root().join("crates/analysis");
@@ -90,17 +122,7 @@ fn no_semantic_check_reads_an_inference_result() {
     ] {
         files.extend(sources::rust_files(&analysis_root.join(owner), |_| false));
     }
-    let offenders: Vec<String> = files
-        .iter()
-        .flat_map(|f| {
-            let text = sources::read(f);
-            text.lines()
-                .enumerate()
-                .filter(|(_, line)| reads_inference(line))
-                .map(|(i, line)| format!("{}:{}: {}", f.display(), i + 1, line.trim()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let offenders = inference_read_offenders(&files);
     assert!(
         offenders.is_empty(),
         "the semantic tier reads inference results; move the rule to the HIR tier:\n{}",

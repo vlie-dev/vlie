@@ -148,18 +148,21 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
     let kotlin_helper = root.join(kotlin::HELPER);
     let compilers = kotlin::Compilers::new(&java, &kotlin_helper, work.path());
     let java_compilers = java::Compilers::new(&java, &helper, work.path());
-    let completed = args
-        .completed
-        .as_ref()
-        .map(|path| {
-            fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .with_context(|| format!("opening completion manifest {}", path.display()))
-                .map(Mutex::new)
-        })
-        .transpose()?;
+    let completed = if args.dry_run {
+        None
+    } else {
+        args.completed
+            .as_ref()
+            .map(|path| {
+                fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .with_context(|| format!("opening completion manifest {}", path.display()))
+                    .map(Mutex::new)
+            })
+            .transpose()?
+    };
     let tool = Tool {
         java: &java,
         helper: &helper,

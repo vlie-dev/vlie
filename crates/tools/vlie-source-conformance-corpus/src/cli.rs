@@ -39,17 +39,7 @@ pub fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::CheckCorpus(args) => {
-            let result = (|| {
-                tracing_subscriber::fmt()
-                    .with_env_filter("vlie_sync_dispatch::sync=warn")
-                    .with_writer(std::io::stderr)
-                    .with_ansi(false)
-                    .with_target(false)
-                    .without_time()
-                    .try_init()
-                    .map_err(anyhow::Error::from_boxed)?;
-                check_corpus::run(&args)
-            })();
+            let result = check_corpus::run(&args);
             use std::io::Write as _;
             let _ = std::io::stdout().flush();
             finish_check_corpus(&args, result, &mut std::io::stderr())

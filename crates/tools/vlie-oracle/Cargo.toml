@@ -19,6 +19,7 @@ workspace = true
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-fixtures = { path = "../vlie-fixtures" }
+vlie-xtask-core = { path = "../vlie-xtask-core" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-salsa = { path = "../../base/vlie-salsa" }

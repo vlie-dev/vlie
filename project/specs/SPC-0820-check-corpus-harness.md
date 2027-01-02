@@ -65,11 +65,11 @@ states:
 
 ## Status
 
-| Property             | Value                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                                          |
-| Owning crate         | `vlie-real-project-corpus` (`src/check_corpus/*`, `src/rusage.rs`, `src/checkout.rs`, `build.rs`), `vlie-source-conformance-corpus` (`src/main.rs`, `src/corpus/toolchains.rs`) |
-| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                                                     |
+| Property             | Value                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                                                  |
+| Owning crate         | `vlie-real-project-corpus` (`src/check_corpus/*`, `src/rusage.rs`, `src/checkout.rs`, `build.rs`), `vlie-source-conformance-corpus` (`src/main.rs`, `src/corpus/toolchains.rs`)         |
+| CI workflows         | `.github/workflows/corpus.yml` (invoked nightly via `nightly.yml` and `corpora.yml` behind the new-commit gate, and via manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml` |
 
 ## Scope
 
@@ -197,9 +197,14 @@ they mutate shared Git, Maven, and Gradle caches:
 
 - **Git checkout (`download.rs`, `REQ-3763`, `REQ-8871`, `REQ-9711`).**
   Each snapshot is fetched into `tests/.cache/check-corpus/<name>/`
-  under the workspace root. `--list` prints these absolute paths. The
-  checkout uses `git init`, `git fetch --depth 1` of the pinned commit,
-  and `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
+  under the active workspace root. The workspace root is resolved
+  through `vlie-xtask-core` by walking upward from the caller's current
+  working directory, then from the running executable, and falling back
+  to the compile-time manifest root, so a binary seeded into another
+  worktree operates on the caller's checkout rather than the donor
+  checkout. `--list` prints these absolute paths. The checkout uses
+  `git init`, `git fetch --depth 1` of the pinned commit, and
+  `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
   `git` see a real repository. `.vlie-corpus-ref` is written last. A
   snapshot is reused only when that record and the `HEAD` of the
   snapshot's own repository both name the pinned commit; a missing
@@ -420,10 +425,13 @@ they mutate shared Git, Maven, and Gradle caches:
   (`/usr/bin/time` first, then `PATH`; `-l` on BSD/macOS and `-v` on
   GNU/Linux, probed once per process with direct-spawn fallback) to
   capture per-child peak RSS and GNU `time` terminating signals
-  (`Command terminated by signal N`). The harness splits `time`'s report
-  from the child's own stderr and reads each value from its own part.
-  Any exit code other than `0` or `1`, or a terminating signal whatever
-  the exit code, marks `crashed = true` and causes exit code `2`, under
+  (`Command terminated by signal N`). The shared command builder
+  resolves the executable file path and rejects missing or non-file
+  paths before starting the reporter, so these failures leave no child
+  exit code. The harness splits `time`'s report from the child's own
+  stderr and reads each value from its own part. Any exit code other
+  than `0` or `1`, or a terminating signal whatever the exit code, marks
+  `crashed = true` and causes exit code `2`, under
   `--verify-determinism` for either of its two runs. A crash's stdout
   isn't read, because it can end inside a diagnostic. `panic` holds the
   child's last panic message with up to 200 lines from it on, or the
@@ -710,10 +718,17 @@ results in place.
 ### CI workflows and merged reporting
 
 `.github/workflows/corpus.yml` checks the corpus of one language,
-`java`, `kotlin`, or `mixed`. `corpora.yml`, which `nightly.yml` calls,
-runs it for each language in turn, and a manual dispatch names the
-language and the projects (`REQ-7079`). Pull-request `ci.yml` never runs
-corpus downloads or checks (`REQ-9401`).
+`java`, `kotlin`, or `mixed`. `nightly.yml` runs on a nightly schedule
+(`0 1 * * *`) and on manual `workflow_dispatch`; its `gate` job skips
+only scheduled nightly runs when `main` has no new commits since the
+last passing run (never skipping a manual `workflow_dispatch` of
+`nightly.yml`, and re-running a commit that failed). When the gate
+passes, `nightly.yml` invokes `corpora.yml`, which calls `corpus.yml`
+for each language in turn. Both `corpora.yml` and `corpus.yml` also
+accept manual `workflow_dispatch`; a manual dispatch of `corpus.yml`
+selects the language and projects and runs regardless of the nightly
+gate (`REQ-7079`). Pull-request `ci.yml` never runs corpus downloads or
+checks (`REQ-9401`).
 
 Every job downloads the release builds of `vlie`, `vlied`, and
 `vlie-corpus` that the run's `binaries.yml` made. Both workflows call

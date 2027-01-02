@@ -242,7 +242,7 @@ fn a_crate_that_reads_a_jdk_names_it() {
         }
         let dirs = ["src", "tests"].map(|sub| root.join(dir).join(sub));
         let tools = graph.test_tools.get(package).cloned().unwrap_or_default();
-        if package == "vlie-gold" || dirs.iter().any(|dir| any_source(dir, reads_a_jdk)) {
+        if package == "vlie-gold-tests" || dirs.iter().any(|dir| any_source(dir, reads_a_jdk)) {
             assert!(
                 tools.contains(&TestTool::Jdk),
                 "{package} names no jdk in [package.metadata.vlie]"
@@ -251,7 +251,7 @@ fn a_crate_that_reads_a_jdk_names_it() {
     }
     // Only the harness itself is tested with fixtures of other releases.
     assert_eq!(
-        graph.test_tools["vlie-gold"],
+        graph.test_tools["vlie-gold-tests"],
         [TestTool::Gold, TestTool::Jdk]
     );
 }
@@ -409,11 +409,11 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
         })
         .collect();
     write("listing.json", &json!({"rust-suites": suites}).to_string());
+    use std::fmt::Write as _;
+
     let mut config = "[[gold]]\nname = 'language'\ndiagnostics = [0, 8]\n".to_owned();
     for name in &graph.all_packages {
-        config.push_str(&format!(
-            "[[group]]\nname = {name:?}\npackages = [{name:?}]\n"
-        ));
+        let _ = writeln!(config, "[[group]]\nname = {name:?}\npackages = [{name:?}]");
     }
     write(".config/test-jobs.toml", &config);
     write(".config/coverage.toml", "exclude = []\n");
@@ -529,4 +529,73 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
             .contains("vlie-xtask-guide")
     );
     assert!(selected("guide/book.toml", "changed\n").0.is_empty());
+}
+
+#[test]
+fn test_only_library_exemption_requires_an_owned_companion_test_crate() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let write = |relative: &str, text: &str| {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"root\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [workspace]\nmembers = [\n  \"tests/crates/helper-lib\",\n  \"tests/crates/helper-lib-tests\",\n]\n",
+    );
+    write("src/lib.rs", "pub fn root() {}\n");
+    write(
+        "tests/crates/helper-lib/Cargo.toml",
+        "[package]\nname = \"helper-lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [package.metadata.vlie]\ntest-crate = true\n",
+    );
+    write("tests/crates/helper-lib/src/lib.rs", "pub fn help() {}\n");
+    write(
+        "tests/crates/helper-lib-tests/Cargo.toml",
+        "[package]\nname = \"helper-lib-tests\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [package.metadata.vlie]\ntest-crate = true\n",
+    );
+    write(
+        "tests/crates/helper-lib-tests/tests/it.rs",
+        "#[test]\nfn works() {}\n",
+    );
+
+    let graph = WorkspaceGraph::load(root).expect("workspace graph");
+
+    // When `helper-lib-tests` owns a subject, `helper-lib` is exempt.
+    write(
+        ".config/test-jobs.toml",
+        "gold = []\n[[group]]\nname = \"Helpers\"\npackages = [\"helper-lib-tests\"]\n",
+    );
+    let configured = jobs::subjects::Subjects::read(root, &vlie_xtask_core::filesystem::OsFiles)
+        .expect("subject configuration")
+        .configured_packages(&graph)
+        .expect("owned companion exempts lib");
+    assert_eq!(configured, BTreeSet::from(["helper-lib-tests".to_owned()]));
+
+    // When the companion crate is NOT owned by any subject, `helper-lib` is rejected too.
+    write(".config/test-jobs.toml", "gold = []\ngroup = []\n");
+    let err = jobs::subjects::Subjects::read(root, &vlie_xtask_core::filesystem::OsFiles)
+        .expect("subject configuration")
+        .configured_packages(&graph)
+        .expect_err("unowned companion must not exempt test-only library")
+        .to_string();
+    assert!(err.contains("has no test subject"), "{err}");
+
+    // Without a `<package>-tests` companion at all, a test-only library under
+    // `tests/crates/` without its own subject must fail.
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"root\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [workspace]\nmembers = [\"tests/crates/helper-lib\"]\n",
+    );
+    let solo_graph = WorkspaceGraph::load(root).expect("solo workspace graph");
+    let err = jobs::subjects::Subjects::read(root, &vlie_xtask_core::filesystem::OsFiles)
+        .expect("subject configuration")
+        .configured_packages(&solo_graph)
+        .expect_err("test-only library without companion must have a subject")
+        .to_string();
+    assert!(err.contains("helper-lib has no test subject"), "{err}");
 }

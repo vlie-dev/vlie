@@ -362,3 +362,50 @@ fn the_nightly_workflow_itself_attests_every_file() -> Result<()> {
     }
     Ok(())
 }
+
+/// REQ-7079, REQ-9401: the corpus workflow runs both on the nightly schedule
+/// behind the new-commit gate and on manual dispatch, and never in PR CI.
+#[test]
+fn corpora_runs_nightly_behind_the_commit_gate_and_never_in_pr_ci() -> Result<()> {
+    let nightly = parse("nightly")?;
+    let schedule = nightly["on"]["schedule"]
+        .as_array()
+        .context("nightly schedule")?;
+    assert!(
+        schedule.iter().any(|entry| entry["cron"] == "0 1 * * *"),
+        "expected nightly cron 0 1 * * *, got {schedule:?}"
+    );
+    assert!(nightly["on"].get("workflow_dispatch").is_some());
+
+    let nightly_jobs = jobs(&nightly)?;
+    let corpora_call = nightly_jobs["corpora"];
+    assert_eq!(corpora_call["uses"], "./.github/workflows/corpora.yml");
+    assert!(
+        condition(corpora_call).contains("needs.gate.outputs.run == 'true'"),
+        "corpora must stay behind the new-commit gate"
+    );
+
+    let corpora = parse("corpora")?;
+    assert!(corpora["on"].get("workflow_call").is_some());
+    assert!(corpora["on"].get("workflow_dispatch").is_some());
+    let corpora_jobs = jobs(&corpora)?;
+    for lang in ["java", "kotlin", "mixed"] {
+        let job = corpora_jobs[lang];
+        assert_eq!(job["uses"], "./.github/workflows/corpus.yml");
+        assert_eq!(job["with"]["language"], lang);
+    }
+
+    let corpus = parse("corpus")?;
+    assert!(corpus["on"].get("workflow_call").is_some());
+    assert!(corpus["on"].get("workflow_dispatch").is_some());
+    assert_eq!(
+        corpus["on"]["workflow_dispatch"]["inputs"]["language"]["options"],
+        serde_json::json!(["java", "kotlin", "mixed"])
+    );
+
+    let ci = read("ci")?;
+    for forbidden in ["corpus.yml", "corpora.yml", "check-corpus"] {
+        assert!(!ci.contains(forbidden), "ci.yml must not run {forbidden}");
+    }
+    Ok(())
+}

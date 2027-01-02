@@ -16,7 +16,7 @@ use crate::{Verdict, fixture_source_hash};
 use vlie_core::{JavaVersion, KotlinVersion};
 
 /// The pin file, below the workspace root.
-pub const REFERENCE_PINS: &str = "tests/oracle/reference.toml";
+const REFERENCE_PINS: &str = "tests/oracle/reference.toml";
 
 /// Why the pins of a workspace can't be read.
 #[derive(Debug, thiserror::Error)]

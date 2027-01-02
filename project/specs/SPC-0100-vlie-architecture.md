@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 59 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 69 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -178,9 +178,9 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `Analysis`            | `vlie-script-execution`          | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
 | `EvalHost`            | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
-`tests/crates/vlie-test-mocks/tests/ports.rs` carries paired contract
-tests exercising both the in-memory substitute and the real production
-adapter against the same trait contract. Automated checks in
+`tests/crates/vlie-test-mocks-tests/tests/it/ports.rs` carries paired
+contract tests exercising both the in-memory substitute and the real
+production adapter against the same trait contract. Automated checks in
 `tests/crates/vlie-testsuite/tests/it/port_boundaries.rs` fail whenever
 a core crate links an outside-system adapter (`ureq`, `vlie-config`,
 `vlie-store` in `vlie-analysis*`, `gix-index` in `vlie-workspace`,
@@ -292,7 +292,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 180 member crates grouped in ten
-directories under `crates/<group>/`, and 59 test crates under
+directories under `crates/<group>/`, and 69 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -560,9 +560,11 @@ and the issue's test inventory.
 | `vlie-extension-abi-tests`                       | Versioned extension data model and host interface contract tests.                                                     |
 | `vlie-extension-starlark-tests`                  | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                    |
 | `vlie-extension-wasm-tests`                      | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.            |
+| `vlie-fixtures-tests`                            | Public fixture splitting, verdict hashing, reference compiler pins, inferred type records, and Kotlin testdata tests. |
 | `vlie-format-document-tests`                     | Public document IR and printer contract tests.                                                                        |
 | `vlie-formatter-tests`                           | Public Java and Kotlin formatting and import layout tests.                                                            |
 | `vlie-gold`                                      | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
+| `vlie-gold-tests`                                | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.          |
 | `vlie-hir-tests`                                 | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
 | `vlie-ide-tests`                                 | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.      |
 | `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
@@ -592,8 +594,10 @@ and the issue's test inventory.
 | `vlie-syntax-check-java-tests`                   | Public Java CST syntax check unit tests.                                                                              |
 | `vlie-syntax-check-kotlin-tests`                 | Public Kotlin CST syntax check unit tests.                                                                            |
 | `vlie-syntax-kind-tests`                         | Public syntax token taxonomy and classification tests.                                                                |
-| `vlie-test-mocks`                                | Shared in-memory test substitutes and contract tests for Vlie outside-system ports.                                   |
+| `vlie-test-mocks`                                | Shared in-memory test substitutes for Vlie outside-system ports.                                                      |
+| `vlie-test-mocks-tests`                          | Public port contract tests and standalone unit tests for shared test mocks.                                           |
 | `vlie-test-support`                              | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding. |
+| `vlie-test-support-tests`                        | Public isolated configuration, executable fixture, prerequisite, workspace binary, and Gradle store seeding tests.    |
 | `vlie-tests`                                     | Public client CLI, daemon relay, integration, and workspace command tests.                                            |
 | `vlie-testsuite`                                 | Diagnostics and layer gold suites, counting checks, and workspace governance tests.                                   |
 | `vlie-type-tests`                                | Public type model, type display, and Java and Kotlin type view tests.                                                 |
@@ -918,7 +922,7 @@ projects. The local benchmarks measure performance on other workspaces
 ### Workspace lints and Rust hygiene
 
 Every workspace crate (the root `vlie` package, all 180 crates grouped
-under `crates/`, and all 59 test crates under `tests/crates/`) inherits
+under `crates/`, and all 69 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

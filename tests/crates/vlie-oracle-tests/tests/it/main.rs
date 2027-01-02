@@ -12,11 +12,3 @@ mod out_flag;
 mod stand_in;
 mod verdict_public;
 mod verdicts;
-
-mod fixture_fixture;
-mod fixture_inferred_types;
-mod fixture_inferred_types_compact;
-mod fixture_kotlin_testdata;
-mod fixture_reference;
-mod fixture_testing;
-mod fixture_verdict;

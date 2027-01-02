@@ -1,11 +1,28 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared in-memory test substitutes and contract tests for Vlie
-//! outside-system ports.
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! Shared in-memory test substitutes for Vlie outside-system ports.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | `MemoryTextLoader` satisfies the `TextLoader` contract alongside `DiskTextLoader` and counts every load. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::text_loader_contract_holds_for_mock_and_disk_reader` |
+//! | `MemoryTextLoader` tracks load counts across hits, hash mismatches, and missing files. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/mocks_unit.rs::memory_text_loader_counts_every_load_and_handles_loaded_mismatch_and_deleted` |
+//! | `MemoryPersistedReader` satisfies the `PersistedReader` contract alongside `CheckoutStore` and quarantines on corruption. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::persisted_reader_contract_holds_for_mock_and_store_adapter` |
+//! | `MemoryPersistedReader` isolates tables, distinguishes compilations, and blocks reads after corruption. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/mocks_unit.rs::memory_persisted_reader_isolates_tables_distinguishes_compilations_and_quarantines_on_corrupt` |
+//! | `MockExtensionHost` satisfies the `ExtensionHost` contract alongside `StarlarkHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::extension_host_contract_holds_for_mock_and_starlark_host` |
+//! | `MockExtensionHost` records evaluated calls, scripts failures, and honors cancellation before recording. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/mocks_unit.rs::mock_extension_host_exposes_metadata_records_calls_scripts_errors_and_honors_cancellation` |
+//! | `MockProcessRunner` satisfies the `ProcessRunner` contract alongside `OsProcessRunner`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::process_runner_contract_holds_for_mock_and_os_adapter` |
+//! | `MockProcessRunner` records every request and distinguishes scripted success, scripted error, and unscripted `NotFound`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/mocks_unit.rs::mock_process_runner_records_requests_and_returns_scripted_ok_err_and_not_found` |
+//! | `FakeClock` and `MockReleaseTransport` satisfy the release-check port contracts alongside `SystemClock` and `UreqReleaseTransport`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::release_transport_contract_holds_for_mock_and_ureq_adapter` |
+//! | `MockReleaseTransport` enforces exact `max_bytes` limits and records every requested URL. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/mocks_unit.rs::mock_release_transport_enforces_max_bytes_boundary_and_records_every_url` |
+//! | `FakeClock` advances deterministically and safely across concurrent threads. | concurrency or cancellation | REQ-9420 | `tests/it/mocks_unit.rs::fake_clock_starts_at_seed_advances_deterministically_and_is_thread_safe` |
+//! | `MockPathProbe` satisfies the `PathProbe` contract alongside `OsPathProbe` and resolves canonical links. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::path_probe_contract_holds_for_mock_and_os_adapter` |
+//! | `MemoryCostLedger` satisfies the `CostLedger` contract alongside `StoreCosts`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::cost_ledger_contract_holds_for_mock_and_store_costs` |
+//! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
+//! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
+//! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -135,10 +152,11 @@ impl PersistedReader for MemoryPersistedReader {
     }
 
     fn identity(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
+        use std::fmt::Write as _;
+
         let mut combined = path.to_owned();
         if let Some(comp) = compilation {
-            combined.push(':');
-            combined.push_str(&format!("{comp:?}"));
+            let _ = write!(combined, ":{comp:?}");
         }
         *ContentHash::of(&combined).as_bytes()
     }
@@ -334,9 +352,13 @@ impl MockPathProbe {
 
     /// Maps `link` to its canonical target `target`.
     pub fn add_canonical(&self, link: impl Into<PathBuf>, target: impl Into<PathBuf>) {
+        let link = link.into();
         let target = target.into();
-        self.existing.lock().insert(target.clone());
-        self.canonical.lock().insert(link.into(), target);
+        let mut existing = self.existing.lock();
+        existing.insert(link.clone());
+        existing.insert(target.clone());
+        drop(existing);
+        self.canonical.lock().insert(link, target);
     }
 }
 

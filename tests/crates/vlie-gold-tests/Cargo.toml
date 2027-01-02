@@ -1,0 +1,32 @@
+[package]
+name = "vlie-gold-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests."
+
+[package.metadata.vlie]
+test-tools = ["gold", "jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+expect-test = "1"
+libtest-mimic = "0.8"
+rowan = "0.17"
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-gold = { path = "../vlie-gold" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }

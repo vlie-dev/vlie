@@ -1,0 +1,50 @@
+[package]
+name = "vlie-test-mocks-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public port contract tests and standalone unit tests for shared test mocks."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+semver = "1"
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-script = { path = "../../../crates/ext/vlie-script" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-test-mocks = { path = "../vlie-test-mocks", features = ["inference"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlied = { path = "../../../crates/app/vlied" }
+vlied-check = { path = "../../../crates/app/vlied-check" }
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
+zip = { workspace = true }

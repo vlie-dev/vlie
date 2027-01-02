@@ -7,7 +7,7 @@
 //! counted in the whole fixture, so a reader finds the position in the file
 //! they have open rather than counting bytes (REQ-9406). The end is exclusive.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
@@ -62,7 +62,7 @@ impl FileText<'_> {
 /// the text of the file a related location names, which in a multi-file
 /// fixture may be another embedded file. A related location in no embedded
 /// file shows its byte range.
-pub fn format_row<'a>(
+pub(crate) fn format_row<'a>(
     file: FileText<'a>,
     diag: &Diagnostic,
     related_file: &dyn Fn(FileId) -> Option<FileText<'a>>,
@@ -89,10 +89,7 @@ pub fn format_row<'a>(
     // apart from its range's start (ADR-0531).
     let reported = u32::from(diag.reported_at()) as usize;
     if reported != start {
-        row.push_str(&format!(
-            "          reported  {}\n",
-            file.line_col(reported)
-        ));
+        let _ = writeln!(row, "          reported  {}", file.line_col(reported));
     }
     for related in diag.related() {
         let start = u32::from(related.range.start()) as usize;
@@ -101,10 +98,7 @@ pub fn format_row<'a>(
             Some(text) => format!("{}..{}", text.line_col(start), text.line_col(end)),
             None => format!("bytes {start}..{end}"),
         };
-        row.push_str(&format!(
-            "          related  {range}  \"{}\"\n",
-            related.message
-        ));
+        let _ = writeln!(row, "          related  {range}  \"{}\"", related.message);
     }
     row
 }

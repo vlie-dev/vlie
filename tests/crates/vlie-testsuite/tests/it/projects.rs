@@ -9,6 +9,7 @@
 //! `project.gold`.
 //! Regenerate with `UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects::`.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use vlie_core::Language;
@@ -34,7 +35,7 @@ fn check_project(dir: &Path) {
     let mut assembled = String::new();
     for path in &paths {
         let name = path.file_name().unwrap().to_str().unwrap();
-        assembled.push_str(&format!("// ===== file: {name} =====\n"));
+        let _ = writeln!(assembled, "// ===== file: {name} =====");
         let content =
             std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {:?}: {e}", path));
         assembled.push_str(&content);

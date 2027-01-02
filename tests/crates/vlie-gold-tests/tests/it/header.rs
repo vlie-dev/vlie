@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_core::{JavaVersion, KotlinVersion};
+use vlie_diagnostics::{Category, DiagnosticGroup, DiagnosticKind, Severity};
+use vlie_gold::annotations::Expectation;
+use vlie_gold::header::{CstMode, FixtureHeader};
 
 fn at(code: &str, line: usize, column: usize) -> Expectation {
     Expectation {
@@ -71,8 +74,6 @@ fn enable_names_default_off_diagnostics_once() {
 
 #[test]
 fn enable_rejects_codes_it_cant_turn_on() {
-    // An unknown code, one on by default, a compiler error, and a javac
-    // lint warning, which `xlint:` turns on.
     for code in ["J50999", "J50001", "J08001", "J29001"] {
         let source = format!("//! enable: {code}\nclass A {{}}\n");
         assert!(FixtureHeader::parse(&source).is_err(), "{code}");
@@ -136,7 +137,6 @@ fn lint_headers_reject_what_names_nothing() {
         "lint-override: a/** J50001",
         "lint-override: a/** J50001=loud",
         "lint-override: a/** nothing=off",
-        // A compiler error can't be configured.
         "lint-override: a/** J08001=off",
     ] {
         let source = format!("//! {line}\nclass A {{}}\n");
@@ -250,8 +250,6 @@ fn a_header_ends_at_the_first_other_line() {
     assert!(!FixtureHeader::parse(source).unwrap().expect_none);
 }
 
-/// A key without a value states nothing, so its line is a mistake, whatever
-/// the key takes.
 #[test]
 fn a_key_that_states_nothing_is_rejected() {
     for key in [

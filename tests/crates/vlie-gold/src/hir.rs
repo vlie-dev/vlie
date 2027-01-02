@@ -679,17 +679,3 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::GoldWriter;
-
-    #[test]
-    fn every_constructor_of_a_java_class_is_rendered() {
-        let source = "class C { C() {} C(int a) {} C(int a, int b) {} }";
-        let writer = GoldWriter::new(source, "C.java", Language::Java);
-        let functions = collect_java_functions(writer.test_db(), writer.primary_file());
-        assert_eq!(functions.len(), 3);
-    }
-}

@@ -25,6 +25,19 @@ use crate::markdown::java_codes;
 /// Requirements live in grouped topic files under `project/requirements/<topic>.md`
 /// (`artifact: requirements`), where each requirement is a `## REQ-NNNN` section
 /// carrying `- status: ...` lines.
+fn codes_stated_in_body(body: &str) -> BTreeSet<String> {
+    let mut stated = BTreeSet::new();
+    for section in split_requirement_sections(body) {
+        let in_force = !section
+            .lines()
+            .any(|l| matches!(l.trim(), "- status: withdrawn" | "- status: superseded"));
+        if in_force {
+            stated.extend(java_codes(section).map(|(_, code)| code.to_owned()));
+        }
+    }
+    stated
+}
+
 fn codes_stated() -> BTreeSet<String> {
     let dir = workspace_root().join("project/requirements");
     let mut stated = BTreeSet::new();
@@ -44,14 +57,7 @@ fn codes_stated() -> BTreeSet<String> {
             "{} isn't a requirements file",
             path.display()
         );
-        for section in split_requirement_sections(body) {
-            let in_force = !section
-                .lines()
-                .any(|l| matches!(l.trim(), "- status: withdrawn" | "- status: superseded"));
-            if in_force {
-                stated.extend(java_codes(section).map(|(_, code)| code.to_owned()));
-            }
-        }
+        stated.extend(codes_stated_in_body(body));
     }
     stated
 }
@@ -116,10 +122,8 @@ fn split_front_matter(text: &str) -> (&str, &str) {
     }
 }
 
-#[test]
-fn every_java_error_code_has_a_requirement() {
-    let stated = codes_stated();
-    let missing: Vec<&str> = DiagnosticKind::ALL
+fn missing_java_error_requirements(stated: &BTreeSet<String>) -> Vec<&'static str> {
+    DiagnosticKind::ALL
         .iter()
         .filter(|kind| kind.code().starts_with('J'))
         .filter(|kind| kind.default_severity() == Severity::Error)
@@ -127,7 +131,13 @@ fn every_java_error_code_has_a_requirement() {
         .filter(|kind| kind.counterpart() != Counterpart::VlieOnly)
         .map(|kind| kind.code())
         .filter(|code| !stated.contains(*code))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn every_java_error_code_has_a_requirement() {
+    let stated = codes_stated();
+    let missing = missing_java_error_requirements(&stated);
     assert!(
         missing.is_empty(),
         "{} Java error codes have no requirement in force that names them:\n    {}",
@@ -180,6 +190,44 @@ fn front_matter_that_cannot_be_read_is_a_problem() {
     assert_eq!(problems(&whole.replace('\n', " ")), 3);
 }
 
+fn check_test_links_in_text(
+    root: &std::path::Path,
+    name: &str,
+    text: &str,
+) -> (usize, usize, Vec<String>) {
+    let mut missing = Vec::new();
+    let mut requirements_with_tests = 0usize;
+    let mut total_paths = 0usize;
+    let mut cursor = text;
+    while let Some(pos) = cursor.find("- tests:") {
+        let after = &cursor[pos + "- tests:".len()..];
+        let Some(open) = after.find('[') else {
+            break;
+        };
+        let after_open = &after[open + 1..];
+        let Some(close) = after_open.find(']') else {
+            missing.push(format!("{name}: unclosed `- tests: [` list"));
+            break;
+        };
+        let inner = &after_open[..close];
+        if !inner.trim().is_empty() {
+            requirements_with_tests += 1;
+        }
+        for raw in inner.split(',') {
+            let token = raw.trim().trim_matches('`');
+            if token.is_empty() {
+                continue;
+            }
+            total_paths += 1;
+            if !root.join(token).exists() {
+                missing.push(format!("{name}: {token}"));
+            }
+        }
+        cursor = &after_open[close + 1..];
+    }
+    (requirements_with_tests, total_paths, missing)
+}
+
 /// Every `- tests: [...]` path across `project/requirements/*.md` must
 /// resolve to an existing file or directory in the repository.
 #[test]
@@ -192,33 +240,10 @@ fn every_requirement_test_link_exists() {
         if name == "README.md" {
             continue;
         }
-        let mut cursor = text.as_str();
-        while let Some(pos) = cursor.find("- tests:") {
-            let after = &cursor[pos + "- tests:".len()..];
-            let Some(open) = after.find('[') else {
-                break;
-            };
-            let after_open = &after[open + 1..];
-            let Some(close) = after_open.find(']') else {
-                missing.push(format!("{name}: unclosed `- tests: [` list"));
-                break;
-            };
-            let inner = &after_open[..close];
-            if !inner.trim().is_empty() {
-                requirements_with_tests += 1;
-            }
-            for raw in inner.split(',') {
-                let token = raw.trim().trim_matches('`');
-                if token.is_empty() {
-                    continue;
-                }
-                total_paths += 1;
-                if !root.join(token).exists() {
-                    missing.push(format!("{name}: {token}"));
-                }
-            }
-            cursor = &after_open[close + 1..];
-        }
+        let (reqs, paths, errs) = check_test_links_in_text(root, &name, &text);
+        requirements_with_tests += reqs;
+        total_paths += paths;
+        missing.extend(errs);
     }
     assert!(
         requirements_with_tests >= 2750,
@@ -234,4 +259,44 @@ fn every_requirement_test_link_exists() {
         missing.len(),
         missing.join("\n    ")
     );
+}
+
+#[test]
+fn missing_or_unclosed_test_links_and_inactive_requirements_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("present.rs"), "").unwrap();
+
+    let text = "\
+## REQ-0001
+- tests: [present.rs, missing.rs]
+
+## REQ-0002
+- tests: [present.rs
+";
+    let (reqs, paths, missing) = check_test_links_in_text(dir.path(), "demo.md", text);
+    assert_eq!(reqs, 1);
+    assert_eq!(paths, 2);
+    assert_eq!(
+        missing,
+        vec!["demo.md: missing.rs", "demo.md: unclosed `- tests: [` list",]
+    );
+
+    let body = "\
+## REQ-0001
+- status: approved
+Reports J05014 DuplicateRecordComponent.
+
+## REQ-0002
+- status: withdrawn
+Reports J05015 Other.
+
+## REQ-0003
+- status: superseded
+Reports J05016 Third.
+";
+    let stated = codes_stated_in_body(body);
+    assert_eq!(stated, BTreeSet::from(["J05014".into()]));
+    let missing_reqs = missing_java_error_requirements(&stated);
+    assert!(!missing_reqs.contains(&"J05014"));
+    assert!(missing_reqs.contains(&"J06004"));
 }

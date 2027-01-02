@@ -127,6 +127,35 @@ fn a_parenthesis_in_a_literal_does_not_end_the_call() {
     assert_eq!(argument_literals(text), [":)", r#"\")"#, "hidden"]);
 }
 
+fn literal_argument_violations<'a>(
+    passed: &BTreeSet<(&'a str, &'a str)>,
+    reviewed: &BTreeSet<(&'a str, &'a str)>,
+) -> (Vec<String>, Vec<(&'a str, &'a str)>) {
+    let unreviewed = passed
+        .difference(reviewed)
+        .map(|(name, literal)| format!("{name}: {literal:?}"))
+        .collect();
+    let unused = reviewed.difference(passed).copied().collect();
+    (unreviewed, unused)
+}
+
+#[test]
+fn comments_and_first_argument_are_ignored_while_unreviewed_literals_are_found() {
+    let text = r#"
+        Diagnostic::with_args(
+            kind_from("before-comma"), // "in-comment"
+            ["unreviewed-condition"],
+        );
+    "#;
+    let literals = argument_literals(text);
+    assert_eq!(literals, ["unreviewed-condition"]);
+    let passed = BTreeSet::from([("demo.rs", literals[0].as_str())]);
+    let reviewed = BTreeSet::from([("demo.rs", "stale-entry")]);
+    let (unreviewed, unused) = literal_argument_violations(&passed, &reviewed);
+    assert_eq!(unreviewed, vec!["demo.rs: \"unreviewed-condition\""]);
+    assert_eq!(unused, vec![("demo.rs", "stale-entry")]);
+}
+
 #[test]
 fn no_emitter_selects_its_condition_with_a_literal_argument() {
     let mut passed: BTreeSet<(String, String)> = BTreeSet::new();
@@ -144,16 +173,12 @@ fn no_emitter_selects_its_condition_with_a_literal_argument() {
         .map(|(name, literal)| (name.as_str(), literal.as_str()))
         .collect();
     let reviewed: BTreeSet<(&str, &str)> = REVIEWED.iter().copied().collect();
-    let unreviewed: Vec<String> = passed
-        .difference(&reviewed)
-        .map(|(name, literal)| format!("{name}: {literal:?}"))
-        .collect();
+    let (unreviewed, unused) = literal_argument_violations(&passed, &reviewed);
     assert!(
         unreviewed.is_empty(),
         "these emitters pass a literal argument no review has cleared; give each condition its own code, or add a displayed name or type to REVIEWED:\n{}",
         unreviewed.join("\n")
     );
-    let unused: Vec<_> = reviewed.difference(&passed).collect();
     // An entry no emitter uses would clear a later literal without a review.
     assert!(
         unused.is_empty(),

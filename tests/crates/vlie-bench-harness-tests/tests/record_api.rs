@@ -185,3 +185,42 @@ fn save_rejects_empty_or_path_traversal_labels() {
         assert!(rec.save(root.path()).is_err(), "label: {bad:?}");
     }
 }
+
+#[test]
+fn record_workspace_root_prefers_callers_checkout_from_current_dir() {
+    const ENV_KEY: &str = "VLIE_TEST_BENCH_WS_PROBE";
+    if let Ok(expected) = std::env::var(ENV_KEY) {
+        let found = vlie_bench_harness::record::workspace_root().expect("workspace_root");
+        assert_eq!(
+            found.canonicalize().unwrap(),
+            std::path::PathBuf::from(&expected).canonicalize().unwrap()
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("nested/dir");
+    std::fs::create_dir_all(dir.path().join("crates/tools/vlie-xtask")).unwrap();
+    std::fs::write(
+        dir.path().join("crates/tools/vlie-xtask/Cargo.toml"),
+        "[package]\nname = \"vlie-xtask\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(&nested).unwrap();
+
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "record_workspace_root_prefers_callers_checkout_from_current_dir",
+        ])
+        .current_dir(&nested)
+        .env(ENV_KEY, dir.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(stdout.contains("1 passed"), "stdout:\n{stdout}");
+}

@@ -72,7 +72,7 @@ pub(super) mod cases {
                     "vlie",
                     "vlie-bench",
                     "vlie-oracle-tests",
-                    "vlie-test-mocks",
+                    "vlie-test-mocks-tests",
                     "vlied",
                     "vlied-tests",
                 ][..],

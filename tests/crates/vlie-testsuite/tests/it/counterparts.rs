@@ -100,8 +100,7 @@ fn bare(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-#[test]
-fn every_java_code_names_the_key_javac_reports() {
+fn unmatched_javac_key_problems(fixtures: &[JudgedFixture]) -> (usize, Vec<String>) {
     let mut evidence: BTreeMap<String, Evidence> = BTreeMap::new();
     for JudgedFixture {
         path,
@@ -110,7 +109,7 @@ fn every_java_code_names_the_key_javac_reports() {
         expectations,
         rows,
         ..
-    } in &judged_fixtures()
+    } in fixtures
     {
         // A position no line can carry is stated with `at:`, and its target
         // is the code a `tests:` line names, because `at:` takes no condition.
@@ -140,7 +139,6 @@ fn every_java_code_names_the_key_javac_reports() {
             entry.lines.push((path.clone(), line, keys));
         }
     }
-    assert!(!evidence.is_empty(), "no annotation targets a condition");
 
     let mut problems = Vec::new();
     for kind in DiagnosticKind::ALL {
@@ -172,17 +170,17 @@ fn every_java_code_names_the_key_javac_reports() {
             ));
         }
     }
+    (evidence.len(), problems)
+}
+
+#[test]
+fn every_java_code_names_the_key_javac_reports() {
+    let (evidenced, problems) = unmatched_javac_key_problems(&judged_fixtures());
+    assert!(evidenced > 0, "no annotation targets a condition");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// Each Java code reports on the line javac reports its key on (REQ-9783).
-///
-/// On a targeted line of a code whose descriptor names javac keys, javac
-/// reports nothing, while the fixture's verdict shows one of those keys on
-/// another line: Vlie found javac's problem and put it on the wrong line, as
-/// a method's name for javac's `@Override`.
-#[test]
-fn every_java_code_reports_on_the_line_javac_reports() {
+fn wrong_line_problems(fixtures: &[JudgedFixture]) -> (usize, Vec<String>) {
     let mut problems = Vec::new();
     let mut compared = 0;
     for JudgedFixture {
@@ -191,7 +189,7 @@ fn every_java_code_reports_on_the_line_javac_reports() {
         expectations,
         rows,
         ..
-    } in &judged_fixtures()
+    } in fixtures
     {
         for expectation in expectations.iter().filter(|e| e.condition.is_some()) {
             let kind = DiagnosticKind::from_code(&expectation.code);
@@ -219,6 +217,18 @@ fn every_java_code_reports_on_the_line_javac_reports() {
             }
         }
     }
+    (compared, problems)
+}
+
+/// Each Java code reports on the line javac reports its key on (REQ-9783).
+///
+/// On a targeted line of a code whose descriptor names javac keys, javac
+/// reports nothing, while the fixture's verdict shows one of those keys on
+/// another line: Vlie found javac's problem and put it on the wrong line, as
+/// a method's name for javac's `@Override`.
+#[test]
+fn every_java_code_reports_on_the_line_javac_reports() {
+    let (compared, problems) = wrong_line_problems(&judged_fixtures());
     assert!(
         compared > 0,
         "no annotation targets a code javac has a key for"
@@ -574,6 +584,35 @@ fn line_refs(line: &str, heading_code: Option<&str>) -> Vec<(String, Vec<String>
     }
 }
 
+fn parse_specification_refs(
+    name: &str,
+    text: &str,
+    refs: &mut BTreeMap<String, (BTreeSet<String>, String)>,
+) {
+    let text = unwrapped(text);
+    let mut heading_code: Option<String> = None;
+    for line in text.lines() {
+        if let Some(heading) = line.strip_prefix("### ") {
+            heading_code = heading
+                .split_whitespace()
+                .next()
+                .filter(|w| w.len() == 6 && java_codes(w).next().is_some())
+                .map(str::to_string);
+            continue;
+        }
+        if line.starts_with("## ") {
+            heading_code = None;
+            continue;
+        }
+        for (code, keys) in line_refs(line, heading_code.as_deref()) {
+            let entry = refs
+                .entry(code)
+                .or_insert_with(|| (BTreeSet::new(), name.to_owned()));
+            entry.0.extend(keys);
+        }
+    }
+}
+
 /// Each `javac ref:` key a Java theme specification gives for a code, with
 /// the specification it came from. A code owns the refs of its `###` section,
 /// and of a bullet that introduces it before `javac ref:`.
@@ -594,36 +633,15 @@ fn specification_refs(root: &Path) -> BTreeMap<String, (BTreeSet<String>, String
             continue;
         }
         let text = of(&path, std::fs::read_to_string(&path));
-        let text = unwrapped(&text);
-        let mut heading_code: Option<String> = None;
-        for line in text.lines() {
-            if let Some(heading) = line.strip_prefix("### ") {
-                heading_code = heading
-                    .split_whitespace()
-                    .next()
-                    .filter(|w| w.len() == 6 && java_codes(w).next().is_some())
-                    .map(str::to_string);
-                continue;
-            }
-            if line.starts_with("## ") {
-                heading_code = None;
-                continue;
-            }
-            for (code, keys) in line_refs(line, heading_code.as_deref()) {
-                let entry = refs
-                    .entry(code)
-                    .or_insert_with(|| (BTreeSet::new(), name.clone()));
-                entry.0.extend(keys);
-            }
-        }
+        parse_specification_refs(&name, &text, &mut refs);
     }
     assert!(!refs.is_empty(), "no Java specification gives a javac key");
     refs
 }
 
-#[test]
-fn every_java_specification_names_the_descriptor_counterpart() {
-    let refs = specification_refs(workspace_root());
+fn spec_counterpart_mismatch_problems(
+    refs: &BTreeMap<String, (BTreeSet<String>, String)>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     for kind in DiagnosticKind::ALL {
         let Some((keys, spec)) = refs.get(kind.code()) else {
@@ -647,7 +665,122 @@ fn every_java_specification_names_the_descriptor_counterpart() {
             ));
         }
     }
+    problems
+}
+
+#[test]
+fn every_java_specification_names_the_descriptor_counterpart() {
+    let refs = specification_refs(workspace_root());
+    let problems = spec_counterpart_mismatch_problems(&refs);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+fn synthetic_judged_fixture(source: &str, gold: &str) -> JudgedFixture {
+    let mut header = FixtureHeader::parse(source).expect("valid synthetic header");
+    let verdict = header.verdict.take().expect("synthetic verdict");
+    let expectations = parse_annotations(source).expect("valid synthetic annotations");
+    JudgedFixture {
+        path: PathBuf::from("Synthetic.java"),
+        source: source.to_owned(),
+        header,
+        verdict,
+        expectations,
+        rows: gold_rows(gold),
+    }
+}
+
+#[test]
+fn counterpart_checks_reject_mismatched_keys_wrong_lines_and_mismatched_spec_refs() {
+    let matching_source = "\
+//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc compiler.err.cant.resolve.location@2:19
+class C { int x = missing; } //~ J06004 missing-name
+";
+    let matching_gold = "\
+## Diagnostics
+  (count: 1)
+J06004    UnresolvedName    Cannot find symbol.  2:19..2:26    \"missing\"
+";
+    let matching = synthetic_judged_fixture(matching_source, matching_gold);
+    let keys = CompilerKeyMap::from_descriptors();
+    assert_eq!(
+        unmatched_javac_key_problems(std::slice::from_ref(&matching)),
+        (1, Vec::new())
+    );
+    assert_eq!(
+        wrong_line_problems(std::slice::from_ref(&matching)),
+        (1, Vec::new())
+    );
+    assert!(misplaced_ranges(&matching, &keys).is_empty());
+
+    // Mismatched javac key on the targeted line is rejected.
+    let wrong_key_source = "\
+//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc compiler.err.cant.access@2:19
+class C { int x = missing; } //~ J06004 missing-name
+";
+    let wrong_key = synthetic_judged_fixture(wrong_key_source, matching_gold);
+    let (evidenced, key_problems) = unmatched_javac_key_problems(&[wrong_key]);
+    assert_eq!(evidenced, 1);
+    assert_eq!(key_problems.len(), 1, "{key_problems:?}");
+    assert!(
+        key_problems[0].contains("J06004") && key_problems[0].contains("cant.access"),
+        "{key_problems:?}"
+    );
+
+    // Wrong line: Vlie targets line 2 while javac reports the counterpart on line 3.
+    let wrong_line_source = "\
+//! verdict: javac 27.0.1.1 reject h=4d6999db11d11cdc compiler.err.cant.resolve.location@3:13
+class C { //~ J06004 missing-name
+    int x = missing;
+}
+";
+    let wrong_line_gold = "\
+## Diagnostics
+  (count: 1)
+J06004    UnresolvedName    Cannot find symbol.  2:1..2:6    \"class\"
+";
+    let wrong_line = synthetic_judged_fixture(wrong_line_source, wrong_line_gold);
+    let (compared, line_problems) = wrong_line_problems(&[wrong_line]);
+    assert_eq!(compared, 1);
+    assert_eq!(line_problems.len(), 1, "{line_problems:?}");
+    assert!(
+        line_problems[0].contains("Synthetic.java:2 J06004") && line_problems[0].contains("[3]"),
+        "{line_problems:?}"
+    );
+
+    // Out-of-range position: javac column lies outside the reported gold range.
+    let out_of_range_gold = "\
+## Diagnostics
+  (count: 1)
+J06004    UnresolvedName    Cannot find symbol.  2:1..2:6    \"class\"
+";
+    let out_of_range = synthetic_judged_fixture(matching_source, out_of_range_gold);
+    let range_problems = misplaced_ranges(&out_of_range, &keys);
+    assert_eq!(range_problems.len(), 1, "{range_problems:?}");
+    assert!(range_problems[0].contains("J06004 2:1..2:6 misses javac's [(2, 19)]"));
+
+    // Mismatched javac ref in a Java theme specification vs descriptor counterpart.
+    let mut good_refs = BTreeMap::new();
+    parse_specification_refs(
+        "SPC-1999-java-synthetic.md",
+        "### J06004 UnresolvedName\njavac ref: `compiler.err.cant.resolve.location`.\n",
+        &mut good_refs,
+    );
+    assert!(spec_counterpart_mismatch_problems(&good_refs).is_empty());
+
+    let mut bad_refs = BTreeMap::new();
+    parse_specification_refs(
+        "SPC-1999-java-synthetic.md",
+        "### J06004 UnresolvedName\njavac ref: `compiler.err.unrelated.key`.\n",
+        &mut bad_refs,
+    );
+    let spec_problems = spec_counterpart_mismatch_problems(&bad_refs);
+    assert_eq!(spec_problems.len(), 1, "{spec_problems:?}");
+    assert!(
+        spec_problems[0].contains("SPC-1999-java-synthetic.md")
+            && spec_problems[0].contains("J06004")
+            && spec_problems[0].contains("unrelated.key"),
+        "{spec_problems:?}"
+    );
 }
 
 #[test]
@@ -711,4 +844,19 @@ fn line_refs_pair_a_bullet_with_its_own_codes() {
         line_refs(cross, None),
         vec![("J33048".to_string(), vec!["big.major.version".to_string()])]
     );
+}
+
+#[test]
+fn named_keys_strips_narrowing_and_rejects_unmatched_keys() {
+    let keys = named_keys(Counterpart::Javac(&[
+        "cant.resolve(symbol)",
+        "cant.apply.symbol[method]",
+    ]));
+    assert!(keys.contains("cant.resolve"));
+    assert!(keys.contains("cant.apply.symbol"));
+    assert!(!keys.contains("unrelated.key"));
+    assert!(named_keys(Counterpart::VlieOnly).is_empty());
+    assert_eq!(bare("compiler.err.cant.resolve"), "cant.resolve");
+    assert_eq!(bare("compiler.warn.raw.types"), "raw.types");
+    assert_eq!(bare("plain.key"), "plain.key");
 }

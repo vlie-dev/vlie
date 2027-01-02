@@ -10,8 +10,19 @@
 use anyhow::Result;
 use clap::Parser;
 use std::process::ExitCode;
-use vlie_source_conformance_corpus::cli::{Cli, run};
+use vlie_source_conformance_corpus::cli::{Cli, Command, run};
 
 fn main() -> Result<ExitCode> {
-    run(Cli::parse())
+    let cli = Cli::parse();
+    if matches!(cli.command, Command::CheckCorpus(_)) {
+        tracing_subscriber::fmt()
+            .with_env_filter("vlie_sync_dispatch::sync=warn")
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .with_target(false)
+            .without_time()
+            .try_init()
+            .map_err(|error| anyhow::anyhow!("failed to initialize logging: {error}"))?;
+    }
+    run(cli)
 }

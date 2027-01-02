@@ -12,8 +12,7 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-gold/src/agreement.rs,
-  tests/crates/vlie-gold/src/withheld.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/agreement.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/counts.rs]
 
@@ -47,7 +46,7 @@ rules of its own release, as javac 27 applies them for that release.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-gold/src/withheld.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/agreement.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_operand_missing_in_each_check.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_erroneous_operand_negative.java,
@@ -69,7 +68,7 @@ the reader to code that is fine.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
+- tests: [tests/crates/vlie-fixtures-tests/tests/it/verdict.rs,
   tests/crates/vlie-testsuite/tests/it/counterparts.rs]
 
 For a Java diagnostic whose code names a javac counterpart, the position
@@ -152,8 +151,8 @@ breaking resolution of unrelated classes in the same archive.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
+- tests: [tests/crates/vlie-fixtures-tests/tests/it/kotlin_testdata.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/kotlin_testdata_modules.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/testdata.rs]
 
 `vlie-oracle oracle --kotlin-testdata` MUST parse Kotlin compiler
@@ -353,7 +352,7 @@ error Vlie misses.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [tests/crates/vlie-gold/src/agreement.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/agreement.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A conformance figure MUST NOT count a gold fixture as agreeing with a
@@ -368,8 +367,8 @@ agrees with Vlie by construction.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
+- tests: [tests/crates/vlie-fixtures-tests/tests/it/kotlin_testdata.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/kotlin_testdata_modules.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/testdata.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/runs.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/annotation.rs,

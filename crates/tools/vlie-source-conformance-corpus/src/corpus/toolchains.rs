@@ -171,9 +171,11 @@ fn mise_where(tool: &str) -> Result<PathBuf> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    Ok(PathBuf::from(
-        String::from_utf8_lossy(&output.stdout).trim().to_string(),
-    ))
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        bail!("`mise where {tool}` returned an empty path");
+    }
+    Ok(PathBuf::from(path))
 }
 
 /// The outcome of merging JDK entries into a `toolchains.xml`.
@@ -238,11 +240,14 @@ pub fn merge(
         }
     }
 
-    let added: Vec<Jdk> = jdks
-        .iter()
-        .filter(|jdk| !provided.contains(&jdk.major.to_string()))
-        .cloned()
-        .collect();
+    let mut added = Vec::new();
+    for jdk in jdks {
+        let version = jdk.major.to_string();
+        if !provided.contains(&version) {
+            provided.push(version);
+            added.push(jdk.clone());
+        }
+    }
     let entries: String = added
         .iter()
         .map(|jdk| {

@@ -9,7 +9,7 @@
 //! - No handwritten Rust source file under `crates/` may grow past 3,000
 //!   production lines.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use vlie_gold::layer::workspace_root;
 
@@ -44,6 +44,10 @@ fn production_lines(path: &Path) -> usize {
         return 0;
     }
     let text = sources::read(path);
+    count_production_lines(&text)
+}
+
+fn count_production_lines(text: &str) -> usize {
     let mut count = 0usize;
     let mut in_cfg_test = false;
     let mut brace_depth: i32 = 0;
@@ -94,36 +98,43 @@ fn production_lines(path: &Path) -> usize {
     count
 }
 
-#[test]
-fn production_crates_stay_within_size_bounds() {
-    let root = workspace_root();
-    let tests_crates_root = root.join("tests/crates");
-    let arch_spec = sources::read(&root.join("project/specs/SPC-0100-vlie-architecture.md"));
-
-    // Extract the dedicated "Documented cohesion exceptions" section of
-    // SPC-0100 so an incidental mention elsewhere cannot satisfy the check.
-    let exceptions_section = arch_spec
+fn undocumented_crate_exceptions(arch_spec: &str, exceptions: &[(&str, usize)]) -> Vec<String> {
+    let Some(after_heading) = arch_spec
         .split("- **Documented cohesion exceptions**:")
         .nth(1)
-        .expect("SPC-0100 must contain a `Documented cohesion exceptions` section")
+    else {
+        return vec!["SPC-0100 must contain a `Documented cohesion exceptions` section".to_owned()];
+    };
+    let Some(exceptions_section) = after_heading
         .split("- **When to add, divide, or merge a crate**:")
         .next()
-        .expect("SPC-0100 must bound the exceptions section");
-
-    for &(name, _) in DOCUMENTED_CRATE_EXCEPTIONS {
+    else {
+        return vec!["SPC-0100 must bound the exceptions section".to_owned()];
+    };
+    let mut undocumented = Vec::new();
+    for &(name, _) in exceptions {
         let marker = format!("`{name}` (cap ");
-        assert!(
-            exceptions_section.contains(&marker),
-            "crate size exception `{name}` is not documented under `Documented cohesion exceptions` in SPC-0100-vlie-architecture.md"
-        );
+        if !exceptions_section.contains(&marker) {
+            undocumented.push(format!(
+                "crate size exception `{name}` is not documented under `Documented cohesion exceptions` in SPC-0100-vlie-architecture.md"
+            ));
+        }
     }
+    undocumented
+}
 
+fn crate_size_violations(
+    root: &Path,
+    package_dirs: &[PathBuf],
+    tests_crates_root: &Path,
+    exceptions: &[(&str, usize)],
+) -> (usize, Vec<String>, Vec<String>) {
     let mut oversized_crates = Vec::new();
     let mut oversized_files = Vec::new();
     let mut checked_crates = 0usize;
 
-    for dir in sources::all_package_dirs() {
-        if dir.starts_with(&tests_crates_root) {
+    for dir in package_dirs {
+        if dir.starts_with(tests_crates_root) {
             continue;
         }
         let manifest_path = dir.join("Cargo.toml");
@@ -156,7 +167,7 @@ fn production_crates_stay_within_size_bounds() {
             }
         }
 
-        let limit = DOCUMENTED_CRATE_EXCEPTIONS
+        let limit = exceptions
             .iter()
             .find_map(|&(exc, cap)| (exc == name).then_some(cap))
             .unwrap_or(CRATE_PROD_LINE_LIMIT);
@@ -164,6 +175,25 @@ fn production_crates_stay_within_size_bounds() {
             oversized_crates.push(format!("{name}: {crate_lines} prod lines (limit {limit})"));
         }
     }
+
+    (checked_crates, oversized_crates, oversized_files)
+}
+
+#[test]
+fn production_crates_stay_within_size_bounds() {
+    let root = workspace_root();
+    let tests_crates_root = root.join("tests/crates");
+    let arch_spec = sources::read(&root.join("project/specs/SPC-0100-vlie-architecture.md"));
+
+    let undocumented = undocumented_crate_exceptions(&arch_spec, DOCUMENTED_CRATE_EXCEPTIONS);
+    assert!(undocumented.is_empty(), "{}", undocumented.join("\n"));
+
+    let (checked_crates, oversized_crates, oversized_files) = crate_size_violations(
+        root,
+        &sources::all_package_dirs(),
+        &tests_crates_root,
+        DOCUMENTED_CRATE_EXCEPTIONS,
+    );
 
     assert!(
         checked_crates >= 90,
@@ -179,4 +209,78 @@ fn production_crates_stay_within_size_bounds() {
         "handwritten Rust files exceeded {FILE_PROD_LINE_LIMIT} production lines:\n    {}",
         oversized_files.join("\n    ")
     );
+}
+
+#[test]
+fn production_line_counter_excludes_test_modules_and_rejects_oversized_files() {
+    let source = "fn prod_a() {}\nfn prod_b() {}\n#[cfg(test)]\nmod tests;\nfn prod_c() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        let _ = 1;\n    }\n}\n";
+    assert_eq!(count_production_lines(source), 3);
+
+    let dir = tempfile::tempdir().unwrap();
+    let test_file = dir.path().join("foo_tests.rs");
+    std::fs::write(&test_file, "fn a() {}\nfn b() {}\n").unwrap();
+    assert_eq!(production_lines(&test_file), 0);
+
+    let nested_test = dir.path().join("tests/helper.rs");
+    std::fs::create_dir_all(nested_test.parent().unwrap()).unwrap();
+    std::fs::write(&nested_test, "fn a() {}\n").unwrap();
+    assert_eq!(production_lines(&nested_test), 0);
+
+    let prod_file = dir.path().join("big.rs");
+    let oversized = "fn line() {}\n".repeat(FILE_PROD_LINE_LIMIT + 1);
+    std::fs::write(&prod_file, &oversized).unwrap();
+    assert!(production_lines(&prod_file) > FILE_PROD_LINE_LIMIT);
+}
+
+#[test]
+fn crate_size_check_rejects_undocumented_exceptions_and_oversized_crates() {
+    let synthetic_spec = "\
+- **Documented cohesion exceptions**:
+  - `vlie-allowed` (cap 20,000): cohesive exception.
+- **When to add, divide, or merge a crate**:
+  - `vlie-outside` (cap 20,000): incidental mention outside the section.
+";
+    assert!(undocumented_crate_exceptions(synthetic_spec, &[("vlie-allowed", 20_000)]).is_empty());
+    let undoc = undocumented_crate_exceptions(
+        synthetic_spec,
+        &[("vlie-allowed", 20_000), ("vlie-outside", 20_000)],
+    );
+    assert_eq!(undoc.len(), 1, "{undoc:?}");
+    assert!(undoc[0].contains("vlie-outside"));
+
+    // Six files of 2,600 lines each stay under FILE_PROD_LINE_LIMIT (3,000)
+    // while the crate total (15,600) exceeds CRATE_PROD_LINE_LIMIT (15,000).
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pkg = root.join("crates/vlie-big");
+    let src = pkg.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        pkg.join("Cargo.toml"),
+        "[package]\nname = \"vlie-big\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let chunk = "fn line() {}\n".repeat(2_600);
+    for idx in 0..6 {
+        std::fs::write(src.join(format!("m{idx}.rs")), &chunk).unwrap();
+    }
+
+    let (checked, oversized_crates, oversized_files) = crate_size_violations(
+        root,
+        std::slice::from_ref(&pkg),
+        &root.join("tests/crates"),
+        &[],
+    );
+    assert_eq!(checked, 1);
+    assert!(oversized_files.is_empty(), "{oversized_files:?}");
+    assert_eq!(oversized_crates.len(), 1, "{oversized_crates:?}");
+    assert!(oversized_crates[0].contains("vlie-big: 15600 prod lines"));
+
+    let (_, with_exception, _) = crate_size_violations(
+        root,
+        &[pkg],
+        &root.join("tests/crates"),
+        &[("vlie-big", 16_000)],
+    );
+    assert!(with_exception.is_empty(), "{with_exception:?}");
 }

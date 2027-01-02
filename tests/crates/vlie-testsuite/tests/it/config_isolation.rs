@@ -28,21 +28,19 @@ fn packages() -> Vec<PathBuf> {
 /// ones it finds by their place and the ones the manifest names, without a
 /// target the manifest excludes from testing.
 fn test_roots(package: &Path) -> BTreeSet<PathBuf> {
-    // Product crates no longer hold unit tests. Empty harnesses emitted by
-    // Cargo cannot read settings; the companion test targets still can.
-    let companion = package.starts_with(vlie_gold::layer::workspace_root().join("tests/crates"));
+    // Crates without inline unit tests produce empty Cargo lib harnesses that
+    // cannot read settings; companion `tests/` targets still require isolation.
     let mut source_files = Vec::new();
     if package.join("src").is_dir() {
         rust_files(&package.join("src"), &mut source_files);
     }
-    let has_unit_tests = companion
-        || source_files.iter().any(|file| {
-            std::fs::read_to_string(file)
-                .expect("a source file")
-                .lines()
-                .map(str::trim)
-                .any(|line| line == "#[test]" || line.starts_with("#[tokio::test"))
-        });
+    let has_unit_tests = source_files.iter().any(|file| {
+        std::fs::read_to_string(file)
+            .expect("a source file")
+            .lines()
+            .map(str::trim)
+            .any(|line| line == "#[test]" || line.starts_with("#[tokio::test"))
+    });
     let mut roots: BTreeSet<PathBuf> = ["src/lib.rs", "src/main.rs"]
         .map(|file| package.join(file))
         .into_iter()
@@ -185,4 +183,33 @@ fn linked() {}
 fn unlinked_too() {}
 ";
     assert_eq!(unlinked_examples(source), [1, 16]);
+}
+
+#[test]
+fn test_roots_detects_unlinked_targets_and_skips_testless_libs_or_excluded_bins() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = dir.path();
+    std::fs::create_dir_all(pkg.join("src")).unwrap();
+    std::fs::create_dir_all(pkg.join("tests/it")).unwrap();
+    std::fs::write(
+        pkg.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n\
+         [[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\ntest = false\n",
+    )
+    .unwrap();
+    std::fs::write(pkg.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    std::fs::write(pkg.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(pkg.join("tests/it/main.rs"), "#[test]\nfn t() {}\n").unwrap();
+
+    // Library has no inline #[test] and bin has test = false, so only tests/it/main.rs is a root.
+    let roots = test_roots(pkg);
+    assert_eq!(roots, BTreeSet::from([pkg.join("tests/it/main.rs")]));
+    let source = std::fs::read_to_string(pkg.join("tests/it/main.rs")).unwrap();
+    assert!(!source.lines().any(|line| line == LINK));
+
+    // Adding an inline #[test] makes src/lib.rs a required test root too.
+    std::fs::write(pkg.join("src/lib.rs"), "#[test]\nfn inline() {}\n").unwrap();
+    let roots = test_roots(pkg);
+    assert!(roots.contains(&pkg.join("src/lib.rs")));
+    assert!(!roots.contains(&pkg.join("src/main.rs")));
 }

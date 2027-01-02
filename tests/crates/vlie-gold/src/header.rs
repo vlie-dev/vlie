@@ -56,9 +56,9 @@
 //!   and the harness places no file in a module source path's directory, so
 //!   two such descriptors are two modules of one compilation.
 //! - `options:` passes javac's options that a fixture can't state with
-//!   another key, [`VALUE_OPTIONS`] with their values, `-Werror`, `-nowarn`,
+//!   another key, `VALUE_OPTIONS` with their values, `-Werror`, `-nowarn`,
 //!   `-deprecation`, `-warnunchecked` and the
-//!   options of [`OWN_WORD_OPTIONS`], such as `-Xbootclasspath:`, `-Xdiags:`
+//!   options of `OWN_WORD_OPTIONS`, such as `-Xbootclasspath:`, `-Xdiags:`
 //!   and the hidden `-XD` ones, to the verdict's javac and to the harness's
 //!   compiler options (ADR-0535, ADR-0545, ADR-0549, ADR-0550, ADR-0586,
 //!   ADR-0590), and the class names javac takes as operands (ADR-0606).
@@ -129,7 +129,7 @@ const PREFIX: &str = "//!";
 
 /// The javac options an `options:` header takes with a value in the next
 /// word or after `=`.
-pub const VALUE_OPTIONS: &[&str] = &[
+const VALUE_OPTIONS: &[&str] = &[
     "--add-modules",
     "--limit-modules",
     "--add-exports",
@@ -162,7 +162,7 @@ const MODULE_VALUE_OPTIONS: &[&str] = &["-sourcepath", "--source-path"];
 
 /// The prefixes of the javac options an `options:` header takes with their
 /// value in their own word.
-pub const OWN_WORD_OPTIONS: &[&str] = &[
+const OWN_WORD_OPTIONS: &[&str] = &[
     "-Xbootclasspath:",
     "-XD",
     "-Xdiags:",
@@ -753,6 +753,3 @@ fn set_flag(flag: &mut bool, key: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

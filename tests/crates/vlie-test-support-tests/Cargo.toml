@@ -1,0 +1,16 @@
+[package]
+name = "vlie-test-support-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public isolated configuration, executable fixture, prerequisite, workspace binary, and Gradle store seeding tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }

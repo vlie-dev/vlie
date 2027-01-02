@@ -80,13 +80,20 @@ pub fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str
         f.module_id.as_deref() == Some(id)
             && f.name
                 .as_deref()
-                .is_some_and(|n| n.ends_with("module-info.java"))
+                .is_some_and(vlie_core::is_java_module_info_path)
     })?;
     let mut words = outside_comments(&descriptor.content)
         .flat_map(|code| code.split(|c: char| c.is_whitespace() || c == '{'))
         .filter(|w| !w.is_empty());
-    words.find(|w| *w == "module")?;
-    words.next()
+    let mut prev: Option<&str> = None;
+    while let Some(word) = words.next() {
+        // Skip `import module <name>;` directives before the module declaration.
+        if word == "module" && prev != Some("import") {
+            return words.next();
+        }
+        prev = Some(word);
+    }
+    None
 }
 
 /// The text of a module descriptor between its comments, which holds no
@@ -108,12 +115,12 @@ fn outside_comments(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The directory whose files a fixture compiles onto the module path.
-pub const MODULE_PATH_DIR: &str = "modulepath/";
+const MODULE_PATH_DIR: &str = "modulepath/";
 
 /// The directory whose `.class` files, each written as hexadecimal bytes, a
 /// fixture puts on the class path as they are, so it can hold a class file
 /// no Java source compiles to, such as one javac rejects as a bad class file.
-pub const CLASS_FILES_DIR: &str = "classfiles/";
+const CLASS_FILES_DIR: &str = "classfiles/";
 
 /// The directory a fixture's source path is: javac reads a file under it on
 /// demand and compiles none of them as given (ADR-0570).
@@ -166,15 +173,15 @@ impl FixtureFile {
     }
 
     /// Whether this file is a project file beside the sources rather than a
-    /// source, such as a `lombok.config` a processor reads (ADR-0687): a
-    /// named file whose name doesn't end in `.java`, `.kt` or `.kts`, outside
-    /// the class path archives and class files, which have their own forms.
+    /// source, such as a `lombok.config` a processor reads: a named file whose
+    /// name doesn't end in `.java`, `.kt`, `.kts`, `.class`, or
+    /// `.kotlin_module`, outside the fixture's archives and prebuilt JARs.
     pub fn is_project_file(&self) -> bool {
         self.name.as_deref().is_some_and(|n| {
             source_language(n).is_none()
                 && !n.ends_with(".class")
-                && self.module_path_jar().is_none()
-                && self.class_path_jar().is_none()
+                && !n.ends_with(".kotlin_module")
+                && !self.in_archive()
                 && self.prebuilt_jar().is_none()
         })
     }
@@ -192,7 +199,7 @@ impl FixtureFile {
     /// fixture's own compilation. A JAR whose files hold
     /// `modulepath/<jar>/module-info.java` is an explicit module, and any
     /// other an automatic module named after the JAR.
-    pub fn module_path_jar(&self) -> Option<&str> {
+    fn module_path_jar(&self) -> Option<&str> {
         let rest = self.name.as_deref()?.strip_prefix(MODULE_PATH_DIR)?;
         rest.split_once('/').map(|(jar, _)| jar)
     }
@@ -207,7 +214,7 @@ impl FixtureFile {
     /// The JAR on the class path this file compiles into: `<jar>` for a file
     /// named `classpath/<jar>/...`, whose classes javac puts in the unnamed
     /// module.
-    pub fn class_path_jar(&self) -> Option<&str> {
+    fn class_path_jar(&self) -> Option<&str> {
         let rest = self.name.as_deref()?.strip_prefix(CLASS_PATH_DIR)?;
         rest.split_once('/').map(|(jar, _)| jar)
     }
@@ -223,7 +230,7 @@ impl FixtureFile {
     /// `patchmodule/<module>/...`, which the fixture compiles with
     /// `--patch-module <module>=patchmodule/<module>`, as javac's example
     /// driver does (ADR-0547).
-    pub fn patched_module(&self) -> Option<&str> {
+    fn patched_module(&self) -> Option<&str> {
         let rest = self.name.as_deref()?.strip_prefix(PATCH_MODULE_DIR)?;
         rest.split_once('/').map(|(module, _)| module)
     }
@@ -232,7 +239,7 @@ impl FixtureFile {
     /// for a file named `patcharchive/<module>/...`, whose classes the
     /// fixture compiles into a JAR and passes to its own compilation as
     /// `--patch-module <module>=<jar>`.
-    pub fn patch_archive_module(&self) -> Option<&str> {
+    fn patch_archive_module(&self) -> Option<&str> {
         let rest = self.name.as_deref()?.strip_prefix(PATCH_ARCHIVE_DIR)?;
         rest.split_once('/').map(|(module, _)| module)
     }
@@ -256,7 +263,7 @@ impl FixtureFile {
 
 /// The directory whose `<module>/` directories a fixture compiles into
 /// archives it patches into the module each names.
-pub const PATCH_ARCHIVE_DIR: &str = "patcharchive/";
+const PATCH_ARCHIVE_DIR: &str = "patcharchive/";
 
 /// A fixture's patch archives with their files, in module name order.
 pub fn patch_archives(files: &[FixtureFile]) -> Vec<(&str, Vec<&FixtureFile>)> {
@@ -271,10 +278,10 @@ pub fn patch_archives(files: &[FixtureFile]) -> Vec<(&str, Vec<&FixtureFile>)> {
 
 /// The directory whose `<module>/` directories a fixture patches into the
 /// module each names.
-pub const PATCH_MODULE_DIR: &str = "patchmodule/";
+const PATCH_MODULE_DIR: &str = "patchmodule/";
 
 /// The directory whose files a fixture compiles onto the class path.
-pub const CLASS_PATH_DIR: &str = "classpath/";
+const CLASS_PATH_DIR: &str = "classpath/";
 
 /// A class path JAR's manifest among its files: `jar --manifest` takes a
 /// `classpath/<jar>/META-INF/MANIFEST.MF` file as the JAR's manifest, so a
@@ -341,9 +348,10 @@ pub fn module_path_jars(files: &[FixtureFile]) -> Vec<(&str, Vec<&FixtureFile>)>
             .iter()
             .filter(|f| f.module_path_relative() == Some("module-info.java"))
             .flat_map(|f| {
-                let words: Vec<&str> = f
-                    .content
-                    .split(|c: char| c.is_whitespace() || c == ';' || c == '{' || c == '}')
+                let words: Vec<&str> = outside_comments(&f.content)
+                    .flat_map(|code| {
+                        code.split(|c: char| c.is_whitespace() || c == ';' || c == '{' || c == '}')
+                    })
                     .filter(|w| !w.is_empty())
                     .collect();
                 words

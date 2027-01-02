@@ -97,9 +97,12 @@ pub fn key(
 
     binaries.hash(&mut hasher);
     // The baseline decides what counts, so it is part of the answer.
-    std::fs::read(baseline)
-        .unwrap_or_default()
-        .hash(&mut hasher);
+    let baseline_content = match std::fs::read(baseline) {
+        Ok(content) => Some(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
+    baseline_content.hash(&mut hasher);
     // The project tree is an immutable snapshot pinned to a ref, so its
     // identity is the ref the download recorded — hashing 30,000 files on
     // every run would cost more than the check it is meant to skip.

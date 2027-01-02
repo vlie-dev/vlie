@@ -276,11 +276,13 @@ Methodology and confirmation invariants behind these reporting rules:
   measurement and reporting via
   `vlie_real_project_corpus::rusage::command_reporting_peak_rss` in
   `check-corpus` and `bench check` / `bench compare` rather than a CI
-  gate. Baseline multi-worker scaling measures 2.3–5.3 MB/worker against
-  a 334 MB–1.1 GB base on `vavr`, `jackson-databind`, and `pmd`
-  (dropping from 16 workers to 1 saves ~80 MB on `pmd`). Any change that
-  substantially shifts per-worker RSS requires re-measuring the `--jobs`
-  1/2/4/8/16 curve.
+  gate. The shared command builder resolves the executable path and
+  rejects missing or non-file paths before starting the reporter.
+  Baseline multi-worker scaling measures 2.3–5.3 MB/worker against a 334
+  MB–1.1 GB base on `vavr`, `jackson-databind`, and `pmd` (dropping from
+  16 workers to 1 saves ~80 MB on `pmd`). Any change that substantially
+  shifts per-worker RSS requires re-measuring the `--jobs` 1/2/4/8/16
+  curve.
 - A falling work count with unchanged wall time can indicate a cost
   outside the measured phases. The benchmark reports timings alongside
   the counters.

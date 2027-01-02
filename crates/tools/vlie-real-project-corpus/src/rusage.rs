@@ -22,19 +22,38 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+use anyhow::{Context, Result, ensure};
+
 /// Builds a [`Command`] running `binary` under a peak-RSS reporter if one is
 /// available, and running `binary` directly if not.
+///
+/// Resolves `binary` as a file path relative to the caller and rejects missing
+/// or non-file paths before a reporter can turn a spawn error into an exit code.
 ///
 /// The returned command carries only the reporter's own arguments, so a caller
 /// appends the child's arguments exactly as it would have without one. The
 /// reporter writes its report to the child's stderr, where each caller's
 /// `parse_peak_rss` reads it; with no reporter that line is simply absent and
 /// the parser reports no memory.
-pub fn command_reporting_peak_rss(binary: &Path) -> Command {
+///
+/// # Errors
+///
+/// Fails when `binary` cannot be resolved to a regular file.
+pub fn command_reporting_peak_rss(binary: &Path) -> Result<Command> {
+    let binary = std::path::absolute(binary)?;
+    let metadata = binary
+        .metadata()
+        .with_context(|| format!("locating executable {}", binary.display()))?;
+    ensure!(
+        metadata.is_file(),
+        "executable {} isn't a file",
+        binary.display()
+    );
+
     let mut command = match reporter() {
         Some((program, flag)) => {
             let mut command = Command::new(program);
-            command.arg(flag).arg(binary);
+            command.arg(flag).arg(&binary);
             command
         }
         None => Command::new(binary),
@@ -42,7 +61,7 @@ pub fn command_reporting_peak_rss(binary: &Path) -> Command {
     // A daemon's work would count as neither this command's memory nor its
     // child's.
     command.env("VLIE_NO_DAEMON", "1");
-    command
+    Ok(command)
 }
 
 /// The external `time` and flag this machine accepts for a peak-RSS report, or

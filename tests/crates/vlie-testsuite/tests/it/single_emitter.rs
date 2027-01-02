@@ -7,6 +7,7 @@
 //! equal lines.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use vlie_gold::layer::workspace_root;
 
@@ -53,10 +54,8 @@ fn repeats_a_finding(gold: &str) -> bool {
     false
 }
 
-#[test]
-fn no_fixture_reports_a_finding_twice() {
-    let root = workspace_root().join("tests/diagnostics");
-    let mut pending = vec![root.clone()];
+fn repeated_finding_gold_files(root: &Path) -> (usize, BTreeSet<String>) {
+    let mut pending = vec![root.to_path_buf()];
     let mut repeated = BTreeSet::new();
     let mut read = 0;
     while let Some(directory) = pending.pop() {
@@ -68,12 +67,19 @@ fn no_fixture_reports_a_finding_twice() {
                 read += 1;
                 let gold = std::fs::read_to_string(&path).expect("gold file");
                 if repeats_a_finding(&gold) {
-                    let name = path.strip_prefix(&root).expect("under the root");
+                    let name = path.strip_prefix(root).expect("under the root");
                     repeated.insert(name.to_string_lossy().replace('\\', "/"));
                 }
             }
         }
     }
+    (read, repeated)
+}
+
+#[test]
+fn no_fixture_reports_a_finding_twice() {
+    let root = workspace_root().join("tests/diagnostics");
+    let (read, repeated) = repeated_finding_gold_files(&root);
     assert!(read > 1000, "the fixtures moved: {read} gold files");
     let known: BTreeSet<String> = REPORTED_TWICE_BY_THE_COMPILER.map(str::to_owned).into();
     assert_eq!(repeated, known);
@@ -88,4 +94,20 @@ fn a_repeated_finding_is_found_in_one_file_only() {
     assert!(!repeats_a_finding(&gold(&format!(
         "### a\n{finding}\n### b\n{finding}"
     ))));
+
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("java/00-demo");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("Clean.java.gold"), gold(finding)).unwrap();
+    std::fs::write(
+        sub.join("Duplicate.java.gold"),
+        gold(&format!("{finding}\n{finding}")),
+    )
+    .unwrap();
+    let (read, repeated) = repeated_finding_gold_files(dir.path());
+    assert_eq!(read, 2);
+    assert_eq!(
+        repeated,
+        BTreeSet::from(["java/00-demo/Duplicate.java.gold".to_owned()])
+    );
 }

@@ -11,7 +11,7 @@ description = "Shared gold rendering, fixture headers, strict type record compar
 [package.metadata.vlie]
 # Tools for tests, which the coverage of the product doesn't count.
 test-crate = true
-test-tools = ["gold", "jdk"]
+test-tools = ["jdk"]
 
 [lints]
 workspace = true
@@ -44,8 +44,3 @@ expect-test = "1"
 libtest-mimic = "0.8"
 salsa = "0.28"
 serde_json = { workspace = true }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../vlie-test-support" }
-tempfile = "3"

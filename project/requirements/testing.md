@@ -213,7 +213,9 @@ lexes losslessly, without empty tokens, and without panics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-gold/src/lex_parse.rs, tests/layers/lexer/]
+- tests:
+  [tests/crates/vlie-gold-tests/tests/it/module_path_and_layers.rs,
+  tests/layers/lexer/]
 
 Lexer snapshots MUST use the aligned, diffable line format
 `KIND  LEN  "text"` and be checked together with the lossless invariant
@@ -419,7 +421,7 @@ stated position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-gold/src/layer.rs]
+- tests: [tests/crates/vlie-gold-tests/tests/it/layer_and_worker.rs]
 
 Gold regeneration MUST NOT write a fixture's stated expectations or its
 recorded verdict.
@@ -433,7 +435,7 @@ command, so a regenerated gold that contradicts either has to fail.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [tests/crates/vlie-gold/src/layer.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/layer_and_worker.rs,
   tests/crates/vlie-testsuite/tests/it/gold_sidecars.rs]
 
 A diagnostics gold file MUST record only the fixture's source, its
@@ -731,13 +733,16 @@ over-invalidation.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_fixture.rs,
-  tests/crates/vlie-oracle-tests/tests/it/fixture_inferred_types.rs,
-  tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
+- tests: [tests/crates/vlie-fixtures-tests/tests/it/fixture.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/fixture_archives.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/inferred_types.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/inferred_types_compact.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/inferred_types_compact_errors.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/verdict.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/verdict_encoding.rs,
+  tests/crates/vlie-gold-tests/tests/it/type_records.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/verdict.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdict_public.rs,
-  tests/crates/vlie-gold/src/type_records.rs,
-  tests/crates/vlie-gold/src/type_records/corpus.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -769,7 +774,7 @@ with the renewal command.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-gold/src/agreement.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/agreement.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 CI MUST check Vlie's diagnostics on every fixture against its recorded
@@ -785,8 +790,9 @@ kotlinc install to CI.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_reference.rs,
-  tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
+- tests: [tests/crates/vlie-fixtures-tests/tests/it/reference.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/verdict.rs,
+  tests/crates/vlie-fixtures-tests/tests/it/verdict_encoding.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/verdict.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdict_public.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -834,8 +840,8 @@ from the other, and the recorded verdict then belongs to neither.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs,
+  tests/crates/vlie-gold-tests/tests/it/agreement.rs,
   crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
-  tests/crates/vlie-gold/src/agreement.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The committed map from reference compiler keys to Vlie diagnostic codes
@@ -883,7 +889,7 @@ fixture names its upstream source and copies none of it.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [tests/crates/vlie-gold/src/worker.rs,
+- tests: [tests/crates/vlie-gold-tests/tests/it/layer_and_worker.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 

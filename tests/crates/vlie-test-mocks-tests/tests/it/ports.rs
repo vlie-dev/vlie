@@ -4,8 +4,6 @@
 //! Paired contract tests verifying that both in-memory test substitutes and
 //! real production adapters satisfy the exact same port contracts.
 
-use vlie_test_support as _;
-
 use std::io::{Cursor, Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::Path;
@@ -436,18 +434,33 @@ fn assert_path_probe_contract(root: &Path, probe: &dyn PathProbe) {
     let mut opts = JavacOptions::parse(&["-cp".into(), "present:absent".into()]);
     opts.find_missing_path_elements_with(root, probe);
     assert_eq!(opts.missing_path_elements, vec![Path::new("absent")]);
-    assert!(probe.exists(&root.join("present")));
-    assert!(!probe.exists(&root.join("absent")));
+    let present = root.join("present");
+    let link = root.join("link");
+    let absent = root.join("absent");
+    assert!(probe.exists(&present));
+    assert!(probe.exists(&link));
+    assert!(!probe.exists(&absent));
+    assert_eq!(
+        probe.canonicalize(&link).expect("canonicalize link"),
+        probe.canonicalize(&present).expect("canonicalize present")
+    );
+    assert!(probe.canonicalize(&absent).is_err());
 }
 
 #[test]
 fn path_probe_contract_holds_for_mock_and_os_adapter() {
     let mock = MockPathProbe::new();
     mock.add_existing("/work/present");
+    mock.add_canonical("/work/link", "/work/present");
     assert_path_probe_contract(Path::new("/work"), &mock);
 
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("present")).unwrap();
+    let present = dir.path().join("present");
+    std::fs::create_dir(&present).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&present, dir.path().join("link")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(&present, dir.path().join("link")).unwrap();
     assert_path_probe_contract(dir.path(), &OsPathProbe);
 }
 
@@ -913,7 +926,6 @@ fn memory_script_analysis_preserves_workspace_findings_and_refuses_cancelled_rea
     );
 }
 
-#[cfg(feature = "inference")]
 #[test]
 fn inference_walk_contract_holds_for_mock_and_real_worklist() {
     use vlie_hir_queries::Expr;

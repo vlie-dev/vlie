@@ -5184,6 +5184,7 @@ dependencies = [
  "toml",
  "vlie-core",
  "vlie-sync-dispatch",
+ "vlie-xtask-core",
  "walkdir",
  "xxhash-rust",
 ]
@@ -5858,6 +5859,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-fixtures-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-fixtures",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-format-document"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -5926,7 +5939,6 @@ dependencies = [
  "salsa",
  "serde_json",
  "smol_str",
- "tempfile",
  "vlie-binary-archives",
  "vlie-core",
  "vlie-declaration-index",
@@ -5945,9 +5957,29 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
- "vlie-test-support",
  "vlie-type-model",
  "vlie-vfs",
+]
+
+[[package]]
+name = "vlie-gold-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "expect-test",
+ "libtest-mimic",
+ "rowan",
+ "serde_json",
+ "smol_str",
+ "tempfile",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-fixtures",
+ "vlie-gold",
+ "vlie-inference-bodies",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -8547,6 +8579,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-sync-dispatch",
+ "vlie-xtask-core",
  "walkdir",
  "zip",
 ]
@@ -8723,6 +8756,7 @@ dependencies = [
  "vlie-fixtures",
  "vlie-runtime",
  "vlie-sync-dispatch",
+ "vlie-xtask-core",
  "walkdir",
  "xxhash-rust",
 ]
@@ -9320,18 +9354,14 @@ dependencies = [
  "semver",
  "serde_json",
  "smol_str",
- "tempfile",
  "vlie-analysis",
  "vlie-compiler-options",
  "vlie-core",
- "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-extension-abi",
- "vlie-extension-starlark",
  "vlie-hir-queries",
  "vlie-ide-declaration-rendering",
- "vlie-inference-bodies",
  "vlie-inference-context",
  "vlie-inference-contract-attribution-kotlin",
  "vlie-inference-flow-facts",
@@ -9340,17 +9370,45 @@ dependencies = [
  "vlie-mcp",
  "vlie-name-resolution",
  "vlie-release-check",
+ "vlie-salsa",
+ "vlie-script-execution",
+ "vlie-type-model",
+ "vlie-xtask-core",
+]
+
+[[package]]
+name = "vlie-test-mocks-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "semver",
+ "serde_json",
+ "tempfile",
+ "vlie-analysis",
+ "vlie-compiler-options",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-extension-abi",
+ "vlie-extension-starlark",
+ "vlie-hir-queries",
+ "vlie-ide-declaration-rendering",
+ "vlie-inference-bodies",
+ "vlie-inference-context",
+ "vlie-inference-flow-facts",
+ "vlie-item-tree",
+ "vlie-mcp",
+ "vlie-name-resolution",
+ "vlie-release-check",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-script",
- "vlie-script-execution",
  "vlie-store",
  "vlie-sync-core",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "vlie-vfs",
  "vlie-workspace",
- "vlie-xtask-core",
  "vlied",
  "vlied-check",
  "vlied-script-commands",
@@ -9362,8 +9420,15 @@ name = "vlie-test-support"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
- "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "vlie-test-support-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "tempfile",
+ "vlie-test-support",
 ]
 
 [[package]]

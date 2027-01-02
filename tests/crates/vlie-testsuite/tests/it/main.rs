@@ -21,6 +21,7 @@ mod gold_sidecars;
 #[path = "../gold_trials/mod.rs"]
 mod gold_trials;
 mod gold_trials_checks;
+mod harness_helpers;
 mod ktor_dsl_receivers;
 mod library_call_fixes;
 mod markdown;
