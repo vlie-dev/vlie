@@ -390,47 +390,55 @@ fn diet_capacity_and_memo_budget_control_eviction_and_keep_results() {
     // above does not leave `diet_cst` untracked before testing `MemoBudget::Flush`.
     let mut flush_db = VlieDatabase::with_logs(Arc::clone(&logs));
     flush_db.set_availability(AvailabilityLevel::FullyParsed);
+    let flush_sources = [
+        "class One { void a() {} }",
+        "class Two { void b() {} }",
+        "class Three { void c() {} }",
+        "class Four { void d() {} }",
+        "class Five { void e() {} }",
+        "class Six { void f() {} }",
+    ];
     let flush_files = [
         insert_file_at(
             &mut flush_db,
             10,
             "One.java",
-            "class One { void a() {} }",
+            flush_sources[0],
             Language::Java,
         ),
         insert_file_at(
             &mut flush_db,
             11,
             "Two.java",
-            "class Two { void b() {} }",
+            flush_sources[1],
             Language::Java,
         ),
         insert_file_at(
             &mut flush_db,
             12,
             "Three.java",
-            "class Three { void c() {} }",
+            flush_sources[2],
             Language::Java,
         ),
         insert_file_at(
             &mut flush_db,
             13,
             "Four.java",
-            "class Four { void d() {} }",
+            flush_sources[3],
             Language::Java,
         ),
         insert_file_at(
             &mut flush_db,
             14,
             "Five.java",
-            "class Five { void e() {} }",
+            flush_sources[4],
             Language::Java,
         ),
         insert_file_at(
             &mut flush_db,
             15,
             "Six.java",
-            "class Six { void f() {} }",
+            flush_sources[5],
             Language::Java,
         ),
     ];
@@ -446,7 +454,7 @@ fn diet_capacity_and_memo_budget_control_eviction_and_keep_results() {
     set_memo_capacity(&mut flush_db, MemoBudget::Flush);
     flush_db.gc_sweep();
     *logs.lock() = Some(Vec::new());
-    let _ = (
+    let (_flushed_lex, flushed_diet, flushed_full) = (
         lexed(&flush_db, flush_files[0]),
         diet_cst(&flush_db, flush_files[0]),
         full_cst(&flush_db, flush_files[0]),
@@ -463,6 +471,9 @@ fn diet_capacity_and_memo_budget_control_eviction_and_keep_results() {
         executed(&logs, "full_cst") >= 1,
         "Flush should evict earliest full_cst memo"
     );
+    assert_eq!(flushed_diet.cst().text().to_string(), flush_sources[0]);
+    assert_eq!(flushed_full.cst().text().to_string(), flush_sources[0]);
+    assert!(syntax_diagnostics(&flush_db, flush_files[0]).is_empty());
 
     // Restore normal memo capacities and verify all 6 files reuse memos within capacity.
     set_memo_capacity(
@@ -481,12 +492,14 @@ fn diet_capacity_and_memo_budget_control_eviction_and_keep_results() {
     }
     flush_db.gc_sweep();
     *logs.lock() = Some(Vec::new());
-    for sf in flush_files {
-        let _ = (
+    for (sf, expected) in flush_files.into_iter().zip(flush_sources) {
+        let (_restored_lex, restored_diet, restored_full) = (
             lexed(&flush_db, sf),
             diet_cst(&flush_db, sf),
             full_cst(&flush_db, sf),
         );
+        assert_eq!(restored_diet.cst().text().to_string(), expected);
+        assert_eq!(restored_full.cst().text().to_string(), expected);
     }
     assert_eq!(
         executed(&logs, "lexed"),
@@ -503,6 +516,11 @@ fn diet_capacity_and_memo_budget_control_eviction_and_keep_results() {
         0,
         "Restore should reuse full_cst memos within capacity"
     );
+    assert_eq!(
+        full_cst(&flush_db, flush_files[0]).cst().text().to_string(),
+        flush_sources[0]
+    );
+    assert!(syntax_diagnostics(&flush_db, flush_files[0]).is_empty());
 
     for budget in [
         MemoBudget::Pool {
