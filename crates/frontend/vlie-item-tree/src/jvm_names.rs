@@ -73,11 +73,15 @@ impl JvmName {
 /// Unicode letters, ASCII digits and underscores survive; other characters
 /// become underscores (including non-ASCII digits and combining marks).
 pub fn normalize_module_name(module: &str) -> SmolStr {
-    module
-        .chars()
+    SmolStr::from(identifier_characters(module))
+}
+
+/// `name` with an underscore for each character that kotlinc takes into no
+/// name it makes from a file's or a module's.
+fn identifier_characters(name: &str) -> String {
+    name.chars()
         .map(|c| {
             if c.is_ascii_digit()
-                || c == '_'
                 || matches!(
                     get_general_category(c),
                     GeneralCategory::UppercaseLetter
@@ -92,8 +96,7 @@ pub fn normalize_module_name(module: &str) -> SmolStr {
                 '_'
             }
         })
-        .collect::<String>()
-        .into()
+        .collect()
 }
 
 /// Apply the JVM mangling of a member's name. A value-class signature hash
@@ -199,24 +202,19 @@ pub fn archived_file_facade_class_name(
     default_facade_class_name(file_name)
 }
 
+/// The name kotlinc gives a file's facade: the file name's identifier
+/// characters, with the first one in upper case, or after an underscore when no
+/// Java name can start with it, and `Kt`. Java asks that of a UTF-16 unit, so a
+/// letter outside the basic plane gets the underscore too.
 fn default_facade_class_name(file_name: &str) -> SmolStr {
-    let stem = file_name.strip_suffix(".kt").unwrap_or(file_name);
-    let mut name: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if name.starts_with(|c: char| c.is_numeric()) {
-        name.insert(0, '_');
+    let name = identifier_characters(file_name.strip_suffix(".kt").unwrap_or(file_name));
+    let mut rest = name.chars();
+    match rest.next() {
+        Some(first) if !first.is_ascii_digit() && first.len_utf16() == 1 => {
+            format_smolstr!("{}{}Kt", first.to_uppercase(), rest.as_str())
+        }
+        _ => format_smolstr!("_{name}Kt"),
     }
-    capitalize_ascii(&mut name);
-    name.push_str("Kt");
-    SmolStr::from(name)
 }
 
 /// The facade class of a Kotlin file named `file_name`, such as `FooKt` for

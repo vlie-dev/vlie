@@ -1204,7 +1204,8 @@ without `-Xlint:-path`, because javac 25's file manager warns
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-6924]
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
 
 A Gradle compilation that compiles a `module-info.java` and whose javac
 arguments name no `--module-path` MUST be analyzed with the module path
@@ -1221,15 +1222,23 @@ path when it runs javac, and junit-framework's
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-6924]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_path.rs,
+  tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
+  tests/diagnostics/java/25-modules/ModuleNotFound_automatic_module_path.java,
+  tests/diagnostics/java/25-modules/ImportModuleNotFound_classpath_only.java]
 
 A `requires`, an `import module` or the target of a qualified `exports`
 or `opens` MUST find a module of the workspace only when the build
 module whose descriptor names it declares that module or depends on the
 build module that does, directly or through another, and every module
-when the project model states no dependencies for it, and a module of
-the class path only when an archive the compilation's own class path
-lists holds it, because javac compiling a build module sees the modules
-it compiles and those its build puts on the module path, which holds the
+when the project model states no dependencies for it, and a binary
+module only when an archive on the compilation's module path holds it
+(or the compilation-visible archive set when compiler options are
+unavailable), because javac compiling a build module sees the modules it
+compiles and those its build puts on the module path, which holds the
 build module's dependencies and never its dependents: mockito-core's
 `exports org.mockito.internal.util to org.mockito.junit.jupiter` names a
 module of a build module that depends on mockito-core, whose build
@@ -1269,6 +1278,7 @@ it, which the Gradle cache does not hold, causing spring's
 - tests:
   [tests/diagnostics/java/33-compilation/UnknownEnumConstant.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_array_default.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_negative.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_classfile_lint.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation.java]

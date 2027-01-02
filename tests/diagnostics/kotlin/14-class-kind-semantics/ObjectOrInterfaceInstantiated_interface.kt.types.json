@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"7f33013290466f32",
+"files":["ObjectOrInterfaceInstantiated_interface.kt"],
+"records":[
+["4:5-9","d","kotlin.Unit!"],
+["4:12-7:2","e","kotlin.Unit!"],
+["5:9-10","d",":error"],
+["5:13-18","e",":error"]
+]
+}

@@ -34,13 +34,9 @@ pub mod reparse {
                 true
             }
             (SyntaxKind::BLOCK_STUB, ParseMode::Diet) if language == Language::Java => {
-                vlie_parser_java::parse_body(p);
-                true
+                vlie_parser_java::skip_closed_body(p)
             }
-            (SyntaxKind::BLOCK_STUB, ParseMode::Diet) => {
-                p.diet_skip_block();
-                true
-            }
+            (SyntaxKind::BLOCK_STUB, ParseMode::Diet) => vlie_parser_kotlin::skip_closed_block(p),
             (SyntaxKind::KT_BLOCK, ParseMode::Full) => {
                 vlie_parser_kotlin::parse_block(p);
                 true

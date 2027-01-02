@@ -23,7 +23,7 @@ use vlie_inference_candidate_preparation::bare_call_receiver_selection::in_call_
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::literal_receivers;
 
 /// [`on_literal_receiver`] among `receivers`, the first that answers.
-pub fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receivers: &[ScopedReceiver<'db>],

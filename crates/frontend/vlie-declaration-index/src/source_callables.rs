@@ -5,18 +5,20 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::item_tree::{Item, TypeParam, TypeRef};
+use vlie_declaration_visibility::compilation_sees;
+use vlie_item_tree::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
+use vlie_item_tree::item_tree::{FileAstId, Item, TypeParam, TypeRef, Visibility};
 use vlie_item_tree::module_units::{SymbolUnit, symbol_units};
 use vlie_item_tree::queries::item_tree;
 use vlie_library_index::ANY_RECEIVER;
-use vlie_salsa::{Db, Name, SourceFile, TypeId};
+use vlie_salsa::{Db, FileId, Name, SourceFile, TypeId};
 use vlie_workspace_type_index::source_members_in_unit;
 
 use crate::declaration_resolver::class_named;
 
 pub use vlie_workspace_type_index::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, source_callables_in, source_callables_named,
-    source_callables_without_receiver, source_package_aliases, source_package_members,
+    source_callables_without_receiver, source_package_aliases,
 };
 
 /// The top-level extensions Kotlin source declares on the class whose
@@ -140,4 +142,160 @@ pub fn class_source_name(db: &dyn Db, class: TypeId<'_>) -> SmolStr {
     } else {
         format_smolstr!("{}.{classes}", fqn.package)
     }
+}
+
+/// Visible source callables with each uniquely matched expect/actual pair
+/// represented by one declaration.
+pub fn source_package_members<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Vec<SourceTopLevel<'db>> {
+    let mut members = vlie_workspace_type_index::source_package_members(db, from, package, name);
+    members.retain(|member| !source_callable_is_represented(db, from, *member));
+    members
+}
+
+/// Whether another callable represents this member in the reader's scope.
+pub fn source_callable_is_represented(
+    db: &dyn Db,
+    from: FileId,
+    member: SourceTopLevel<'_>,
+) -> bool {
+    member
+        .paired_ast_id()
+        .is_some_and(|id| top_level_callable_is_represented(db, from, member.file, id))
+}
+
+/// Whether another declaration represents this callable in the reader's
+/// scope. The expected function supplies its default parameters when it is
+/// accessible; the actual property supplies its getter and setter. Distinct
+/// actual implementations that are both visible remain distinct candidates.
+pub fn top_level_callable_is_represented(
+    db: &dyn Db,
+    from: FileId,
+    file: FileId,
+    ast_id: FileAstId,
+) -> bool {
+    let file = vlie_salsa::declaring_file(db, file);
+    let Some(table) = db.file_compilations() else {
+        return false;
+    };
+    if table.refinement(db).is_empty() {
+        return false;
+    }
+    let pairs = actual_expect_pairs(db);
+    let key = (file, ast_id.0);
+    let Some(&group) = pairs.by_declaration.get(&key) else {
+        return false;
+    };
+    let pair = &pairs.groups[group];
+    let mut actuals = pair
+        .actuals
+        .iter()
+        .filter(|actual| actual.accessible(db, from));
+    let Some(actual) = actuals.next() else {
+        return false;
+    };
+    if actuals.next().is_some() {
+        return false;
+    }
+    let representative = match pair.kind {
+        ExpectActualKind::Function if pair.expected.accessible(db, from) => &pair.expected,
+        _ => actual,
+    };
+    key != representative.id
+}
+
+type CallableId = (FileId, u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CallableDeclaration {
+    id: CallableId,
+    visibility: Visibility,
+}
+
+impl CallableDeclaration {
+    fn of(decl: &vlie_item_tree::expect_actual::ExpectActualDecl) -> Self {
+        Self {
+            id: (decl.file, decl.ast_id.0),
+            visibility: decl.visibility,
+        }
+    }
+
+    fn accessible(&self, db: &dyn Db, from: FileId) -> bool {
+        let file = self.id.0;
+        compilation_sees(db, from, file)
+            && match self.visibility {
+                Visibility::Private => vlie_salsa::same_declaring_file(db, from, file),
+                Visibility::Internal => vlie_salsa::can_read_internal(db, from, file),
+                _ => true,
+            }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct CallablePair {
+    kind: ExpectActualKind,
+    expected: CallableDeclaration,
+    actuals: Vec<CallableDeclaration>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ActualExpectPairs {
+    by_declaration: FxHashMap<CallableId, usize>,
+    groups: Vec<CallablePair>,
+}
+
+/// The potential pairs of source callables, built once from the same
+/// resolved signatures as navigation and expect/actual checking.
+#[salsa::tracked(returns(ref))]
+fn actual_expect_pairs(db: &dyn Db) -> ActualExpectPairs {
+    let declarations = workspace_expect_actual_index(db);
+    let top_level = |decl: &&vlie_item_tree::expect_actual::ExpectActualDecl| {
+        decl.owners.is_empty() && decl.kind != ExpectActualKind::Class && decl.compilation.is_some()
+    };
+    let mut expected = FxHashMap::<_, Vec<_>>::default();
+    for decl in declarations
+        .iter()
+        .filter(top_level)
+        .filter(|d| d.is_expect)
+    {
+        expected.entry(decl.match_key()).or_default().push(decl);
+    }
+    let mut pairs = ActualExpectPairs::default();
+    for actual in declarations
+        .iter()
+        .filter(top_level)
+        .filter(|d| !d.is_expect)
+    {
+        let Some(matches) = expected.get(&actual.match_key()) else {
+            continue;
+        };
+        let mut matches = matches.iter().filter(|expect| {
+            crate::declaration_resolver::expect_actual_matches(db, actual, expect)
+        });
+        let Some(expect) = matches.next() else {
+            continue;
+        };
+        if matches.next().is_some() {
+            continue;
+        }
+        let kind = expect.kind;
+        let expected = CallableDeclaration::of(expect);
+        let actual = CallableDeclaration::of(actual);
+        let group = *pairs.by_declaration.entry(expected.id).or_insert_with(|| {
+            let group = pairs.groups.len();
+            pairs.groups.push(CallablePair {
+                kind,
+                expected,
+                actuals: Vec::new(),
+            });
+            group
+        });
+        pairs.groups[group].actuals.push(actual);
+        pairs.by_declaration.insert(actual.id, group);
+    }
+    pairs
 }

@@ -416,15 +416,17 @@ start from.
   body edit recomputes neither, and a declaration edit rebuilds the name
   table of its own module (`REQ-8357`, `REQ-8601`). An edit that changes
   what a receiver's type name resolves to recomputes the receiver tables
-  that read it. `package_units` lists the modules that declare something
-  in each package, so `source_package_members` and `package_type_alias`
-  (`SPC-0600`) read the same tables and probe only the package's own
-  modules. These tables are not persisted. `file_top_levels` reads an
-  in-memory shared item tree (`SourceFile::shared`, `SPC-0140`) or a
-  matching stored item tree in place (`SPC-0175`), so a warm workspace
-  builds the name tables without reparsing. The receiver tables load the
-  trees of the files that declare extensions, when an extension lookup
-  first asks.
+  that read it. Callable identity pairing resolves types above the raw
+  workspace tables, so the classifier and alias lookup used for matching
+  can read those tables independently. `package_units` lists the modules
+  that declare something in each package, so `source_package_members`
+  and `package_type_alias` (`SPC-0600`) read the same tables and probe
+  only the package's own modules. These tables are not persisted.
+  `file_top_levels` reads an in-memory shared item tree
+  (`SourceFile::shared`, `SPC-0140`) or a matching stored item tree in
+  place (`SPC-0175`), so a warm workspace builds the name tables without
+  reparsing. The receiver tables load the trees of the files that
+  declare extensions, when an extension lookup first asks.
 - **Receiver key (`vlie_metadata_kotlin::kotlin_names::receiver_key`)**:
   The receiver type's class as source spells it, dotted, without type
   arguments and nullability: `kotlin.String`,
@@ -450,16 +452,17 @@ start from.
   declarations the file can refer to, and opens only the archives the
   file's class view reads. A workspace declaration must be in a
   compilation the file's compilation sees (`compilation_sees`,
-  `SPC-0720`). A private one is found only in its own file, an internal
-  one only where `can_read_internal` allows. A library declaration must
-  be in the copy of its facade that the file's class view reads, and an
-  internal one in a friend archive. A Java file gets nothing, because it
-  reads the facade classes. Name completion also needs every name a
-  typed prefix matches, which `callables::kotlin_top_levels` reads under
-  the same rules: it takes a predicate on the name and walks every entry
-  that is no extension, in each workspace table
-  (`source_callables_without_receiver`) and each archive's
-  (`without_receiver`).
+  `SPC-0720`). Source callable queries use the same expect/actual
+  representative as package lookup (`SPC-0600`). A private one is found
+  only in its own file, an internal one only where `can_read_internal`
+  allows. A library declaration must be in the copy of its facade that
+  the file's class view reads, and an internal one in a friend archive.
+  A Java file gets nothing, because it reads the facade classes. Name
+  completion also needs every name a typed prefix matches, which
+  `callables::kotlin_top_levels` reads under the same rules: it takes a
+  predicate on the name and walks every entry that is no extension, in
+  each workspace table (`source_callables_without_receiver`) and each
+  archive's (`without_receiver`).
 - **Receiver lookup**: The query looks up the keys of the type's class,
   of each supertype, and of `kotlin.Any` last. A Java collection is
   looked up under its mutable Kotlin name and then its key, so an

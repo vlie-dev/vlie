@@ -679,11 +679,19 @@ fn eval_one_counted<'db>(
             // Kotlin's convention operators (`+`, `-`, `*`, `/`, `%`, `in`,
             // `!in`) desugar to calls whose receiver and argument take no
             // target from whatever encloses the operator.
-            let standalone = vlie_inference_context::utils::is_java(ctx)
-                || vlie_inference_type_attribution::intrinsic_operator_attribution::binary_convention(*op).is_some();
+            let java = vlie_inference_context::utils::is_java(ctx);
+            let convention = vlie_inference_context::utils::binary_convention(*op);
+            let standalone = java || convention.is_some();
+            // For a Kotlin contains convention the right operand is the
+            // receiver. Attribute it first, so a callback on the left can
+            // take its expected type from the contains parameter.
+            let (receiver, argument) = match convention {
+                Some((_, vlie_inference_context::utils::Receives::Right)) if !java => (*rhs, *lhs),
+                _ => (*lhs, *rhs),
+            };
             // A bare right operand of a Kotlin equality can name a value
             // of the left operand's type, so it waits for that type.
-            if !vlie_inference_context::utils::is_java(ctx)
+            if !java
                 && matches!(
                     op,
                     BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
@@ -699,10 +707,10 @@ fn eval_one_counted<'db>(
                 );
             } else if !vlie_inference_receiver_lookup::operand_types::narrows_rhs(*op) {
                 vlie_inference_operand_attribution::operator_argument_shapes::schedule_argument(
-                    ctx, stack, expr_id, *rhs, standalone,
+                    ctx, stack, expr_id, argument, standalone,
                 );
             }
-            crate::worklist_walk::sched_operand(stack, *lhs, standalone);
+            crate::worklist_walk::sched_operand(stack, receiver, standalone);
         }
 
         Expr::If { condition, .. } => {

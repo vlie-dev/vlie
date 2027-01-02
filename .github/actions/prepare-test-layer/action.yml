@@ -1,0 +1,30 @@
+# Build a test-environment layer from the repository's pinned tools.
+# Used by both the cache producer and a consumer that could not restore it.
+name: Prepare a test environment layer
+description: Install the pinned tools and prepare one test environment layer
+
+inputs:
+  layer:
+    description: "The layer to prepare: runner, jdk, or gold"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.layer == 'runner'
+      uses: ./.github/actions/setup-mise
+      with:
+        tools: github:nextest-rs/nextest
+    - if: inputs.layer == 'jdk'
+      uses: ./.github/actions/setup-mise
+      with:
+        tools: java
+    - if: inputs.layer == 'gold'
+      uses: ./.github/actions/setup-mise
+      with:
+        tools: java
+        directory: tests/toolchains/gold
+    - shell: bash
+      env:
+        LAYER: ${{ inputs.layer }}
+      run: mise run ci:prepare-env --layer "$LAYER" --directory "$RUNNER_TEMP/test-environment"

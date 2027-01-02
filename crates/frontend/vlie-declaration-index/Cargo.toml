@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-declaration-types = { path = "../vlie-declaration-types" }
 vlie-declaration-visibility = { path = "../vlie-declaration-visibility" }

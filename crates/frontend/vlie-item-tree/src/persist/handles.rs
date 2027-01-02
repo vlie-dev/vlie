@@ -11,7 +11,7 @@ use salsa::Setter;
 use vlie_salsa::{Db, Persisted, SourceFile};
 use vlie_store::{Keying, Table};
 
-use super::{CheckoutStore, StoreEntry, StoredIndex};
+use super::{CheckoutPort, StoreEntry, StoredIndex};
 
 /// Attach lazy memory-mapped store handles to each of `files` whose current
 /// content has at least one entry among `indexes` in `store`, probing all
@@ -22,7 +22,7 @@ use super::{CheckoutStore, StoreEntry, StoredIndex};
 /// store where it holds the database probes elsewhere and attaches here.
 pub fn load(
     db: &mut dyn Db,
-    store: &Arc<CheckoutStore>,
+    store: &dyn CheckoutPort,
     files: &[SourceFile],
     indexes: &[&dyn StoredIndex],
 ) -> usize {
@@ -52,7 +52,7 @@ impl Presence {
 /// Which tables of `indexes` hold a value for each of `entries`, probed in
 /// one read transaction per key layout, without decoding any value.
 pub fn present_masks(
-    store: &CheckoutStore,
+    store: &dyn CheckoutPort,
     entries: &[StoreEntry],
     indexes: &[&dyn StoredIndex],
 ) -> Vec<u16> {
@@ -71,7 +71,7 @@ pub fn present_masks(
             .iter()
             .map(|entry| store.key(entry, first))
             .collect();
-        for (mask, found) in masks.iter_mut().zip(store.present_masks(&keys, &tables)) {
+        for (mask, found) in masks.iter_mut().zip(store.masks(&keys, &tables)) {
             *mask |= found;
         }
     }
@@ -81,7 +81,7 @@ pub fn present_masks(
 /// Probe `store` for `entries`, touching no database, so a worker can probe
 /// before the files' inputs exist. Entries of unknown content are skipped.
 pub fn probe_paths(
-    store: &CheckoutStore,
+    store: &dyn CheckoutPort,
     entries: &[StoreEntry],
     indexes: &[&dyn StoredIndex],
 ) -> Presence {
@@ -103,7 +103,7 @@ pub fn probe_paths(
 /// Probe `store` for the current content of each of `files`.
 pub fn probe(
     db: &dyn Db,
-    store: &CheckoutStore,
+    store: &dyn CheckoutPort,
     files: &[SourceFile],
     indexes: &[&dyn StoredIndex],
 ) -> Presence {
@@ -117,7 +117,7 @@ pub fn probe(
 /// gained a handle.
 pub fn attach(
     db: &mut dyn Db,
-    store: &Arc<CheckoutStore>,
+    store: &dyn CheckoutPort,
     files: &[SourceFile],
     presence: &Presence,
 ) -> usize {

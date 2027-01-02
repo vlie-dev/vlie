@@ -170,7 +170,7 @@ ItemTree {
                             annotations: [],
                             has_body: false,
                             has_expression_body: false,
-                            has_default_value: false,
+                            has_default_value: true,
                             throws: [],
                         },
                     ),

@@ -493,6 +493,7 @@ fn bytecode_synthetic_enum_entries_checks_enum_kind_and_kotlin_guard() {
     let mut nested_enum_stub = ClassStub::new("p.Outer$Color".into());
     nested_enum_stub.kind = StubClassKind::Enum;
     nested_enum_stub.enclosing_class = Some("p.Outer".into());
+    nested_enum_stub.member_class_name = Some("Color".into());
     let nested_enum = TypeDecl::bytecode(
         Arc::new(nested_enum_stub),
         DeclOrigin::Bytecode,

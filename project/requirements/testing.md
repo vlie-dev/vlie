@@ -187,11 +187,16 @@ byte-stable gold output matters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-gold-tests/tests/it/writer_and_decoding.rs,
+  tests/crates/vlie-gold-tests/tests/it/header.rs,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_refining_output_identity.kt]
 
 A gold fixture MUST be able to hold several source files, in Java,
-Kotlin, or both, and analyze them as one project.
+Kotlin, or both, and analyze them as one project. A multi-module fixture
+MUST be able to identify a classpath archive as a build module's Kotlin
+compiler output, preserving module refinement and dependency edges.
 
 ## REQ-8930
 
@@ -622,6 +627,31 @@ file.
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs,
+  tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs,
+  tests/crates/vlie-inference-bodies-tests/src/detached.rs,
+  tests/crates/vlie-inference-bodies-tests/src/expressions.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/generic_inference.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/java_calls.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/kotlin_diagnostics.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/nested_classes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/assign_operator.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/checked.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/deprecation.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/dsl_scope.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/identity.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/lint.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/serial_access.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/switch_labels.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_entry.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs,
+  tests/crates/vlie-inference-bodies-tests/src/query.rs,
+  tests/crates/vlie-inference-bodies-tests/src/review_facades.rs,
+  tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
@@ -629,10 +659,21 @@ file.
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/checked.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/expressions.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/kotlin.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/members.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/switch_cases.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs,
+  tests/crates/vlie-inference-expressions-tests/src/calls.rs,
+  tests/crates/vlie-inference-expressions-tests/src/delegates_and_conventions.rs,
+  tests/crates/vlie-inference-expressions-tests/src/lambdas_and_statements.rs,
+  tests/crates/vlie-inference-expressions-tests/src/operators.rs,
+  tests/crates/vlie-inference-expressions-tests/src/processors.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/getters.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/receiver_substitution.rs,
@@ -694,6 +735,31 @@ fast in isolation.
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs,
+  tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs,
+  tests/crates/vlie-inference-bodies-tests/src/detached.rs,
+  tests/crates/vlie-inference-bodies-tests/src/expressions.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/generic_inference.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/java_calls.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/kotlin_diagnostics.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/nested_classes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/assign_operator.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/checked.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/deprecation.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/dsl_scope.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/identity.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/lint.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/serial_access.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/switch_labels.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_entry.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs,
+  tests/crates/vlie-inference-bodies-tests/src/query.rs,
+  tests/crates/vlie-inference-bodies-tests/src/review_facades.rs,
+  tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
@@ -701,10 +767,21 @@ fast in isolation.
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/checked.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/expressions.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/kotlin.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/members.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/switch_cases.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/bindings.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs,
+  tests/crates/vlie-inference-expressions-tests/src/calls.rs,
+  tests/crates/vlie-inference-expressions-tests/src/delegates_and_conventions.rs,
+  tests/crates/vlie-inference-expressions-tests/src/lambdas_and_statements.rs,
+  tests/crates/vlie-inference-expressions-tests/src/operators.rs,
+  tests/crates/vlie-inference-expressions-tests/src/processors.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/getters.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns/receiver_substitution.rs,
@@ -1298,6 +1375,7 @@ written for that path.
 - tests: [tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/gate.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/prepare_env.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/coverage_workspace.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/fixture_programs.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/jobs_plan.rs,
@@ -1404,8 +1482,8 @@ guard in a `# Testing` table, and each row MUST name an existing test
 function or gold tree.
 
 An inventory that no check reads goes stale on the first test rename,
-and a crate whose unit tests have no recorded purpose invites tests
-outside the `REQ-9420` categories.
+and a crate whose unit tests have no recorded purpose makes its coverage
+gaps hard to identify.
 
 ## REQ-9465
 

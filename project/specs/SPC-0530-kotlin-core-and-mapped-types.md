@@ -23,12 +23,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-metadata-kotlin` (`kotlin_builtins.rs`), `vlie-class-file` (`nullability.rs`), `vlie-declaration-index` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-name-resolution` (`hierarchy.rs`: `kotlin_side`), `vlie-type-views` (`kotlin_view.rs`), `vlie-type-overrides` (`java_nullability/`), `vlie-type-relations` (`subtype_checker/mod.rs`), `vlie-inference-constraints` (`constraints/mod.rs`) |
-| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-metadata-kotlin` (`kotlin_builtins.rs`), `vlie-class-file` (`nullability.rs`), `vlie-declaration-index` (`decl_provider/kotlin_builtins.rs`: `kotlin_builtin_type_id`; `decl_provider.rs`: `java_member_nullability_info`), `vlie-declarations-kotlin` (`jvm_projection.rs`), `vlie-declaration-types` (`mapped_types.rs`: `jvm_mapped_name`, `same_mapped_type`), `vlie-metadata-kotlin` (`kotlin_names.rs`: `kotlin_mapped_name`, `kotlin_inherited_name`), `vlie-declaration-resolution` (`hierarchy.rs`: `kotlin_side`), `vlie-type-views` (`kotlin_view.rs`), `vlie-type-nullability-java`, `vlie-type-relations` (`subtype_checker/mod.rs`), `vlie-inference-constraints` (`constraints/mod.rs`) |
+| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Classpath `.kotlin_builtins` decoding, the synthesized function classes,
 the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
@@ -45,7 +45,7 @@ types across language boundaries, and how Kotlin reads a Java
 declaration's types.
 
 It is a child of `SPC-0500`. General Kotlin-to-Java source projection
-(`vlie_def::jvm_projection`) is covered in `SPC-0500`.
+(`vlie_declarations_kotlin::jvm_projection`) is covered in `SPC-0500`.
 
 ## Boundary
 
@@ -55,18 +55,21 @@ It is a child of `SPC-0500`. General Kotlin-to-Java source projection
   `nullability_default: Nullability::NonNull`, and synthesizes the
   function classes no resource declares.
 - **`vlie-declaration-index::decl_provider`**: Owns
-  `kotlin_builtin_type_id`, `is_kotlin_builtin`, `KotlinBuiltinDecl`
-  (classpath-less fallback), `jvm_mapped_name`, `kotlin_mapped_name`,
-  `kotlin_inherited_name`, and `same_mapped_type`.
-- **`vlie-declaration-index::jvm_projection`** and
-  **`vlie-inference-bodies::java_view`**: Consume `jvm_mapped_name` when
+  `kotlin_builtin_type_id` and the private classpath-less
+  `KotlinBuiltinDecl` implementation.
+- **`vlie-declaration-types::mapped_types`**: Owns `jvm_mapped_name`,
+  and `same_mapped_type`.
+- **`vlie-metadata-kotlin`**: Owns `kotlin_mapped_name` and
+  `kotlin_inherited_name`.
+- **`vlie-declarations-kotlin::jvm_projection`** and
+  **`vlie-type-views::java_view`**: Consume `jvm_mapped_name` when
   projecting Kotlin declarations and inferred types to Java callers.
-- **`vlie-inference-bodies::subtype_checker`** and
-  **`vlie-inference-bodies::infer::constraints::reduce_structural`**:
+- **`vlie-type-relations::subtype_checker`** and
+  **`vlie-inference-constraints::constraints::reduce_structural`**:
   Consume `same_mapped_type` for nominal identity and generic constraint
   decomposition.
-- **`vlie-inference-bodies::kotlin_view`**: Builds each language's value
-  types and reads a Java type as the Kotlin type it stands for.
+- **`vlie-type-views::kotlin_view`**: Builds each language's value types
+  and reads a Java type as the Kotlin type it stands for.
 
 ## Behaviour
 
@@ -104,13 +107,13 @@ from Java names.
   compilation's class view. Across compilations with differing standard
   library visibility (such as a common source set without
   `.kotlin_builtins` read from a refining JVM, JS, or Wasm view),
-  `vlie_def::canonical_in_view` and
-  `vlie_inference_bodies::platform_reading::canonicalize_type_in_view`
-  map Kotlin builtin identities to the identity the consuming
-  compilation sees (`SPC-0720`); for nested builtin members such as
-  `Int.Companion` and `Map.Entry`, the mapping applies when the reading
-  compilation declares that nested member, while a reader without a
-  standard library keeps the incoming identity.
+  `vlie_declaration_index::canonical_in_view` and
+  `vlie_type_views::platform_reading::canonicalize_type_in_view` map
+  Kotlin builtin identities to the identity the consuming compilation
+  sees (`SPC-0720`); for nested builtin members such as `Int.Companion`
+  and `Map.Entry`, the mapping applies when the reading compilation
+  declares that nested member, while a reader without a standard library
+  keeps the incoming identity.
 - `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
   open/abstract modality (`open` on `Any` and `Throwable`, `abstract` on
   `Number` and `Enum`), supertypes with their type arguments, and type
@@ -134,11 +137,11 @@ from Java names.
 Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`,
 `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a
 supertype, including in the classpath-less fallback.
-`vlie-inference-bodies::kotlin_view::value_type` constructs these Kotlin
-class types in the Kotlin view and JVM primitives in the Java view.
-Likewise, `vlie-inference-bodies::kotlin_view::is_unit` treats both JVM
-`void` (`TypeKind::Unit`) and non-null `kotlin.Unit` as unit in the
-Kotlin view, while in the Java view only JVM `void` counts as unit so
+`vlie-type-views::kotlin_view::value_type` constructs these Kotlin class
+types in the Kotlin view and JVM primitives in the Java view. Likewise,
+`vlie-type-views::kotlin_view::is_unit` treats both JVM `void`
+(`TypeKind::Unit`) and non-null `kotlin.Unit` as unit in the Kotlin
+view, while in the Java view only JVM `void` counts as unit so
 `kotlin.Unit` stays a regular reference class (such as the return type
 argument of `kotlin.jvm.functions.Function1<T, Unit>`). When Kotlin
 reads a Java primitive, the conversion uses the reader's `ClassViewKey`
@@ -222,8 +225,8 @@ Kotlin-specific nullability and variance. The Kotlin-to-JVM
 correspondence is therefore modeled as a relation (`jvm_mapped_name` /
 `same_mapped_type`), not a representation identity.
 
-`vlie_def::jvm_mapped_name`
-(`crates/frontend/vlie-declaration-index/src/decl_provider.rs`)
+`vlie_declaration_types::mapped_types::jvm_mapped_name`
+(`crates/frontend/vlie-declaration-types/src/mapped_types.rs`)
 canonicalizes Kotlin core and collection FQNs to their JVM counterparts,
 returning unmapped names unchanged (REQ-2151):
 
@@ -247,19 +250,24 @@ returning unmapped names unchanged (REQ-2151):
 | `kotlin.collections.Iterator`, `kotlin.collections.MutableIterator`          | `java.util.Iterator`              |
 | `kotlin.collections.ListIterator`, `kotlin.collections.MutableListIterator`  | `java.util.ListIterator`          |
 
-`vlie_def::kotlin_mapped_name` gives the inverse, a collection's
-read-only form, with `java.util.Map.Entry` as
-`kotlin.collections.Map.Entry`. `vlie_def::kotlin_inherited_name` gives
-a collection's mutable form, which is the type a Java class that
+`vlie_metadata_kotlin::kotlin_mapped_name` gives the inverse, a
+collection's read-only form, with `java.util.Map.Entry` as
+`kotlin.collections.Map.Entry`.
+`vlie_metadata_kotlin::kotlin_names::kotlin_inherited_name`
+(`crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`) gives a
+collection's mutable form, which is the type a Java class that
 implements `java.util.Collection` has the members and supertypes of.
 
-Each of the 16 rows has its own test in the `mapped_types` module of
-`decl_provider.rs`. It covers `jvm_mapped_name` on JVM and non-JVM
-targets, the read-only and mutable Kotlin names that share one JVM name,
-and the `kotlin_mapped_name` inverse.
+A table test in `vlie-declaration-tests`
+(`declaration_types_api/mapped_types.rs`) holds each of the 17 rows. It
+covers `jvm_mapped_name` on JVM and non-JVM targets, the read-only and
+mutable Kotlin names that share one JVM name, and the
+`kotlin_mapped_name` inverse. Every pair of names from two rows is
+checked to be two types.
 
-`vlie_def::same_mapped_type(db, platform, a, b)` returns `true` when
-`a == b` or when one is a Kotlin name for the JVM class the other is:
+`vlie_declaration_types::mapped_types::same_mapped_type(db, platform, a, b)`
+returns `true` when `a == b` or when one is a Kotlin name for the JVM
+class the other is:
 
 - a row of the table above, so a `java.util.List` is both a `List` and a
   `MutableList`,
@@ -289,15 +297,17 @@ Current consumers:
   mapped class in the requesting file's language, with
   `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java
   style (REQ-2152).
-- **Kotlin-to-Java projection** (`vlie_def::jvm_projection`,
-  `vlie_inference_bodies::java_view`): Uses `jvm_mapped_name` alongside
+- **Kotlin-to-Java projection**
+  (`vlie_declarations_kotlin::jvm_projection`,
+  `vlie_type_views::java_view`): Uses `jvm_mapped_name` alongside
   separate rules for primitives, boxed wrappers, `Array`, `IntArray`,
   `Unit`, `Nothing`, and `FunctionN`.
 
 A Java class that Kotlin reads has its mapped Kotlin class as a
-supertype as well (`vlie_resolve::kotlin_side`), with the same type
-arguments. A collection's is the mutable form, and a nested class has a
-nested one: `java.util.Map.Entry` is `MutableMap.MutableEntry`.
+supertype as well
+(`vlie_declaration_resolution::hierarchy::kotlin_side`), with the same
+type arguments. A collection's is the mutable form, and a nested class
+has a nested one: `java.util.Map.Entry` is `MutableMap.MutableEntry`.
 `java.lang.Object` has none, since every type is an `Any`.
 `parameterized_supertypes` follows it, so a Java class that implements
 `java.util.List<String>` is a `MutableList<String>`, a `List<String>`
@@ -312,7 +322,8 @@ has no mapped class.
 ### Java members of mapped types
 
 A mapped Kotlin type shows Kotlin some members of its Java class that it
-doesn't declare itself. `vlie_def::shown_java_members` lists them
+doesn't declare itself. The function
+`vlie_declaration_types::mapped_types::shown_java_members` lists them
 (REQ-6910):
 
 | Kotlin type                            | Java members                                                                                                                                  |

@@ -15,8 +15,6 @@ mod nullability;
 mod structure;
 mod warning;
 
-#[cfg(feature = "test-utils")]
-pub use capture::SETTLED;
 pub use capture::{CaptureBounds, CaptureSite};
 pub use warning::{WarningEnhancement, WarningEnhancementOrigin};
 
@@ -329,7 +327,7 @@ impl<'db> Type<'db> {
                 {
                     own = own | TypeFlags::HAS_ERROR;
                 }
-                if base.fqn_ref(db).package.starts_with("java.lang") {
+                if is_in_java_lang(&base.fqn_ref(db).package) {
                     own = own | TypeFlags::HAS_JAVA_TYPE;
                 }
                 own
@@ -458,6 +456,14 @@ impl<'db> Type<'db> {
     pub fn new_primitive(db: &'db dyn vlie_salsa::Db, primitive: PrimitiveType) -> Self {
         Type::new(db, TypeKind::Primitive(primitive), Nullability::NotNull)
     }
+}
+
+/// Whether `package` is `java.lang` or a package below it, and not one whose
+/// name only starts alike.
+fn is_in_java_lang(package: &str) -> bool {
+    package
+        .strip_prefix("java.lang")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// Whether `class` is `kotlin.Unit` or a class Kotlin gives a number, a

@@ -8,7 +8,9 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
 use vlie_item_tree::file_types::FileTypes;
-use vlie_item_tree::item_tree::{ArchivedItem, ArchivedItemTree, Item, ItemTree, Visibility};
+use vlie_item_tree::item_tree::{
+    ArchivedItem, ArchivedItemTree, Item, ItemTree, Modifiers, Visibility,
+};
 use vlie_item_tree::persist::{ItemTreeIndex, with_archived};
 use vlie_item_tree::queries::unversioned_item_tree;
 
@@ -32,6 +34,7 @@ pub(super) struct FileTopLevel {
     pub(super) item_index: u32,
     pub(super) visibility: Visibility,
     pub(super) kind: TopLevelKind,
+    pub(super) paired_ast_id: Option<u32>,
 }
 
 /// What a top-level declaration is.
@@ -107,13 +110,16 @@ pub(super) fn file_top_levels(db: &dyn Db, source: SourceFile) -> Option<FileTop
 /// The declarations of a live item tree.
 fn of_tree(tree: &ItemTree) -> Option<FileTopLevels> {
     let declarations = numbered(tree.items.iter().map(|item| {
-        let (name, visibility, kind) = match item {
+        let (name, visibility, kind, paired_ast_id) = match item {
             Item::Function(f) => {
                 let is_extension = f.receiver_type.is_some();
                 (
                     &f.name,
                     f.visibility,
                     TopLevelKind::Function { is_extension },
+                    f.modifiers
+                        .contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                        .then_some(f.ast_id.0),
                 )
             }
             Item::Property(p) => {
@@ -122,12 +128,15 @@ fn of_tree(tree: &ItemTree) -> Option<FileTopLevels> {
                     &p.name,
                     p.visibility,
                     TopLevelKind::Property { is_extension },
+                    p.modifiers
+                        .contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                        .then_some(p.ast_id.0),
                 )
             }
-            Item::TypeAlias(a) => (&a.name, a.visibility, TopLevelKind::TypeAlias),
+            Item::TypeAlias(a) => (&a.name, a.visibility, TopLevelKind::TypeAlias, None),
             Item::Class(_) | Item::Module(_) => return None,
         };
-        Some((name.as_str(), visibility, kind))
+        Some((name.as_str(), visibility, kind, paired_ast_id))
     }));
     (!declarations.is_empty()).then(|| FileTopLevels {
         package: FileTypes::package(tree),
@@ -139,13 +148,16 @@ fn of_tree(tree: &ItemTree) -> Option<FileTopLevels> {
 /// The declarations of a stored item tree, the same ones [`of_tree`] gives.
 fn of_archive(tree: &ArchivedItemTree) -> Option<FileTopLevels> {
     let declarations = numbered(tree.items.iter().map(|item| {
-        let (name, visibility, kind) = match item {
+        let (name, visibility, kind, paired_ast_id) = match item {
             ArchivedItem::Function(f) => {
                 let is_extension = f.receiver_type.is_some();
                 (
                     &f.name,
                     &f.visibility,
                     TopLevelKind::Function { is_extension },
+                    Modifiers(f.modifiers.0.to_native())
+                        .contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                        .then_some(f.ast_id.0.to_native()),
                 )
             }
             ArchivedItem::Property(p) => {
@@ -154,12 +166,15 @@ fn of_archive(tree: &ArchivedItemTree) -> Option<FileTopLevels> {
                     &p.name,
                     &p.visibility,
                     TopLevelKind::Property { is_extension },
+                    Modifiers(p.modifiers.0.to_native())
+                        .contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                        .then_some(p.ast_id.0.to_native()),
                 )
             }
-            ArchivedItem::TypeAlias(a) => (&a.name, &a.visibility, TopLevelKind::TypeAlias),
+            ArchivedItem::TypeAlias(a) => (&a.name, &a.visibility, TopLevelKind::TypeAlias, None),
             ArchivedItem::Class(_) | ArchivedItem::Module(_) => return None,
         };
-        Some((name.as_str(), visibility.to_live(), kind))
+        Some((name.as_str(), visibility.to_live(), kind, paired_ast_id))
     }));
     (!declarations.is_empty()).then(|| FileTopLevels {
         package: FileTypes::archived_package(tree),
@@ -173,17 +188,18 @@ const MULTIFILE: &str = "JvmMultifileClass";
 
 /// The declarations among a file's items, each with its item's index.
 fn numbered<'a>(
-    items: impl Iterator<Item = Option<(&'a str, Visibility, TopLevelKind)>>,
+    items: impl Iterator<Item = Option<(&'a str, Visibility, TopLevelKind, Option<u32>)>>,
 ) -> Box<[FileTopLevel]> {
     items
         .enumerate()
         .filter_map(|(index, item)| {
-            let (name, visibility, kind) = item?;
+            let (name, visibility, kind, paired_ast_id) = item?;
             Some(FileTopLevel {
                 name: SmolStr::new(name),
                 item_index: index as u32,
                 visibility,
                 kind,
+                paired_ast_id,
             })
         })
         .collect()

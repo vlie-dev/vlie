@@ -107,12 +107,13 @@ recursion budget can reach at once.
   reports `JExpectedRBrace` at the access modifier. A modifier run
   without an access modifier is part of the body, except that `static`
   before a type declaration at a statement's start ends it as well
-  (`J01028`). A body whose `{` is missing ends where its statements do,
-  and a diet parse reads them once to find that end and keeps a
-  `BLOCK_STUB`. The full parser treats the recovery boundary as the end
-  of its token view while reading the body so statement and expression
-  recovery cannot consume the next member. One pass over a body finds
-  the boundary of every body nested in it.
+  (`J01028`). A body whose `{` is missing ends where its statements do.
+  The scan gives the end of a diet parse's `BLOCK_STUB` only for a body
+  whose braces show it. A diet parse reads any other body once in full
+  to find that end (`SPC-0430`). The full parser treats the recovery
+  boundary as the end of its token view while reading the body so
+  statement and expression recovery cannot consume the next member. One
+  pass over a body finds the boundary of every body nested in it.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
   single-token recovery via `error_and_bump_context_diagnostic`, or, in
   a list, use the shared list step. `Parser::context_kind`

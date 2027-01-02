@@ -548,7 +548,7 @@ pub fn callback_thrown<'db>(
 }
 
 /// `tid` as a type with no type arguments, as an exception class is.
-pub fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> Type<'db> {
+fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> Type<'db> {
     Type::new(
         db,
         TypeKind::Applied {

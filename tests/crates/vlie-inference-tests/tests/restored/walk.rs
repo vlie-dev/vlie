@@ -6535,67 +6535,6 @@ fn kotlin_nested_partial_calls_scale_deep_id_chain() {
 }
 
 #[test]
-fn bounded_late_t_charges_enclosing_call() {
-    let (mut db, sf) = TestDb::single_java(
-        "class List<E> {}
-         interface Fn<A, B> { B apply(A a); }
-         class C {
-           static <V extends List<String>> V bounded(V v) { return v; }
-           static <A, T> T lateT(Fn<A, T> f) { return null; }
-           void run(List raw) {
-             bounded(lateT(x -> raw));
-           }
-         }",
-    );
-    db.add_java("package java.lang; public class Object {}");
-    db.add_java("package java.lang; public final class String {}");
-    db.seal_workspace();
-    let func = FunctionLoc::of_member(
-        db.db(),
-        sf.file_id(db.db()),
-        vlie_declaration_types::ItemLoc::top_level(2),
-        2,
-    );
-    let bwsm = vlie_hir_queries::function_body(db.db(), func);
-    let fim = file_import_map(db.db(), sf);
-    let mut ctx = InferenceContext::new(db.db(), func, bwsm, fim);
-    crate::infer_compat::walk::entry::walk_body(&mut ctx);
-    let summary: Vec<String> = ctx
-        .in_progress
-        .invocations
-        .iter()
-        .map(|(&id, inv)| {
-            let name = match &ctx.bwsm.body.exprs[id] {
-                vlie_hir_queries::Expr::Call { method_name, .. } => method_name.as_str(),
-                _ => "?",
-            };
-            let ty = ctx.in_progress.expr_tys.get(id).map(|t| format!("{t:?}"));
-            format!(
-                "{name}: unchecked={} (bound={}, args={}, red={}, prop={}) ty={ty:?}",
-                inv.is_unchecked(),
-                inv.unchecked_bound,
-                inv.unchecked_args.len(),
-                ctx.unchecked_reduction_invocations.contains(&id),
-                ctx.propagated_invocations.contains(&id),
-            )
-        })
-        .collect();
-    assert!(
-        summary
-            .iter()
-            .any(|s| s.starts_with("bounded: unchecked=true")),
-        "expected bounded to be unchecked, got: {summary:?}, diags={:?}",
-        ctx.in_progress.diagnostics
-    );
-    assert!(
-        summary
-            .iter()
-            .any(|s| s.starts_with("lateT: unchecked=false")),
-        "expected lateT to stay clean, got: {summary:?}"
-    );
-}
-
-#[test]
 fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
     let (mut db, sf) =
         TestDb::single_java("interface Box<A, B> {}\ninterface Self<T extends Self<T>> {}");

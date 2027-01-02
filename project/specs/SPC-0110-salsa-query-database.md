@@ -274,7 +274,8 @@ the declaring-file query both use it (SPC-0700).
 `FileCompilations::tests` (SPC-0160). Both are Salsa input dependencies.
 
 `FileCompilations` stores the effective `KotlincOptions`, a shared map
-of module archive coordinates, target platform, direct friends and
+of module archive coordinates, target platform, class output paths
+(including the modeled Kotlin compiler outputs), direct friends and
 refinement edges of each compilation. The tracked
 `FileCompilations::refinement` derives the refinement graph from those
 edges once per table: each source set's ancestors and the targets it's

@@ -137,10 +137,6 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::PostfixDotFinish { m, is_safe } => {
                     self.step_postfix_dot_finish(m, is_safe);
                 }
-                KtTask::PostfixDotCallFinish { m_outer } => {
-                    let lhs = m_outer.complete(self.p, SyntaxKind::KT_CALL_EXPR);
-                    self.tasks.push(KtTask::PostfixLoop { lhs });
-                }
                 KtTask::PostfixAfterCallArgs { m } => self.step_postfix_after_call_args(m),
                 KtTask::PostfixTrailingLambdas { m } => self.step_postfix_trailing_lambdas(m),
                 KtTask::InfixLoop {
@@ -306,6 +302,12 @@ pub(crate) fn run_parse_expr(p: &mut Parser) -> Option<CompletedMarker> {
 
 pub(crate) fn run_parse_required_expr(p: &mut Parser) -> Option<CompletedMarker> {
     run(p, KtTask::RequiredExpr, |d| d.last_expr)?
+}
+
+/// Parse what follows the `=` of a function.
+pub(crate) fn run_parse_function_expression(p: &mut Parser) {
+    let task = decl_members::function_expression(p);
+    run(p, task, |_| ());
 }
 
 pub(crate) fn run_parse_block(p: &mut Parser) {

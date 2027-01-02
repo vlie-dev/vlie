@@ -227,7 +227,7 @@ an import (including the imported type, from Java 9 onward as well
 because no import suppression reaches javac's `Check.checkSunAPI`) fires
 at the type's last name with its selecting `.` when javac marks the
 class proprietary (REQ-5698), as decided by
-`vlie_def::is_internal_proprietary`:
+`vlie_declaration_index::is_internal_proprietary`:
 
 - At a source level below 9 with no `--release`, the compilation reads
   the runtime image without the module system, and a class is
@@ -245,7 +245,10 @@ class proprietary (REQ-5698), as decided by
   `ct.class` rather than dropping it or moving proprietary marks into
   class files.
 - Otherwise, a JDK class is proprietary when its package is exported by
-  `jdk.unsupported` (such as `sun.misc.Unsafe`).
+  `jdk.unsupported` (such as `sun.misc.Unsafe`). A class of another
+  archive is never proprietary, whatever its package.
+  `InternalProprietaryApiUse_classpath_shim.java` checks a library class
+  named in the same package as a proprietary JDK class.
 - A compilation with `--system` (including a build toolchain platform at
   release 9 or later, REQ-5710) marks no class proprietary because
   javac's `JRTIndex` covers only its own runtime image
@@ -313,7 +316,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J30001` | `use-of-source-declaration-for-removal`                   | a source class for removal as a field type, a type argument and a static qualifier, a constructor and a field, inside a `@Deprecated` method                                                                                                                                                                                                                                                                                                 |
 | `J30001` | `use-inside-the-declaring-outermost-class`                | near miss: a method and a nested class for removal used in their own outermost class and a nested class of it                                                                                                                                                                                                                                                                                                                                |
 | `J30001` | `lambda-rules-out-non-functional-overload`                | near miss: overloads for removal taking an interface with two abstract methods, which a lambda argument can't meet, beside ones taking a `Consumer` (REQ-5719)                                                                                                                                                                                                                                                                               |
-| `J30002` | `use-of-deprecated-member-or-type`                        | with `-Xlint:deprecation`, a deprecated class as a field type, a constructor, a method and a field                                                                                                                                                                                                                                                                                                                                           |
+| `J30002` | `use-of-deprecated-member-or-type`                        | with `-Xlint:deprecation`, a deprecated class as a field type, a constructor, a method and a field; `DeprecatedApiUse_source_qualified.java` checks the qualified source annotation                                                                                                                                                                                                                                                          |
 | `J30002` | `use-inside-a-deprecated-declaration`                     | near miss: a deprecated method called inside a `@Deprecated` method and a `@Deprecated` class                                                                                                                                                                                                                                                                                                                                                |
 | `J30002` | `use-inside-a-deprecated-member-body-class`               | near miss: a deprecated method called in the body of a `@Deprecated` enum constant and in an anonymous class of a `@Deprecated` method (REQ-5798)                                                                                                                                                                                                                                                                                            |
 | `J30002` | `deprecated-class-in-import-qualifier`                    | with `-Xlint:deprecation`, a class its doc comment's tag deprecates qualifying a static import, a static on-demand import and a nested class's import; a source class only `@Deprecated` marks reports nothing, though javac reports it here because its file comes first (REQ-5680)                                                                                                                                                         |

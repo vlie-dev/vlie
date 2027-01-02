@@ -12,7 +12,7 @@ use vlie_salsa::{SourceFile, TestDb};
 
 use super::{
     CORRUPT_CLASS, gate_class, imported_gate, jar_with_class, jar_with_classes,
-    minimal_class_bytes, set_classpath, two_compilations,
+    minimal_class_bytes, minimal_member_class_bytes, set_classpath, two_compilations,
 };
 use smol_str::SmolStr;
 use vlie_item_tree::Name;
@@ -430,7 +430,7 @@ fn corrupt_classpath_class_imported_from_kotlin_emits_ek0613() {
 }
 
 #[test]
-fn missing_dependency_class_on_unresolvable_superclass() {
+fn an_unused_import_of_a_class_with_a_missing_superclass_is_valid() {
     let sub = minimal_class_bytes("com/example/Sub", "com/example/MissingSuper");
     let (_tmp, jar) = jar_with_classes(&[("com/example/Sub.class", sub)]);
     let mut db = TestDb::new();
@@ -440,23 +440,10 @@ fn missing_dependency_class_on_unresolvable_superclass() {
     db.seal_workspace();
     let sf = db.lookup_file(FileId::new(0)).unwrap();
     let map = file_import_map(db.db(), sf);
-    let d = map
-        .diagnostics
-        .iter()
-        .find(|d| d.kind == DiagnosticKind::KMissingDependencyClass)
-        .unwrap_or_else(|| {
-            panic!(
-                "an unresolvable superclass must emit K06014, got {:?}",
-                map.diagnostics
-            )
-        });
-    let args: Vec<&str> = d.args.iter().map(|s| s.as_str()).collect();
-    assert_eq!(args, ["com.example.MissingSuper", "com.example.Sub"]);
-    let slice = &src[d.range.start().into()..d.range.end().into()];
-    assert_eq!(
-        slice.trim(),
-        "import com.example.Sub",
-        "span covers the import decl"
+    assert!(
+        !map.diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KMissingDependencyClass)
     );
     assert!(map.explicit.contains_key("Sub"));
 }
@@ -494,7 +481,7 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
         ),
         (
             "lib/Outer$Removed.class",
-            minimal_class_bytes("lib/Outer$Removed", "java/lang/Object"),
+            minimal_member_class_bytes("lib/Outer", "Removed"),
         ),
         (
             "lib/AbstractBase.class",
@@ -512,7 +499,7 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
         ),
         (
             "lib/GeoCommands$GeoLocation.class",
-            minimal_class_bytes("lib/GeoCommands$GeoLocation", "java/lang/Object"),
+            minimal_member_class_bytes("lib/GeoCommands", "GeoLocation"),
         ),
         (
             "lib/AbstractBase.class",

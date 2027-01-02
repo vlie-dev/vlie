@@ -49,7 +49,7 @@ use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_th
 /// instance member: a static field or property of the class, a type nested in
 /// it, one of its enum entries, or else what its companion object gives as a
 /// receiver (REQ-9948).
-pub fn infer_class_name_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn infer_class_name_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_expr: ExprId<'db>,
@@ -738,7 +738,7 @@ pub fn infer_index<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Report an absent Kotlin member once lookup has exhausted the known receiver,
 /// unless an extension of the name in scope takes it.
-pub fn report_missing_kotlin_field<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn report_missing_kotlin_field<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     field_name: &str,

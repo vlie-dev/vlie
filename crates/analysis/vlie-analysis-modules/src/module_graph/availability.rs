@@ -94,6 +94,13 @@ const PLATFORM_MODULES: &[&str] = &[
 /// classes beside mockito-core's.
 #[salsa::tracked(returns(clone))]
 fn compilation_module_names(db: &dyn Db, file: SourceFile) -> Arc<FxHashSet<SmolStr>> {
+    if let Some(options) = db.compiler_options() {
+        let path = super::module_path::path_modules(
+            db,
+            &options.of_file(db, file.file_id(db)).module_path,
+        );
+        return Arc::new(path.selected().map(|m| m.name.clone()).collect());
+    }
     let archives = db.file_compilations().and_then(|c| {
         let id = c.compilation_of(db, file.file_id(db))?;
         c.compilations(db).get(&id)?.archives.as_ref()
@@ -134,8 +141,9 @@ pub fn classpath_module_names(db: &dyn Db) -> Arc<FxHashSet<SmolStr>> {
 }
 
 /// The module an archive the compilation of `from` reads is, named `name`:
-/// the first such archive in the order its class view reads archives
-/// (ADR-0571), as javac's `ModuleFinder` takes the first module of a name.
+/// the first such archive on its module path, as javac's `ModuleFinder`
+/// takes the first module of a name. Without compiler options, the class
+/// view supplies the available module descriptors.
 /// The pool can hold several versions of one module: jetty's holds
 /// `jakarta.servlet` 5, an automatic module, beside the explicit 6 its ee10
 /// modules compile against.

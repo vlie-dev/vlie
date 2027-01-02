@@ -3,7 +3,7 @@
 
 //! Unit tests for Kotlin API-version availability resolution (`@SinceKotlin`,
 //! `@WasExperimental`, hidden `@Deprecated` / `@DeprecatedSinceKotlin`, and
-//! single-pass import scanning).
+//! imports). The `declaration_provider_work` target bounds the work.
 
 use std::fmt::Write as _;
 
@@ -47,7 +47,7 @@ fn binary_since_kotlin_combines_annotations_and_hidden_version_requirements() {
 }
 
 #[test]
-fn import_list_is_scanned_exactly_once_for_many_annotations_and_zero_for_qualified() {
+fn an_import_alias_is_found_among_many_imports_and_annotations() {
     let mut src = String::from("package p\n");
     for i in 0..40 {
         let _ = writeln!(src, "import dep.pkg{i}.Type{i}");
@@ -63,24 +63,16 @@ fn import_list_is_scanned_exactly_once_for_many_annotations_and_zero_for_qualifi
     fixture.seal_workspace();
     let db = fixture.db();
     let file = source.file_id(db);
-    let import_count = file_header(db, source).imports.len();
-    assert_eq!(import_count, 43);
+    assert_eq!(file_header(db, source).imports.len(), 43);
     let Some(Item::Property(prop)) = item_tree(db, source).items.first() else {
         panic!("expected top-level property");
     };
 
-    reset_import_visits();
     let avail = source_property_api_availability(db, file, &prop.annotations, &prop.accessors);
     assert_eq!(avail.property, Some(SinceKotlinVersion::new(2, 1, 0)));
     assert_eq!(avail.getter, Some(SinceKotlinVersion::new(2, 2, 0)));
     assert_eq!(avail.setter, Some(SinceKotlinVersion::new(2, 3, 0)));
-    assert_eq!(
-        import_visits(),
-        import_count,
-        "each import in header.imports must be visited exactly once"
-    );
 
-    // Qualified-only annotations never touch header.imports at all.
     let (mut q_fixture, q_source) = TestDb::single_kotlin(
         "package p\nimport dep.a.A\nimport dep.b.*\n@kotlin.SinceKotlin(\"2.1\")\nval q: Int = 1\n",
     );
@@ -90,15 +82,13 @@ fn import_list_is_scanned_exactly_once_for_many_annotations_and_zero_for_qualifi
     let Some(Item::Property(q_prop)) = item_tree(q_db, q_source).items.first() else {
         panic!("expected qualified property");
     };
-    reset_import_visits();
     let q_avail =
         source_property_api_availability(q_db, q_file, &q_prop.annotations, &q_prop.accessors);
     assert_eq!(q_avail.property, Some(SinceKotlinVersion::new(2, 1, 0)));
-    assert_eq!(import_visits(), 0);
 }
 
 #[test]
-fn first_import_wins_and_star_import_shadowing_respects_single_scan() {
+fn first_import_wins_and_star_import_shadows_the_default_one() {
     let mut fixture = TestDb::new();
     fixture.add_kotlin("package shadow\nannotation class SinceKotlin(val version: String)\n");
     let (shadowed_src, shadowed_file) = fixture.add_kotlin(
@@ -113,23 +103,16 @@ fn first_import_wins_and_star_import_shadowing_respects_single_scan() {
     let Some(Item::Property(x)) = item_tree(db, shadowed_src).items.first() else {
         panic!("expected x");
     };
-    reset_import_visits();
     assert_eq!(
         source_property_api_availability(db, shadowed_file, &x.annotations, &x.accessors),
         KotlinApiAvailability::ALWAYS
     );
-    assert_eq!(import_visits(), file_header(db, shadowed_src).imports.len());
 
     let Some(Item::Property(y)) = item_tree(db, first_wins_src).items.first() else {
         panic!("expected y");
     };
-    reset_import_visits();
     assert_eq!(
         source_property_api_availability(db, first_wins_file, &y.annotations, &y.accessors),
         KotlinApiAvailability::ALWAYS
-    );
-    assert_eq!(
-        import_visits(),
-        file_header(db, first_wins_src).imports.len()
     );
 }

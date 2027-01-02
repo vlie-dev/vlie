@@ -56,7 +56,8 @@ alias or parenthesized or annotated type syntax.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_member.kt,
+  [tests/crates/vlie-inference-expressions-tests/src/operators.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_member.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_extension.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_nullable_result.kt]
 

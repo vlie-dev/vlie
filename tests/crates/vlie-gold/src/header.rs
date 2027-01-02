@@ -83,6 +83,8 @@
 //!   classpath archives (an empty `archives` list), modeling a common source
 //!   set compiled without `kotlin-stdlib` beside a refining platform
 //!   compilation that sees the full classpath.
+//! - `kotlin-output:` names a build module and a fixture classpath JAR
+//!   to record as one of its Kotlin compiler outputs.
 //! - `processors:` names the bundled processor plugins whose processor the
 //!   fixture's compilation runs, such as `lombok`: the harness enables each,
 //!   and the verdict's javac runs the processor from the archive
@@ -251,6 +253,8 @@ pub struct FixtureHeader {
     /// list (`archives: Some([])`), modeling a common source set with no
     /// standard library beside a platform compilation that sees the pool.
     pub no_stdlib_modules: Vec<String>,
+    /// Kotlin compiler output archives, as (build module, classpath JAR name).
+    pub kotlin_outputs: Vec<(String, String)>,
     /// The bundled processor plugins `processors:` names, whose processor
     /// the fixture's compilation runs: the harness enables them, and the
     /// verdict's javac puts the processor on its processor path (ADR-0686).
@@ -573,6 +577,32 @@ impl FixtureHeader {
                         }
                         header.test_modules.push(module.to_string());
                     }
+                }
+                "kotlin-output" => {
+                    let words: Vec<_> = value.split_whitespace().collect();
+                    let [module, archive] = words.as_slice() else {
+                        return Err(error(
+                            "`kotlin-output:` takes a build module and a JAR name".into(),
+                        ));
+                    };
+                    if archive.contains(['/', '\\'])
+                        || !archive.ends_with(".jar")
+                        || *archive == ".jar"
+                    {
+                        return Err(error(format!(
+                            "invalid `kotlin-output:` JAR name {archive:?}"
+                        )));
+                    }
+                    if header
+                        .kotlin_outputs
+                        .iter()
+                        .any(|(_, name)| name.as_str() == *archive)
+                    {
+                        return Err(error(format!("`kotlin-output:` repeats JAR {archive:?}")));
+                    }
+                    header
+                        .kotlin_outputs
+                        .push((module.to_string(), archive.to_string()));
                 }
                 "no-stdlib-modules" => {
                     header.no_stdlib_modules.extend(

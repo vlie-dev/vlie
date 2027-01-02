@@ -214,11 +214,75 @@ fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
     let restored = keys(&action["runs"])?;
     assert_eq!(restored.len(), 3);
     assert_eq!(restored, keys(&jobs(ENVIRONMENT)?["fill"])?);
-    for step in steps(&action["runs"])? {
-        if text(step, "uses").starts_with("actions/cache/restore@") {
-            assert_eq!(step["with"]["fail-on-cache-miss"], true);
-        }
+    Ok(())
+}
+
+/// A metadata hit does not guarantee that the archive can be restored. Each
+/// requested layer that could not be restored is prepared in the test job
+/// with the same pinned tools as the cache producer.
+#[test]
+fn a_missing_test_layer_is_prepared_from_pins_before_activation() -> Result<()> {
+    const PREPARE: &str = "./.github/actions/prepare-test-layer";
+    let setup: Value =
+        oneyaml::from_str(&read(".github/actions/setup-test-environment/action.yml")?)?;
+    let producer = jobs(ENVIRONMENT)?;
+    let consumer_steps = steps(&setup["runs"])?;
+    let producer_steps = steps(&producer["fill"])?;
+    let prepare: Value =
+        oneyaml::from_str(&read(".github/actions/prepare-test-layer/action.yml")?)?;
+    let tool_steps = steps(&prepare["runs"])?;
+    for (layer, tools, directory) in [
+        ("runner", "github:nextest-rs/nextest", None),
+        ("jdk", "java", None),
+        ("gold", "java", Some("tests/toolchains/gold")),
+    ] {
+        let requested = format!("inputs.{layer} == 'true'");
+        let missed = format!("steps.{layer}.outputs.cache-hit != 'true'");
+        let restore_index = consumer_steps
+            .iter()
+            .position(|step| step["id"] == layer)
+            .context("restore step")?;
+        let restore = &consumer_steps[restore_index];
+        assert!(text(restore, "uses").starts_with("actions/cache/restore@"));
+        assert_eq!(restore["if"], requested);
+        assert_eq!(restore["with"]["fail-on-cache-miss"], false);
+        let fallback = &consumer_steps[restore_index + 1];
+        assert_eq!(fallback["uses"], PREPARE);
+        assert_eq!(fallback["if"], format!("{requested} && {missed}"));
+        assert_eq!(fallback["with"]["layer"], layer);
+
+        let lookup_index = producer_steps
+            .iter()
+            .position(|step| step["id"] == layer)
+            .context("lookup step")?;
+        let fill = &producer_steps[lookup_index + 1];
+        assert_eq!(fill["uses"], PREPARE);
+        assert_eq!(fill["if"], missed);
+        assert_eq!(fill["with"], fallback["with"]);
+        let save = &producer_steps[lookup_index + 2];
+        assert!(text(save, "uses").starts_with("actions/cache/save@"));
+        assert_eq!(save["if"], missed);
+
+        let install = tool_steps
+            .iter()
+            .find(|step| step["if"] == format!("inputs.layer == '{layer}'"))
+            .context("pinned tool installation")?;
+        assert_eq!(install["uses"], "./.github/actions/setup-mise");
+        assert_eq!(install["with"]["tools"], tools);
+        assert_eq!(install["with"]["directory"].as_str(), directory);
     }
+    assert!(text(consumer_steps.last().context("activation")?, "run").contains("--activate"));
+    assert!(
+        !consumer_steps
+            .iter()
+            .any(|step| text(step, "uses").starts_with("actions/cache/save@"))
+    );
+    let fill = tool_steps.last().context("prepare step")?;
+    assert_eq!(fill["env"]["LAYER"], "${{ inputs.layer }}");
+    assert_eq!(
+        fill["run"],
+        "mise run ci:prepare-env --layer \"$LAYER\" --directory \"$RUNNER_TEMP/test-environment\""
+    );
     Ok(())
 }
 

@@ -12,12 +12,6 @@ use crate::InferVarId;
 use crate::graph::strongly_connected_components;
 use crate::nullability::Nullability;
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// How many bounds [`Type::capture_group`] rewrote on this thread.
-    pub static SETTLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// The bit that sets a capture's self placeholder apart from its class's
 /// real type variable of the same index; no class declares this many.
 const CAPTURE_SELF: u16 = 0x8000;
@@ -143,10 +137,9 @@ impl<'db> Type<'db> {
     /// declaration makes and [`Type::capture_group`] never does.
     pub fn capture_upper_bound(self, db: &'db dyn vlie_salsa::Db) -> Self {
         let mut ty = self;
-        let mut seen = Vec::new();
+        let mut seen = FxHashSet::default();
         while let Some(upper) = ty.captured_upper(db) {
-            seen.push(ty);
-            if seen.contains(&upper) {
+            if !seen.insert(ty) {
                 return Type::new_error(db);
             }
             ty = upper;
@@ -293,11 +286,7 @@ impl<'db> Type<'db> {
         let mut captures: Vec<Option<Self>> = vec![None; bounds.len()];
         for cycle in cycles {
             let settled = |index: u16| captures[*positions.get(&index)?];
-            let settle = |bound: Self| {
-                #[cfg(feature = "test-utils")]
-                SETTLED.with(|settled| settled.set(settled.get() + 1));
-                bound.replace_capture_placeholders(db, owner, &settled)
-            };
+            let settle = |bound: Self| bound.replace_capture_placeholders(db, owner, &settled);
             let group: Vec<CaptureBounds<'db>> = cycle
                 .iter()
                 .map(|&position| CaptureBounds {

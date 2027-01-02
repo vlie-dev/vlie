@@ -63,7 +63,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 
 | Surface                                                                   | Owning module                    | Role                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                                                                              |
+| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 95`). Reading a missing directory returns `Ok(None)` without creating it.                                                                              |
 | `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-library-index::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                                                                      |
 | `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                                         |
 | `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-library-index::disk_cache` | Drops stubs and archive indexes whose hash is absent from `valid_hashes` while keeping `jdk_modules:*` descriptors (REQ-1155), or clears the current store format under exclusive maintenance locks (SPC-0175).                                      |
@@ -279,12 +279,13 @@ place (REQ-9883).
    the new ones (the first significant token is `{`, every `{`, `(`, `[`
    pairs cleanly, and the opening `{` closes only at the very last
    token), parses with the matching grammar entry (Java
-   `statements::parse_body` in either mode, Kotlin `parse_block` or
-   `diet_skip_block`), and verifies `p.at_end`, expected root
-   `SyntaxKind`, exact byte length, and that the body node is still
-   closed by its own `}` rather than recovery having skipped it. A Java
-   member-body parse that stops at the following member’s access
-   modifier or its annotation and modifier prefix leaves input
+   `statements::parse_body`, Kotlin `parse_block`, and in diet mode
+   `skip_closed_body` or `skip_closed_block`, or a full parse of the
+   body when its brackets don't show its end), and verifies `p.at_end`,
+   expected root `SyntaxKind`, exact byte length, and that the body node
+   is still closed by its own `}` rather than recovery having skipped
+   it. A Java member-body parse that stops at the following member’s
+   access modifier or its annotation and modifier prefix leaves input
    unconsumed and triggers a whole-file parse.
 2. **Splice and diagnostic merge**: Declines, so the whole file is
    parsed, when the height of the body tree and the nodes around the

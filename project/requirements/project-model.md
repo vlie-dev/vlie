@@ -474,7 +474,9 @@ lines of the build tool's standard error.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-resolution/src/import_map.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 When the model `vlie sync` writes lists a compilation's class path, Vlie
 MUST NOT resolve a class for that compilation from an archive the list
@@ -544,7 +546,8 @@ re-parse a loadable class for each import.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-visibility/src/archive_views.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
@@ -632,6 +635,7 @@ diagnostics.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
@@ -669,14 +673,17 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-visibility/src/archive_views.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
-copy that compilation reads, before its platform's copy of the same
-class and in no other compilation.
+copy that compilation reads before its platform's copy of the same
+class. The patch grants access only to that compilation. An archive
+another compilation explicitly lists on its class path remains readable
+there at its ordinary class path rank.
 
 javac puts a patch's content into the module it names, ahead of the
 module's own classes (`Locations.PatchModulesLocationHandler`, which
@@ -850,6 +857,7 @@ fall back gracefully when no convention matches.
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/refinement.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
   tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
@@ -862,12 +870,13 @@ and write its classpath, dependencies, source sets, class output
 directories (`java_output`, absent when the build passes no `-d`), and
 compiler options to `.vlie/project.json`, and workspace bootstrap MUST
 thread each compilation's class output directory into
-`vlie_salsa::Compilation`. An empty `-d` operand names the compiler
-working directory. Bazel MUST record explicit `-d` paths resolved
-against the execution root, including an empty operand. Synced source
-roots MUST be workspace-relative and load successfully from the written
-model. The bundled init script MUST compile on every supported Gradle
-release running on a compatible JVM. When a Maven source generation or
+`vlie_salsa::Compilation`, including the recorded Kotlin output paths.
+An empty `-d` operand names the compiler working directory. Bazel MUST
+record explicit `-d` paths resolved against the execution root,
+including an empty operand. Synced source roots MUST be
+workspace-relative and load successfully from the written model. The
+bundled init script MUST compile on every supported Gradle release
+running on a compatible JVM. When a Maven source generation or
 annotation processor compilation phase is skipped or interrupted, sync
 MUST preserve available outputs and record unavailable declared
 generator outputs on their owning compilations independently of

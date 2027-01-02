@@ -4,12 +4,13 @@
 //! `cargo xtask ci prepare-env`: what the test jobs share, in layers.
 //!
 //! One job fills each layer that the cache lacks, and a test job activates the
-//! layers its tests read. A layer holds copies of what `mise` installed, so a
-//! test job installs nothing for it. The versions of the compilers and of the
-//! Kotlin libraries come from `tests/oracle/reference.toml`, which the recorded
-//! verdicts depend on as well.
+//! layers its tests read. A layer holds copies of what `mise` installed. A job
+//! that cannot restore a requested layer fills it from the same pins. The
+//! versions of the compilers and of the Kotlin libraries come from
+//! `tests/oracle/reference.toml`, which the recorded verdicts depend on as well.
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -18,7 +19,10 @@ use clap::{Args, ValueEnum};
 use serde::Deserialize;
 
 use vlie_xtask_core::actions::{self, Message};
-use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
+use vlie_xtask_core::filesystem::{
+    OsFiles, ReadFileSystem,
+    effects::{EntryKind, FileSystem},
+};
 use vlie_xtask_core::workspace::workspace_root;
 
 const REFERENCE: &str = "tests/oracle/reference.toml";
@@ -302,7 +306,8 @@ pub fn activate(
     Ok(environment)
 }
 
-/// Fills one test-environment layer through filesystem and command ports.
+/// Fills one test-environment layer through filesystem and command ports,
+/// replacing any partially restored directory with a fresh layer.
 pub fn fill(
     files: &mut dyn FileSystem,
     run: &mut impl FnMut(&mut Command) -> Result<Output>,
@@ -311,6 +316,16 @@ pub fn fill(
     layer: Layer,
     directory: &Path,
 ) -> Result<()> {
+    match files.entry_kind(directory) {
+        Ok(EntryKind::Directory) => files
+            .remove_tree(directory)
+            .with_context(|| format!("removing incomplete layer {}", directory.display()))?,
+        Ok(_) => bail!("{} is not a layer directory", directory.display()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading {}", directory.display()));
+        }
+    }
     files
         .create_dir_all(directory)
         .with_context(|| format!("creating {}", directory.display()))?;

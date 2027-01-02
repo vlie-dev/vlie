@@ -32,7 +32,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `sys/free_tail.rs`, `fault.c`)                                                                                                                                                                                                                                                                                                                                        |
 | Related crates       | `vlie-item-tree` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project-model` (`cache_identity.rs`, `repo_group.rs`), `vlie-ide-workspace-indexes` (`lib.rs`), `vlie-ide-text-search` (`text_search.rs`), `vlie-ide-symbol-search` (`workspace_symbols.rs`), `vlie-ide-invalidation` (`declarations.rs`, `portable.rs`), `vlie-ide-symbol-queries` (`usages.rs`), `vlie-name-resolution` (`word_filter.rs`, `subtype_edges.rs`), `vlie-library-index` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
@@ -166,14 +166,14 @@ and, except the `body_cost` table's raw integers, serialized with
 | Table (`Table` variant)                | Key format                                                                                                                                                                                                                                                                                                                                           | Value                                                                                                                                                                                                                                                                                                                                              | Populated by                                                                                   |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry (`archive:`, `content:`, `retired:`, `retire-seq`), `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                                               | Format, writer, compaction and version timestamps, archive ownership, retirement sequence and markers, and the content each checkout holds                                                                                                                                                                                                         | `vlie-store`                                                                                   |
-| `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                                                                                                                | `ItemTree` (`FORMAT_VERSION = 26`)                                                                                                                                                                                                                                                                                                                 | `vlie-declaration-index::persist::ItemTreeIndex` (`content_indexes`)                           |
+| `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                                                                                                                | `ItemTree` (`FORMAT_VERSION = 27`)                                                                                                                                                                                                                                                                                                                 | `vlie-item-tree::persist::ItemTreeIndex` (`content_indexes`)                                   |
 | `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-name-resolution::word_filter::WordFilterIndex` (`content_indexes`)                       |
 | `trigrams` (`Trigrams`)                | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie_ide_text_search::text_search::TrigramIndex` (`content_indexes`)                          |
 | `symbols` (`Symbols`)                  | `<ver:4><identity:16><content_hash:16>` (`path_key`)                                                                                                                                                                                                                                                                                                 | Per-file outline `FileSymbols`                                                                                                                                                                                                                                                                                                                     | `vlie_ide_symbol_search::workspace_symbols::OutlineIndex` (`content_indexes`)                  |
 | `declaration_hash` (`DeclarationHash`) | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie_ide_invalidation::declarations::DeclarationHashIndex` (`content_indexes`)                |
 | `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                                                                                                           | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-name-resolution::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                   |
 | `usage` (`Usage`)                      | `path_key`                                                                                                                                                                                                                                                                                                                                           | `StoredUsages`: one `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context) per declaration state, each with the checkouts that read it (`NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                    | `vlie_ide_symbol_queries::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
-| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                                                                                                                   | `ClassStub` (`CACHE_FORMAT_VERSION = 94`)                                                                                                                                                                                                                                                                                                          | `vlie-library-index::disk_cache`                                                               |
+| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                                                                                                                   | `ClassStub` (`CACHE_FORMAT_VERSION = 95`)                                                                                                                                                                                                                                                                                                          | `vlie-library-index::disk_cache`                                                               |
 | `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]<schema:4><stub_format:4>`; symbol index `<ver:4><jar_hash:16>symbols\0<symbol_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]`; Kotlin class flag `<ver:4><jar_hash:16>kotlin\0\0<presence_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]` | `JarClassIndex` including embedded Kotlin stubs, version 59; `LibrarySymbolIndex` (`LIBRARY_SYMBOL_SCHEMA_VERSION = 3`) under the symbol key (`SPC-0270`); `ClassReferences` (`CLASS_REFERENCES_SCHEMA_VERSION = 1`) under the same key with the marker `classref` (`SPC-0740`); whether the archive has a class with Kotlin metadata (`SPC-0740`) | `vlie-library-index::disk_cache`                                                               |
 | `type_index` (`TypeIndex`)             | `path_key`                                                                                                                                                                                                                                                                                                                                           | `FileTypes` with package, top-level class names and optional Kotlin facade, version 2                                                                                                                                                                                                                                                              | `vlie-declaration-index::persist::TypeIndexPersist`                                            |
 | `body_cost` (`BodyCost`)               | `<ver:4><kind:1><content_hash:16>`                                                                                                                                                                                                                                                                                                                   | Little-endian `u64` nanoseconds of measured inference wall time: a body's, or a file's bodies plus its collection (`COST_FORMAT_VERSION = 1`), written by `vlie_analysis::StoreCosts`                                                                                                                                                              | `vlie-analysis::StoreCosts`                                                                    |
@@ -286,12 +286,16 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
 - **Opening**: `open_workspace_store(project_root, indexes)` uses the
   user cache and loads the project-model fingerprint.
   `open_workspace_store_in` accepts an explicit cache base. Both
-  delegate to
-  `open_workspace_store_for_model_in(project_root, cache, model, indexes)`,
-  which opens `Store::shared_retained`, registers each index's version
-  via `Store::use_table_version` and returns a `CheckoutStore`. If the
-  store cannot be opened, the warning is logged and analysis proceeds
-  cold.
+  delegate through `open_workspace_store_for_model_in` to
+  `open_workspace_store_for_toolchain_in`, which accepts the captured
+  toolchain identity, opens the worktree store, registers each index's
+  version via `Store::use_table_version` and returns a `CheckoutStore`.
+  A confined process returns `None` before opening the store. If opening
+  fails, the warning is logged and analysis proceeds cold.
+- **Persistence port**: batch writes and per-file handles use
+  `CheckoutPort` for key identity, persisted readers, presence masks,
+  reference ownership and atomic `CheckoutWriter` transactions. The
+  `CheckoutStore` adapter delegates to LMDB.
 - **Workspace types and JVM facades**. The tracked per-file
   `indexed_file_types` projection reads the persisted type-name entry or
   collects names from the live declarations. It backdates when an edit
@@ -548,37 +552,43 @@ pin older retirement markers once pre-retirement leases end.
 - **Unix mapping faults** (REQ-8632). The store checks the latest
   committed extent against the length of `data.mdb` before transactions,
   after opening a read transaction, after read callbacks, before commit
-  and before resizing. A C probe touches each value page before checksum
-  validation, and a C `sigsetjmp` trampoline guards every
-  read-transaction LMDB lookup (`Database::get`), read-only iterator
-  step (`iter` and `prefix_iter`), table-record load before a cursor
-  opens, metadata extent check (`Env::info`), and mapped-slice copy.
-  Within the thread's active mapping, a hardware `SIGBUS` or an address
-  or protection fault (`SIGSEGV`) aborts the guarded read immediately
-  without substituting a zero page. `Store::get_with`,
-  `Store::get_each_with`, `Store::access`, and reclaim claim retirement
-  copy mapped payloads into a heap buffer inside the trampoline and
-  verify their checksums on the copy after the trampoline returns,
-  before invoking caller callbacks, so callbacks never fault on mapped
-  pages or trigger process-wide zero-page substitution over live B-tree
-  pages. A cursor's creation and drop allocate, so they stay outside the
-  jump. A read transaction reads a table's record from the B-tree at its
-  first use of the table, so every read-side cursor opens through a
-  helper that loads the record with `Database::stat` inside the
-  trampoline first, and the opening itself reads nothing from the map.
-  Linux and macOS identify the LMDB mapping by device, inode and size at
-  open and after resizing. For a `SIGBUS` inside that range outside a
-  `sigsetjmp` frame (such as opening a read transaction or a write
-  transaction), the handler substitutes a zero page and records the
-  fault so locks and destructors run to completion; `Store::read`
-  re-checks the file extent immediately after opening a read transaction
-  so a zeroed meta page never reaches a lookup. Write transactions
-  cannot jump across LMDB's writer mutex, so a truncation racing an
-  active write mutation can still abort inside LMDB. Other faults,
-  including `SIGSEGV` outside a jump frame and software-raised signals,
-  pass to the preceding handler for that signal. Without a known mapping
-  range, only the C probe catches faults. Non-Unix builds use extent,
-  checksum and archive checks.
+  and before resizing. LMDB can include unwritten free tail pages in the
+  last committed page number. On a page-aligned short extent, the store
+  verifies through positional reads (`sys/free_tail.rs`) that the latest
+  committed free-page records account for every omitted page. The guard
+  checks the physical file length against its observed high-water mark
+  to detect a shrink. A missing live page, malformed free-page proof, or
+  a short extent ending inside a page invalidates the store. A C probe
+  touches each value page before checksum validation, and a C
+  `sigsetjmp` trampoline guards every read-transaction LMDB lookup
+  (`Database::get`), read-only iterator step (`iter` and `prefix_iter`),
+  table-record load before a cursor opens, metadata extent check
+  (`Env::info`), and mapped-slice copy. Within the thread's active
+  mapping, a hardware `SIGBUS` or an address or protection fault
+  (`SIGSEGV`) aborts the guarded read immediately without substituting a
+  zero page. `Store::get_with`, `Store::get_each_with`, `Store::access`,
+  and reclaim claim retirement copy mapped payloads into a heap buffer
+  inside the trampoline and verify their checksums on the copy after the
+  trampoline returns, before invoking caller callbacks, so callbacks
+  never fault on mapped pages or trigger process-wide zero-page
+  substitution over live B-tree pages. A cursor's creation and drop
+  allocate, so they stay outside the jump. A read transaction reads a
+  table's record from the B-tree at its first use of the table, so every
+  read-side cursor opens through a helper that loads the record with
+  `Database::stat` inside the trampoline first, and the opening itself
+  reads nothing from the map. Linux and macOS identify the LMDB mapping
+  by device, inode and size at open and after resizing. For a `SIGBUS`
+  inside that range outside a `sigsetjmp` frame (such as opening a read
+  transaction or a write transaction), the handler substitutes a zero
+  page and records the fault so locks and destructors run to completion;
+  `Store::read` re-checks the file extent immediately after opening a
+  read transaction so a zeroed meta page never reaches a lookup. Write
+  transactions cannot jump across LMDB's writer mutex, so a truncation
+  racing an active write mutation can still abort inside LMDB. Other
+  faults, including `SIGSEGV` outside a jump frame and software-raised
+  signals, pass to the preceding handler for that signal. Without a
+  known mapping range, only the C probe catches faults. Non-Unix builds
+  use extent, checksum and archive checks.
 - **Map growth**: An `RwLock` (`gate`) coordinates transactions within a
   process (shared lock for `read`/`try_write`, exclusive lock for `grow`
   and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles

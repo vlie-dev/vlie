@@ -866,3 +866,152 @@ fun bothMatchArity(f: (String) -> Int) {
         "when both builtin and extension match arity with wrong arg type, must report K11003, got {both_match_diags:?}"
     );
 }
+
+fn common_function_with_platform_output(
+    jar_name: &str,
+    source_path: &str,
+    declaration_text: &str,
+    caller_text: &str,
+) -> (TestDb, SourceFile) {
+    let (mut db, caller) = setup_with_fixture_jar(Language::Kotlin, jar_name, caller_text);
+    let (_, declaration) = db.add_file_at(source_path, declaration_text, Language::Kotlin);
+    let common = CompilationId {
+        module: "lib".into(),
+        name: "commonMain".into(),
+    };
+    let platform = CompilationId {
+        module: "lib".into(),
+        name: "jvmMain".into(),
+    };
+    let test = CompilationId {
+        module: "lib".into(),
+        name: "jvmTest".into(),
+    };
+    let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-binary-library-tests/tests/fixtures")
+        .join(jar_name);
+    let by_file = BTreeMap::from([
+        (declaration, common.clone()),
+        (caller.file_id(db.db()), test.clone()),
+    ]);
+    let compilations = BTreeMap::from([
+        (
+            common.clone(),
+            Compilation {
+                target_platform: vlie_core::TargetPlatform::Common,
+                ..Compilation::default()
+            },
+        ),
+        (
+            platform.clone(),
+            Compilation {
+                kmp_depends_on: vec![common],
+                class_output_dir: ClassOutputDirectory::Present(jar_path),
+                ..Compilation::default()
+            },
+        ),
+        (
+            test,
+            Compilation {
+                depends_on: vec![platform],
+                ..Compilation::default()
+            },
+        ),
+    ]);
+    let table = FileCompilations::new(db.db(), by_file, compilations);
+    db.db_mut().set_file_compilations(table);
+    db.seal_workspace();
+
+    (db, caller)
+}
+
+/// The platform output of a refining source set contains the common source
+/// function. A caller in another compilation sees that declaration once.
+#[test]
+fn common_top_level_function_and_platform_output_are_one_candidate() {
+    let (db, caller) = common_function_with_platform_output(
+        "kotlin-callables.jar",
+        "src/commonMain/kotlin/Callables.kt",
+        r#"
+package lib.calls
+
+fun launch(count: Int): Int = count
+"#,
+        r#"
+package lib.calls
+
+fun check(): Int = launch(1)
+"#,
+    );
+    let diagnostics = vlie_inference_bodies::type_diagnostics(db.db(), caller);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+/// A multifile facade part and its common source also denote one candidate.
+/// Distinct source overloads still compete in the same caller.
+#[test]
+fn common_multifile_function_and_platform_output_are_one_candidate() {
+    let (db, caller) = common_function_with_platform_output(
+        "kotlin-multifile-assertions.jar",
+        "src/commonMain/kotlin/Assertions.kt",
+        r#"
+@file:JvmName("AssertionsKt")
+@file:JvmMultifileClass
+package lib.multifile
+
+fun assertNull(actual: Any?, message: String? = null) {}
+"#,
+        r#"
+package lib.multifile
+
+fun check() {
+    assertNull(null, "same")
+}
+
+interface First
+interface Second
+class BothTypes : First, Second
+fun choose(value: First) {}
+fun choose(value: Second) {}
+fun ambiguous(value: BothTypes) {
+    choose(value)
+}
+"#,
+    );
+    let diagnostics = vlie_inference_bodies::type_diagnostics(db.db(), caller);
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic.kind,
+                diagnostic.args.first().map(|arg| arg.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [(DiagnosticKind::KOverloadResolutionAmbiguity, Some("choose"))],
+        "only the call with distinct equally applicable declarations is ambiguous"
+    );
+}
+
+/// The same name can denote distinct source and library declarations. A
+/// named import brings both overloads into the scope.
+#[test]
+fn named_import_keeps_distinct_source_and_library_overloads() {
+    let (mut db, caller) = setup_with_fixture_jar(
+        Language::Kotlin,
+        "kotlin-callables.jar",
+        r#"
+package client
+import lib.calls.launch
+
+fun fromLibrary(): Int = launch(1)
+fun fromSource(): String = launch("name")
+"#,
+    );
+    db.add_kotlin("package lib.calls\nfun launch(name: String): String = name");
+    db.seal_workspace();
+    let diagnostics = vlie_inference_bodies::type_diagnostics(db.db(), caller);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}

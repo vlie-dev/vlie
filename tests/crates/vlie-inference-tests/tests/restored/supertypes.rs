@@ -10,20 +10,7 @@ use vlie_salsa::TestDb;
 /// A class file `name` extending `superclass`, both internal names, at
 /// version 52, with no members.
 fn class_file(name: &str, superclass: &str) -> Vec<u8> {
-    let utf8 = |s: &str| {
-        let mut e = vec![1];
-        e.extend((s.len() as u16).to_be_bytes());
-        e.extend(s.as_bytes());
-        e
-    };
-    let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 52];
-    out.extend(5u16.to_be_bytes());
-    for entry in [utf8(name), vec![7, 0, 1], utf8(superclass), vec![7, 0, 3]] {
-        out.extend(entry);
-    }
-    out.extend(0x0021u16.to_be_bytes());
-    out.extend([0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
-    out
+    vlie_test_support::class_file::class_file(name, superclass, 52, None)
 }
 
 /// A class directory holding `classes`, each an internal name and its
@@ -384,7 +371,12 @@ fn shared_walk_keeps_nested_bytecode_supertypes_across_releases() {
             ("lib/Outer", class_file("lib/Outer", "java/lang/Object")),
             (
                 "lib/Outer$Inner",
-                class_file("lib/Outer$Inner", "java/util/ArrayList"),
+                vlie_test_support::class_file::class_file(
+                    "lib/Outer$Inner",
+                    "java/util/ArrayList",
+                    52,
+                    Some(("lib/Outer", "Inner")),
+                ),
             ),
         ],
     );

@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1680,
@@ -588,9 +588,8 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `newline_depth` inside `()`, `[]`, and `<>` (`REQ-8090`). A `${ ... }`
   interpolation keeps the depth of the code around its string
   (`REQ-8116`). `newlines.rs` owns the operators that may start a
-  continuing line, in the predicate `is_continuation_op`, which the
-  Pratt loop and the diet scanner (`diet_skip_expression`) share. In the
-  Pratt loop (`driver/expr_infix.rs`), a significant newline ends an
+  continuing line, in the predicate `is_continuation_op`. In the Pratt
+  loop (`driver/expr_infix.rs`), a significant newline ends an
   expression when `Parser::interrupted_with_newline` reports it, that
   is, unless `is_continuation_op` accepts the next token: `.`, `?.`,
   `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`, `is`,
@@ -765,32 +764,35 @@ declaration inside such a body, including local properties and
 delegates, parses as it does in a full parse, and the body reparse of a
 diet `KT_BLOCK` keeps that context. The `const` and `inline` modifiers
 that select these paths are read from the modifier list the parser
-consumes, behind any annotation form or `context(...)` clause. Kotlin
-block stubs match braces through `diet_skip_block`. Java member-body
-stubs and full bodies use the same access-modifier recovery boundary,
-including the following member’s annotation and modifier prefix
-(`SPC-0440`).
+consumes, behind any annotation form or `context(...)` clause. Java
+member-body stubs and full bodies use the same access-modifier recovery
+boundary, including the following member’s annotation and modifier
+prefix (`SPC-0440`).
+
+A stub ends where the full parser ends the body, in code with syntax
+errors too, so the declarations after it are the same in both modes. A
+cheap scan over the tokens finds that end in the code it is sure of:
+`closed_body_end` for Java bodies and `closed_group_end` for Kotlin
+blocks, when the brackets inside pair and no error can end the body
+early. For any other body the diet parse reads it once in full
+(`Parser::end_of_full_parse`), keeps the end position, and rolls the
+tree and its diagnostics back. The scan bounds open brackets and nesting
+links. A closed bracket restores the outer link count and recognized
+statement boundaries release the completed statement's links. Sequential
+statements can therefore share the fast path without exhausting the
+nesting budget (`REQ-8530`).
 
 Kotlin expression bodies, non-`const` property initializers, accessor
-expression bodies, and property delegates share one diet scanner
-(`diet_skip_expression`) that tracks `()`, `[]`, and `{}` nesting and
-ends a stub where the full parser ends the expression. If the first
-token after `=` or `by` is a declaration keyword that cannot start an
-expression, such as `val` or `class`, the scanner leaves that token for
-the enclosing declaration list; the same keyword later in the expression
-ends it unless it follows `.`, `?.`, or `::`, where it is a member name.
-At the outer level `;`, an unmatched closer, or EOF ends the stub. A
-newline ends it when the expression is complete and the next token
-cannot continue it: the previous token must be able to end an
-expression, so an operator, `?:`, `as`, `else`, the `)` closing an `if`,
-`while`, `for`, `when`, or `catch` header, or a trailing
-`and`/`or`/`shl`-style infix name keeps the scan going, and the next
-token must be neither a token `is_continuation_op` accepts nor `else`,
-`catch`, or `finally`. An expression such as `object : T {}` can
-therefore start on the line after `=`, and a script statement or sibling
-accessor on the next line stays outside the stub. A declaration after an
-empty body or delegate stays available to item-tree extraction
-(`REQ-3002`).
+expression bodies, and property delegates share one scanner
+(`diet_skip_expression`). It passes names, literals, calls, groups,
+lambdas, `if` and `when` expressions, `object` literals, casts, type
+tests, and operators, and it ends where the Pratt loop ends: at `;`, an
+unmatched closer, a comma, EOF, or a significant newline before a token
+that can't continue the expression. It leaves every form it doesn't know
+to the full grammar. The stub of a bodyless `=` or `by` is the keyword
+or operator alone. The body of a function takes a declaration after `=`,
+as the full parser does. A declaration after an empty body or delegate
+stays available to item-tree extraction (`REQ-3002`).
 
 A property keeps its initializer expression in full only when its
 modifiers (found through annotations and `context(...)` clauses) include
@@ -818,12 +820,17 @@ CST reparsing for single open-document edits (`REQ-1693`):
    its very last token, so not even a comment follows the `}`
    (`delimiters_pair_within_body`). `parse_body` parses with the
    matching body entry point (`java::statements::parse_body`,
-   `kotlin::statements::parse_block`, or `diet_skip_block`), and checks
-   that the green node has the expected kind and exact byte length and
-   is still closed by its own `}` (`brace_interior`), which recovery
-   inside the body can skip. A body whose tree and surrounding nodes are
-   together higher than `MAX_NATIVE_DEPTH` is declined, because a budget
-   could run out in the whole file and not in the body alone.
+   `kotlin::statements::parse_block`, or in `Diet` mode
+   `skip_closed_body` and `skip_closed_block`), and checks that the
+   green node has the expected kind and exact byte length and is still
+   closed by its own `}` (`brace_interior`), which recovery inside the
+   body can skip. A body whose tree and surrounding nodes are together
+   higher than `MAX_NATIVE_DEPTH` is declined, because a budget could
+   run out in the whole file and not in the body alone. When the
+   brackets of a stub don't show its end, the reparser parses the body
+   alone in `Full` mode. It keeps the stub, with the height of that
+   tree, when the parse uses the whole text and the body closes with its
+   own `}`, and declines otherwise.
 3. `incremental_reparse` splices the replacement green node into the old
    tree via `SyntaxNode::replace_with`, verifies total byte length (and
    full text equality in debug builds), and merges/shifts diagnostics

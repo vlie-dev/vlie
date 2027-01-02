@@ -1006,35 +1006,6 @@ pub fn reverse_bound(relation: BoundKind) -> BoundKind {
     }
 }
 
-/// The modifiers of the top-level source function or property `name` names,
-/// none for any other declaration.
-pub fn source_modifiers<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> vlie_item_tree::Modifiers {
-    let (file, index) = match *name {
-        ResolvedName::TopLevelFn { file, item_index } => (file, item_index),
-        // A source file's facade numbers its members as the file's items.
-        ResolvedName::Member {
-            owner,
-            member_index,
-        } if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => match owner.origin(ctx.db) {
-            DeclOrigin::Source(file) => (file, member_index),
-            _ => return vlie_item_tree::Modifiers::default(),
-        },
-        _ => return vlie_item_tree::Modifiers::default(),
-    };
-    let item = ctx
-        .db
-        .lookup_file(file)
-        .and_then(|source| ctx.declarations(source).items.get(index as usize));
-    match item {
-        Some(vlie_item_tree::Item::Function(function)) => function.modifiers,
-        Some(vlie_item_tree::Item::Property(property)) => property.modifiers,
-        _ => vlie_item_tree::Modifiers::default(),
-    }
-}
-
 /// Type arg inner.
 pub fn type_arg_inner<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
     match arg {

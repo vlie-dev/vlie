@@ -498,3 +498,36 @@ impl<'db> AliasScope<'_, 'db> {
         Some(Arc::from(out))
     }
 }
+
+/// Match written top-level signatures using the same scoped classifier and
+/// alias expansion as alias right-hand sides. Compare class identities in
+/// the actual's view after each type has resolved in its declaring file.
+pub(crate) fn top_level_callable_matches(
+    db: &dyn Db,
+    actual: &vlie_item_tree::expect_actual::ExpectActualDecl,
+    expected: &vlie_item_tree::expect_actual::ExpectActualDecl,
+) -> bool {
+    if actual.type_parameters() != expected.type_parameters() {
+        return false;
+    }
+    let mut actual_scope = AliasScope {
+        db,
+        file: actual.file,
+        enclosing: &[],
+        params: actual.type_parameters(),
+        app_memo: FxHashMap::default(),
+    };
+    let mut expected_scope = AliasScope {
+        db,
+        file: expected.file,
+        enclosing: &[],
+        params: expected.type_parameters(),
+        app_memo: FxHashMap::default(),
+    };
+    let view = ClassViewKey::of_file(db, actual.file);
+    actual.fulfills_with(expected, |a, b| {
+        let a = actual_scope.expand_type(a, &mut ExpansionBudget::new(), &mut 0);
+        let b = expected_scope.expand_type(b, &mut ExpansionBudget::new(), &mut 0);
+        a.within_bounds() && b.within_bounds() && a.equivalent_in_view(db, view, &b)
+    })
+}

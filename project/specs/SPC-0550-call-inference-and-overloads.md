@@ -584,8 +584,10 @@ class's lexical scope
 (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`) with both its
 own and the enclosing class's type parameters, so a nested receiver type
 that shadows a classifier of the same package isn't rejected before
-selection. The signature of an extension holds its receiver type
-(`Candidate::extended`), resolved once, in its declaring file, the
+selection. The prefilter canonicalizes each resolved receiver classifier
+in the caller's compilation, including expect classifiers implemented by
+actual typealiases. The signature of an extension holds its receiver
+type (`Candidate::extended`), resolved once, in its declaring file, the
 enclosing class's scope and type parameters, and its own type
 parameters. The signature of a member extension is read through its
 dispatch receiver, whose class gives the declaring class's type
@@ -749,14 +751,17 @@ ambiguous (`K06008`).
   applicable companion `invoke` exists, a hidden constructor still
   reports `K04002`. A generic Kotlin constructor call reports `K10003`
   when a class type parameter remains unconstrained. A SAM conversion
-  constructs a `fun interface` or a Java functional interface, inferring
-  omitted interface type arguments from the attributed function argument
-  when neither explicit arguments nor a usable expected interface type
-  supplies them (`infer_sam_constructor_type`). If a contextual SAM type
-  cannot accept the function argument, recovery retains the
-  independently inferred SAM class for enclosing overload selection.
-  Nullability checks still read the written or contextual result
-  promise.
+  constructs a `fun interface` or a Java functional interface. The SAM
+  constructor's parameter is derived from the interface's declared
+  descriptor before the call instantiates it, so inherited equivalent
+  methods share the interface's type parameter identities during
+  resolution. Omitted interface type arguments are inferred from the
+  attributed function argument when neither explicit arguments nor a
+  usable expected interface type supplies them
+  (`infer_sam_constructor_type`). If a contextual SAM type cannot accept
+  the function argument, recovery retains the independently inferred SAM
+  class for enclosing overload selection. Nullability checks still read
+  the written or contextual result promise.
 - **Constructor calls (`infer_constructor_call`)**: The accessible
   primary and secondary constructors compete using the mapped argument
   types. `vlie_def::map_kotlin_arguments` handles named arguments,
@@ -1400,22 +1405,23 @@ compiled declarations.
   declaration applies, and gives no expected types. The scope resolver
   includes source and binary callable declarations in the corresponding
   package levels only when available at the caller's Kotlin API version
-  (`SPC-0720`). Receiver member and extension candidates use the same
-  availability rule before overload selection. The
-  argument-applicability predicate allows a level with no applicable
-  candidate to fall through. The value of a Java getter's property on an
-  implicit receiver competes with the level `callees` selects, functions
-  and constructors alike (`invoke::bare_java_property_call`).
-  Constructors of a classifier participate in the call lookup alongside
-  callable declarations of its name, including package-qualified calls,
-  local classifiers, and nested classifiers declared or inherited by an
-  enclosing class. A classifier with an applicable functional-interface
-  constructor or object or companion `invoke` makes its scope
-  applicable. Functions and ordinary constructors at that level have
-  priority, followed by the functional-interface constructor and then
-  `invoke`. Kotlin annotation classes are constructible, including the
-  implicit zero-argument constructor of an annotation without an
-  explicit primary constructor.
+  (`SPC-0720`). Source/compiled facade identity and unique expect/actual
+  callable pairs are resolved before candidate collection (`SPC-0600`).
+  Receiver member and extension candidates use the same availability
+  rule before overload selection. The argument-applicability predicate
+  allows a level with no applicable candidate to fall through. The value
+  of a Java getter's property on an implicit receiver competes with the
+  level `callees` selects, functions and constructors alike
+  (`invoke::bare_java_property_call`). Constructors of a classifier
+  participate in the call lookup alongside callable declarations of its
+  name, including package-qualified calls, local classifiers, and nested
+  classifiers declared or inherited by an enclosing class. A classifier
+  with an applicable functional-interface constructor or object or
+  companion `invoke` makes its scope applicable. Functions and ordinary
+  constructors at that level have priority, followed by the
+  functional-interface constructor and then `invoke`. Kotlin annotation
+  classes are constructible, including the implicit zero-argument
+  constructor of an annotation without an explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype

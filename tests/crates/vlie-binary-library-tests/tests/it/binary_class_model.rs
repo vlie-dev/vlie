@@ -646,6 +646,7 @@ fn class_stub_round_trips_through_rkyv_and_serde() {
         },
         constant_name: Some(SmolStr::new("my-plugin")),
         member_classes: vec![SmolStr::new("Child")],
+        member_class_name: Some(SmolStr::new("Inner")),
     };
 
     let archived = rkyv::to_bytes::<rkyv::rancor::Error>(&stub).expect("rkyv serialize");

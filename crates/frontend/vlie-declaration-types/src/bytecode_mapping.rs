@@ -84,6 +84,7 @@ pub fn stated_nullability(
 pub fn with_top_level_nullability(mut ty: TypeRef, nullable: Nullability) -> TypeRef {
     match ty.unannotated_mut() {
         TypeRef::Named { nullable: n, .. }
+        | TypeRef::Array { nullable: n, .. }
         | TypeRef::TypeVariable { nullable: n, .. }
         | TypeRef::Function { nullable: n, .. } => *n = nullable,
         _ => {}
@@ -354,7 +355,8 @@ pub fn map_stub_member(ms: &vlie_binary_declarations::MemberStub, member_index: 
 
 /// Whether a Kotlin metadata parameter type can be inlined: non-nullable and
 /// a Kotlin function class (`FunctionN` / `SuspendFunctionN`), never a type
-/// parameter or non-functional class.
+/// parameter or another class, such as the JVM interface
+/// `kotlin.jvm.functions.FunctionN`. A type the metadata leaves open can be.
 pub fn kotlin_metadata_type_is_inlinable(
     ty: &vlie_binary_declarations::kotlin_model::KotlinType,
 ) -> bool {
@@ -365,11 +367,7 @@ pub fn kotlin_metadata_type_is_inlinable(
         vlie_binary_declarations::kotlin_model::KotlinClassifier::Class(name) => {
             let suffix = name
                 .strip_prefix("kotlin.Function")
-                .or_else(|| name.strip_prefix("kotlin.jvm.functions.Function"))
-                .or_else(|| name.strip_prefix("kotlin.coroutines.SuspendFunction"))
-                .or_else(|| name.strip_prefix("kotlin/Function"))
-                .or_else(|| name.strip_prefix("kotlin/jvm/functions/Function"))
-                .or_else(|| name.strip_prefix("kotlin/coroutines/SuspendFunction"));
+                .or_else(|| name.strip_prefix("kotlin.coroutines.SuspendFunction"));
             suffix
                 .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
                 .is_some()
@@ -496,7 +494,7 @@ fn with_enclosing(mut inner: TypeRef, outer: TypeRef) -> TypeRef {
 
 /// Splits a stub-convention type path (`pkg.Outer$Inner`) into `(qualifier, simple_name)`,
 /// preserving legal identifier `$` segments via [`binary_class_segments`].
-pub fn split_stub_type_path(path: &str) -> (Box<[Name]>, &str) {
+pub(crate) fn split_stub_type_path(path: &str) -> (Box<[Name]>, &str) {
     let (pkg, simple) = split_stub_fqn(path);
     // A nested class's binary name keeps its enclosing classes joined by `$`
     // (`Collector$MetricFamilySamples`), unlike a dotted source-level

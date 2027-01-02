@@ -12,8 +12,7 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+- tests: [tests/crates/vlie-type-tests/tests/it/type_model/structure.rs]
 
 Every resolved `Type` MUST be Salsa-interned so that two types compare
 for equality in constant time.
@@ -24,8 +23,9 @@ for equality in constant time.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [tests/crates/vlie-type-tests/tests/type_kind_model.rs,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+- tests: [tests/crates/vlie-type-tests/tests/it/type_model/kind.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/nullability.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/type_nullability.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
 state for platform types, distinct from `NotNull` and `Nullable`.
@@ -37,8 +37,9 @@ state for platform types, distinct from `NotNull` and `Nullable`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  [tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/callable_references.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
@@ -50,7 +51,7 @@ A `Nullable(T)` value MUST NOT be assignable to a `NotNull(T)` position.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_initializer.kt]
 
 When a platform-typed `Unknown(T)` value flows into a `NotNull(T)`
 position, the analyzer MUST report a coercion warning for a possible
@@ -63,7 +64,8 @@ null pointer exception.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/source_nullability.rs,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
@@ -81,7 +83,8 @@ packages at the declaration boundary.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 Declaration-site variance, such as Kotlin `class List<out T>`, MUST be
 recorded on the type parameter declaration (`TypeParamDecl.variance`),
@@ -93,8 +96,8 @@ with no copy on a `TypeArg`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+- tests: [tests/crates/vlie-type-tests/tests/it/type_display.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/structure.rs]
 
 Java wildcards and Kotlin use-site projections MUST share one
 type-argument model, in which `? extends T` and `out T` are covariant,
@@ -107,7 +110,7 @@ projection.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-type-tests/tests/infer_ty_model.rs]
+- tests: [tests/crates/vlie-type-tests/tests/it/type_model/infer_ty.rs]
 
 An inference-only `InferTy` value MUST NOT be stored in a Salsa output.
 
@@ -117,8 +120,9 @@ An inference-only `InferTy` value MUST NOT be stored in a Salsa output.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/diagnostics/java/08-type-compatibility/LossyConversion_wider_literals.java,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_integer-literal-out-of-range.kt]
 
 A numeric literal with an `L`, `f`, or `F` suffix MUST resolve to `Long`
 or `Float` whatever its expected type, never narrowing or widening to
@@ -132,8 +136,8 @@ that expected type.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_literals-beside-a-reference-take-its-parameter-type.kt,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/constants.rs,
+  tests/crates/vlie-inference-tests/tests/it/inference_table.rs,
   tests/crates/vlie-inference-expression-disambiguation-tests/src/expression_tests/calls.rs]
 
 A numeric literal with no suffix MUST resolve to its expected type when
@@ -157,7 +161,11 @@ An unannotated Java reference type MUST map to a Vlie type with
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/mapped_types.rs,
+  tests/crates/vlie-declaration-tests/tests/it/jvm_projection.rs,
+  tests/crates/vlie-declaration-tests/tests/it/mapped_types.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_unit_callback.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 Kotlin built-in types MUST keep Kotlin semantics when mapped to JVM
 declarations: `Nothing` is the bottom type, `Unit` maps to `void` or
@@ -172,7 +180,7 @@ declarations: `Nothing` is the bottom type, `Unit` maps to `void` or
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 The `Error` type MUST be both a subtype and a supertype of every type in
 subtyping and assignability checks.
@@ -183,8 +191,9 @@ subtyping and assignability checks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+- tests: [tests/crates/vlie-inference-tests/tests/it/inference_table.rs,
+  tests/crates/vlie-inference-tests/tests/it/type_relations.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 The unification, subtyping, and assignability checks MUST NOT panic on
 any input; each answers with a boolean.
@@ -196,7 +205,9 @@ any input; each answers with a boolean.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/diagnostics/java/08-type-compatibility/LossyConversion_unresolved_operand.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_unresolved_type_argument_cascade.java,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_error-subterms.kt]
 
 When either side of a type-mismatch check is already `Error`, the
 analyzer MUST NOT report a type mismatch, so one root-cause diagnostic
@@ -209,8 +220,7 @@ never cascades into a second.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_alias-subtyping.kt,
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_alias-subtyping.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_initializer-type.kt,
   tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
@@ -238,7 +248,7 @@ its components is a subtype of `T` (JLS 4.9).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 Array covariance MUST apply only to Java reference arrays.
 
@@ -249,7 +259,7 @@ Array covariance MUST apply only to Java reference arrays.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 Function-type subtyping MUST treat parameter types contravariantly and
 the return type covariantly.
@@ -264,8 +274,9 @@ the return type covariantly.
   [tests/crates/vlie-inference-lowering-facts-tests/src/coercions.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/coercions_kotlin.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
-  tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  tests/diagnostics/java/10-type-inference/InferLiteralNarrowing.java,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs]
 
 Assignability MUST accept, beyond subtyping, primitive widening, boxing,
 unboxing, SAM conversion, platform coercion, literal narrowing, and raw
@@ -288,11 +299,15 @@ possible null pointer exception.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedAssignment.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedAssignment_negative.java]
 
-When a parameterized value is assigned to a raw type, the analyzer MUST
-accept it with an unchecked-conversion warning rather than a type
-mismatch.
+When a raw value is assigned to a parameterized type with a bounded or
+concrete argument, the analyzer MUST accept an applicable unchecked
+conversion with a configurable unchecked-conversion warning (J09011).
+Assigning a parameterized value to its raw type or a raw value to a
+parameterized type with only unbounded wildcards MUST NOT report that
+warning.
 
 ## REQ-2057
 
@@ -301,11 +316,11 @@ mismatch.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/diagnostics/java/10-type-inference/InferLiteralNarrowing.java]
 
 When a direct or negated integer literal initializes a `byte`, `short`,
 or `char` variable and its value lies outside the target's range, the
-analyzer MUST report `TypeMismatch`.
+analyzer MUST report `LossyConversion` (`J08002`).
 
 ## REQ-2058
 
@@ -314,10 +329,12 @@ analyzer MUST report `TypeMismatch`.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_sealed_interface_target.java,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_java-sam-bounded-type-parameter.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_inherited_java_sam_constructor.kt,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
@@ -339,7 +356,10 @@ not declare `sealed`. A Kotlin lambda or callable reference MUST NOT
 convert to a Kotlin interface declared without `fun`, and MUST convert
 to a `sealed` Java interface only for a compiler before 2.5.0. A Java
 lambda or method reference MUST convert to any such interface, a Kotlin
-one declared without `fun` included.
+one declared without `fun` included. A Kotlin SAM constructor MUST
+retain the interface's declared type parameters while merging inherited
+equivalent method descriptors, then instantiate the constructor's
+function parameter from the call's type arguments.
 
 ## REQ-2060
 
@@ -347,7 +367,8 @@ one declared without `fun` included.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 When a wildcard instantiates a type parameter that declares more than
@@ -361,8 +382,8 @@ bound (JLS 5.1.10).
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
-  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST yield the bound itself as a plain applied type for a type
@@ -375,7 +396,8 @@ declared bound, and never a one-element intersection.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST apply each declared bound with wildcard arguments of its
@@ -388,7 +410,9 @@ parameter such as `B extends MapperBuilder<M, B>` terminates.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_members-through-multi-bound-type-param-are.kt,
   tests/diagnostics/java/09-generics-and-type-arguments/LambdaParamOfMultiBoundTypeParam_negative.java]
 
@@ -413,7 +437,8 @@ union of its components' closures.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Member lookup on an intersection-typed receiver MUST search each
@@ -537,7 +562,7 @@ expansion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs]
 
 When no kotlin-stdlib is on the classpath, the hand-modelled Kotlin core
 type table MUST answer with no members rather than inventing any.
@@ -549,7 +574,7 @@ type table MUST answer with no members rather than inventing any.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/mapped_types.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt,
   tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
@@ -576,7 +601,8 @@ Kotlin file and the Java spelling in a Java file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-collection-of-collections-fits-kotlin-parameter.kt]
 
 Type arguments MUST survive the Kotlin-to-JVM mapped-type correspondence
 positionally and unchanged.
@@ -588,7 +614,8 @@ positionally and unchanged.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
+  tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs]
 
 When kotlin-stdlib is on the classpath, a Kotlin core type such as
 `kotlin.collections.List` MUST resolve to the real stdlib declaration,
@@ -613,7 +640,8 @@ is relied on.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/frontend/vlie-declaration-types/src/mapped_types.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/mapped_types.rs]
 
 Each row of the Kotlin-to-JVM mapped-type table SHOULD have its own
 test, because a wrong entry silently equates two unrelated types.
@@ -625,7 +653,8 @@ test, because a wrong entry silently equates two unrelated types.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_reduction.rs,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt]
 
 When inference reduces a constraint between two applied types with
 different bases, it MUST map a Kotlin core base to its JVM counterpart
@@ -640,7 +669,8 @@ the return type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 A supertype read from a `.kotlin_builtins` fragment MUST keep its type
 arguments, so `List<E>: Collection<E>` arrives parameterized and
@@ -653,7 +683,8 @@ inherited members substitute `E`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs]
 
 A type reference in a `.kotlin_builtins` declaration's signature MUST
 carry non-null nullability, not platform nullability, because the
@@ -694,7 +725,6 @@ inference variable (JLS 5.1.10), as for
 - verification: behavioural
 - tests: [crates/infer/vlie-inference-constraints/src/lib.rs,
   tests/crates/vlie-inference-tests/tests/it/java_type_views.rs,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
@@ -720,7 +750,7 @@ variables).
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-type-tests/tests/it/type_model/type_nullability.rs]
 
 Every type value MUST carry its nullability as part of the type itself,
 not as an annotation layered over it.
@@ -743,7 +773,7 @@ the types' structure.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_builtins.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_builtins.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs,
   tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java-primitive-result.kt,
@@ -789,7 +819,8 @@ declaration-site variance.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_members_of_mapped_types.kt,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/mapped_types.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_members_of_mapped_types.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_builtins-are-java-serializable.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/RdReceiverMappedDefaults.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,

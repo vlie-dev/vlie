@@ -137,6 +137,80 @@ fn a_plugin_declared_sibling_module_is_observable_only_along_build_edges() {
     assert_eq!(missing(unrelated), 1);
 }
 
+/// REQ-6964: the installed compiler options decide which dependency
+/// modules a descriptor can require. A classpath-only copy is not enough.
+#[test]
+fn a_module_path_dependency_leaves_only_the_absent_module_unresolved() {
+    use salsa::Setter;
+    use vlie_salsa::{
+        ClasspathInput, Compilation, CompilationId, CompilerOptions, FileCompilations, JarEntry,
+        JavacOptions,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let jar = tmp.path().join("library-1.0.jar");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
+    std::fs::copy(fixture, &jar).unwrap();
+    let hash = vlie_runtime::hash_classpath_entry(&jar).unwrap();
+    let mut db = vlie_salsa::TestDb::new();
+    let (descriptor, file) = db.add_file_at(
+        "app/module-info.java",
+        "module app { requires library; requires absent; }",
+        Language::Java,
+    );
+    db.seal_workspace();
+    let classpath = ClasspathInput::new(
+        db.db(),
+        Arc::from([JarEntry::new(jar.clone(), *hash.as_bytes())]),
+    );
+    db.db_mut().set_classpath(classpath);
+    let compilation = CompilationId {
+        module: ":app".into(),
+        name: "main".into(),
+    };
+    let compilations = FileCompilations::new(
+        db.db(),
+        BTreeMap::from([(file, compilation.clone())]),
+        BTreeMap::from([(
+            compilation.clone(),
+            Compilation {
+                archives: Some(Arc::from([jar.clone()])),
+                ..Default::default()
+            },
+        )]),
+    );
+    db.db_mut().set_file_compilations(compilations);
+    let options = CompilerOptions::new(
+        db.db(),
+        BTreeMap::new(),
+        BTreeMap::from([(
+            compilation.clone(),
+            Arc::new(JavacOptions {
+                module_path: vec![jar],
+                ..Default::default()
+            }),
+        )]),
+        Arc::default(),
+        BTreeMap::new(),
+        Arc::from([]),
+    );
+    db.db_mut().set_compiler_options(options);
+    let missing = |db: &vlie_salsa::TestDb| {
+        module_diagnostics(db.db(), descriptor)
+            .iter()
+            .filter(|diagnostic| diagnostic.kind.code() == "J25001")
+            .map(|diagnostic| diagnostic.args[0].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(missing(&db), ["absent"]);
+
+    options
+        .set_by_compilation(db.db_mut())
+        .to(BTreeMap::from([(compilation, Arc::default())]));
+    assert_eq!(missing(&db), ["library", "absent"]);
+}
+
 /// REQ-7913: of two archives that are both module `auto`, a compilation
 /// reads the one its class view reads first, so `requires transitive
 /// auto` names the explicit module its classpath lists and gives no

@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 rkyv.workspace = true
-vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-core = { path = "../../base/vlie-core" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-project-model = { path = "../../workspace/vlie-project-model" }
@@ -26,7 +26,6 @@ vlie-store = { path = "../../base/vlie-store" }
 vlie-binary-declarations = { path = "../vlie-binary-declarations" }
 vlie-binary-archives = { path = "../vlie-binary-archives" }
 vlie-type-model = { path = "../vlie-type-model" }
-serde = { version = "1", features = ["derive", "rc"] }
 text-size = { workspace = true }
 smol_str = { workspace = true }
 rowan = "0.17"

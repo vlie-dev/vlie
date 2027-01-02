@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::decl_syntax::{annotation_nodes, default_value_node, parameter_nodes};
+use vlie_item_tree::decl_syntax::{annotation_nodes, default_value_nodes, parameter_nodes};
 use vlie_item_tree::{ClassItem, ImportItem, Item, MemberItem, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
@@ -165,7 +165,7 @@ impl Written {
                     // A Java annotation interface's element writes its
                     // default after `default`.
                     if language == Language::Java {
-                        written.defaults.extend(default_value_node(node, language));
+                        written.defaults.extend(default_value_nodes(node, language));
                     }
                 }
                 MemberItem::Constructor(_) => {
@@ -177,7 +177,7 @@ impl Written {
                         if class.kind == vlie_item_tree::ClassKind::AnnotationDecl {
                             written
                                 .defaults
-                                .extend(default_value_node(&parameter, language));
+                                .extend(default_value_nodes(&parameter, language));
                         }
                     }
                 }

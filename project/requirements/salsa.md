@@ -146,6 +146,7 @@ workspace.
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java]
 
@@ -270,12 +271,16 @@ type with the same name to bypass `PartialEq` backdating review.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/shared_trees.rs,
+  tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
-  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs]
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  tests/crates/vlie-inference-bodies-tests/src/query.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and
@@ -390,6 +395,7 @@ private database, whose writes cannot cancel a shared snapshot.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/archive.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The item tree and type index SHOULD persist across sessions, so the
@@ -402,7 +408,9 @@ once per session.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
@@ -442,7 +450,8 @@ changed supertype.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_workspace.rs,
+  tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,

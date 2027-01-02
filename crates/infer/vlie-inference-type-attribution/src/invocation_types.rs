@@ -494,8 +494,8 @@ pub fn nested_class_of_name<'db>(
         .filter(|nested| !is_kotlin_inner_class(ctx, *nested))
 }
 
-/// K14035: whether the call syntax on the `object` or `interface` `tid`, of
-/// the type `class`, has no legitimate interpretation: its own body declares
+/// K14035: whether the call syntax on the `object` or `interface` `tid`
+/// has no legitimate interpretation: its own body declares
 /// no `operator fun invoke` and no companion object with one, declared or
 /// inherited, which may take other arguments, and it is no interface a
 /// function implements. A Kotlin type from a class file has no member data
@@ -503,13 +503,11 @@ pub fn nested_class_of_name<'db>(
 pub fn object_or_interface_call_is_illegal<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
-    class: &InferTy<'db>,
 ) -> bool {
     use vlie_declaration_index::{locate_class_path, navigate_class_item};
     use vlie_item_tree::{ClassKind, MemberItem};
     let is_java_functional = owner_is_java(ctx, tid)
-        && matches!(class, InferTy::Resolved(ty)
-            if vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(*ty, ctx).is_some());
+        && crate::functional_targets::sam_constructor_parameter(ctx, tid, &[]).is_some();
     let DeclOrigin::Source(file) = tid.origin(ctx.db) else {
         // A Java interface can declare no companion or `operator` member, so
         // its class file says enough.
@@ -568,7 +566,7 @@ pub fn receiver_classes<'db>(
         Some(*bounds)
     };
     let class = |ty: &vlie_item_tree::TypeRef| {
-        if enclosing_class_path.is_empty() {
+        let declared = if enclosing_class_path.is_empty() {
             vlie_name_resolution::resolve_type_ref_to_id(ctx.db, imports, ty)
         } else {
             vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
@@ -577,7 +575,13 @@ pub fn receiver_classes<'db>(
                 ty,
                 enclosing_class_path,
             )
-        }
+        }?;
+        // Match the receiver in the caller's view, as the full candidate
+        // signature does. The common classifier may have an actual class
+        // or an actual typealias target in this compilation.
+        Some(vlie_declaration_index::canonical_in_view(
+            ctx.db, ctx.view, declared,
+        ))
     };
     match parameter(receiver) {
         Some(bounds) => bounds

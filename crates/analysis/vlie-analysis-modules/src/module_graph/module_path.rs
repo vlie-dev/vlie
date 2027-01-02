@@ -10,175 +10,14 @@
 //! the unnamed module's root set and its closure over `requires` from the
 //! JDK's, the module path's and the workspace's descriptors.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::Db;
 
 use super::visible_packages::VisibleExports;
-use super::{JdkModule, ModuleGraph, PackageDir, RequiresDir};
+use super::{JdkModule, ModuleGraph};
 
-/// A module of the module path a file's javac options name (ADR-0535): an
-/// archive holding a `module-info.class`, or an automatic module.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PathModule {
-    pub(crate) name: SmolStr,
-    /// Where the module path names it: the index of its entry, then, for a
-    /// directory entry's child, the child's path. Of two modules of one
-    /// name, javac's module finder takes the one first in this order.
-    position: (usize, PathBuf),
-    /// The modules its descriptor requires (with `transitive` preserved);
-    /// none for an automatic module.
-    pub(crate) requires: Vec<RequiresDir>,
-    /// Its descriptor's exports; `None` for an automatic module, which
-    /// exports every package.
-    pub(crate) exports: Option<Vec<PackageDir>>,
-    /// Every package the archive holds, dot-separated.
-    pub(crate) packages: Vec<SmolStr>,
-}
-
-impl PathModule {
-    /// Whether it is an automatic module, which exports every package.
-    pub(crate) fn is_automatic(&self) -> bool {
-        self.exports.is_none()
-    }
-}
-
-/// The modules of one module path, by the classpath index of the archive
-/// each one is, and in the order the module path names them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ModulePath {
-    by_archive: BTreeMap<u32, PathModule>,
-    /// The archive indexes of `by_archive` in module-path order.
-    order: Vec<u32>,
-}
-
-impl ModulePath {
-    /// The module the classpath archive at `index` is, when the module path
-    /// names it.
-    pub(crate) fn of_archive(&self, index: u32) -> Option<&PathModule> {
-        self.by_archive.get(&index)
-    }
-
-    /// The modules in the order the module path names them, which decides
-    /// the module of a name two of them share.
-    pub(crate) fn in_order(&self) -> impl Iterator<Item = &PathModule> {
-        self.order
-            .iter()
-            .filter_map(|index| self.by_archive.get(index))
-    }
-
-    /// The first module of each name, in module-path order.
-    pub(super) fn selected(&self) -> impl Iterator<Item = &PathModule> {
-        let mut seen = FxHashSet::default();
-        self.in_order()
-            .filter(move |module| seen.insert(module.name.as_str()))
-    }
-
-    /// The module named `name` javac's module finder takes: the first of
-    /// that name on the module path.
-    pub(crate) fn named(&self, name: &str) -> Option<&PathModule> {
-        self.in_order().find(|m| m.name == name)
-    }
-
-    /// Whether the module path holds no module.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.by_archive.is_empty()
-    }
-}
-
-/// A module path, interned so the modules of each distinct one are read
-/// once.
-#[salsa::interned]
-struct ModulePathKey {
-    #[returns(ref)]
-    entries: Arc<[PathBuf]>,
-}
-
-/// The modules of `module_path`, shared by every file whose compilation
-/// names it.
-pub fn path_modules(db: &dyn Db, module_path: &[PathBuf]) -> Arc<ModulePath> {
-    if module_path.is_empty() {
-        return Arc::default();
-    }
-    module_path_modules(db, ModulePathKey::new(db, Arc::from(module_path)))
-}
-
-/// The module-path module of each classpath archive the module path names,
-/// by the archive's index on the classpath. An entry names an archive itself,
-/// or a directory whose children are modules.
-#[salsa::tracked(returns(clone))]
-fn module_path_modules<'db>(db: &'db dyn Db, key: ModulePathKey<'db>) -> Arc<ModulePath> {
-    let Some(classpath) = db.classpath() else {
-        return Arc::default();
-    };
-    let module_path = key.entries(db);
-    let position_on_module_path = |path: &Path| {
-        module_path
-            .iter()
-            .position(|entry| path == entry || path.parent() == Some(entry.as_path()))
-            .map(|entry| (entry, path.to_path_buf()))
-    };
-    let mut by_archive = BTreeMap::new();
-    for (index, entry) in classpath.jars(db).iter().enumerate() {
-        let Some(position) = position_on_module_path(&entry.path) else {
-            continue;
-        };
-        let Some(module) = vlie_library_index::jar_module(db, entry.jar_id(db)) else {
-            continue;
-        };
-        let (requires, exports, mut packages) = match &module.descriptor {
-            Some(descriptor) => (
-                descriptor
-                    .requires
-                    .iter()
-                    .map(|r| RequiresDir {
-                        name: r.name.clone(),
-                        transitive: r.transitive,
-                    })
-                    .collect(),
-                Some(
-                    descriptor
-                        .exports
-                        .iter()
-                        .map(|e| PackageDir {
-                            package: e.package.clone(),
-                            targets: e.targets.clone(),
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-                descriptor.packages.clone(),
-            ),
-            None => (Vec::new(), None, Vec::new()),
-        };
-        if packages.is_empty() {
-            let class_index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
-            let mut pkgs: FxHashSet<SmolStr> = class_index
-                .iter()
-                .filter_map(|(fqn, _)| fqn.rsplit_once('.').map(|(pkg, _)| SmolStr::new(pkg)))
-                .collect();
-            pkgs.extend(exports.iter().flatten().map(|e| e.package.clone()));
-            packages = pkgs.into_iter().collect();
-            packages.sort();
-        }
-        by_archive.insert(
-            index as u32,
-            PathModule {
-                name: module.name.clone(),
-                position,
-                requires,
-                exports,
-                packages,
-            },
-        );
-    }
-    let mut order: Vec<u32> = by_archive.keys().copied().collect();
-    order.sort_by(|a, b| by_archive[a].position.cmp(&by_archive[b].position));
-    Arc::new(ModulePath { by_archive, order })
-}
+pub use vlie_declaration_visibility::module_path::{ModulePath, path_modules};
 
 /// The modules javac resolves for code in the unnamed module of a
 /// compilation that targets `target`, as `Modules.setupAllModules` computes
@@ -330,10 +169,10 @@ impl OptionModules {
 }
 
 /// The modules a compilation with `options` observes and the packages its
-/// unnamed module reads twice, as `Modules.initVisiblePackages` finds them. `compiled` names the modules the compilation compiles, while
-/// `platform` and `release` select the compilation's JDK descriptors and
-/// `target`, the release it compiles for, its unnamed module's default
-/// roots.
+/// unnamed module reads twice, as `Modules.initVisiblePackages` finds them.
+/// `compiled` names the modules the compilation compiles, while `platform`
+/// and `release` select the compilation's JDK descriptors and `target`, the
+/// release it compiles for, its unnamed module's default roots.
 pub fn option_modules(
     db: &dyn Db,
     options: &vlie_salsa::JavacOptions,

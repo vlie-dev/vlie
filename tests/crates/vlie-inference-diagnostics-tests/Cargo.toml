@@ -1,0 +1,29 @@
+[package]
+name = "vlie-inference-diagnostics-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Isolated unit tests of inference diagnostic passes."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-diagnostics = { path = "../../../crates/infer/vlie-inference-diagnostics" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["inference"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

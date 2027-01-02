@@ -473,25 +473,12 @@ impl<'db> AnnotationScope<'db> {
                     pending.extend(type_args.iter_mut());
                     pending.extend(qualifier_args.iter_mut().flat_map(|args| args.iter_mut()));
                 }
-                TypeRef::Array { element, .. } | TypeRef::DefinitelyNonNull(element) => {
-                    pending.push(element);
-                }
+                TypeRef::Array { element, .. } => pending.push(element),
                 TypeRef::Wildcard {
                     bound: Some((_, bound)),
                 } => pending.push(bound),
                 TypeRef::Intersection(bounds) => pending.extend(bounds.iter_mut()),
-                TypeRef::Function {
-                    context,
-                    receiver,
-                    params,
-                    ret,
-                    ..
-                } => {
-                    pending.extend(context.iter_mut());
-                    pending.extend(receiver.iter_mut().map(Box::as_mut));
-                    pending.extend(params.iter_mut());
-                    pending.push(ret);
-                }
+                // The other composite types are Kotlin's.
                 _ => {}
             }
         }
@@ -505,10 +492,7 @@ impl<'db> AnnotationScope<'db> {
 
 fn set_nullability(ty: &mut TypeRef, value: Nullability) {
     match ty.unannotated_mut() {
-        TypeRef::Named { nullable, .. }
-        | TypeRef::Array { nullable, .. }
-        | TypeRef::TypeVariable { nullable, .. }
-        | TypeRef::Function { nullable, .. }
+        TypeRef::Named { nullable, .. } | TypeRef::Array { nullable, .. }
             if *nullable == Nullability::Unknown =>
         {
             *nullable = value;

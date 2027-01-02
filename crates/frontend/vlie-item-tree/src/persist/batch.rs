@@ -9,7 +9,7 @@ use vlie_core::FileId;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::{FileReference, StoreError, Table};
 
-use super::{CheckoutStore, StoreEntry, StoredIndex, present_masks};
+use super::{CheckoutPort, StoreEntry, StoredIndex, present_masks};
 
 /// One value [`Batch::write`] writes: its index, the file it is of, its key
 /// and its encoded bytes.
@@ -87,7 +87,7 @@ impl Batch {
 
     /// Ask `store` which values of `indexes` it holds already, and say
     /// whether [`Batch::encode`] may have one to write.
-    pub fn probe(&mut self, store: &CheckoutStore, indexes: &[&dyn StoredIndex]) -> bool {
+    pub fn probe(&mut self, store: &dyn CheckoutPort, indexes: &[&dyn StoredIndex]) -> bool {
         self.masks = present_masks(store, &self.entries(), indexes);
         self.masks
             .iter()
@@ -106,7 +106,7 @@ impl Batch {
     pub fn encode<'i>(
         &mut self,
         db: &dyn Db,
-        store: &CheckoutStore,
+        store: &dyn CheckoutPort,
         indexes: &[&'i dyn StoredIndex],
     ) -> Result<Vec<Fresh<'i>>, StoreError> {
         self.encode_with(db, store, indexes, |id| db.lookup_file(id))
@@ -117,7 +117,7 @@ impl Batch {
     fn encode_with<'i>(
         &mut self,
         db: &dyn Db,
-        store: &CheckoutStore,
+        store: &dyn CheckoutPort,
         indexes: &[&'i dyn StoredIndex],
         resolve: impl Fn(FileId) -> Option<SourceFile>,
     ) -> Result<Vec<Fresh<'i>>, StoreError> {
@@ -170,14 +170,18 @@ impl Batch {
     /// Returns `Err` when the transaction fails or a value can't join the
     /// stored one, which then stays as it was. A stored value that isn't
     /// valid marks the store corrupt, so the next open rebuilds it.
-    pub fn write(&self, store: &CheckoutStore, fresh: &[Fresh<'_>]) -> Result<usize, StoreError> {
+    pub fn write(
+        &self,
+        store: &dyn CheckoutPort,
+        fresh: &[Fresh<'_>],
+    ) -> Result<usize, StoreError> {
         let checkout = store.checkout();
         let own = checkout.id();
         let held = store.references(&self.held_entries());
-        if fresh.is_empty() && store.holds_all(checkout, &held)? {
+        if fresh.is_empty() && store.holds(&held)? {
             return Ok(0);
         }
-        let result = store.write(|w| {
+        let result = store.transaction(&mut |w| {
             // First, so the merges below count this checkout as a holder.
             w.reference(checkout, &held)?;
             for value in fresh {
@@ -186,7 +190,7 @@ impl Batch {
                     w.put_raw(table, &value.key, &value.bytes)?;
                 } else {
                     let holders = w.holders(&value.file)?;
-                    w.update_raw(table, &value.key, |stored| {
+                    w.update_raw(table, &value.key, &mut |stored| {
                         index.merge(stored, &value.bytes, &own, &holders)
                     })?;
                 }
@@ -218,7 +222,7 @@ fn wants(mask: u16, index: &dyn StoredIndex) -> bool {
 /// Returns `Err` when a value has no encoding or [`Batch::write`] fails.
 pub fn persist(
     db: &dyn Db,
-    store: &CheckoutStore,
+    store: &dyn CheckoutPort,
     files: &[SourceFile],
     indexes: &[&dyn StoredIndex],
 ) -> Result<usize, StoreError> {

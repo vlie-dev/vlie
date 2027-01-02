@@ -48,6 +48,7 @@
 //! | Lexer snapshots render aligned `KIND  LEN  "text"` rows and preserve every source byte in one call. | a pure data structure or algorithm | REQ-8931 | `tests/it/module_path_and_layers.rs::lexer_section_renders_aligned_rows_and_preserves_lossless_source` |
 //! | A module-path JAR built under another JDK home or updated `release` file is not reused. | configuration, project-model or command-line parsing | — | `tests/it/module_path_and_layers.rs::a_jar_built_by_another_jdk_is_not_reused` |
 //! | Explicit older javac releases supply the platform image and the fixture archive compiler. | configuration, project-model or command-line parsing | — | `tests/it/writer_and_decoding.rs::explicitly_pinned_compiler_supplies_the_platform_and_fixture_archives` |
+//! | A named Kotlin output archive belongs to its compilation alone, and missing modules or archives are rejected. | configuration, project-model or command-line parsing | REQ-7914 | `tests/it/writer_and_decoding.rs::kotlin_output_archive_belongs_to_named_compilation` |
 //! | Fixture decoding honors UTF-8 BOM, last `-encoding`, non-UTF-8 bytes, and `read_fixture` errors. | configuration, project-model or command-line parsing | — | `tests/it/writer_and_decoding.rs::decode_fixture_and_read_fixture_cover_utf8_bom_last_encoding_and_errors` |
 //! | Diagnostic `LineCol` clamps past EOF and mid-UTF-8 boundaries and formats reported/related rows. | a pure data structure or algorithm | REQ-9406 | `tests/it/annotations_and_diag.rs::diag_line_col_clamps_past_end_and_mid_utf8_character_and_respects_first_line` |
 //! | Caret annotations and diagnostic positions count columns identically across tabs, non-BMP characters, and CRLF. | a pure data structure or algorithm | REQ-9406 | `tests/it/annotations_and_diag.rs::caret_annotations_and_diagnostics_count_columns_identically_across_tabs_non_bmp_and_crlf` |
@@ -980,6 +981,7 @@ impl GoldWriter {
             .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript));
         let per_module_compilations = !header.test_modules.is_empty()
             || !header.no_stdlib_modules.is_empty()
+            || !header.kotlin_outputs.is_empty()
             || !own_source_paths.is_empty()
             || !module_assignments.is_empty() && (has_kotlin || has_any_output_dir);
         if per_module_compilations {
@@ -1021,6 +1023,24 @@ impl GoldWriter {
                         ..Default::default()
                     });
                 by_file.insert(file_id, comp_id);
+            }
+            for (module, archive) in &header.kotlin_outputs {
+                let compilation = compilations
+                    .get_mut(&id(module))
+                    .ok_or_else(|| HeaderError {
+                        line: 1,
+                        message: format!("`kotlin-output:` names {module:?}, which no file is of"),
+                    })?;
+                let mut matches = class_path.iter().filter(|jar| {
+                    jar.path.file_name().and_then(|name| name.to_str()) == Some(archive.as_str())
+                });
+                let path = matches.next().filter(|_| matches.next().is_none()).ok_or_else(|| HeaderError {
+                    line: 1,
+                    message: format!("`kotlin-output:` must name one fixture classpath JAR, found {archive:?}"),
+                })?;
+                let mut outputs = compilation.kotlin_output_dirs.to_vec();
+                outputs.push(path.path.clone());
+                compilation.kotlin_output_dirs = outputs.into();
             }
             for (module, deps) in &mut module_dependencies {
                 let compilation = compilations

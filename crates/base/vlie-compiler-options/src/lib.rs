@@ -14,6 +14,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Javac option parsing reads separate and inline option spellings identically. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-compiler-options-tests/tests/javac_options.rs::separate_and_inline_values_read_alike` |
 //! | A `--module-source-path` javac rejects records the rejection and takes no effect. | configuration, project-model or command-line parsing | REQ-6913 | `tests/crates/vlie-compiler-options-tests/tests/javac_options.rs::a_module_source_path_javac_rejects_takes_no_effect` |
+//! | Named Maven and Gradle compilations select their effective module path from captured options and archive metadata. | configuration, project-model or command-line parsing | REQ-6962, REQ-6964 | `tests/crates/vlie-compiler-options-tests/tests/javac_options.rs::a_modular_maven_compilation_infers_its_module_path` |
 
 use std::path::{Path, PathBuf};
 

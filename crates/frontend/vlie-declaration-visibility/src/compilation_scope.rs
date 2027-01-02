@@ -3,8 +3,6 @@
 
 //! Compilation and module visibility distances and ranking.
 
-#[cfg(feature = "test-utils")]
-use std::cell::Cell;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -45,14 +43,14 @@ pub fn compilation_of_file(db: &dyn Db, file: FileId) -> Option<vlie_salsa::Comp
 /// model states, its own module ranked 0, then its listed dependencies in
 /// classpath order.
 #[derive(PartialEq, Eq, salsa::SalsaValue)]
-pub struct ModuleVisibility {
+struct ModuleVisibility {
     ranks: FxHashMap<SmolStr, FxHashMap<SmolStr, u32>>,
 }
 
 /// Each module's visible modules, memoized per [`vlie_salsa::ModuleAssignments`]
 /// revision so a lookup costs one probe per candidate.
 #[salsa::tracked(returns(clone))]
-pub fn module_visibility(
+fn module_visibility(
     db: &dyn Db,
     assignments: vlie_salsa::ModuleAssignments,
 ) -> Arc<ModuleVisibility> {
@@ -255,43 +253,21 @@ fn shared_view_rank(
     if distance != u32::MAX {
         return (distance, 0, 0);
     }
-    let Some(declaring) = compilations.compilation_of(db, file) else {
-        return (distance, u32::MAX, u32::MAX);
-    };
-    let edge_distance =
-        other_module_distance(db, compilations, from, &declaring).unwrap_or(u32::MAX);
-    let module_rank = db
-        .module_assignments()
-        .and_then(|assignments| {
-            module_visibility(db, assignments)
-                .ranks
-                .get(&from.module)?
-                .get(&declaring.module)
-                .copied()
-        })
-        .unwrap_or(u32::MAX);
-    (distance, edge_distance, module_rank)
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static GRAPH_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
-    static CLOSURE_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-/// Reset the compilation graph work counters for this thread.
-pub fn reset_edge_visit_counters() {
-    GRAPH_EDGE_VISITS.with(|c| c.set(0));
-    CLOSURE_EDGE_VISITS.with(|c| c.set(0));
-}
-
-#[cfg(feature = "test-utils")]
-/// Counts of adjacency and closure edge visits on this thread.
-pub fn edge_visit_counters() -> (usize, usize) {
+    let declaring = compilations.compilation_of(db, file);
+    let edge_distance = declaring
+        .as_ref()
+        .and_then(|declaring| other_module_distance(db, compilations, from, declaring));
+    let module_rank = declaring.and_then(|declaring| {
+        module_visibility(db, db.module_assignments()?)
+            .ranks
+            .get(&from.module)?
+            .get(&declaring.module)
+            .copied()
+    });
     (
-        GRAPH_EDGE_VISITS.with(Cell::get),
-        CLOSURE_EDGE_VISITS.with(Cell::get),
+        distance,
+        edge_distance.unwrap_or(u32::MAX),
+        module_rank.unwrap_or(u32::MAX),
     )
 }
 
@@ -323,8 +299,6 @@ fn compilation_graph(db: &dyn Db, compilations: vlie_salsa::FileCompilations) ->
             .chain(&compilation.kmp_depends_on)
             .chain(&compilation.friend_compilations)
         {
-            #[cfg(feature = "test-utils")]
-            GRAPH_EDGE_VISITS.with(|c| c.set(c.get() + 1));
             if dep.module == id.module {
                 same.push(dep.clone());
             }
@@ -374,27 +348,12 @@ fn own_module_closure_of<'db>(
             ordered: Box::default(),
         };
     }
-    let mut distances: FxHashMap<vlie_salsa::CompilationId, u32> = FxHashMap::default();
-    let mut ordered: Vec<(vlie_salsa::CompilationId, u32)> = Vec::new();
-    let mut queue = std::collections::VecDeque::new();
-    distances.insert(from.clone(), 0);
-    queue.push_back((from, 0u32));
-    while let Some((next, depth)) = queue.pop_front() {
-        ordered.push((next.clone(), depth));
-        if let Some(deps) = graph.same_module_deps.get(next) {
-            for dep in deps {
-                #[cfg(feature = "test-utils")]
-                CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
-                if !distances.contains_key(dep) {
-                    distances.insert(dep.clone(), depth + 1);
-                    queue.push_back((dep, depth + 1));
-                }
-            }
-        }
-    }
+    let walk = vlie_type_model::graph::breadth_first(from, |next| {
+        graph.same_module_deps.get(next).into_iter().flatten()
+    });
     OwnModuleClosure {
-        distances,
-        ordered: ordered.into_boxed_slice(),
+        distances: walk.distances,
+        ordered: walk.ordered.into_boxed_slice(),
     }
 }
 
@@ -443,29 +402,31 @@ pub(crate) fn sees_other_module(
 }
 
 /// Distance through the nearest visible classpath edge from the reader's
-/// module. Unknown module edges remain visible without a known distance.
+/// module, or `None` when the project model states no edges to follow.
 fn other_module_distance(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
     declaring: &vlie_salsa::CompilationId,
 ) -> Option<u32> {
-    let Some(edges) = visible_other_module_edges(db, compilations, from, declaring) else {
-        return Some(u32::MAX);
-    };
+    let edges = visible_other_module_edges(db, compilations, from, declaring)?;
     let refinement = compilations.refinement(db);
     edges
         .map(|(edge, depth)| {
-            let refinement_depth = if refinement.refines(edge, declaring) {
-                own_module_closure_of(db, compilations, CompilationKey::new(db, edge.clone()))
+            let refined = || {
+                let edge = CompilationKey::new(db, edge.clone());
+                own_module_closure_of(db, compilations, edge)
                     .distances
                     .get(declaring)
                     .copied()
-                    .unwrap_or(1)
-            } else {
-                u32::from(edge != declaring)
             };
-            depth.saturating_add(1).saturating_add(refinement_depth)
+            let beyond_edge = if edge == declaring {
+                0
+            } else {
+                let refines = refinement.refines(edge, declaring);
+                refines.then(refined).flatten().unwrap_or(1)
+            };
+            depth.saturating_add(1).saturating_add(beyond_edge)
         })
         .min()
 }
@@ -503,8 +464,6 @@ fn visible_other_module_edges<'a, 'db>(
                     .flat_map(move |edges| edges.iter().map(move |edge| (reader, edge, *depth)))
             })
             .filter_map(move |(reader, edge, depth)| {
-                #[cfg(feature = "test-utils")]
-                CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
                 let readable = if edge == declaring
                     || !table.contains_key(edge)
                     || refinement.refines(edge, declaring)

@@ -69,26 +69,20 @@ pub(crate) fn is_label(p: &Parser) -> bool {
     p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::AT && p.current_and_next_adjacent()
 }
 
-pub(crate) fn is_trailing_labeled_lambda_start(p: &Parser) -> bool {
-    p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::AT && p.nth(2) == SyntaxKind::L_BRACE
-}
-
-/// Returns `true` when `@` (current token) introduces an annotated trailing lambda:
-/// `@Ann { }`, `@Ann(args) { }`, `@[Ann] { }`, or any combo, optionally followed
-/// by a label (`label@{ }`).
-pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
-    if !p.at(SyntaxKind::AT) || !matches!(p.nth(1), SyntaxKind::IDENT | SyntaxKind::L_BRACKET) {
-        return false;
+/// Whether a plain, labeled or annotated trailing lambda begins at the
+/// lookahead `offset`. Both the full parser and the diet scan use this
+/// lookahead, including after a call whose arguments end on another line.
+pub(crate) fn trailing_lambda_at(p: &Parser, mut offset: usize) -> bool {
+    if p.nth(offset) == SyntaxKind::AT {
+        if !matches!(p.nth(offset + 1), SyntaxKind::IDENT | SyntaxKind::L_BRACKET) {
+            return false;
+        }
+        offset = crate::declarations::skip_annotations(p, offset);
     }
-    let i = crate::declarations::skip_annotations(p, 0);
-    // After all annotations, either `{` (plain lambda) or `label @ {` (labeled lambda)
-    if p.nth(i) == SyntaxKind::L_BRACE {
-        return true;
-    }
-    // labeled lambda: IDENT @ {
-    p.nth(i) == SyntaxKind::IDENT
-        && p.nth(i + 1) == SyntaxKind::AT
-        && p.nth(i + 2) == SyntaxKind::L_BRACE
+    p.nth(offset) == SyntaxKind::L_BRACE
+        || (p.nth(offset) == SyntaxKind::IDENT
+            && p.nth(offset + 1) == SyntaxKind::AT
+            && p.nth(offset + 2) == SyntaxKind::L_BRACE)
 }
 
 /// Reports what follows the expression of a `${ }` interpolation once and

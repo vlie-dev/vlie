@@ -572,15 +572,14 @@ pub fn sam_constructor_parameter<'db>(
         return None;
     }
     let declared = crate::member_type_projection::identity_class_type(ctx, class);
-    let target = match ctx.current_expected() {
-        Some(&InferTy::Resolved(expected))
-            if written.is_empty()
-                && matches!(expected.kind(ctx.db), TypeKind::Applied { base, args, .. }
-                    if *base == class && !args.is_empty()) =>
-        {
-            expected
-        }
-        _ => vlie_inference_context::utils::substitute_type_params(ctx, class, declared, written),
+    let target = if written.is_empty()
+        && let Some(&InferTy::Resolved(expected)) = ctx.current_expected()
+        && matches!(expected.kind(ctx.db), TypeKind::Applied { base, args, .. }
+            if *base == class && !args.is_empty())
+    {
+        expected
+    } else {
+        vlie_inference_context::utils::substitute_type_params(ctx, class, declared, written)
     };
     let (receiver, params, ret, suspend) =
         vlie_inference_context::walk_query_hooks::sam_function_shape(target, ctx)?;

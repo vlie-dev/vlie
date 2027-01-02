@@ -527,14 +527,6 @@ pub(crate) fn run_statement(p: &mut Parser) {
     let _ = run(p, |d| d.tasks.push(JavaTask::Stmt), |_| ());
 }
 
-pub(crate) fn run_block(p: &mut Parser) {
-    let _ = run(
-        p,
-        |d| d.tasks.push(JavaTask::Block { recovering: false }),
-        |_| (),
-    );
-}
-
 pub(crate) fn run_member_body(p: &mut Parser) {
     let _ = run(p, |d| d.push_member_body(), |_| ());
 }

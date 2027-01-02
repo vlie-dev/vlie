@@ -97,6 +97,7 @@ also invalidate the affected graph facts.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs,
   tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_ownership.rs,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_exported_by_a_test_descriptor.java,
@@ -131,7 +132,9 @@ descriptor's `requires` nor its `exports`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_ownership.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The module graph MUST place a source file in the module whose
 `module-info.java` the file's compilation holds, wherever the file's

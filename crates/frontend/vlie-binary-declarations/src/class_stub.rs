@@ -647,6 +647,10 @@ pub struct ClassStub {
     /// attribute declares, synthetic ones left out. javac enters them as the
     /// class's members, whether or not a class file for one can be found.
     pub member_classes: Vec<SmolStr>,
+    /// The source name in this class's own non-synthetic member entry of
+    /// `InnerClasses`. A local, anonymous or top-level class has no such
+    /// entry, even when its binary name contains dollar signs.
+    pub member_class_name: Option<SmolStr>,
 }
 
 /// What javac's `ClassReader` warns about, or rejects, while it reads one

@@ -111,12 +111,13 @@ arguments preserve numeric spelling and decoded constant strings,
 booleans, enum constants, class literals, nested annotations and arrays.
 
 Constructor property extraction routes use-site annotations to their
-targets. Explicit getter and setter records and initializer blocks have
-file-local identities. A getter record retains its written return type.
-The property record uses that type when its header omits a type and it
-has no initializer or delegate. A `var` has a setter even when the
-source omits the accessor. Extension properties retain type parameters
-and context parameters.
+targets. An `@all:` annotation is on the constructor parameter as well
+as on the property and its accessors and field. Explicit getter and
+setter records and initializer blocks have file-local identities. A
+getter record retains its written return type. The property record uses
+that type when its header omits a type and it has no initializer or
+delegate. A `var` has a setter even when the source omits the accessor.
+Extension properties retain type parameters and context parameters.
 
 ### Extracted declarations
 
@@ -140,22 +141,26 @@ and context parameters.
 Additional Java and Kotlin rules applied during extraction:
 
 - **Implicit Java modifiers and permits:** Interface and annotation
-  members receive implicit `public`/`abstract` and interface fields
-  receive implicit `public static final`; nested
-  interfaces/enums/records and member types of interfaces/annotations
-  receive implicit `static`. For a Java `sealed` type or implicitly
-  sealed enum (an enum with a constant body) that omits a `permits`
-  clause, `fill_implicit_permits` populates `ClassItem::permits` by
-  resolving written direct supertype references against classes in the
-  same compilation unit through lexical scope, inherited
-  compilation-unit member types (cycle-guarded and excluding the
-  subtype's own supertypes), package qualification, and explicit or
-  wildcard imports. Where the file's target release does not parse
-  sealed classes (`!JavaFeature::SealedClasses.parsed_in`), `item_tree`
-  clears any written `permits` clause and recomputes
-  `ClassItem::permits` via `fill_implicit_permits` so every consumer
-  reads the implied list instead of the unread clause while
-  `unversioned_item_tree` stays release-independent.
+  members receive implicit `public`. A method that is none of `private`,
+  `default` and `static` also receives implicit `abstract`, whether or
+  not a body follows it (JLS 9.4). Interface fields receive implicit
+  `public static final`; nested interfaces/enums/records and member
+  types of interfaces/annotations receive implicit `static`. For a Java
+  `sealed` type or implicitly sealed enum (an enum with a constant body)
+  that omits a `permits` clause, `fill_implicit_permits` populates
+  `ClassItem::permits` by resolving written direct supertype references
+  against classes in the same compilation unit through lexical scope,
+  inherited compilation-unit member types (cycle-guarded and excluding
+  the subtype's own supertypes), package qualification, and explicit or
+  wildcard imports. No qualified name and no import reaches a class of
+  the unnamed package (JLS 7.5). The direct supertypes found for a class
+  are kept for the rest of the search, so nesting doesn't multiply it.
+  Where the file's target release does not parse sealed classes
+  (`!JavaFeature::SealedClasses.parsed_in`), `item_tree` clears any
+  written `permits` clause and recomputes `ClassItem::permits` via
+  `fill_implicit_permits` so every consumer reads the implied list
+  instead of the unread clause while `unversioned_item_tree` stays
+  release-independent.
 - **Type-use annotations:** `collector/types.rs` preserves JSR-308
   annotations on `TypeRef::Annotated` with their written names and
   positions. Written Java reference types have `Unknown` nullability in
@@ -164,7 +169,8 @@ Additional Java and Kotlin rules applied during extraction:
   classifies annotations by resolved qualified name (SPC-0500,
   SPC-0720). Kotlin parenthesized type modifiers retain their type
   annotations, and a nullable suffix applies to the wrapped type while
-  preserving those annotations. A preceding Kotlin annotation or type
+  preserving those annotations. A written `(T & Any)?`, which `kotlinc`
+  rejects, stays `T & Any`. A preceding Kotlin annotation or type
   modifier list belongs to the type only when adjacent through trivia;
   declaration names and colon tokens separate declaration annotations
   from type annotations. This applies to function types, context
@@ -269,18 +275,20 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
   `declaration_nodes`, `vlie_def::decl_syntax` finds declaration
   annotations with `annotation_nodes`, parameters and Java record
   components with `parameter_nodes`, and Java element or Kotlin
-  parameter defaults with `default_value_node`. The collector and
-  `source_class_notes` share these accessors. The latter indexes the
-  full CST once per file and reads each Java field declaration once,
-  even when it declares several variables. Record components expose only
-  leading declaration annotations through `annotation_nodes`;
-  annotations following the written type on a varargs dimension belong
-  to the type reference. Kotlin implicit-return diagnostics (`K10001`,
-  `K10002`) use `kt_expression_body_range` on the full CST only when a
-  diagnostic needs a location. Its expression-body range begins at the
-  preceding trivia owned by the diet stub, or at the equals token when
-  no trivia intervenes. Both parse modes identify the same byte range,
-  including UTF-8 declaration text.
+  parameter defaults with `default_value_nodes`. A Java array
+  initializer gives one node for each of its elements and `default {}`
+  none, so `has_default_value` reads the `default` keyword instead. The
+  collector and `source_class_notes` share these accessors. The latter
+  indexes the full CST once per file and reads each Java field
+  declaration once, even when it declares several variables. Record
+  components expose only leading declaration annotations through
+  `annotation_nodes`; annotations following the written type on a
+  varargs dimension belong to the type reference. Kotlin implicit-return
+  diagnostics (`K10001`, `K10002`) use `kt_expression_body_range` on the
+  full CST only when a diagnostic needs a location. Its expression-body
+  range begins at the preceding trivia owned by the diet stub, or at the
+  equals token when no trivia intervenes. Both parse modes identify the
+  same byte range, including UTF-8 declaration text.
 
 ### Compact compilation units (Java 25+)
 
@@ -375,10 +383,11 @@ Additional invariants and boundaries for synthesized members:
   visit shifts the IDs that follow it (`REQ-3004`). The parity tests in
   `ast_ids.rs` check collector IDs and table lookups against the CST
   declaration sequence.
-- Malformed Java imports that break before a complete qualified name
-  (such as `import foo.;`) are skipped by `import_name` so resolution
-  does not cascade past the syntax error; `import_spans` skips them too,
-  so the two stay index for index. Unparseable type positions lower to
+- Malformed Java imports, module imports included, that break before a
+  complete qualified name (such as `import foo.;` and
+  `import module a.;`) are skipped by `import_name` so resolution does
+  not cascade past the syntax error; `import_spans` skips them too, so
+  the two stay index for index. Unparseable type positions lower to
   `TypeRef::Error`.
 - `LazyImportSpans::get` panics on an index `ItemTree::imports` doesn't
   hold, which only a tree and spans extracted by different collectors

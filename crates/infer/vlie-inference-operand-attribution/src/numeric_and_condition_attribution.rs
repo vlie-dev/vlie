@@ -278,7 +278,7 @@ pub fn check_case_constant<'db>(
             }
             // A widening constant (`case 1` on `long`/`float`/`double`,
             // `case 1L` on `float`/`double`, `case 1.0f` on `double`) is
-            // reported by `switch_labels::check_case_label` as J22013
+            // reported by `switch_check_case_label::check_case_label` as J22013
             // (`constant.label.not.compatible`), not a type/lossy error.
             if value.primitive().is_some_and(|q| {
                 vlie_type_relations::subtype_checker::primitives::can_widen_primitive(q, p)
@@ -862,12 +862,10 @@ pub fn java_binary_type<'db>(
                         if let Some(tr) = unary_promotion(pr) {
                             ctx.operator_targets.insert(rhs_expr, ctx.value_type(tr));
                         }
-                    } else if pl != PrimitiveType::Boolean && pr != PrimitiveType::Boolean {
-                        let promoted = ctx.value_type(
-                            vlie_type_relations::subtype_checker::primitives::binary_numeric_promotion(
-                                pl, pr,
-                            ),
-                        );
+                    } else if let Some(promoted) =
+                        vlie_type_model::constant::binary_promotion(pl, pr)
+                    {
+                        let promoted = ctx.value_type(promoted);
                         ctx.operator_targets.insert(lhs_expr, promoted);
                         ctx.operator_targets.insert(rhs_expr, promoted);
                     }
@@ -974,11 +972,7 @@ pub fn numeric_lub<'db>(
         )
     };
     let result = match (pa, pb) {
-        (Some(pa), Some(pb)) if is_java(ctx) => (!matches!(pa, PrimitiveType::Boolean)
-            && !matches!(pb, PrimitiveType::Boolean))
-        .then(|| {
-            vlie_type_relations::subtype_checker::primitives::binary_numeric_promotion(pa, pb)
-        }),
+        (Some(pa), Some(pb)) if is_java(ctx) => vlie_type_model::constant::binary_promotion(pa, pb),
         (Some(pa), Some(pb)) => kotlin_arithmetic_result(pa, pb, op),
         _ => None,
     };

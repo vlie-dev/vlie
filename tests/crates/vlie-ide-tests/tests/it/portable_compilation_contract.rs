@@ -54,6 +54,7 @@ fn compilation_at(root: &str) -> Compilation {
         }]
         .into(),
         class_output_dir: ClassOutputDirectory::Present(below(r"build\classes\java\main")),
+        kotlin_output_dirs: [below(r"build\classes\kotlin\main")].into(),
         ..Compilation::default()
     }
 }

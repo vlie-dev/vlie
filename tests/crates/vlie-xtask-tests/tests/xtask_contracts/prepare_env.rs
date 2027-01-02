@@ -125,6 +125,9 @@ mod cases {
         use std::process::Output;
         let mut files = fixture();
         files.put_file("tools/cargo-nextest", b"runner");
+        // A failed archive restore may leave part of the selected layer.
+        files.put_file("env/runner/partial", b"partial");
+        files.put_file("env/gold/25/kept", b"gold");
         let root = Path::new("repo");
         let reference = Reference::read(&files, root).unwrap();
         let output = |code, stdout: &str| Output {
@@ -152,6 +155,12 @@ mod cases {
                 .unwrap(),
             "runner"
         );
+        assert!(files.read_text(Path::new("env/runner/partial")).is_err());
+        assert_eq!(
+            files.read_text(Path::new("env/gold/25/kept")).unwrap(),
+            "gold"
+        );
+        files.put_file("env/jdk/jdk/bin/partial", b"partial");
         let mut calls = Vec::new();
         fill(
             &mut files,
@@ -183,6 +192,21 @@ mod cases {
                 .all(|(program, args)| program == "repo/tools/download.sh" && args[1].len() == 64)
         );
         assert!(
+            files
+                .read_text(Path::new("env/jdk/jdk/bin/partial"))
+                .is_err()
+        );
+        assert_eq!(
+            files
+                .read_text(Path::new("env/runner/cargo-nextest"))
+                .unwrap(),
+            "runner"
+        );
+        assert_eq!(
+            files.read_text(Path::new("env/gold/25/kept")).unwrap(),
+            "gold"
+        );
+        assert!(
             fill(
                 &mut files,
                 &mut |_| Ok(output(1, "")),
@@ -203,6 +227,25 @@ mod cases {
                 Path::new("env/runner")
             )
             .is_err()
+        );
+        // Never follow a substituted layer path when discarding a partial
+        // restore.
+        files.put_file("outside/kept", b"outside");
+        files.put_symlink("env/linked", "../outside");
+        assert!(
+            fill(
+                &mut files,
+                &mut |_| panic!("a symlink cannot be prepared"),
+                root,
+                &reference,
+                Layer::Runner,
+                Path::new("env/linked")
+            )
+            .is_err()
+        );
+        assert_eq!(
+            files.read_text(Path::new("outside/kept")).unwrap(),
+            "outside"
         );
     }
 }

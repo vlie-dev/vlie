@@ -599,17 +599,17 @@ compiled root:
   used to read class files.
 - **Gradle module-path inference (REQ-6962)**: Mirrors Gradle 7+
   `JavaCompile`'s default `modularity.inferModulePath` behavior, which
-  Gradle does not expose in task compiler arguments (Maven builds are
-  untouched because `maven-compiler-plugin` emits explicit
-  `--module-path`). When `config.build_system == Some("gradle")`, a
-  compilation has a `module-info.java` at the root of any of its
-  `source_roots`, and its parsed `JavacOptions::module_path` is empty,
-  bootstrap infers `JavacOptions::module_path` from the compilation's
-  classpath entries in classpath order via
-  `vlie_stubs::declared_archive_module`. Only entries declaring a module
-  are kept: an archive or class directory holding `module-info.class`
-  (at root, or under `META-INF/versions/N/` for a multi-release archive)
-  or an archive with manifest attribute `Automatic-Module-Name`; plain
+  Gradle does not expose in task compiler arguments. When
+  `config.build_system == Some("gradle")`, a compilation has a
+  `module-info.java` at the root of any of its `source_roots`, and its
+  parsed `JavacOptions::module_path` is empty,
+  `JavacOptions::for_build_compilation` in `vlie-compiler-options`
+  infers the module path from the ordered compilation classpath using
+  the bootstrap archive metadata probe (`declared_archive_module` in
+  `vlie-binary-archives`). Only entries declaring a module are kept: an
+  archive or class directory holding `module-info.class` (at root, or
+  under `META-INF/versions/N/` for a multi-release archive) or an
+  archive with manifest attribute `Automatic-Module-Name`; plain
   archives whose automatic module name comes solely from the filename
   stay on the classpath. When inference yields a non-empty module path
   for a compilation without its own `java_compiler_args`, bootstrap
@@ -626,6 +626,17 @@ compiled root:
   are still inferred because sync does not record that property, and
   generated `module-info.java` files absent from disk before a build are
   not detected.
+- **Maven module-path inference (REQ-6964)**: For a Maven compilation
+  with `module-info.java` in a source root and an empty effective module
+  path, the same option-selection decision selects JAR dependencies and
+  explicitly modular class directories in compilation classpath order.
+  Maven sync records compiler arguments and the compilation classpath;
+  it does not record javac's inferred module path. The compilation's own
+  arguments replace the module arguments when present. A non-empty
+  effective module path is used as given; filename-derived automatic
+  modules participate in inference. The Gradle forked-command-line flag
+  has no bearing on Maven module-path inference.
+
 - **`ModulePlacements`**: Stores JPMS `SourcePath` and `--patch-module`
   placements per `FileId`. Explicit `ModuleConfig::java_module` entries
   take precedence; when `ModuleConfig::java_module` states no placement,

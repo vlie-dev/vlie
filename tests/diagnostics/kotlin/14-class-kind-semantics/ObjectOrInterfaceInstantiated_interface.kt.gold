@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.5.0 reject h=ce972319a3657e80 INTERFACE_AS_FUNCTION@5:13
 interface Bar
 
 fun make() {
@@ -8,4 +9,4 @@ fun make() {
 
 ## Diagnostics
   (count: 1)
-K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Bar' directly.  4:13..4:18    "Bar()"
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Bar' directly.  5:13..5:18    "Bar()"

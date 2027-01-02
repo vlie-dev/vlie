@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1330,
@@ -310,11 +310,14 @@ one symbol and read `symbol_at`, its first:
   fulfills it in `workspace_expect_actual_index`, before any subtype or
   override. The pairing is the one go to declaration reads: package,
   name, kind, enclosing classes and signature agree, and, when the build
-  supplies source sets, the `actual`'s set refines the `expect`'s. Each
-  `actual` declaration is listed once, whichever source set's view the
-  request names, so a platform source set, or an intermediate one that
-  declares the `actual` for several targets, contributes one location.
-  An `actual typealias` implements an `expect class`, and an
+  supplies source sets, the `actual`'s set refines the `expect`'s. For
+  top-level callables, the shared declaration matcher resolves signature
+  types and expands aliases in their declaring compilation, including
+  expect classifiers implemented by actual typealiases (`SPC-0720`).
+  Each `actual` declaration is listed once, whichever source set's view
+  the request names, so a platform source set, or an intermediate one
+  that declares the `actual` for several targets, contributes one
+  location. An `actual typealias` implements an `expect class`, and an
   `actual val` or `var` of a primary constructor implements an `expect`
   property. Definition on an `expect` stays on the `expect`.
 - Find references shares the same override relation (`SPC-0290`).

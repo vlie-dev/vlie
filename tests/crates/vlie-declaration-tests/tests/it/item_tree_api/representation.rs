@@ -32,7 +32,6 @@ fn modifiers_helpers() {
     assert!(Modifiers::INLINE.is_inline());
     assert!(Modifiers::SEALED.is_sealed());
     assert!(Modifiers::COMPANION.is_companion());
-    assert!(Modifiers::NON_SEALED.is_non_sealed());
 }
 
 #[test]

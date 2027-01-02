@@ -509,6 +509,7 @@ fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
         extensions.add('kotlin',new Expando(sourceSets:[main,release]))
         tasks.register('kspReleaseKotlin') { doLast { throw new GradleException('wrong variant') } }
         tasks.register('compileDebugKotlin') {
+            ext.destinationDirectory = file('build/classes/kotlin/debug')
             ext.kotlinOptions = new Expando(languageVersion:'2.2',jvmTarget:'17',
                 freeCompilerArgs:['-Xjsr305=strict'])
         }
@@ -525,6 +526,10 @@ fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
         .find(|c| c.name == "main")
         .unwrap();
     assert_eq!(main.target_platform, vlie_core::TargetPlatform::Android);
+    assert!(main.other_outputs.iter().any(|output| {
+        output.compiler == "kotlinc"
+            && Path::new(&output.path) == root.join("build/classes/kotlin/debug")
+    }));
     assert!(module.compilations.iter().all(|c| c.name != "release"));
     assert_eq!(
         main.kotlin_compiler_args.as_ref().unwrap(),

@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5851,
@@ -39,8 +39,8 @@ states:
   `Counterpart::Kotlinc`.
 - **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017`. The fixtures in
   `tests/diagnostics/kotlin/06-resolution/` cover the conditions and
-  clean cases. `K06013` and `K06014` are verified by byte-level unit
-  tests over temporary JARs.
+  clean cases. `K06013` is verified by byte-level unit tests over
+  temporary JARs; `K06014` has compiler-judged class-file fixtures.
 - **1 registered without an emission site:**
   `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in
   value position reports `K06009`; `K06005` stays registered for
@@ -60,7 +60,9 @@ states:
   `K06010`.
 - `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`,
   `K06008`.
-- `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
+- `vlie-name-resolution` (`import_map.rs`): `K06013`.
+- `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`):
+  `K06014`.
 - `vlie-ide-code-actions` (`code_actions.rs`) attaches the `AddImport`
   `quickfix` code action to `K06001` and `K06004` and emits no
   diagnostics.
@@ -79,9 +81,10 @@ registered in `kind.rs` without an emission site.
 - **Stage split**: Use-site checks that depend on receiver or expression
   types run as model by-products of the `inference` walk
   (`vlie-inference-bodies`) so semantic checks never rebuild walk state;
-  import-level classpath checks (`K06013`, `K06014`) run in
-  `file_import_map` (`vlie-name-resolution`); model-only checks
-  (`K06001`, `K06002`, `K06003`, `K06010`) run in semantic analysis
+  the import-level classpath check (`K06013`) runs in `file_import_map`
+  (`vlie-name-resolution`); missing superclass dependencies (`K06014`)
+  are checked during inheritance analysis; model-only checks (`K06001`,
+  `K06002`, `K06003`, `K06010`) run in semantic analysis
   (`vlie-analysis`).
 - **Code split rationale**: Known binding-failure causes split out of
   `K06004` because each cause drives a distinct diagnostic hint and
@@ -144,7 +147,7 @@ Every descriptor in this theme has severity `Error` and carries
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                         | Inference                    | Emitted                |
 | `K06012` | `KCallableReferenceLhsNotAClass`       | Error | `kotlinc["CALLABLE_REFERENCE_LHS_NOT_A_CLASS", "CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR"]`                                                          | Inference                    | Emitted                |
 | `K06013` | `KDeserializationError`                | Error | `kotlinc["DESERIALIZATION_ERROR"]`                                                                                                                       | Import map                   | Emitted                |
-| `K06014` | `KMissingDependencyClass`              | Error | `kotlinc["MISSING_DEPENDENCY_CLASS", "MISSING_DEPENDENCY_SUPERCLASS"]`                                                                                   | Import map                   | Emitted                |
+| `K06014` | `KMissingDependencyClass`              | Error | `kotlinc["MISSING_DEPENDENCY_CLASS", "MISSING_DEPENDENCY_SUPERCLASS"]`                                                                                   | Inheritance analysis         | Emitted                |
 | `K06015` | `KConventionCallAmbiguity`             | Error | `kotlinc["DELEGATE_SPECIAL_FUNCTION_AMBIGUITY", "ITERATOR_AMBIGUITY", "HAS_NEXT_FUNCTION_AMBIGUITY", "NEXT_AMBIGUITY", "COMPONENT_FUNCTION_AMBIGUITY"]`  | Inference                    | Emitted                |
 | `K06016` | `KContextSensitiveResolutionAmbiguity` | Error | `kotlinc["CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY"]`                                                                                                      | Inference                    | Emitted                |
 | `K06017` | `KAmbiguousContextArgument`            | Error | `kotlinc["AMBIGUOUS_CONTEXT_ARGUMENT"]`                                                                                                                  | Inference                    | Emitted                |
@@ -604,7 +607,11 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   rejects when the two are given types with no common value. A common
   source set's function is one candidate in every source set that
   refines it, because `source_package_members` gives it once, under its
-  declaring file (`SPC-0600`). A bytecode `@file:JvmMultifileClass`
+  declaring file (`SPC-0600`). An expect callable and a matching visible
+  actual in a refining source set contribute one signature when the
+  pairing is unique. Source declarations also replace their facade
+  members in a recorded class output of their own or a refining
+  compilation, before selection. A bytecode `@file:JvmMultifileClass`
   declaration is also one candidate, read from its declaring multi-file
   part (`k = 5`) while skipping the multi-file facade dispatcher
   (`k = 4`) (`SPC-0720`).
@@ -782,22 +789,20 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06014 MissingDependencyClass
 
-- Trigger: a named import (`import p.Foo`) resolves to a classpath type
-  whose stub loads, and `classpath_class_missing_dependency` finds one
-  of its immediate declared superclass or interfaces unresolvable by
-  `vlie_def::resolve_type_id` (source first, then classpath). Deeper
-  transitive gaps and missing dependencies reached solely via star
-  imports (`import p.*`) or unimported references are not flagged by
-  `file_import_map`. (REQ-5864)
+- Trigger: a Kotlin class inherits a classpath type whose stub loads,
+  and `classpath_class_missing_dependency` finds one of its immediate
+  declared superclass or interfaces absent from the source and classpath
+  of the reading file's compilation. Parameterized and member supertypes
+  are resolved by their class identity. An unused import alone does not
+  trigger the error. (REQ-5864)
 - Message:
   `"'{1}' depends on '{0}', which is missing from the classpath. Add the transitive dependency that declares '{0}'."`,
-  where `{0}` is the missing dependency and `{1}` is the imported class.
-- Emission: `file_import_map`
-  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`); FIR
-  `MISSING_DEPENDENCY_CLASS`, `MISSING_DEPENDENCY_SUPERCLASS`. Verified
-  by byte-level unit tests over hand-built temporary JARs in
-  `crates/frontend/vlie-declaration-resolution/src/import_map.rs` for
-  the same classpath-injection reason as `K06013`.
+  where `{0}` names the missing dependency and `{1}` names the subclass.
+- Emission: Kotlin inheritance analysis, at the subclass header. FIR
+  `MISSING_DEPENDENCY_SUPERCLASS`. The class-file golds
+  `MissingDependencyClass_superclass.kt` and
+  `MissingDependencyClass_unused_import_negative.kt` check the error and
+  the near miss.
 
 ### K06015 ConventionCallAmbiguity
 
@@ -1343,6 +1348,13 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06008` | `collection-bound-receiver-intersect`                        | `near-miss` | The collection bound receiver intersect call selects a unique best candidate.                                                                             |
 | `K06008` | `constructor-beside-defaulted-factory`                       | `near-miss` | The constructor beside defaulted factory call selects a unique best candidate.                                                                            |
 | `K06008` | `constructor-beside-function-of-its-name`                    | `near-miss` | The constructor beside function of its name call selects a unique best candidate.                                                                         |
+| `K06008` | `duplicate-import-paths`                                     | `near-miss` | Repeated imports of the same top-level function, extension, property or classifier name one declaration.                                                  |
+| `K06008` | `distinct-source-library-import`                             | `near-miss` | A named import retains independent source and library overloads.                                                                                          |
+| `K06008` | `expect-actual-alias-signature`                              | `near-miss` | Alias-equivalent parameter, receiver and return types pair in their declaring compilations.                                                               |
+| `K06008` | `expect-actual-typealias-identity`                           | `near-miss` | Expect classifiers implemented by actual typealiases yield one callable signature, preserving distinct overloads.                                         |
+| `K06008` | `expect-actual-callable-identity`                            | `near-miss` | A matching expect and actual callable offer one signature to the call.                                                                                    |
+| `K06008` | `refining-output-identity`                                   | `near-miss` | A callable in common source and its refining compilation's output enters the call once.                                                                   |
+| `K06008` | `refining-output-genuine-ambiguity`                          | `fires`     | Distinct incomparable overloads remain ambiguous alongside a refining compilation's output.                                                               |
 | `K06008` | `explicit-generic-callback-tower`                            | `near-miss` | The explicit generic callback tower call selects a unique best candidate.                                                                                 |
 | `K06008` | `explicit-java-generic-callback`                             | `near-miss` | The explicit java generic callback call selects a unique best candidate.                                                                                  |
 | `K06008` | `function-over-sam`                                          | `near-miss` | The function over sam call selects a unique best candidate.                                                                                               |
@@ -1500,6 +1512,12 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06012` | `binary-annotation`                                          | `binary`    | A standard-library annotation classifier is referenced as a constructor.                                                                                  |
 | `K06012` | -                                                            | `gate`      | The rule has no language-level or feature check.                                                                                                          |
 | `K06012` | `unknown-constructor`                                        | `unknown`   | A missing callable name is not an annotation declaration.                                                                                                 |
+| `K06014` | `missing-binary-superclass`                                  | `fires`     | A subclass inherits a class whose immediate superclass is missing.                                                                                        |
+| `K06014` | `unused-import-clean`                                        | `near-miss` | An unused import of the incomplete class is valid.                                                                                                        |
+| `K06014` | -                                                            | `unknown`   | An unresolved direct supertype has no class-file dependency to inspect; name resolution reports it.                                                       |
+| `K06014` | -                                                            | `gate`      | The dependency check has no language-level gate.                                                                                                          |
+| `K06014` | `missing-binary-superclass`                                  | `binary`    | The direct superclass comes from a class file.                                                                                                            |
+| `K06014` | -                                                            | `recovery`  | The check reports after direct-supertype resolution and leaves the resolved supertype in place.                                                           |
 | `K06015` | `script-iterator`                                            | `fires`     | The script iterator convention has multiple applicable candidates.                                                                                        |
 | `K06015` | `script-hasnext`                                             | `fires`     | The script hasnext convention has multiple applicable candidates.                                                                                         |
 | `K06015` | `component-n`                                                | `fires`     | Two applicable component functions conflict for one destructuring position.                                                                               |
@@ -1575,6 +1593,6 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 - `K06016`: leaves an ordinary-scope resolution in place when one
   exists; multiple matching sealed leaves without an ordinary value type
   as error.
-- `K06013`, `K06014`: the import binds to the classpath type so uses
-  resolve, import resolution never aborts, and a missing supertype types
-  as `TypeKind::Error`.
+- `K06013`: the import binds to the classpath type so uses resolve.
+- `K06014`: the subclass retains its resolved direct supertype and the
+  missing dependency types as `TypeKind::Error`.

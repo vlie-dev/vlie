@@ -23,17 +23,6 @@ pub fn can_widen_primitive(src: PrimitiveType, tgt: PrimitiveType) -> bool {
     }
 }
 
-/// JLS §5.6.2 binary numeric promotion: `double` > `float` > `long` > `int`.
-pub fn binary_numeric_promotion(a: PrimitiveType, b: PrimitiveType) -> PrimitiveType {
-    use PrimitiveType::*;
-    match (a, b) {
-        (Double, _) | (_, Double) => Double,
-        (Float, _) | (_, Float) => Float,
-        (Long, _) | (_, Long) => Long,
-        _ => Int,
-    }
-}
-
 /// The common widened numeric primitive for a conditional expression's branches
 /// (JLS §5.1.2, Table 15.25-B), or `None` when either operand is `boolean`.
 pub fn common_primitive_widening(a: PrimitiveType, b: PrimitiveType) -> Option<PrimitiveType> {

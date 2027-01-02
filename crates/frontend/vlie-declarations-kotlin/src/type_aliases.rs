@@ -7,6 +7,7 @@
 
 mod enclosing;
 mod expand;
+pub(crate) use expand::top_level_callable_matches;
 mod expanded;
 mod identity;
 mod library;
@@ -598,6 +599,35 @@ pub fn expanded_alias_decl<'db>(
             library::lower_library_alias(db, view, from, facade, index)
         }
     }
+}
+
+/// Actual typealiases must expand to a non-null class, passing each type
+/// parameter through invariantly and in order. With those restrictions the
+/// class identity alone substitutes the expect classifier without changing
+/// its applied type arguments.
+pub(crate) fn actual_typealias_target<'db>(
+    db: &'db dyn Db,
+    loc: TypeAliasLoc<'db>,
+) -> Option<TypeId<'db>> {
+    let TypeAliasLoc::Source { file, .. } = loc else {
+        return None;
+    };
+    let expanded = expanded_alias_decl(db, file, loc)?;
+    let ExpandedAliasType::Class {
+        type_id,
+        args,
+        outer: None,
+        nullable: Nullability::NotNull,
+    } = expanded.body.as_ref()
+    else {
+        return None;
+    };
+    if args.len() != expanded.type_params.len() || !args.iter().enumerate().all(|(at, arg)| {
+        matches!(arg, ExpandedTypeArg::Invariant(ty) if matches!(ty.as_ref(), ExpandedAliasType::AliasParam { index, nullable: Nullability::NotNull, .. } if usize::from(*index) == at))
+    }) {
+        return None;
+    }
+    Some(*type_id)
 }
 
 /// Whether expanding the source typealias `loc` leads back to `loc`: directly,

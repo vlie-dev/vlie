@@ -58,6 +58,11 @@ pub(super) struct EnclosingClass {
 }
 
 impl SourceTypeDecl {
+    fn is_kotlin(&self, db: &dyn Db) -> bool {
+        db.lookup_file(self.file)
+            .is_some_and(|source| source.language(db).is_kotlin())
+    }
+
     pub(super) fn view<'db>(&self, db: &'db dyn Db) -> crate::ClassViewKey<'db> {
         self.compilation.as_ref().map_or_else(
             || crate::ClassViewKey::of_file(db, self.header.file),
@@ -199,10 +204,11 @@ impl DeclProvider for SourceTypeDecl {
         self.fqn.clone()
     }
 
-    fn deprecation(&self, _db: &dyn Db) -> vlie_binary_declarations::Deprecation {
+    fn deprecation(&self, db: &dyn Db) -> vlie_binary_declarations::Deprecation {
         source_deprecation(
             &self.class.annotations,
             self.class.modifiers.contains(Modifiers::DEPRECATED_BY_DOC),
+            self.is_kotlin(db),
         )
     }
 
@@ -212,7 +218,7 @@ impl DeclProvider for SourceTypeDecl {
 
     fn member_deprecation(
         &self,
-        _db: &dyn Db,
+        db: &dyn Db,
         member_index: u32,
     ) -> vlie_binary_declarations::Deprecation {
         let Some(member) = self.class.members.get(member_index as usize) else {
@@ -234,7 +240,7 @@ impl DeclProvider for SourceTypeDecl {
             MemberItem::EnumConstant(e) => (&e.annotations, e.deprecated_by_doc),
             _ => return vlie_binary_declarations::Deprecation::None,
         };
-        source_deprecation(annotations, by_doc)
+        source_deprecation(annotations, by_doc, self.is_kotlin(db))
     }
 
     fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
@@ -628,10 +634,7 @@ impl DeclProvider for SourceTypeDecl {
     }
 
     fn kotlin_api_availability(&self, db: &dyn Db) -> KotlinApiAvailability {
-        if !db
-            .lookup_file(self.file)
-            .is_some_and(|sf| sf.language(db).is_kotlin())
-        {
+        if !self.is_kotlin(db) {
             return KotlinApiAvailability::ALWAYS;
         }
         kotlin_api::source_classifier_api_availability(db, self.file, &self.class.annotations)
@@ -642,10 +645,7 @@ impl DeclProvider for SourceTypeDecl {
         db: &dyn Db,
         member_index: u32,
     ) -> KotlinApiAvailability {
-        if !db
-            .lookup_file(self.file)
-            .is_some_and(|sf| sf.language(db).is_kotlin())
-        {
+        if !self.is_kotlin(db) {
             return KotlinApiAvailability::ALWAYS;
         }
         match self.class.members.get(member_index as usize) {
@@ -694,8 +694,9 @@ pub(super) fn source_param_decls(params: &[ParamItem]) -> Box<[ParamDecl]> {
 fn source_deprecation(
     annotations: &[Annotation],
     by_doc: bool,
+    kotlin: bool,
 ) -> vlie_binary_declarations::Deprecation {
-    match annotation_deprecation(annotations) {
+    match annotation_deprecation(annotations, kotlin) {
         vlie_binary_declarations::Deprecation::None if by_doc => {
             vlie_binary_declarations::Deprecation::Deprecated
         }
@@ -705,13 +706,19 @@ fn source_deprecation(
 
 /// How a source declaration's annotations mark it deprecated: `@Deprecated`
 /// or `@java.lang.Deprecated`, for removal when its `forRemoval` element is
-/// the literal `true` (JLS 9.6.4.6).
-fn annotation_deprecation(annotations: &[Annotation]) -> vlie_binary_declarations::Deprecation {
+/// the literal `true` (JLS 9.6.4.6), or in Kotlin also `@kotlin.Deprecated`,
+/// which kotlinc compiles to the class file's `Deprecated` attribute.
+fn annotation_deprecation(
+    annotations: &[Annotation],
+    kotlin: bool,
+) -> vlie_binary_declarations::Deprecation {
+    let names_deprecated = |qualifier: &[Name]| match qualifier {
+        [java, lang] => java.as_str() == "java" && lang.as_str() == "lang",
+        [package] => kotlin && package.as_str() == "kotlin",
+        _ => false,
+    };
     let Some(deprecated) = annotations.iter().find(|a| {
-        a.name.as_str() == "Deprecated"
-            && a.qualifier
-                .as_deref()
-                .is_none_or(|q| q.len() == 2 && q[0].as_str() == "java" && q[1].as_str() == "lang")
+        a.name.as_str() == "Deprecated" && a.qualifier.as_deref().is_none_or(names_deprecated)
     }) else {
         return vlie_binary_declarations::Deprecation::None;
     };

@@ -19,13 +19,13 @@ use super::{
     TypeParamDecl,
 };
 use vlie_declaration_types::bytecode_mapping::{
-    binary_class_segments, decoded_annotations, map_kotlin_variance, map_stub_kind,
-    map_stub_member, map_stub_modality, map_stub_visibility, split_stub_fqn, stub_fqn_to_def_fqn,
-    stub_type_ref_to_def_type_ref, stub_type_ref_to_def_type_ref_with,
+    decoded_annotations, map_kotlin_variance, map_stub_kind, map_stub_member, map_stub_modality,
+    map_stub_visibility, split_stub_fqn, stub_type_ref_to_def_type_ref,
+    stub_type_ref_to_def_type_ref_with,
 };
 
 /// A library class declaration read from a JVM class file or `.kotlin_builtins`.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BytecodeTypeDecl {
     /// Parsed class-file stub.
     pub stub: Arc<vlie_binary_declarations::ClassStub>,
@@ -36,6 +36,8 @@ pub struct BytecodeTypeDecl {
     /// The compilation viewing this bytecode class, when read via
     /// `type_decl_in` / `type_decl_from` (BUG-1028).
     pub compilation: Option<crate::CompilationView>,
+    /// Member identity resolved in a pooled or archive-projected view.
+    pub(super) reader_fqn: Option<FqName>,
     /// Whether this declaration exposes the Java/JVM source member view.
     pub java_view: bool,
 }
@@ -55,33 +57,16 @@ pub(super) fn bytecode_all_type_param_bound_vars(
     {
         return Box::default();
     }
-    let mut by_name: FxHashMap<&str, u16> =
-        FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
-    for (pos, p) in type_params.iter().enumerate() {
-        if let Ok(idx) = u16::try_from(pos) {
-            #[cfg(feature = "test-utils")]
-            super::record_bound_var_work();
-            by_name.entry(p.name.as_str()).or_insert(idx);
-        }
-    }
-    type_params
-        .iter()
-        .map(|tp| {
-            let vars: Vec<u16> = tp
-                .bounds
-                .iter()
-                .filter_map(|bound| {
-                    let vlie_binary_declarations::TypeRef::TypeVariable(name) = bound else {
-                        return None;
-                    };
-                    #[cfg(feature = "test-utils")]
-                    super::record_bound_var_work();
-                    by_name.get(name.as_str()).copied()
-                })
-                .collect();
-            Arc::from(vars)
-        })
-        .collect()
+    vlie_type_model::graph::parameter_bound_indices(
+        type_params,
+        |parameter| parameter.name.as_str(),
+        |parameter| {
+            parameter.bounds.iter().filter_map(|bound| match bound {
+                vlie_binary_declarations::TypeRef::TypeVariable(name) => Some(name.as_str()),
+                _ => None,
+            })
+        },
+    )
 }
 
 impl BytecodeTypeDecl {
@@ -95,6 +80,7 @@ impl BytecodeTypeDecl {
             origin,
             copy,
             compilation: None,
+            reader_fqn: None,
             java_view: false,
         }
     }
@@ -105,6 +91,7 @@ impl BytecodeTypeDecl {
             origin: self.origin.clone(),
             copy: self.copy.clone(),
             compilation: self.compilation.clone(),
+            reader_fqn: self.reader_fqn.clone(),
             java_view: true,
         }
     }
@@ -138,8 +125,8 @@ impl BytecodeTypeDecl {
 }
 
 impl DeclProvider for BytecodeTypeDecl {
-    fn fqn(&self, _db: &dyn Db) -> FqName {
-        stub_fqn_to_def_fqn(&self.stub.fqn)
+    fn fqn(&self, db: &dyn Db) -> FqName {
+        self.canonical_fqn(db)
     }
 
     fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
@@ -151,6 +138,7 @@ impl DeclProvider for BytecodeTypeDecl {
             origin: self.origin.clone(),
             copy: self.copy.clone(),
             compilation: Some(compilation),
+            reader_fqn: None,
             java_view: self.java_view,
         }))
     }
@@ -315,11 +303,16 @@ impl DeclProvider for BytecodeTypeDecl {
             .is_some_and(|m| m.restricted)
     }
 
-    /// A permitted class the classpath doesn't hold is left out, so a switch
-    /// has one subtype fewer to cover; a source class that extends the type
-    /// always resolves, so it is never missing from the list.
+    /// A record without components has an empty list, as only a record
+    /// extends `java.lang.Record` directly (JLS 8.10).
     fn record_component_type_refs(&self, db: &dyn Db) -> Option<Box<[TypeRef]>> {
-        if self.stub.record_components.is_empty() {
+        let extends_record = || {
+            matches!(
+                &self.stub.superclass,
+                Some(vlie_binary_declarations::TypeRef::Single(name)) if name == "java.lang.Record"
+            )
+        };
+        if self.stub.record_components.is_empty() && !extends_record() {
             return None;
         }
         let nullable = self.default_nullability(db);
@@ -332,6 +325,9 @@ impl DeclProvider for BytecodeTypeDecl {
         )
     }
 
+    /// A permitted class the classpath doesn't hold is left out, so a switch
+    /// has one subtype fewer to cover; a source class that extends the type
+    /// always resolves, so it is never missing from the list.
     fn permitted_subtypes<'db>(&self, db: &'db dyn Db) -> Option<Arc<[TypeId<'db>]>> {
         if self.stub.permitted_subclasses.is_empty() {
             return None;
@@ -626,6 +622,13 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 }
 
+fn binary_name_shadowed(index: &crate::TypeIndex<'_>, package: &str, simple: &str) -> bool {
+    !index.lookup(package, simple).is_empty()
+        || simple
+            .match_indices('$')
+            .any(|(offset, _)| !index.lookup(package, &simple[..offset]).is_empty())
+}
+
 fn stub_type_ref_shadowed(
     ty: &vlie_binary_declarations::TypeRef,
     index: &crate::TypeIndex<'_>,
@@ -633,15 +636,11 @@ fn stub_type_ref_shadowed(
     match ty {
         vlie_binary_declarations::TypeRef::Single(fqn) => {
             let (pkg, simple) = split_stub_fqn(fqn);
-            let segments = binary_class_segments(simple);
-            let outer = segments.first().copied().unwrap_or(simple);
-            !index.lookup(pkg, outer).is_empty()
+            binary_name_shadowed(index, pkg, simple)
         }
         vlie_binary_declarations::TypeRef::Generic { base, args, outer } => {
             let (pkg, simple) = split_stub_fqn(base);
-            let segments = binary_class_segments(simple);
-            let outer_name = segments.first().copied().unwrap_or(simple);
-            !index.lookup(pkg, outer_name).is_empty()
+            binary_name_shadowed(index, pkg, simple)
                 || outer
                     .as_deref()
                     .is_some_and(|o| stub_type_ref_shadowed(o, index))

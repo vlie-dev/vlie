@@ -117,6 +117,8 @@ catch parameter.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/expressions.rs]
 
 When a `case` guard assigns with `=` a local variable it does not
 declare, or a field, type inference MUST report J21008

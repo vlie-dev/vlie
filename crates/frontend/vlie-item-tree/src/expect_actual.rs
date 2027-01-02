@@ -12,7 +12,7 @@ use vlie_salsa::{CompilationId, Db};
 
 use crate::item_tree::{
     ClassItem, FunctionItem, ImportItem, Item, MemberItem, Modifiers, Name, PropertyItem,
-    TypeAliasItem, TypeRef,
+    TypeAliasItem, TypeRef, Visibility,
 };
 use crate::queries::item_tree;
 
@@ -38,12 +38,16 @@ pub struct ExpectActualDecl {
     /// Enclosing classes, from outermost to innermost.
     pub owners: Vec<SmolStr>,
     signature: Signature,
+    written_signature: Signature,
+    type_parameters: Vec<Name>,
     /// Dotted package (empty for the default package).
     pub package: SmolStr,
     /// Simple declaration name.
     pub name: SmolStr,
     /// Whether this entry is a class, function, or property.
     pub kind: ExpectActualKind,
+    /// The declaration's own visibility.
+    pub visibility: Visibility,
     /// Declaring file containing this declaration.
     pub file: FileId,
     /// The declaration node's id in `file`.
@@ -148,6 +152,39 @@ impl Signature {
 impl ExpectActualDecl {
     /// Whether this actual matches the expected declaration in the refinement graph.
     pub fn fulfills(&self, expected: &Self) -> bool {
+        self.matches_signature(expected, &self.signature, &expected.signature, |a, b| {
+            a == b
+        })
+    }
+
+    /// The callable's lexical type parameters in declaration order.
+    pub fn type_parameters(&self) -> &[Name] {
+        &self.type_parameters
+    }
+
+    /// Match the written signatures using the caller's declaration-scope type
+    /// equivalence. The common shape and refinement rules apply to both kinds
+    /// of matching.
+    pub fn fulfills_with(
+        &self,
+        expected: &Self,
+        equivalent: impl FnMut(&TypeRef, &TypeRef) -> bool,
+    ) -> bool {
+        self.matches_signature(
+            expected,
+            &self.written_signature,
+            &expected.written_signature,
+            equivalent,
+        )
+    }
+
+    fn matches_signature(
+        &self,
+        expected: &Self,
+        a: &Signature,
+        b: &Signature,
+        mut equivalent: impl FnMut(&TypeRef, &TypeRef) -> bool,
+    ) -> bool {
         if self.is_expect
             || !expected.is_expect
             || self.match_key() != expected.match_key()
@@ -160,15 +197,28 @@ impl ExpectActualDecl {
         {
             return false;
         }
-        let a = &self.signature;
-        let b = &expected.signature;
-        a.params == b.params
-            && a.context == b.context
-            && a.receiver == b.receiver
-            && a.arity == b.arity
+        a.arity == b.arity
             && a.suspend == b.suspend
             && (!b.mutable || a.mutable)
-            && (a.result.is_none() || b.result.is_none() || a.result == b.result)
+            && a.params.len() == b.params.len()
+            && a.context.len() == b.context.len()
+            && a.params
+                .iter()
+                .zip(&b.params)
+                .all(|(a, b)| equivalent(a, b))
+            && a.context
+                .iter()
+                .zip(&b.context)
+                .all(|(a, b)| equivalent(a, b))
+            && match (&a.receiver, &b.receiver) {
+                (Some(a), Some(b)) => equivalent(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && match (&a.result, &b.result) {
+                (Some(a), Some(b)) => equivalent(a, b),
+                _ => true,
+            }
     }
 
     /// The match key: two declarations pair only when their `(package, name,
@@ -245,6 +295,15 @@ impl<'a> PendingItem<'a> {
             MemberItem::Property(p) => Some(Self::Property(p)),
             MemberItem::TypeAlias(a) => Some(Self::TypeAlias(a)),
             _ => None,
+        }
+    }
+
+    fn visibility(&self) -> Visibility {
+        match self {
+            Self::Class(c) => c.visibility,
+            Self::Function(f) => f.visibility,
+            Self::Property(p) => p.visibility,
+            Self::TypeAlias(a) => a.visibility,
         }
     }
 
@@ -325,6 +384,12 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
             if !is_expect && !is_actual {
                 continue;
             }
+            let visibility = item.visibility();
+            let type_parameters = match &item {
+                PendingItem::Function(f) => f.type_params.iter().map(|p| p.name.clone()).collect(),
+                PendingItem::Property(p) => p.type_params.iter().map(|p| p.name.clone()).collect(),
+                _ => Vec::new(),
+            };
             let mut signature = match item {
                 PendingItem::Class(c) => {
                     let mut path = owners.clone();
@@ -398,15 +463,19 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
                     platform,
                 }
             });
+            let written_signature = signature.clone();
             signature.normalize(&tree.imports, &meta.package, meta.platform);
             out.push(ExpectActualDecl {
                 package: meta.package.clone(),
                 name: SmolStr::new(name),
                 kind,
+                visibility,
                 compilation: meta.compilation.clone(),
                 ancestors: Arc::clone(&meta.ancestors),
                 owners,
                 signature,
+                written_signature,
+                type_parameters,
                 file: file_id,
                 ast_id,
                 is_expect,

@@ -34,10 +34,10 @@ pub(super) struct SourceFacadeClass {
 }
 
 /// The facade classes of the workspace's Kotlin files. The files of one
-/// module whose facades share a package and a name are one class, as kotlinc
-/// merges the files of a `@file:JvmMultifileClass` (and refuses two files
-/// that clash without one). Sorted by package, name, module and path, so no
-/// lookup depends on the order the workspace lists its files in.
+/// compilation whose facades share a package and a name are one class, as
+/// kotlinc merges the files of a `@file:JvmMultifileClass` (and refuses two
+/// files that clash without one). Sorted by package, name, module, compilation and
+/// path, so no lookup depends on the order the workspace lists its files in.
 #[salsa::tracked(returns(clone))]
 pub(super) fn source_facade_classes(db: &dyn Db) -> Arc<[SourceFacadeClass]> {
     let Some(workspace) = db.workspace() else {

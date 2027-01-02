@@ -983,3 +983,116 @@ fun checkSiblings(mode: Mode) {
         ]
     );
 }
+
+#[test]
+fn kotlin_sam_constructor_functions_and_references_are_valid() {
+    use vlie_hir_queries::Expr;
+    use vlie_type_model::TypeKind;
+
+    let mut db = TestDb::new();
+    db.add_java("package api; public interface First<T> { T get(); }");
+    db.add_java("package api; public interface Second<T> { T get(); }");
+    db.add_java("package api; public interface Provider<T> extends First<T>, Second<T> {}");
+    db.add_java("package api; public interface Plain { int get(); void reset(); }");
+    db.add_kotlin("package aliases; typealias Maker<T> = api.Provider<T>");
+    let (sf, _) = db.add_kotlin(
+        r#"
+import api.Provider
+import api.Provider as ImportedProvider
+import api.Provider as Inherited
+import api.First as Direct
+import api.Plain
+import aliases.Maker
+import java.util.function.Supplier
+
+fun interface Factory<T> { fun create(): T }
+typealias LocalFactory<T> = Factory<T>
+fun number(): Int = 5
+fun consume(vararg values: Any) {}
+fun use() {
+    consume(Provider { 5 }, Provider { listOf("Hello") })
+    val source: Provider<Int> = Provider { 5 }
+    val inherited: Inherited<Unit> = Inherited { number() }
+    val direct: Direct<Unit> = Direct { number() }
+    val explicit = Provider<Int> { 5 }
+    val qualified = api.Provider { 5 }
+    val imported = ImportedProvider { 5 }
+    val alias = Maker { 5 }
+    val binary: Supplier<Int> = Supplier { 5 }
+    val ref = Provider(::number)
+    val cref = Supplier(::number)
+    val k = Factory { 5 }
+    val ka = LocalFactory { 5 }
+    Plain { 5 }
+}
+"#,
+    );
+    let mut jars = Vec::new();
+    if let Some(jdk_path) = vlie_binary_archives::detect_jdk().path() {
+        jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+    }
+    if let Some(stdlib_path) = vlie_binary_archives::detect_kotlin_stdlib() {
+        let bytes = std::fs::read(&stdlib_path).expect("Kotlin standard library");
+        let hash = vlie_core::ContentHash::of_bytes(&bytes);
+        jars.push(JarEntry::new(stdlib_path, *hash.as_bytes()));
+    }
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let diagnostics = vlie_inference_bodies::type_diagnostics(db.db(), sf);
+    let reported: Vec<_> = diagnostics
+        .iter()
+        .map(|d| (d.kind, d.args.first().map(|a| a.as_str())))
+        .collect();
+    assert_eq!(
+        reported,
+        [(
+            DiagnosticKind::KObjectOrInterfaceInstantiated,
+            Some("Plain")
+        )]
+    );
+    let mut constructed = 0;
+    let mut inherited_lambda = None;
+    let mut direct_lambda = None;
+    for func in vlie_hir_queries::file_functions(db.db(), sf) {
+        let body = vlie_hir_queries::function_body(db.db(), func);
+        let inferred = vlie_inference_bodies::inference(db.db(), func);
+        for (expr, node) in body.body.exprs.iter() {
+            if let Expr::Call {
+                method_name, args, ..
+            } = node
+                && let [lambda] = args.as_ref()
+            {
+                match method_name.as_str() {
+                    "Inherited" => inherited_lambda = inferred.expr_types.get(*lambda),
+                    "Direct" => direct_lambda = inferred.expr_types.get(*lambda),
+                    _ => {}
+                }
+            }
+            if !matches!(node, Expr::Call { method_name, .. } if method_name == "Provider") {
+                continue;
+            }
+            let ty = inferred.expr_types.get(expr).expect("SAM constructor type");
+            assert!(
+                matches!(ty.kind(db.db()), TypeKind::Applied { base, args, .. }
+                    if base.fqn(db.db()).class_path.last().is_some_and(|name| name == "Provider")
+                    && args.len() == 1)
+                    && !ty.has_error(db.db()),
+                "expected an instantiated Provider, got {ty:?}"
+            );
+            constructed += 1;
+        }
+    }
+    assert_eq!(constructed, 6);
+    let direct = direct_lambda.expect("direct SAM lambda must be typed");
+    assert!(
+        matches!(direct.kind(db.db()), TypeKind::Function { .. }) && !direct.has_error(db.db()),
+        "direct SAM lambda must have a resolved function type"
+    );
+    assert_eq!(
+        inherited_lambda.expect("inherited SAM lambda must be typed"),
+        direct,
+        "equivalent inherited methods must give the same contextual lambda type"
+    );
+}

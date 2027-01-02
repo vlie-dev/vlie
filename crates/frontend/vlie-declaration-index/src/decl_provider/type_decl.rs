@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! [`TypeDecl`] wrapper over the closed [`TypeDeclKind`] enum, with indexed
+//! [`TypeDecl`] wrapper over the closed `TypeDeclKind` enum, with indexed
 //! member lookup and language-specific member views.
 
 use std::sync::{Arc, OnceLock};
@@ -416,6 +416,49 @@ impl TypeDecl {
         }
     }
 
+    /// Keep a bytecode member's canonical identity as resolved in `view`,
+    /// including the owner copies of a class with only one copy of its own.
+    /// Its stub and content-only member caches remain shared.
+    pub(crate) fn with_binary_view(
+        self: &Arc<Self>,
+        db: &dyn Db,
+        view: crate::ClassViewKey<'_>,
+    ) -> Arc<Self> {
+        let class = match &self.kind {
+            TypeDeclKind::Bytecode(class) => class,
+            TypeDeclKind::BytecodeMethodTypeParams(method) => &method.class,
+            _ => return Arc::clone(self),
+        };
+        if !class.stub.fqn.contains('$') {
+            return Arc::clone(self);
+        }
+        let fqn = crate::canonical::binary_class_fqn(db, view, &class.stub, &class.copy.class_path);
+        if class.reader_fqn.as_ref() == Some(&fqn) {
+            return Arc::clone(self);
+        }
+        let class = BytecodeTypeDecl {
+            reader_fqn: Some(fqn),
+            ..class.clone()
+        };
+        let kind = match &self.kind {
+            TypeDeclKind::BytecodeMethodTypeParams(method) => {
+                TypeDeclKind::BytecodeMethodTypeParams(BytecodeMethodTypeParamsDecl {
+                    class,
+                    member_index: method.member_index,
+                    origin: method.origin.clone(),
+                })
+            }
+            _ => TypeDeclKind::Bytecode(class),
+        };
+        Arc::new(Self {
+            type_index: self.type_index,
+            kind,
+            members: Arc::clone(&self.members),
+            type_param_bound_vars: Arc::clone(&self.type_param_bound_vars),
+            jvm_view: OnceLock::new(),
+        })
+    }
+
     /// The indices — within this declaration's own type-parameter list — of
     /// the bounds of the type parameter at `index` that name *another* type
     /// parameter of the same declaration (a Java `<T, U extends T>` or Kotlin
@@ -576,7 +619,10 @@ impl TypeDecl {
                         )
                     })
             }
-            TypeDeclKind::Bytecode(bc) => bc.stub.kotlin_info.is_none(),
+            TypeDeclKind::Bytecode(bc) => {
+                bc.stub.kotlin_info.is_none()
+                    && !bc.stub.member_classes.iter().any(|name| name == "entries")
+            }
             _ => false,
         };
         if !is_java_enum {

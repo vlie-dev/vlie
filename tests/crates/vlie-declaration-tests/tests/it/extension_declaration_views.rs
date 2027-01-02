@@ -93,7 +93,18 @@ fn library_nested_classes_follow_view_and_exclude_anonymous() {
         ],
     );
     let jar0_path = jar0.path.clone();
-    let jar1 = make_jar("b.jar", &[("com/example/Box$Extra.class", &seal_bytes)]);
+    // Give the second archive a genuine additional member class, including
+    // its own binary and InnerClasses names. Both names have four bytes.
+    let mut more_bytes = seal_bytes;
+    let positions: Vec<_> = more_bytes
+        .windows(4)
+        .enumerate()
+        .filter_map(|(i, bytes)| (bytes == b"Seal").then_some(i))
+        .collect();
+    for i in positions {
+        more_bytes[i..i + 4].copy_from_slice(b"More");
+    }
+    let jar1 = make_jar("b.jar", &[("com/example/Box$More.class", &more_bytes)]);
 
     let mut db = TestDb::new();
     let (_, file_id) = db.add_java("package com.example; class Reader {}");
@@ -128,7 +139,7 @@ fn library_nested_classes_follow_view_and_exclude_anonymous() {
 
     let pool_decl = class_declaration(db.db(), ClassViewKey::POOL, outer).unwrap();
     let pool_names: Vec<&str> = pool_decl.nested.iter().map(|n| n.name.as_str()).collect();
-    assert_eq!(pool_names, ["Extra", "Lid", "Seal"]);
+    assert_eq!(pool_names, ["Lid", "More", "Seal"]);
     let slots: Vec<u32> = pool_decl.nested.iter().map(|n| n.slot).collect();
     assert_eq!(slots, [0, 1, 2]);
 }

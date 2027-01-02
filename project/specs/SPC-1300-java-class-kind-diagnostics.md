@@ -140,14 +140,16 @@ compact-source `main` methods.
 
 A `sealed` class or interface without a `permits` clause implicitly
 permits the direct subclasses and subinterfaces declared in its own
-compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The
-`vlie-declaration-index` collector populates an omitted `permits` clause
-in the per-file `item_tree` with compilation-unit types naming the
-sealed type as a direct supertype (resolved via lexical scope, inherited
-compilation-unit member types, package qualification, and imports).
-`J14016`, `J14017` and `J14018` use the permitted list whether explicit
-or implied. A sealed interface with same-file implementations and no
-`permits` clause reports nothing.
+compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-item-tree`
+Java collector populates an omitted `permits` clause in the per-file
+`item_tree` with compilation-unit types naming the sealed type as a
+direct supertype (resolved via lexical scope, inherited compilation-unit
+member types, package qualification, and imports). A hierarchy lookup
+that passes over an active class during resolution of its own supertype
+clauses does not cache the resulting supertypes. `J14016`, `J14017` and
+`J14018` use the permitted list whether explicit or implied. A sealed
+interface with same-file implementations and no `permits` clause reports
+nothing.
 
 The checks for JLS 8.1.1.2, 8.1.6 and 9.1.4 (`REQ-9758`) identify the
 visited type by its own declaration even when it inherits a member class
