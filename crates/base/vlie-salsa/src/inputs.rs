@@ -187,6 +187,14 @@ impl PartialEq for SharedContent {
 }
 
 impl Eq for SharedContent {}
+/// Port for reading binary archive bytes by path (filesystem in production,
+/// in-memory substitute in isolated unit tests).
+pub trait ArchiveReader: Send + Sync {
+    /// Returns the raw archive bytes for `path`, or `None` when not served by
+    /// this reader.
+    fn read_archive(&self, path: &std::path::Path) -> Option<Arc<[u8]>>;
+}
+
 /// Lazy reader backing [`Persisted`] per-file index inputs (ADR-0452).
 ///
 /// Decodes stored values directly in place from the workspace store's memory

@@ -37,7 +37,7 @@ fn expression(node: &SyntaxNode, language: Language) -> bool {
 }
 
 /// Locate a complete expression without imposing a destination or edit.
-pub(super) fn pick_expression(
+fn pick_expression(
     root: &SyntaxNode,
     language: Language,
     range: TextRange,
@@ -109,7 +109,7 @@ pub(super) fn pick(root: &SyntaxNode, language: Language, range: TextRange) -> O
 
 /// Resolve an expression's original range only when the text still has the
 /// same hash and forms one complete expression at exactly that range.
-pub(super) fn anchored_expression(
+fn anchored_expression(
     root: &SyntaxNode,
     language: Language,
     source: &str,

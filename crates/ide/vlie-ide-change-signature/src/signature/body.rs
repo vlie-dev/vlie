@@ -179,10 +179,33 @@ fn body_range_of(node: &SyntaxNode, param_list: &SyntaxNode) -> Option<TextRange
 /// The names that the body declares itself.
 fn declared_names(ctx: &BodyCtx<'_, '_>, body_range: TextRange) -> FxHashSet<SmolStr> {
     let mut declared_in_body: FxHashSet<SmolStr> = FxHashSet::default();
-    for decl in ctx.node.descendants().filter(|n| {
-        body_range.contains_range(n.text_range())
+    let mut stack: Vec<SyntaxNode> = ctx.node.children().collect();
+    while let Some(node) = stack.pop() {
+        if !body_range.contains_range(node.text_range())
+            && !node.text_range().contains_range(body_range)
+        {
+            continue;
+        }
+        // Declarations inside nested or anonymous classes live in their own
+        // scope and do not collide with the enclosing method's parameters
+        // (JLS 6.4).
+        if matches!(
+            node.kind(),
+            CLASS_BODY
+                | CLASS_DECL
+                | INTERFACE_DECL
+                | ENUM_DECL
+                | RECORD_DECL
+                | ANNOTATION_DECL
+                | KT_CLASS_BODY
+                | KT_CLASS_DECL
+                | KT_OBJECT_DECL
+        ) {
+            continue;
+        }
+        if body_range.contains_range(node.text_range())
             && matches!(
-                n.kind(),
+                node.kind(),
                 DECLARATOR
                     | FOR_EACH_STMT
                     | CATCH_CLAUSE
@@ -191,12 +214,14 @@ fn declared_names(ctx: &BodyCtx<'_, '_>, body_range: TextRange) -> FxHashSet<Smo
                     | RECORD_PATTERN
                     | KT_PROPERTY_DECL
                     | KT_PARAM
+                    | KT_LAMBDA_PARAM
                     | KT_DESTRUCTURING_COMPONENT
             )
-    }) {
-        if let Some(tok) = header_name(&decl) {
+            && let Some(tok) = header_name(&node)
+        {
             declared_in_body.insert(vlie_parse_queries::identifier_name(tok.text()).into());
         }
+        stack.extend(node.children());
     }
     declared_in_body
 }
@@ -222,8 +247,15 @@ fn other_simple_names(ctx: &BodyCtx<'_, '_>, body_range: TextRange) -> FxHashSet
             continue;
         }
         let symbol = symbol_at(ctx.db, ctx.file, tok.text_range().start());
-        if !symbol
-            .is_some_and(|symbol| matches!(symbol, DefKind::Function(_)) || own.contains(&symbol))
+        let inner_local = matches!(
+            symbol,
+            Some(DefKind::Local { body_owner, .. })
+                if body_range.contains(vlie_hir_queries::body_base_offset(ctx.db, body_owner))
+        );
+        if !inner_local
+            && !symbol.is_some_and(|symbol| {
+                matches!(symbol, DefKind::Function(_)) || own.contains(&symbol)
+            })
         {
             other_names.insert(vlie_parse_queries::identifier_name(tok.text()).into());
         }

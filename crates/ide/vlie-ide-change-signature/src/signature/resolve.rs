@@ -356,6 +356,15 @@ fn resolve_throws<'db>(
             Refusal::InvalidOption(format_smolstr!("invalid exception type `{raw}`"))
         })?;
         let ty = resolve_type_in_member(db, fim, primary, &written, raw)?;
+        // Primitive, array, and void types can never be thrown (JLS 8.4.6).
+        if matches!(
+            ty.kind(db),
+            TypeKind::Primitive(_) | TypeKind::Array(_) | TypeKind::Unit
+        ) {
+            return Err(Refusal::InvalidOption(format_smolstr!(
+                "`{raw}` is no exception; name a subclass of `Throwable`"
+            )));
+        }
         // A type variable's bound is an exception, or the code has an error.
         let class = matches!(ty.kind(db), TypeKind::Applied { .. });
         if class && throwable.is_some_and(|throwable| !extends(ty, throwable)) {

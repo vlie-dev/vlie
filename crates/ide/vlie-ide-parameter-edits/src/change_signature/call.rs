@@ -98,7 +98,11 @@ impl Call {
                 evaluation.db,
                 evaluation.file,
                 evaluation.root,
-                self.node.text_range().start(),
+                vlie_parse_queries::positioning::significant_range(
+                    evaluation.root,
+                    self.node.text_range(),
+                )
+                .start(),
             );
             let Some(crate::signature::Call::Members(resolution)) =
                 crate::signature::call_resolution(&access, self.node.text_range())
@@ -182,7 +186,7 @@ pub fn kotlin_parameters(declaration: &Declaration<'_>) -> Vec<KotlinValueParam>
 }
 
 /// The parameters `declaration` has once `change` is made.
-pub fn parameters_after(
+pub(crate) fn parameters_after(
     declaration: &Declaration<'_>,
     change: Change<'_>,
 ) -> Vec<KotlinValueParam> {

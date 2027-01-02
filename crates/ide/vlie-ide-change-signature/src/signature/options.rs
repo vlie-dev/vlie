@@ -434,16 +434,75 @@ fn parse_bool(key: &str, value: &str) -> Result<bool, Refusal> {
     }
 }
 
+/// Whether `<` at `start` in `text` opens a Java generic type argument list
+/// (`<String, List<Integer>>`, `<>`) rather than a relational `<` / `<=` or
+/// shift `<<` operator.
+fn looks_like_generic_angle(text: &str, start: usize) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'<') {
+        return false;
+    }
+    if (start > 0 && bytes[start - 1] == b'<') || matches!(bytes.get(start + 1), Some(b'=' | b'<'))
+    {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut paren = 0usize;
+    for ch in text[start..].chars() {
+        match ch {
+            '<' if paren == 0 => depth += 1,
+            '>' if paren == 0 => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return true;
+                }
+            }
+            '(' => paren += 1,
+            ')' => {
+                if paren == 0 {
+                    return false;
+                }
+                paren -= 1;
+            }
+            // Tokens valid inside Java JLS 4.5.1 TypeArguments (or inside an
+            // annotation argument list `@Anno(...)` on a type argument).
+            _ if paren > 0 => {}
+            'a'..='z'
+            | 'A'..='Z'
+            | '0'..='9'
+            | '_'
+            | '$'
+            | '.'
+            | ','
+            | '?'
+            | '['
+            | ']'
+            | '@'
+            | ' '
+            | '\t'
+            | '\r'
+            | '\n' => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The offsets of `wanted` in `text` outside brackets of any kind and string
 /// and character literals.
 fn top_level(text: &str, wanted: char) -> Vec<usize> {
     let mut found = Vec::new();
-    // The nesting of `<>`, `()`, `[]` and `{}`. An unpaired `>` is an operator.
+    // The nesting of `<>`, `()`, `[]` and `{}`. Only generic `<...>` increases
+    // angle depth; relational `<` / `<=` and shift `<<` leave depth unchanged.
     let mut depth = [0usize; 4];
     let mut chars = text.char_indices();
     while let Some((at, ch)) = chars.next() {
-        if let Some(open) = "<([{".find(ch) {
-            depth[open] += 1;
+        if ch == '<' {
+            if depth[0] > 0 || looks_like_generic_angle(text, at) {
+                depth[0] += 1;
+            }
+        } else if let Some(open) = "([{".find(ch) {
+            depth[open + 1] += 1;
         } else if let Some(close) = ">)]}".find(ch) {
             depth[close] = depth[close].saturating_sub(1);
         } else if matches!(ch, '"' | '\'') {

@@ -33,6 +33,7 @@ fn invalid(reason: &'static str) -> Refusal {
 /// overload can't do.
 pub(super) fn check_declaration_rules<'db>(
     db: &'db dyn Db,
+    primary: &FamilyMember<'db>,
     family: &[FamilyMember<'db>],
     sig: &ResolvedSignature<'db>,
 ) -> Result<(), Refusal> {
@@ -40,7 +41,7 @@ pub(super) fn check_declaration_rules<'db>(
     check_record_member(db, family, sig)?;
     check_access_rules(db, family, sig)?;
     if sig.keep_delegating_overload {
-        check_delegating_rules(db, family, sig)?;
+        check_delegating_rules(db, primary, family, sig)?;
     }
     Ok(())
 }
@@ -161,12 +162,10 @@ fn release(db: &dyn Db, entry: &FamilyMember<'_>) -> JavaVersion {
 
 fn check_delegating_rules<'db>(
     db: &'db dyn Db,
+    primary: &FamilyMember<'db>,
     family: &[FamilyMember<'db>],
     sig: &ResolvedSignature<'db>,
 ) -> Result<(), Refusal> {
-    let Some(primary) = family.first() else {
-        return Ok(());
-    };
     let mut checker = SubtypeChecker::new(db, primary.view);
     match &sig.return_type {
         Some(ResolvedReturn::Void) if !sig.old_is_void => {
@@ -259,13 +258,13 @@ fn forwards<'db>(
 /// Returns [`Refusal::InvalidOption`] when it could call itself.
 pub(super) fn check_delegating_call<'db>(
     db: &'db dyn Db,
-    family: &[FamilyMember<'db>],
+    primary: &FamilyMember<'db>,
     sig: &ResolvedSignature<'db>,
 ) -> Result<(), Refusal> {
-    let Some(first) = family.first().filter(|_| sig.keep_delegating_overload) else {
+    if !sig.keep_delegating_overload {
         return Ok(());
-    };
-    if calls_itself(db, sig, &mut SubtypeChecker::new(db, first.view)) {
+    }
+    if calls_itself(db, sig, &mut SubtypeChecker::new(db, primary.view)) {
         return Err(invalid(
             "the delegating overload would call itself; change the name or the number of \
              parameters",

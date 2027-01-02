@@ -41,7 +41,6 @@ fn migrated_subjects_own_every_representative_test_once() {
             "it",
             &[
                 "file_edit_work_contract::fixture",
-                "signature_list_text_contract::fixture",
                 "workspace_symbol_index_contract::fixture",
                 "library_symbol_identity_contract::fixture",
                 "library_rendering_contract::names::fixture",

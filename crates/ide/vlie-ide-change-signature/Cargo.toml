@@ -47,11 +47,3 @@ salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
 thiserror = "2"
-
-[dev-dependencies]
-vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-gold = { path = "../../../tests/crates/vlie-gold" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-tempfile = "3"

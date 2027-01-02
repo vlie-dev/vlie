@@ -19,6 +19,12 @@ pub(super) fn valid_name(name: &str) -> bool {
     name.parse::<make::Identifier>().is_ok()
 }
 
+/// Whether the name is a plain Kotlin identifier that needs no backtick
+/// escaping (used when deriving an automatic variable name).
+pub(super) fn plain_name(name: &str) -> bool {
+    make::is_plain_name(name)
+}
+
 /// The type the place of `node` gives it, where `ty` is the one it has alone:
 /// a branch such as `1` is a `Long` where a `Long` is expected, and an `Int`
 /// otherwise, and so is an operand of `1 + 2`.

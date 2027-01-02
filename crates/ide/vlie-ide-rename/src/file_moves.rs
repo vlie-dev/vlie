@@ -66,9 +66,6 @@ pub fn moved_files(
     if !crate::semantic(db) {
         return Err(crate::rename::UNANALYZED);
     }
-    if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return Ok(RefactoringTransaction::new("Move files"));
-    }
     let moves = compilation_moves(db, moves)?;
     let moves = moves.as_slice();
     let renamed = renamed_types(db, moves)?;
@@ -208,9 +205,7 @@ fn renamed_types(
             continue;
         };
         db.unwind_if_revision_cancelled();
-        let Some(old) = file_stem(db, each.file) else {
-            continue;
-        };
+        let old = file_stem(db, each.file);
         let package = package_of(db, each.file);
         let named = crate::workspace_symbols::file_symbols(db, each.file)
             .iter()
@@ -263,7 +258,7 @@ fn is_type(kind: SymbolKind) -> bool {
 }
 
 /// The package `file` declares, empty for the default package.
-pub fn package_of(db: &dyn Db, file: SourceFile) -> SmolStr {
+pub(crate) fn package_of(db: &dyn Db, file: SourceFile) -> SmolStr {
     vlie_item_tree::queries::item_tree(db, file)
         .package
         .as_ref()
@@ -278,8 +273,8 @@ pub fn package_of(db: &dyn Db, file: SourceFile) -> SmolStr {
         .unwrap_or_default()
 }
 
-fn file_stem(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
+fn file_stem(db: &dyn Db, file: SourceFile) -> SmolStr {
     let path = file.path(db);
-    let name = &path[path.rfind('/').map_or(0, |i| i + 1)..];
-    Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem).into())
+    let name = &path[path.rfind(['/', '\\']).map_or(0, |i| i + 1)..];
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem).into()
 }

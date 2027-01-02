@@ -225,7 +225,7 @@ displayed at its resolved severity.
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
   tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,

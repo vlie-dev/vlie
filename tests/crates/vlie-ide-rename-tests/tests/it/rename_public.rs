@@ -1509,15 +1509,16 @@ fn java_field_rename_follows_qualified_static_accessor_bodies() {
 
 #[test]
 fn invalid_name_rejected_before_accessor_override_check() {
-    let dir = tempfile::tempdir().unwrap();
+    let archives = std::sync::Arc::new(vlie_test_mocks::MemoryArchiveReader::new());
     let jar =
-        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+        archives.insert_abstract_class("/memory/base.jar", "lib/Base", &[("getCount", "()I")]);
     let java = "import lib.Base;\n\
                 class Sub extends Base {\n\
                   int count;\n\
                   @Override public int getCount() { return count; }\n\
                 }";
     let mut db = TestDb::new();
+    db.db_mut().set_archive_reader(archives);
     let source = db.add_java(java).0;
     db.seal_workspace();
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![jar].into());
@@ -1727,9 +1728,9 @@ fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
 /// REQ-1452: a library class declares names a member can't take as well.
 #[test]
 fn a_member_takes_no_name_it_would_override_a_library_method_by() {
-    let dir = tempfile::tempdir().unwrap();
+    let archives = std::sync::Arc::new(vlie_test_mocks::MemoryArchiveReader::new());
     let jar =
-        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+        archives.insert_abstract_class("/memory/base2.jar", "lib/Base", &[("getCount", "()I")]);
     let java = "class J extends lib.Base { public int size() { return 0; } }";
     let kotlin = "class K : lib.Base() { val size = 1 }";
     for (text, language, taken, free) in [
@@ -1737,6 +1738,8 @@ fn a_member_takes_no_name_it_would_override_a_library_method_by() {
         (kotlin, Language::Kotlin, "count", "total"),
     ] {
         let mut db = TestDb::new();
+        let reader: std::sync::Arc<dyn vlie_salsa::ArchiveReader> = archives.clone();
+        db.db_mut().set_archive_reader(reader);
         let (file, _) = db.add_file_lang(text, language);
         db.seal_workspace();
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![jar.clone()].into());

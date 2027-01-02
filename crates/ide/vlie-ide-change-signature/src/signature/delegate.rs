@@ -102,7 +102,20 @@ pub(super) fn build_java_delegating_overload<'db>(
             .trim_end()
             .to_owned()
     } else {
-        let written = node.children().find_map(java::Type::cast);
+        let written = node.children().find_map(java::Type::cast).map(|ty| {
+            if let Some(dims) = node.children().find(|c| c.kind() == DIMENSIONS) {
+                let combined = format!(
+                    "{}{}",
+                    ty.syntax().text().to_string().trim(),
+                    dims.text().to_string().trim()
+                );
+                super::options::parse_java_type(&combined)
+                    .map(|(_, parsed)| parsed)
+                    .unwrap_or(ty)
+            } else {
+                ty
+            }
+        });
         let result = match &written {
             Some(ty) => make::MethodResult::Type(ty),
             None if sig.old_is_void => make::MethodResult::Void,

@@ -38,7 +38,7 @@ use vlie_extension_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
 use vlie_release_check::{Clock, ReleaseTransport};
-use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
+use vlie_salsa::{ArchiveReader, CompilationId, JarEntry, PersistedReader, TextLoad, TextLoader};
 
 pub use vlie_salsa::TestDb;
 
@@ -695,3 +695,106 @@ pub mod xtask_effects;
 
 #[cfg(feature = "xtask")]
 pub mod xtask_locks;
+
+/// In-memory [`ArchiveReader`] substitute that serves synthetic JAR archives
+/// without touching the filesystem.
+#[derive(Default)]
+pub struct MemoryArchiveReader {
+    archives: Mutex<FxHashMap<PathBuf, Arc<[u8]>>>,
+}
+
+impl MemoryArchiveReader {
+    /// Creates an empty in-memory archive store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers raw ZIP/JAR `bytes` under `path` and returns the matching
+    /// content-hashed [`JarEntry`].
+    pub fn insert(&self, path: impl Into<PathBuf>, bytes: Vec<u8>) -> JarEntry {
+        let path = path.into();
+        let hash = *ContentHash::of_bytes(&bytes).as_bytes();
+        self.archives.lock().insert(path.clone(), Arc::from(bytes));
+        JarEntry::new(path, hash)
+    }
+
+    /// Builds an in-memory JAR containing `entries`, registers it at `path`,
+    /// and returns its [`JarEntry`].
+    ///
+    /// # Panics
+    /// If writing the in-memory ZIP buffer fails.
+    pub fn insert_jar(&self, path: impl Into<PathBuf>, entries: &[(&str, &[u8])]) -> JarEntry {
+        use std::io::Write as _;
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let options = zip::write::SimpleFileOptions::default();
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            for (name, bytes) in entries {
+                zip.start_file(*name, options)
+                    .expect("start in-memory zip entry");
+                zip.write_all(bytes).expect("write in-memory zip entry");
+            }
+            zip.finish().expect("finish in-memory zip");
+        }
+        self.insert(path, cursor.into_inner())
+    }
+
+    /// Builds an in-memory JAR containing a single public abstract class `name`
+    /// (binary name, e.g. `"lib/Base"`) with the given `(method, descriptor)`
+    /// declarations, registers it at `path`, and returns its [`JarEntry`].
+    pub fn insert_abstract_class(
+        &self,
+        path: impl Into<PathBuf>,
+        name: &str,
+        methods: &[(&str, &str)],
+    ) -> JarEntry {
+        let simple = name.rsplit_once('/').map_or(name, |(_, simple)| simple);
+        let class_bytes = abstract_class_bytes(name, &format!("{simple}.java"), methods);
+        self.insert_jar(path, &[(&format!("{name}.class"), &class_bytes)])
+    }
+}
+
+impl ArchiveReader for MemoryArchiveReader {
+    fn read_archive(&self, path: &Path) -> Option<Arc<[u8]>> {
+        self.archives.lock().get(path).cloned()
+    }
+}
+
+/// Synthesizes minimal JVM class-file bytes for a public abstract class `name`
+/// extending `java/lang/Object` with the specified public abstract `methods`.
+fn abstract_class_bytes(name: &str, source_file: &str, methods: &[(&str, &str)]) -> Vec<u8> {
+    let utf8 = |s: &str| {
+        let mut e = vec![1];
+        e.extend((s.len() as u16).to_be_bytes());
+        e.extend(s.as_bytes());
+        e
+    };
+    let mut pool = vec![
+        utf8(name),
+        vec![7, 0, 1],
+        utf8("java/lang/Object"),
+        vec![7, 0, 3],
+        utf8("SourceFile"),
+        utf8(source_file),
+    ];
+    for (method, descriptor) in methods {
+        pool.push(utf8(method));
+        pool.push(utf8(descriptor));
+    }
+    let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69];
+    out.extend((pool.len() as u16 + 1).to_be_bytes());
+    for entry in &pool {
+        out.extend(entry);
+    }
+    out.extend(0x0421u16.to_be_bytes());
+    out.extend([0, 2, 0, 4, 0, 0, 0, 0]);
+    out.extend((methods.len() as u16).to_be_bytes());
+    for index in (7u16..).step_by(2).take(methods.len()) {
+        out.extend(0x0401u16.to_be_bytes());
+        out.extend(index.to_be_bytes());
+        out.extend((index + 1).to_be_bytes());
+        out.extend([0, 0]);
+    }
+    out.extend([0, 1, 0, 5, 0, 0, 0, 2, 0, 6]);
+    out
+}

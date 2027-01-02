@@ -66,6 +66,20 @@ pub fn lookup_class_stub<'db>(
     // bounded sharded process-global memo serves hot JDK/stdlib stubs without
     // hitting LMDB or archive decoding on every database, while its
     // hard cap keeps process memory bounded over large workspaces (ADR-0874).
+    if let Some(archive_reader) = db.archive_reader() {
+        return load_class_stub_through(
+            &mut ClassReader::with_archive_reader(
+                Path::new(jar_path.as_str()),
+                jar_hash,
+                Some(archive_reader),
+            ),
+            jar_hash,
+            path_str,
+            Decoding::Lookup,
+        )
+        .ok()
+        .flatten();
+    }
     load_class_stub_cached(jar_path.as_str(), jar_hash, path_str)
 }
 
@@ -311,8 +325,28 @@ enum IndexState {
 #[salsa::tracked(returns(clone))]
 fn jar_class_index_view<'db>(db: &'db dyn Db, jar: JarId<'db>) -> (Arc<JarClassIndex>, IndexState) {
     let jar_path = jar.path(db);
-    let built =
-        cached_jar_class_index_state(Path::new(jar_path.as_str()), jar.hash(db), jar.release(db));
+    let path = Path::new(jar_path.as_str());
+    let built = if let Some(bytes) = db.archive_reader().and_then(|r| r.read_archive(path)) {
+        match vlie_binary_archives::jar::open_archive_memory(bytes).and_then(
+            |(opened, identity)| {
+                JarClassIndex::build_from_open_archive(path, opened, jar.release(db))
+                    .map(|index| (index, identity))
+            },
+        ) {
+            Ok((index, identity)) => BuiltIndex {
+                index: Arc::new(index),
+                current: jar.hash(db) != [0; 16] && matches_identity(jar.hash(db), identity),
+                failure: None,
+            },
+            Err(error) => BuiltIndex {
+                index: Arc::new(JarClassIndex::default()),
+                current: false,
+                failure: Some(index_failure(path, &ReadError::Jar(error))),
+            },
+        }
+    } else {
+        cached_jar_class_index_state(path, jar.hash(db), jar.release(db))
+    };
     let index = built.index;
     let state = if built.failure.is_some() {
         IndexState::Unreadable
@@ -1089,7 +1123,7 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
     let publisher = (hash != [0; 16])
         .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
         .flatten();
-    let mut reader = ClassReader::new(archive, hash);
+    let mut reader = ClassReader::with_archive_reader(archive, hash, db.archive_reader());
     let mut collector = vlie_class_file::class_references::Collector::default();
     let mut complete = true;
     for (binary, entry) in classes.iter() {
@@ -1556,6 +1590,8 @@ impl std::hash::Hash for IndexIdentity {
 pub struct ClassReader<'a> {
     path: &'a Path,
     expected: [u8; 16],
+    /// Optional archive reader port for serving binary archives from memory.
+    archive_reader: Option<&'a dyn vlie_salsa::ArchiveReader>,
     /// Whether every file read so far belonged to the requested identity.
     current: bool,
     source: Option<ClassSource>,
@@ -1630,15 +1666,40 @@ impl<'a> ClassReader<'a> {
         ClassReader {
             path,
             expected,
+            archive_reader: None,
             current: true,
             source: None,
             io,
         }
     }
 
+    /// Open a classpath entry lazily with an optional [`vlie_salsa::ArchiveReader`] port.
+    pub fn with_archive_reader(
+        path: &'a Path,
+        expected: [u8; 16],
+        archive_reader: Option<&'a dyn vlie_salsa::ArchiveReader>,
+    ) -> Self {
+        ClassReader {
+            path,
+            expected,
+            archive_reader,
+            current: true,
+            source: None,
+            io: &OS_CLASSPATH_IO,
+        }
+    }
+
     /// Open the entry and record the actual archive identity. A path named
     /// `modules` can also be an ordinary class directory.
-    fn open(path: &Path, expected: [u8; 16]) -> Result<ClassSource, ReadError> {
+    fn open(
+        path: &Path,
+        expected: [u8; 16],
+        archive_reader: Option<&dyn vlie_salsa::ArchiveReader>,
+    ) -> Result<ClassSource, ReadError> {
+        if let Some(bytes) = archive_reader.and_then(|r| r.read_archive(path)) {
+            let (jar, identity) = JarReader::from_memory(bytes).map_err(ReadError::Jar)?;
+            return Ok(ClassSource::Jar(Box::new(jar), identity));
+        }
         if is_jimage_path(path) {
             return match vlie_binary_archives::jimage::JImage::open_for_hash(path, expected) {
                 Ok(image) => Ok(ClassSource::JImage(image)),
@@ -1664,7 +1725,9 @@ impl<'a> ClassReader<'a> {
     pub fn read(&mut self, class_path: &str) -> Result<Vec<u8>, ReadError> {
         let source = match &mut self.source {
             Some(source) => source,
-            None => self.source.insert(Self::open(self.path, self.expected)?),
+            None => self
+                .source
+                .insert(Self::open(self.path, self.expected, self.archive_reader)?),
         };
         match source {
             ClassSource::JImage(image) => {

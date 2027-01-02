@@ -171,8 +171,8 @@ file's ItemTree.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_public.rs]
 
 Rename MUST edit the declaration and every reference across files,
 renaming a Java constructor with its class and the file of a renamed
@@ -230,7 +230,7 @@ broken expression with a placeholder.
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   crates/ide/vlie-ide-rename/src/file_moves.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/physical_tests.rs,
+  tests/crates/vlie-ide-rename-tests/tests/it/rename_file_moves/physical_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`

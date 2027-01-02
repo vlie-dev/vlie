@@ -136,7 +136,11 @@ fn raw_string(token: &SyntaxToken) -> bool {
         || token.kind() == SyntaxKind::STRING_TEMPLATE_PART
             && token
                 .parent()
-                .and_then(|n| n.first_token())
+                .and_then(|n| {
+                    n.children_with_tokens()
+                        .filter_map(rowan::NodeOrToken::into_token)
+                        .find(|t| !t.kind().is_trivia())
+                })
                 .is_some_and(|t| t.text().starts_with("\"\"\""))
 }
 

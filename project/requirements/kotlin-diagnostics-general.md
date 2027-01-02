@@ -13,8 +13,8 @@ revised: 2026-12-27
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
-  tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
+  [tests/crates/vlie-ide-parameter-edits-tests/tests/it/parameter_edits/defaults.rs,
+  tests/crates/vlie-ide-parameter-edits-tests/tests/it/parameter_edits/defaults.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 
 Vlie MUST provide Kotlin `quickfix` code actions for core compiler

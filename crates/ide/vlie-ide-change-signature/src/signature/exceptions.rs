@@ -96,27 +96,6 @@ pub(super) fn declared_exceptions<'db>(
         .collect()
 }
 
-/// Whether the `throws` clause of the Java method `own` keeps it from
-/// overriding or hiding `above` (JLS 8.4.8.3): it names a checked exception
-/// that the one of `above` doesn't, or a type that isn't known. `file`
-/// declares `own`.
-pub fn throws_more<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    (own, written): (MemberId<'db>, usize),
-    above: MemberId<'db>,
-    file: SourceFile,
-) -> bool {
-    let thrown = declared_exceptions(db, own, file);
-    let allowed = declared_exceptions(db, above, file);
-    thrown.len() != written
-        || thrown.into_iter().any(|ty| {
-            class_of(db, ty).is_none()
-                || is_checked_exception(db, view, ty)
-                    && !allowed.iter().any(|&above| extends(db, view, ty, above))
-        })
-}
-
 /// The constructor that the body `func` of a constructor calls where it
 /// writes no `this(...)` or `super(...)` (JLS 8.8.7).
 pub(super) fn implicit_super<'db>(

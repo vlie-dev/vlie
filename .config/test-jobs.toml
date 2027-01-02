@@ -58,7 +58,19 @@ packages = ["vlie-type-tests"]
 [[group]]
 name = "IDE: Code actions and edits"
 package = "vlie-ide-tests"
-modules = ["code_action_*", "diagnostic_code_actions_public", "diagnostic_correspondence", "change_signature*", "edit_*", "parameter_*", "rename_*", "extract_local*", "splice", "sweep", "transaction_*", "file_move*", "file_edit_work_contract", "signature_rewrite*", "signature_list_text_contract"]
+modules = ["code_action_*", "diagnostic_code_actions_public", "diagnostic_correspondence", "edit_*", "splice", "sweep", "transaction_*", "file_edit_work_contract"]
+
+[[group]]
+name = "IDE: Rename and file moves"
+packages = ["vlie-ide-rename-tests"]
+
+[[group]]
+name = "IDE: Parameter edits and extract"
+packages = ["vlie-ide-parameter-edits-tests", "vlie-ide-extract-tests"]
+
+[[group]]
+name = "IDE: Change signature"
+packages = ["vlie-ide-change-signature-tests"]
 
 [[group]]
 name = "IDE: Completion and symbols"
