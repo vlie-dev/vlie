@@ -316,7 +316,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
                 }));
             }
             edits.sort();
-            let moves = collect_preview_moves(run, db, &edit.moves)?;
+            let moves = run.preview_moves(db, &edit.moves)?;
             Ok((edits, moves))
         })?;
         let (edits, moves) = renamed.map_err(|reason: String| refuse(reason))?;
@@ -345,18 +345,4 @@ pub fn globals(builder: &mut GlobalsBuilder) {
             ("truncated", Value::new_bool(truncated)),
         ])))
     }
-}
-
-pub fn collect_preview_moves(
-    run: &Run,
-    db: &VlieDatabase,
-    moves: &[(vlie_core::FileId, String)],
-) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::with_capacity(moves.len());
-    for (file, new_name) in moves {
-        let file = db.lookup_file(*file).ok_or("the file is gone")?;
-        out.push((run.shown_path(file.path(db)).to_owned(), new_name.clone()));
-    }
-    out.sort();
-    Ok(out)
 }

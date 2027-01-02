@@ -79,18 +79,19 @@ instead of analyzing against a stale project model.
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
+- tests: [editors/neovim/test/spec/trust.lua,
+  editors/neovim/test/spec/unit.lua,
+  editors/vim/coc-vlie/test/lookup.test.ts,
+  editors/vscode/test/lookup.test.ts,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
-  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  editors/vscode/test/lookup.test.ts,
-  editors/vim/coc-vlie/test/lookup.test.ts,
-  editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP
 server, the daemon, or the language server until the user has trusted
@@ -135,15 +136,15 @@ the refusal; on the CLI, this refusal exits with code 2.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
-  tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
-  tests/crates/vlie-project-tests/tests/confined_configuration.rs,
-  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
-  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-project-tests/tests/confined_configuration.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
+  tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 Trust the user grants to a workspace MUST hold for every later CLI, MCP,
 and daemon call on that workspace and MUST NOT extend to any other

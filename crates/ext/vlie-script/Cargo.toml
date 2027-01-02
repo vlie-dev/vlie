@@ -34,6 +34,7 @@ salsa = "0.28"
 serde_json = { workspace = true }
 smol_str = { workspace = true }
 starlark = { workspace = true }
+tracing = { workspace = true }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

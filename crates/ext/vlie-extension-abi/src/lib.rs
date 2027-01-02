@@ -26,16 +26,34 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | A pack is accepted when its major version is the interface's, its minor version is not newer, and it is not a pre-release. | a pure data structure or algorithm | REQ-1432 | `tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs::a_pack_of_this_major_version_and_no_newer_minor_is_compatible` |
-//! | `compatible` checks against the declared `API_VERSION` across major, minor, patch, and pre-release boundaries. | a pure data structure or algorithm | REQ-1432 | `tests/crates/vlie-extension-abi-tests/tests/it/version_contract.rs::compatible_compares_with_the_declared_interface_version` |
-//! | The WIT package and the Rust model describe the same types in the `types` interface. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
-//! | The WIT package carries the declared `API_VERSION`. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_package_has_the_interface_version` |
-//! | The `pack` world imports only the reviewed `semantic` functions and exports nothing. | a pure data structure or algorithm | REQ-8815 | `tests/it/wit.rs::the_world_imports_the_semantic_functions_and_exports_nothing` |
+//! | The WIT package and the Rust model describe the same types in the `types` interface. | a pure data structure or algorithm | REQ-1432 | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
+//! | The WIT package carries the declared `API_VERSION`. | a pure data structure or algorithm | REQ-1432 | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs::the_wit_package_has_the_interface_version` |
+//! | The `pack` world imports only the reviewed `semantic` functions and exports nothing. | a pure data structure or algorithm | REQ-8815 | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs::the_world_imports_the_semantic_functions_and_exports_nothing` |
 //! | Java identifier validation matches JLS 3.8 Unicode character classes and rejects keywords. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::java_identifiers_follow_jls_character_classes` |
-//! | `FunctionKind` and `WildcardBound` string codecs round-trip every variant and refuse unknown names. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::enum_string_codecs_round_trip` |
-//! | `ClassDecl::mentions_any` checks every member category and exits early on empty inputs. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::mentions_any_checks_every_declaration_position` |
+//! | `ClassDecl::mentions_any` checks every member category and exits early on empty inputs. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::abi_mentions_any_checks_every_declaration_position` |
 //! | `FieldConstant` equality and hashing compare floating-point values by their bits. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/model_contracts.rs::field_constant_equality_and_hashing_agree` |
 //! | `NoExtensions` checks cancellation before reporting an unloaded extension. | concurrency or cancellation | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::no_extensions_checks_cancellation_before_not_loaded` |
-//! | `qualified_name_candidates` extracts sorted, deduplicated dotted tokens from extension sources. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::qualified_name_candidates_extracts_dotted_tokens` |
+//! | `qualified_name_candidates` extracts dotted tokens in encounter order from extension sources. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::qualified_name_candidates_extracts_dotted_tokens` |
+//! | Dependency identity includes all coordinates. | a pure data structure or algorithm | — | `tests/it/bridge_contracts.rs::abi_dependency_identity_includes_all_three_coordinates` |
+//! | Opaque node IDs retain their full unsigned range. | a pure data structure or algorithm | — | `tests/it/bridge_contracts.rs::abi_node_ids_preserve_the_full_unsigned_index` |
+//! | Class kinds use the pinned wire spellings. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_kind_names_are_the_exact_wire_spellings` |
+//! | Codec names accept only exact spellings, including generated near misses. | property over generated input | — | `tests/it/model_contracts.rs::abi_codec_names_are_exact_and_reject_generated_near_misses` |
+//! | Reserved keywords and literals are refused while contextual words and longer identifiers remain valid. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_java_keywords_and_literals_have_identifier_near_misses` |
+//! | Primitive keywords include void and each Java primitive. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_primitive_keywords_are_the_java_set_including_void` |
+//! | Field constant equality is typed and distinguishes values and floating-point payloads. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_constant_identity_is_typed_and_value_sensitive` |
+//! | Annotation matching checks qualified names on both sides of the lookup threshold. | a pure data structure or algorithm | — | `tests/it/model_contracts.rs::abi_annotation_matching_only_uses_qualified_names_at_the_boundary` |
+//! | Qualified name extraction preserves Unicode, order and duplicates. | a pure data structure or algorithm | — | `tests/it/host_contracts.rs::abi_candidates_keep_order_repetition_and_non_ascii_names` |
+//! | Generated dotted tokens survive separators and surrounding dots. | property over generated input | — | `tests/it/host_contracts.rs::abi_candidates_preserve_generated_dotted_tokens` |
+//! | Call failures render the original reason, and cancellation is distinct. | an error path that no source file can reach | — | `tests/it/host_contracts.rs::abi_plugin_failure_messages_preserve_the_reason_and_bound` |
+//! | Version formatting round-trips the full range of unsigned components. | property over generated input | REQ-1432 | `tests/it/version_contract.rs::abi_version_display_round_trips_unsigned_boundaries` |
+//! | Version admission is independent of patch and build metadata. | property over generated input | REQ-1432 | `tests/it/version_contract.rs::abi_compatible_is_independent_of_patch_and_build_metadata` |
+//! | Script API ranges admit the current or earlier offered minor version in the same major. | property over generated input | REQ-0795 | `tests/it/version_contract.rs::abi_script_api_ranges_include_only_offered_minor_versions` |
+//!
+//! The remaining structs and enums are data-only; the WIT mirror test
+//! checks their exported shape and the runtime companions check their
+//! conversion. There are no filesystem, process, or database ports in
+//! this crate other than the extension host, tested by `NoExtensions`.
+
 
 mod bridge;
 mod host;
@@ -48,7 +66,7 @@ pub use host::{
     ActiveExtensions, CallError, ExtensionHost, ExtensionInfo, NoExtensions, PluginFailure,
     qualified_name_candidates,
 };
-pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION, compatible};
+pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION, admits_script_api_for, compatible};
 
 /// A transform's file-selection precondition, evaluated before analysis.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

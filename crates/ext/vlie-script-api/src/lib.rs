@@ -11,13 +11,40 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every binding is declared with its signature, and each declaration is complete. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_bindings.rs::every_binding_is_declared_with_its_signature` |
+//! | Every actual host binding has its declared signature. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_bindings.rs::every_binding_is_declared_with_its_signature` |
 //! | `api` reaches every declaration, within its size bounds. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/api.rs::api_reaches_every_binding_and_type_within_its_bounds` |
 //! | Every example runs and gives its declared type. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/api.rs::every_example_runs_and_gives_its_declared_type` |
 //! | `api` handles nested unions, case-insensitive aliases, plain structs, and whole-word offline detection. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/api.rs::api_handles_nested_unions_case_insensitive_aliases_and_whole_word_offline_check` |
-//! | Every declaration is complete. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_bindings.rs::every_declaration_is_complete` |
-//! | Paged script listings preserve bounds and handle past-end entries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_paging.rs::script_list_paging_handles_past_end_and_oversized_single_entry` |
-//! | Reference wrapping keeps code spans whole. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/reference_wrap.rs::a_wrapped_line_keeps_each_code_span_whole` |
+//! | Every declaration is complete. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-api-tests/tests/it/catalog.rs::every_declaration_is_complete` |
+//! | Paged script listings preserve bounds and handle past-end entries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/api_paging.rs::script_list_paging_handles_past_end_and_oversized_single_entry` |
+//! | Reference wrapping keeps code spans whole. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/reference_wrap.rs::a_wrapped_line_keeps_each_code_span_whole` |
+//! | Every descriptor module is represented with its fields, calls, inherited members, stability, parameters, defaults and modes. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-api-tests/tests/it/catalog.rs::every_descriptor_is_exposed_with_its_own_and_inherited_members` |
+//! | Call stability resolves aliases and owners and rejects unknown member names. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-api-tests/tests/it/catalog.rs::stability_uses_call_owner_and_exact_member_spelling` |
+//! | Documentation JSON retains ordered keys and encodes Unicode and controls. | a property over generated input | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::doc_json_string_codec_round_trips_generated_unicode` |
+//! | Type expressions distinguish nested unions, pages, builtins, aliases and values. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::expressions_distinguish_named_and_runtime_list_types` |
+//! | Unknown API names report the closest valid owner or member and level of help. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::unknown_names_report_the_correct_level_and_nearest_known_member` |
+//! | Packaged sources are fetched once by script or search lookups, and not by unrelated queries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::packaged_script_metadata_is_loaded_once_and_only_when_needed` |
+//! | All declared argument types and defaults render with Starlark spelling. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::script_argument_defaults_render_in_starlark_syntax` |
+//! | Every page of a long script description advances through the remaining scripts, arguments and enum values. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/describe.rs::pagination_advances_and_retains_all_arguments_and_values` |
+//! | Unknown attribute hints select the candidate declaring type and closest member. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/hint.rs::unknown_attributes_suggest_the_owning_type_and_close_member` |
+//! | Malformed and unrelated errors leave hints absent. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/hint.rs::malformed_or_unrelated_errors_do_not_gain_misleading_api_hints` |
+//! | Local lexical ranking splits identifiers and orders tied scores by name. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/rank.rs::splits_identifiers_discards_stop_words_and_breaks_ties_by_name` |
+//! | Shared metadata search and empty catalogs yield finite scores and sensible misses. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/rank.rs::ranking_an_empty_or_context_only_catalog_is_finite` |
+//! | Skill sections have unique paths, original content and live API references. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/skills.rs::catalog_lists_skills_and_searches_sections_with_explicit_api_references` |
+//! | Skill retrieval ranks relevant prompts and separates unrelated prompts. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/skills.rs::skill_prompt_relevance` |
+//! | The generated build catalog contains the shipped skill source and excludes other files. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/skills.rs::embedded_build_catalog_contains_the_packaged_skill_sources` |
+//! | The published API reference is exactly the rendered catalog. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/reference_wrap.rs::the_published_reference_is_current` |
+//! | The evaluator's native argument-error frame determines which API owner is suggested. | a port contract or isolated crate boundary | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/hint.rs::native_argument_errors_resolve_owner_global_and_namespace_call_frames` |
+//! | A script cursor skips an oversized entry without stalling or hiding later entries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/api_paging.rs::oversized_script_entry_does_not_hide_later_entries` |
+//! | Enum value pagination respects the exact encoded size allowance, advancing past oversized entries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/bounds.rs::enum_paging_does_not_link_an_oversized_value_to_itself` |
+//! | Maximum and invalid pagination suffixes do not produce wraparound or unreachable loops. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/bounds.rs::maximal_pagination_offsets_are_empty_and_overflowing_offsets_are_refused` |
+//! | Type expression parsing keeps nested element unions intact. | a property over generated input | REQ-6231 | `tests/crates/vlie-script-api-tests/tests/it/bounds.rs::nested_type_expressions_keep_each_list_element_union_whole` |
+//! | The generated build catalog contains the shipped reference documents. | a pure data structure or algorithm | — | `tests/crates/vlie-script-api-tests/tests/it/bounds.rs::build_embeds_all_bundled_reference_documents_and_only_expected_paths` |
+//!
+//! The build-script output is checked through the embedded catalog. Filesystem
+//! read failures while building are reported by Cargo; the build does not
+//! run as a separate unit-test target. The signature and example contracts
+//! use the actual Starlark bindings in the script host companion.
 
 pub mod describe;
 pub mod descriptors;

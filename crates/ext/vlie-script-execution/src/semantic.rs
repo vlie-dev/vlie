@@ -320,7 +320,7 @@ impl SemanticGate<'_> {
                 edit.file = physical;
                 changed = true;
             }
-            changed |= edits.join(edit);
+            changed |= edits.join(edit).map_err(raised)?;
         }
         tx.file_edits = edits;
         for (file, _) in &mut tx.moves {

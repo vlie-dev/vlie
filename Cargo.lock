@@ -5796,6 +5796,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-extension-starlark-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "semver",
+ "serde_json",
+ "smol_str",
+ "starlark",
+ "vlie-extension-abi",
+ "vlie-extension-starlark",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-extension-wasm"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8728,6 +8741,7 @@ dependencies = [
  "serde_json",
  "smol_str",
  "starlark",
+ "tracing",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -8768,6 +8782,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-script-api-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "serde_json",
+ "starlark",
+ "vlie-extension-abi",
+ "vlie-extension-starlark",
+ "vlie-script-api",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-script-execution"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8800,41 +8826,55 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-script-tests"
+name = "vlie-script-execution-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "allocative",
- "expect-test",
- "globset",
  "parking_lot 0.13.0",
- "pulldown-cmark",
  "rowan",
  "rustc-hash 2.1.4",
- "salsa",
- "semver",
  "serde_json",
- "smol_str",
  "starlark",
- "thiserror",
  "vlie-analysis",
- "vlie-binary-archives",
  "vlie-core",
  "vlie-diagnostics",
  "vlie-extension-abi",
  "vlie-extension-starlark",
- "vlie-hir-queries",
  "vlie-ide-edit",
  "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-script-api",
+ "vlie-script-execution",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-vfs",
+ "vlie-workspace",
+]
+
+[[package]]
+name = "vlie-script-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde_json",
+ "starlark",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-analysis",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-extension-abi",
+ "vlie-extension-starlark",
+ "vlie-ide-edit",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-script",
  "vlie-script-api",
  "vlie-script-execution",
- "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
- "vlie-vfs",
- "vlie-workspace",
- "yaml-rust2",
 ]
 
 [[package]]
@@ -9147,6 +9187,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-script",
+ "vlie-script-execution",
  "vlie-store",
  "vlie-sync-core",
  "vlie-test-support",

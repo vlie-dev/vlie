@@ -38,19 +38,7 @@ pub struct Catalog {
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog::new(FILES));
 
-/// The immutable catalog of bundled skills.
-pub fn embedded_catalog() -> &'static Catalog {
-    &CATALOG
-}
-
 impl Catalog {
-    /// Iterates the section path and its original contents.
-    pub fn sections(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.sections
-            .iter()
-            .map(|section| (section.path.as_str(), section.body))
-    }
-
     /// Build a catalog from validated skill files.
     pub fn new(files: &'static [(&'static str, &'static str)]) -> Self {
         let mut skills = Vec::new();
@@ -189,7 +177,7 @@ fn api_calls(body: &str) -> Vec<String> {
 }
 
 /// A short prose extract, skipping markup that has no useful content.
-pub fn extract(body: &str) -> String {
+fn extract(body: &str) -> String {
     const MAX_CHARS: usize = 160;
     let mut in_code = false;
     for line in body.lines().map(str::trim) {
@@ -253,7 +241,7 @@ impl Catalog {
         }
     }
 
-    pub fn named(&self, name: &str) -> Option<Value> {
+    fn named(&self, name: &str) -> Option<Value> {
         if let Some(skill) = self.skills.iter().find(|skill| skill.name == name) {
             let sections = self
                 .sections

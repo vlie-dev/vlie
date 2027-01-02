@@ -73,7 +73,7 @@ fn joined_entries_of_many_files_visit_no_other_entry() {
     let mut edits = FileEdits::default();
     for (offset, known) in [(0, false), (1, true)] {
         for &id in &ids {
-            let visits = visited(|| assert_eq!(edits.join(entry(id, offset)), known));
+            let visits = visited(|| assert_eq!(edits.join(entry(id, offset)).unwrap(), known));
             assert_eq!(visits, 1, "an entry at {offset} of {id:?}");
         }
     }

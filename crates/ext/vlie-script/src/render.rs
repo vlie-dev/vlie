@@ -284,25 +284,6 @@ pub struct Rendered {
 /// Returns [`ScriptError::ResultSize`] for a result over the bound and
 /// [`ScriptError::Unrenderable`] for a value JSON has no form for.
 pub fn render<'v>(run: &Run, heap: Heap<'v>, value: Value<'v>) -> Result<Rendered, ScriptError> {
-    render_measured(run, heap, value).0
-}
-
-/// The renderer's actual character count and count of scanned strings.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct RenderMetrics {
-    /// Total rendered characters, saturated at the address space limit.
-    pub chars: usize,
-    /// String values scanned while computing the JSON output.
-    pub string_scans: usize,
-}
-
-/// Render a result and report the work performed, including results refused
-/// for exceeding the size bound.
-pub fn render_measured<'v>(
-    run: &Run,
-    heap: Heap<'v>,
-    value: Value<'v>,
-) -> (Result<Rendered, ScriptError>, RenderMetrics) {
     let mut out = Output {
         run,
         heap,
@@ -314,11 +295,12 @@ pub fn render_measured<'v>(
         diagnostics: Vec::new(),
     };
     let traversal = out.value(value, 0);
-    let metrics = RenderMetrics {
-        chars: out.chars,
-        string_scans: out.string_scans,
-    };
-    let result = traversal.and_then(|_| {
+    tracing::trace!(
+        rendered_chars = out.chars,
+        string_scans = out.string_scans,
+        "script result measured"
+    );
+    traversal.and_then(|_| {
         if out.chars > MAX_RESULT_CHARS {
             return Err(ScriptError::ResultSize {
                 chars: out.chars,
@@ -329,6 +311,5 @@ pub fn render_measured<'v>(
             text: out.text,
             diagnostics: out.diagnostics,
         })
-    });
-    (result, metrics)
+    })
 }

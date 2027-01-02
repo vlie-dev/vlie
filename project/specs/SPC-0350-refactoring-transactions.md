@@ -335,9 +335,11 @@ Builder and utility methods:
   `map_files` or by collecting the entries into a new list. The
   positions therefore always follow from the entries, and two lists are
   equal exactly when their entries are. `push` adds an entry, and `join`
-  adds the edits to the entry that the file already has. The script host
-  combines the edits of several compilation views of one source with
-  `join`.
+  adds the edits to the entry that the file already has. Joining another
+  entry for a file requires identical content hashes; a mismatch
+  returns `TransactionError::StaleContent` before appending any edits.
+  The script host combines the edits of several compilation views of one
+  source with `join`.
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
 - `placeholder(option, file, edit, span)` marks the part of an edit's

@@ -26,8 +26,8 @@ enum Binding {
     /// `name = value` as a statement of its own, from one byte offset to
     /// another.
     Assigned { start: usize, end: usize },
-    /// Any other form: a tuple target, an augmented assignment, a loop
-    /// variable, a function, or a statement under a condition.
+    /// Any other form: a tuple target, an augmented assignment, or a
+    /// function.
     Other,
 }
 
@@ -36,24 +36,20 @@ enum Binding {
 pub(crate) struct TopLevel {
     args: Vec<Binding>,
     has_main: bool,
-    direct_context_main: Option<bool>,
-    nested_context_main: bool,
 }
 
 impl TopLevel {
     pub(crate) fn of(module: &AstModule) -> TopLevel {
         let mut found = TopLevel::default();
-        // Each statement with whether it stands in the module itself, pushed
-        // in reverse so statements are visited in source order.
-        let mut open = vec![(module.statement(), true)];
-        while let Some((statement, direct)) = open.pop() {
-            let mut nested = |body| open.push((body, false));
+        // The sandbox dialect refuses module-level branches, loops, and
+        // loads. Walk only the module's statements in source order; a
+        // function's body binds local names, not module names.
+        let mut open = vec![module.statement()];
+        while let Some(statement) = open.pop() {
             match &statement.node {
-                Statement::Statements(list) => {
-                    open.extend(list.iter().rev().map(|each| (each, direct)));
-                }
+                Statement::Statements(list) => open.extend(list.iter().rev()),
                 Statement::Assign(assign) => match &assign.lhs.node {
-                    Target::Identifier(name) if direct => {
+                    Target::Identifier(name) => {
                         let span = statement.span;
                         let binding = Binding::Assigned {
                             start: span.begin().get() as usize,
@@ -64,41 +60,12 @@ impl TopLevel {
                     target => found.bind_target(target),
                 },
                 Statement::AssignModify(target, _, _) => found.bind_target(&target.node),
-                Statement::If(_, body) => nested(body),
-                Statement::IfElse(_, bodies) => {
-                    nested(&bodies.1);
-                    nested(&bodies.0);
-                }
-                Statement::For(each) => {
-                    found.bind_target(&each.var.node);
-                    nested(&each.body);
-                }
                 Statement::Def(function) => {
                     found.bind(&function.name.node.ident, Binding::Other);
-                    if function.name.node.ident == MAIN {
-                        let takes_ctx = function.params.len() == 2
-                            && function
-                                .params
-                                .first()
-                                .and_then(|param| param.node.ident())
-                                .is_some_and(|name| name.node.ident == "ctx");
-                        if direct {
-                            found.direct_context_main = Some(takes_ctx);
-                        } else {
-                            found.nested_context_main = takes_ctx;
-                        }
-                    }
                 }
-                Statement::Load(load) => {
-                    for name in &load.args {
-                        found.bind(&name.local.node.ident, Binding::Other);
-                    }
-                }
-                Statement::Break
-                | Statement::Continue
-                | Statement::Pass
-                | Statement::Return(_)
-                | Statement::Expression(_) => {}
+                // The remaining statement kinds bind no module name in
+                // this dialect.
+                _ => {}
             }
         }
         found
@@ -125,14 +92,9 @@ impl TopLevel {
         }
     }
 
-    /// Whether the top level binds `main` in some branch.
+    /// Whether the top level binds `main`.
     pub(crate) fn has_main(&self) -> bool {
         self.has_main
-    }
-
-    /// Whether `main` receives the transform context and arguments.
-    pub(crate) fn context_main(&self) -> bool {
-        self.direct_context_main.unwrap_or(self.nested_context_main)
     }
 
     /// Whether the top level binds `ARGS` in any form.

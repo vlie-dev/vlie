@@ -53,3 +53,12 @@ pub fn compatible(pack: &semver::Version) -> bool {
 fn accepts(interface: ApiVersion, pack: &semver::Version) -> bool {
     pack.pre.is_empty() && pack.major == interface.major && pack.minor <= interface.minor
 }
+
+/// Whether `range` admits `host` or an earlier minor version in the same
+/// major line whose stable script calls `host` still offers. The earlier
+/// offers start at minor one for major zero and minor zero otherwise.
+pub fn admits_script_api_for(range: &semver::VersionReq, host: &semver::Version) -> bool {
+    let first_minor = u64::from(host.major == 0);
+    range.matches(host)
+        || (first_minor..host.minor).any(|minor| range.matches(&semver::Version::new(host.major, minor, 0)))
+}

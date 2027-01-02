@@ -24,6 +24,11 @@ use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
 pub use vlie_salsa::TestDb;
 
+#[cfg(feature = "script")]
+mod script;
+#[cfg(feature = "script")]
+pub use script::MemoryScriptAnalysis;
+
 /// In-memory [`TextLoader`] substitute that serves a pre-seeded file text and
 /// counts how many times it was loaded.
 #[derive(Default)]

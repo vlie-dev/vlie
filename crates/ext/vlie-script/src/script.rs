@@ -12,6 +12,7 @@ use smol_str::SmolStr;
 use starlark::PrintHandler;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
+use starlark::typing::Ty;
 use starlark::values::{Value, ValueLike};
 use vlie_core::FileId;
 use vlie_extension_abi::FilePrecondition;
@@ -583,6 +584,22 @@ fn without_main(script: &Script) -> ScriptError {
     ))
 }
 
+/// The actual callable bound to `main` determines its calling convention.
+/// Read only the two parameter names and their passing modes, avoiding
+/// evaluation or rendering of their default values.
+fn context_main(main: Value<'_>) -> bool {
+    let Some(spec) = main.parameters_spec().filter(|spec| spec.len() == 2) else {
+        return false;
+    };
+    let params = spec.documentation_with_default_value_formatter(
+        vec![Ty::any(); 2],
+        Default::default(),
+        |_| String::new(),
+    );
+    let mut positional = params.pos_only.iter().chain(&params.pos_or_named);
+    positional.next().is_some_and(|param| param.name == "ctx") && positional.next().is_some()
+}
+
 fn evaluate<'v>(
     invocation: Invocation<'_>,
     run: &Arc<Run>,
@@ -642,13 +659,13 @@ fn evaluate<'v>(
         .eval_module(ast, &globals)
         .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?;
     let value: Value<'v> = match module.get(MAIN) {
-        Some(main) if top_level.context_main() => eval
+        Some(main) if context_main(main) => eval
             .eval_function(main, &[workspace, args], &[])
             .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?,
         Some(main) => eval
             .eval_function(main, &[args], &[])
             .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?,
-        // A branch the script didn't take defines it.
+        // A script with declared arguments requires a main binding.
         None if script.schema.is_some() || top_level.declares_args() => {
             return Err(without_main(script));
         }

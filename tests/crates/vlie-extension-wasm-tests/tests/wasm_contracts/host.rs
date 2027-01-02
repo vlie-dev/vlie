@@ -1,13 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
 use semver::Version;
 use sha2::{Digest, Sha256};
+use tracing::field::{Field, Visit};
+use tracing_subscriber::{Layer, layer::SubscriberExt};
 use vlie_extension_abi::{CallError, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput};
 use vlie_extension_wasm::{
-    LoadError, PackSource, Run, WasmHost, admission, cache, engine, limits::*,
+    LoadError, PackSource, Run, WasmHost, admission, cache,
 };
 use wasmtime::{Config, Engine, ModuleVersionStrategy, WasmFeatures};
+
+// Expected values from the extension interface specification, independent
+// of the implementation constants.
+const SOURCE_BYTES: usize = 1024 * 1024;
+const HOSTCALL_BYTES: usize = 1024 * 1024;
+const COMPONENT_HANDLES: usize = 4096;
+const STACK_BYTES: usize = 256 * 1024;
 
 const REPEAT: &str = include_str!("../fixtures/repeat.wat");
 const LOOP: &str = include_str!("../fixtures/loop.wat");
@@ -32,13 +46,115 @@ fn descriptor(id: &str, bytes: &[u8]) -> ExtensionInfo {
     }
 }
 
-fn load(host: &mut WasmHost, id: &str, wat: &str) -> Result<(), LoadError> {
-    let bytes = wat::parse_str(wat).unwrap();
-    host.load(PackSource {
-        info: descriptor(id, &bytes),
+fn pack_source<'a>(id: &str, bytes: &'a [u8]) -> PackSource<'a> {
+    PackSource {
+        info: descriptor(id, bytes),
         version: Version::new(2, 0, 0),
-        bytes: &bytes,
-    })
+        bytes,
+    }
+}
+
+pub(super) fn load(host: &mut WasmHost, id: &str, wat: &str) -> Result<(), LoadError> {
+    let bytes = wat::parse_str(wat).unwrap();
+    host.load(pack_source(id, &bytes))
+}
+
+/// Observe ordinary runtime debug events for initialization and cache
+/// provenance. The production host need not maintain a separate counter or
+/// expose its engine or cache directory to answer these questions.
+#[derive(Default)]
+struct LoadCounts {
+    engine_initialized: AtomicBool,
+    source_compilations: AtomicU64,
+    cache_hits: AtomicU64,
+}
+
+#[derive(Clone, Default)]
+struct LoadEvents(Arc<LoadCounts>);
+
+impl<S: tracing::Subscriber> Layer<S> for LoadEvents {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().target() != "vlie_extension_wasm" {
+            return;
+        }
+        struct Record<'a>(&'a LoadCounts);
+        impl Visit for Record<'_> {
+            fn record_bool(&mut self, field: &Field, value: bool) {
+                match (field.name(), value) {
+                    ("engine_initialized", true) => self.0.engine_initialized.store(true, Ordering::Relaxed),
+                    ("cache_hit", true) => {
+                        self.0.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    }
+                    ("cache_hit", false) => {
+                        self.0.source_compilations.fetch_add(1, Ordering::Relaxed);
+                    }
+                    _ => {}
+                }
+            }
+            fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+        }
+        event.record(&mut Record(&self.0));
+    }
+}
+
+/// The test owns its cache path, and the engine is observed from inside a
+/// real call on an admitted pack.
+#[derive(Default)]
+struct ObservedHost {
+    host: WasmHost,
+    cache: Option<cache::DiskCache>,
+    events: LoadEvents,
+}
+
+impl ObservedHost {
+    fn with_cache_dir(dir: PathBuf) -> Self {
+        Self {
+            host: WasmHost::with_cache_dir(dir.clone()),
+            cache: Some(cache::DiskCache::new(dir)),
+            events: LoadEvents::default(),
+        }
+    }
+
+    fn load(&mut self, source: PackSource<'_>) -> Result<(), LoadError> {
+        let subscriber = tracing_subscriber::registry().with(self.events.clone());
+        tracing::subscriber::with_default(subscriber, || self.host.load(source))
+    }
+
+    fn load_wat(&mut self, id: &str, wat: &str) -> Result<(), LoadError> {
+        let bytes = wat::parse_str(wat).unwrap();
+        self.load(pack_source(id, &bytes))
+    }
+
+    fn source_compilations(&self) -> u64 {
+        self.events.0.source_compilations.load(Ordering::Relaxed)
+    }
+
+    fn cache_hits(&self) -> u64 {
+        self.events.0.cache_hits.load(Ordering::Relaxed)
+    }
+
+    fn engine_was_initialized(&self) -> bool {
+        self.events.0.engine_initialized.load(Ordering::Relaxed)
+    }
+
+    fn engine_for_pack(&self) -> Engine {
+        let id = self.host.extensions().first().unwrap().id.as_str();
+        self.host.run(id, "engine settings", &|| false, |store, _| {
+            Ok(store.engine().clone())
+        }).result.unwrap()
+    }
+
+    fn cache_path(&self, content_hash: &[u8; 32]) -> PathBuf {
+        self.cache.as_ref().unwrap().entry_path(&self.engine_for_pack(), content_hash)
+    }
+}
+
+impl Deref for ObservedHost {
+    type Target = WasmHost;
+
+    fn deref(&self) -> &Self::Target {
+        &self.host
+    }
 }
 
 /// A repository ships the binary of a pack, so any bytes at all are admitted
@@ -79,20 +195,26 @@ fn a_damaged_component_is_admitted_or_refused() {
                     }
                 }
             }
-            let _ = admission::check(&bytes);
+            let verdict = admission::check(&bytes).map_err(|error| error.to_string());
+            assert_eq!(admission::check(&bytes).map_err(|error| error.to_string()), verdict);
         }
     }
 }
 
 #[test]
 fn engine_settings_are_deterministic() {
-    let engine = engine().unwrap();
+    let mut host = ObservedHost::default();
+    assert!(!host.engine_was_initialized());
+    host.load_wat("config", "(component)").unwrap();
+    assert!(host.engine_was_initialized());
+    let engine = host.engine_for_pack();
     assert!(engine.get_consume_fuel());
     assert!(!engine.get_memory_init_cow());
     assert!(!engine.get_epoch_interruption());
     assert_eq!(engine.get_cranelift_nan_canonicalization(), Some(true));
     assert!(engine.get_relaxed_simd_deterministic());
     assert!(!engine.get_wasm_features().contains(WasmFeatures::THREADS));
+    assert!(!engine.get_wasm_features().contains(WasmFeatures::MEMORY64));
     assert!(!engine.get_shared_memory());
     assert!(
         !engine
@@ -106,8 +228,8 @@ fn engine_settings_are_deterministic() {
 
 #[test]
 fn every_call_starts_with_fresh_state_and_repeatable_fuel() {
-    let mut host = WasmHost::default();
-    load(&mut host, "counter", REPEAT).unwrap();
+    let mut host = ObservedHost::default();
+    host.load_wat("counter", REPEAT).unwrap();
     let run = || {
         host.run("counter", "count", &|| false, |store, instance| {
             assert_eq!(store.hostcall_fuel(), HOSTCALL_BYTES);
@@ -127,7 +249,7 @@ fn every_call_starts_with_fresh_state_and_repeatable_fuel() {
 
 #[test]
 fn expanded_instantiations_are_bounded_before_compilation() {
-    let mut host = WasmHost::default();
+    let mut host = ObservedHost::default();
     // A small group is inexpensive individually. Count its expansion each time
     // it is instantiated, including the component it aliases from its parent.
     let fixture = |groups| {
@@ -137,15 +259,16 @@ fn expanded_instantiations_are_bounded_before_compilation() {
             "(instance (instantiate $group))".repeat(groups)
         )
     };
-    let message = load(&mut host, "over-limit", &fixture(12))
+    let message = host.load_wat("over-limit", &fixture(12))
         .unwrap_err()
         .to_string();
     assert!(message.contains("expanded instance count"), "{message}");
     assert!(
-        host.engine().is_none(),
+        !host.engine_was_initialized(),
         "refuse before creating the compilation engine"
     );
-    load(&mut host, "within-limit", &fixture(4)).unwrap();
+    host.load_wat("within-limit", &fixture(4)).unwrap();
+    assert!(host.engine_was_initialized());
     assert!(
         host.run("within-limit", "members", &|| false, |_, _| Ok(()))
             .result
@@ -155,17 +278,17 @@ fn expanded_instantiations_are_bounded_before_compilation() {
 
 #[test]
 fn repeated_component_input_is_bounded_before_compilation() {
-    let mut host = WasmHost::default();
+    let mut host = ObservedHost::default();
     let fixture = format!(
         "(component (component $unit (core module (data \"{}\"))) {})",
         "x".repeat(SOURCE_BYTES / 4),
         "(instance (instantiate $unit))".repeat(32)
     );
-    let result = load(&mut host, "large-expansion", &fixture)
+    let result = host.load_wat("large-expansion", &fixture)
         .unwrap_err()
         .to_string();
     assert!(result.contains("expanded component input"), "{result}");
-    assert!(host.engine().is_none());
+    assert!(!host.engine_was_initialized());
 }
 
 fn run_counter(host: &WasmHost) -> Run<u32> {
@@ -180,9 +303,10 @@ fn run_counter(host: &WasmHost) -> Run<u32> {
 fn cached_pack_deserializes_on_second_load_without_compiling() {
     let dir = tempfile::tempdir().unwrap();
     let cache_dir = dir.path().join("wasm");
-    let mut first = WasmHost::with_cache_dir(cache_dir.clone());
-    load(&mut first, "counter", REPEAT).unwrap();
-    assert_eq!(first.compilations(), 1);
+    let mut first = ObservedHost::with_cache_dir(cache_dir.clone());
+    first.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(first.source_compilations(), 1);
+    assert_eq!(first.cache_hits(), 0);
     let first_run = run_counter(&first);
     assert_eq!(first_run.result, Ok(17));
 
@@ -196,9 +320,10 @@ fn cached_pack_deserializes_on_second_load_without_compiling() {
         Some("cwasm")
     );
 
-    let mut second = WasmHost::with_cache_dir(cache_dir);
-    load(&mut second, "counter", REPEAT).unwrap();
-    assert_eq!(second.compilations(), 0);
+    let mut second = ObservedHost::with_cache_dir(cache_dir);
+    second.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(second.source_compilations(), 0);
+    assert_eq!(second.cache_hits(), 1);
     let second_run = run_counter(&second);
     assert_eq!(second_run.result, first_run.result);
     assert_eq!(second_run.fuel, first_run.fuel);
@@ -216,21 +341,21 @@ fn archive_cache_entry(dir: &std::path::Path, old: &std::path::Path, digest: &[u
 fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache_dir = dir.path().join("wasm");
-    let mut initial = WasmHost::with_cache_dir(cache_dir.clone());
-    load(&mut initial, "counter", REPEAT).unwrap();
-    assert_eq!(initial.compilations(), 1);
+    let mut initial = ObservedHost::with_cache_dir(cache_dir.clone());
+    initial.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(initial.source_compilations(), 1);
 
     let cache_handle = cache::DiskCache::new(cache_dir.clone());
     let bytes = wat::parse_str(REPEAT).unwrap();
     let hash = descriptor("counter", &bytes).content_hash;
-    let current_engine = initial.engine().unwrap();
-    let config_hash = cache::engine_config_hash(current_engine);
-    let original = cache_handle.entry_path(current_engine, &hash);
+    let current_engine = initial.engine_for_pack();
+    let config_hash = cache::engine_config_hash(&current_engine);
+    let original = cache_handle.entry_path(&current_engine, &hash);
     let alternate = cache::compute_entry_digest(&hash, "0.0.0-other", &config_hash);
     archive_cache_entry(&cache_dir, &original, &alternate);
-    let mut other_version = WasmHost::with_cache_dir(cache_dir.clone());
-    load(&mut other_version, "counter", REPEAT).unwrap();
-    assert_eq!(other_version.compilations(), 1);
+    let mut other_version = ObservedHost::with_cache_dir(cache_dir.clone());
+    other_version.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(other_version.source_compilations(), 1);
 
     let alternate = cache::compute_entry_digest(
         &hash,
@@ -238,11 +363,11 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
         &[0xAB; 32],
     );
     archive_cache_entry(&cache_dir, &original, &alternate);
-    let mut other_config = WasmHost::with_cache_dir(cache_dir.clone());
-    load(&mut other_config, "counter", REPEAT).unwrap();
-    assert_eq!(other_config.compilations(), 1);
+    let mut other_config = ObservedHost::with_cache_dir(cache_dir.clone());
+    other_config.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(other_config.source_compilations(), 1);
 
-    let default_engine = engine().unwrap();
+    let default_engine = initial.engine_for_pack();
     let mut alt_compile_config = Config::new();
     alt_compile_config
         .consume_fuel(true)
@@ -271,9 +396,9 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
         &cache::engine_config_hash(&alt_compile_engine),
     );
     archive_cache_entry(&cache_dir, &original, &alternate);
-    let mut alt_compile_host = WasmHost::with_cache_dir(cache_dir.clone());
-    load(&mut alt_compile_host, "counter", REPEAT).unwrap();
-    assert_eq!(alt_compile_host.compilations(), 1);
+    let mut alt_compile_host = ObservedHost::with_cache_dir(cache_dir.clone());
+    alt_compile_host.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(alt_compile_host.source_compilations(), 1);
 
     let mut alt_runtime_config = Config::new();
     alt_runtime_config
@@ -303,9 +428,9 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
         &cache::engine_config_hash(&alt_runtime_engine),
     );
     archive_cache_entry(&cache_dir, &original, &alternate);
-    let mut alt_runtime_host = WasmHost::with_cache_dir(cache_dir);
-    load(&mut alt_runtime_host, "counter", REPEAT).unwrap();
-    assert_eq!(alt_runtime_host.compilations(), 1);
+    let mut alt_runtime_host = ObservedHost::with_cache_dir(cache_dir);
+    alt_runtime_host.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(alt_runtime_host.source_compilations(), 1);
 }
 
 #[test]
@@ -315,7 +440,7 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
     let bytes = wat::parse_str(REPEAT).unwrap();
     let info = descriptor("counter", &bytes);
 
-    let mut first = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut first = ObservedHost::with_cache_dir(cache_dir.clone());
     first
         .load(PackSource {
             info: info.clone(),
@@ -323,17 +448,14 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(first.compilations(), 1);
-    let entry_path = first
-        .disk_cache()
-        .unwrap()
-        .entry_path(first.engine().unwrap(), &info.content_hash);
+    assert_eq!(first.source_compilations(), 1);
+    let entry_path = first.cache_path(&info.content_hash);
     let original = std::fs::read(&entry_path).unwrap();
     assert!(original.len() > 100);
 
     // Truncated cache file falls back to compiling and is replaced.
     std::fs::write(&entry_path, &original[..original.len() / 2]).unwrap();
-    let mut after_truncation = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_truncation = ObservedHost::with_cache_dir(cache_dir.clone());
     after_truncation
         .load(PackSource {
             info: info.clone(),
@@ -341,11 +463,11 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_truncation.compilations(), 1);
+    assert_eq!(after_truncation.source_compilations(), 1);
     assert_eq!(run_counter(&after_truncation).result, Ok(17));
 
     // A subsequent load hits the replaced entry without compiling.
-    let mut after_repair = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_repair = ObservedHost::with_cache_dir(cache_dir.clone());
     after_repair
         .load(PackSource {
             info: info.clone(),
@@ -353,7 +475,7 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_repair.compilations(), 0);
+    assert_eq!(after_repair.source_compilations(), 0);
     assert_eq!(run_counter(&after_repair).result, Ok(17));
 
     // Tampered payload byte is rejected before deserialization, recompiled, and replaced.
@@ -361,7 +483,7 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
     let last = tampered.len() - 1;
     tampered[last] ^= 0xFF;
     std::fs::write(&entry_path, &tampered).unwrap();
-    let mut after_tamper = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_tamper = ObservedHost::with_cache_dir(cache_dir.clone());
     after_tamper
         .load(PackSource {
             info: info.clone(),
@@ -369,13 +491,13 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_tamper.compilations(), 1);
+    assert_eq!(after_tamper.source_compilations(), 1);
     assert_eq!(run_counter(&after_tamper).result, Ok(17));
 
     // Truncated header (< 80 bytes) and bad magic also fall back and are replaced.
     for corrupt in [b"short".as_slice(), &[0u8; 100]] {
         std::fs::write(&entry_path, corrupt).unwrap();
-        let mut after_corrupt = WasmHost::with_cache_dir(cache_dir.clone());
+        let mut after_corrupt = ObservedHost::with_cache_dir(cache_dir.clone());
         after_corrupt
             .load(PackSource {
                 info: info.clone(),
@@ -383,10 +505,10 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
                 bytes: &bytes,
             })
             .unwrap();
-        assert_eq!(after_corrupt.compilations(), 1);
+        assert_eq!(after_corrupt.source_compilations(), 1);
     }
 
-    let mut after_tamper_repair = WasmHost::with_cache_dir(cache_dir);
+    let mut after_tamper_repair = ObservedHost::with_cache_dir(cache_dir);
     after_tamper_repair
         .load(PackSource {
             info,
@@ -394,21 +516,32 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_tamper_repair.compilations(), 0);
+    assert_eq!(after_tamper_repair.source_compilations(), 0);
 }
 
 #[test]
 fn refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let cache_dir = dir.path().join("wasm");
-    let mut host = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut host = ObservedHost::with_cache_dir(cache_dir.clone());
     let forbidden =
         "(component (import \"wasi:clocks/wall-clock@0.2.0\" (instance (export \"now\" (func)))))";
-    assert!(load(&mut host, "forbidden", forbidden).is_err());
+    assert!(host.load_wat("forbidden", forbidden).is_err());
+    assert!(!host.engine_was_initialized());
+    assert_eq!(host.source_compilations(), 0);
     assert!(
         !cache_dir.exists(),
         "refused pack must not write a cache entry"
     );
+    // The reviewed interface name gets through binary admission, but the
+    // linker refuses an unknown function. Compiled but refused packs also
+    // must not enter the disk cache.
+    let wrong_function = "(component (import \"vlie:ext/semantic@2.0.0\" (instance (export \"load\" (func)))))";
+    assert!(host.load_wat("wrong-function", wrong_function).is_err());
+    assert!(host.engine_was_initialized());
+    assert_eq!(host.source_compilations(), 1);
+    assert!(!cache_dir.exists());
+    assert!(host.extensions().is_empty());
 
     #[cfg(unix)]
     {
@@ -421,22 +554,19 @@ fn refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored() {
         let bytes = wat::parse_str(REPEAT).unwrap();
         let info = descriptor("counter", &bytes);
         let target_dir = tempfile::tempdir().unwrap();
-        let mut seed = WasmHost::with_cache_dir(target_dir.path().join("wasm"));
+        let mut seed = ObservedHost::with_cache_dir(target_dir.path().join("wasm"));
         seed.load(PackSource {
             info: info.clone(),
             version: Version::new(2, 0, 0),
             bytes: &bytes,
         })
         .unwrap();
-        let target_file = seed
-            .disk_cache()
-            .unwrap()
-            .entry_path(seed.engine().unwrap(), &info.content_hash);
+        let target_file = seed.cache_path(&info.content_hash);
         let link_path = cache::DiskCache::new(cache_dir.clone())
-            .entry_path(seed.engine().unwrap(), &info.content_hash);
+            .entry_path(&seed.engine_for_pack(), &info.content_hash);
         std::os::unix::fs::symlink(&target_file, &link_path).unwrap();
 
-        let mut symlink_host = WasmHost::with_cache_dir(cache_dir);
+        let mut symlink_host = ObservedHost::with_cache_dir(cache_dir);
         symlink_host
             .load(PackSource {
                 info,
@@ -444,7 +574,7 @@ fn refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored() {
                 bytes: &bytes,
             })
             .unwrap();
-        assert_eq!(symlink_host.compilations(), 1);
+        assert_eq!(symlink_host.source_compilations(), 1);
         assert!(
             std::fs::symlink_metadata(&link_path)
                 .unwrap()
@@ -463,7 +593,7 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
     let other_bytes = wat::parse_str(TRAP).unwrap();
     let other_info = descriptor("other", &other_bytes);
 
-    let mut seed = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut seed = ObservedHost::with_cache_dir(cache_dir.clone());
     seed.load(PackSource {
         info: info.clone(),
         version: Version::new(2, 0, 0),
@@ -476,15 +606,14 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
         bytes: &other_bytes,
     })
     .unwrap();
-    let eng = seed.engine().unwrap();
-    let cache_handle = seed.disk_cache().unwrap();
-    let target_path = cache_handle.entry_path(eng, &info.content_hash);
-    let other_path = cache_handle.entry_path(eng, &other_info.content_hash);
+    let eng = seed.engine_for_pack();
+    let target_path = seed.cache_path(&info.content_hash);
+    let other_path = seed.cache_path(&other_info.content_hash);
 
     // Mismatched envelope key digest falls back to compiling and replaces the entry.
     let other_entry = std::fs::read(&other_path).unwrap();
     std::fs::write(&target_path, &other_entry).unwrap();
-    let mut after_mismatch = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_mismatch = ObservedHost::with_cache_dir(cache_dir.clone());
     after_mismatch
         .load(PackSource {
             info: info.clone(),
@@ -492,14 +621,14 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_mismatch.compilations(), 1);
+    assert_eq!(after_mismatch.source_compilations(), 1);
     assert_eq!(run_counter(&after_mismatch).result, Ok(17));
 
     // Valid envelope wrapping non-CWASM payload triggers Component::deserialize error fallback.
     let digest = cache::compute_entry_digest(
         &info.content_hash,
         ModuleVersionStrategy::WasmtimeVersion.as_str(),
-        &cache::engine_config_hash(eng),
+        &cache::engine_config_hash(&eng),
     );
     cache::write_atomic(
         &cache_dir,
@@ -508,7 +637,7 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
         b"not-a-valid-cwasm-payload",
     )
     .unwrap();
-    let mut after_deserialize_err = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_deserialize_err = ObservedHost::with_cache_dir(cache_dir.clone());
     after_deserialize_err
         .load(PackSource {
             info: info.clone(),
@@ -516,10 +645,10 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_deserialize_err.compilations(), 1);
+    assert_eq!(after_deserialize_err.source_compilations(), 1);
     assert_eq!(run_counter(&after_deserialize_err).result, Ok(17));
 
-    let mut after_repair = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut after_repair = ObservedHost::with_cache_dir(cache_dir.clone());
     after_repair
         .load(PackSource {
             info: info.clone(),
@@ -527,13 +656,13 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(after_repair.compilations(), 0);
+    assert_eq!(after_repair.source_compilations(), 0);
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&target_path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let mut after_unreadable = WasmHost::with_cache_dir(cache_dir.clone());
+        let mut after_unreadable = ObservedHost::with_cache_dir(cache_dir.clone());
         after_unreadable
             .load(PackSource {
                 info: info.clone(),
@@ -541,10 +670,10 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
                 bytes: &bytes,
             })
             .unwrap();
-        assert_eq!(after_unreadable.compilations(), 1);
+        assert_eq!(after_unreadable.source_compilations(), 1);
         assert_eq!(run_counter(&after_unreadable).result, Ok(17));
 
-        let mut after_replace = WasmHost::with_cache_dir(cache_dir);
+        let mut after_replace = ObservedHost::with_cache_dir(cache_dir);
         after_replace
             .load(PackSource {
                 info,
@@ -552,7 +681,7 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
                 bytes: &bytes,
             })
             .unwrap();
-        assert_eq!(after_replace.compilations(), 0);
+        assert_eq!(after_replace.source_compilations(), 0);
     }
 }
 
@@ -564,9 +693,9 @@ fn unsafe_and_unwritable_cache_directories_fail_closed() {
     // A group/world-writable cache directory fails closed: neither written nor read.
     let shared_dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(shared_dir.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
-    let mut first = WasmHost::with_cache_dir(shared_dir.path().to_path_buf());
-    load(&mut first, "counter", REPEAT).unwrap();
-    assert_eq!(first.compilations(), 1);
+    let mut first = ObservedHost::with_cache_dir(shared_dir.path().to_path_buf());
+    first.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(first.source_compilations(), 1);
     assert!(
         std::fs::read_dir(shared_dir.path())
             .unwrap()
@@ -578,9 +707,9 @@ fn unsafe_and_unwritable_cache_directories_fail_closed() {
     // An unwritable owner-private cache directory still loads packs from source.
     let readonly_dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(readonly_dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
-    let mut readonly_host = WasmHost::with_cache_dir(readonly_dir.path().to_path_buf());
-    load(&mut readonly_host, "counter", REPEAT).unwrap();
-    assert_eq!(readonly_host.compilations(), 1);
+    let mut readonly_host = ObservedHost::with_cache_dir(readonly_dir.path().to_path_buf());
+    readonly_host.load_wat("counter", REPEAT).unwrap();
+    assert_eq!(readonly_host.source_compilations(), 1);
     assert_eq!(run_counter(&readonly_host).result, Ok(17));
     std::fs::set_permissions(readonly_dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -589,19 +718,16 @@ fn unsafe_and_unwritable_cache_directories_fail_closed() {
     let cache_dir = private_dir.path().join("wasm");
     let bytes = wat::parse_str(REPEAT).unwrap();
     let info = descriptor("counter", &bytes);
-    let mut seed = WasmHost::with_cache_dir(cache_dir.clone());
+    let mut seed = ObservedHost::with_cache_dir(cache_dir.clone());
     seed.load(PackSource {
         info: info.clone(),
         version: Version::new(2, 0, 0),
         bytes: &bytes,
     })
     .unwrap();
-    let entry_path = seed
-        .disk_cache()
-        .unwrap()
-        .entry_path(seed.engine().unwrap(), &info.content_hash);
+    let entry_path = seed.cache_path(&info.content_hash);
     std::fs::set_permissions(&entry_path, std::fs::Permissions::from_mode(0o666)).unwrap();
-    let mut reload = WasmHost::with_cache_dir(cache_dir);
+    let mut reload = ObservedHost::with_cache_dir(cache_dir);
     reload
         .load(PackSource {
             info,
@@ -609,7 +735,7 @@ fn unsafe_and_unwritable_cache_directories_fail_closed() {
             bytes: &bytes,
         })
         .unwrap();
-    assert_eq!(reload.compilations(), 1);
+    assert_eq!(reload.source_compilations(), 1);
     let replaced_mode = std::fs::symlink_metadata(&entry_path)
         .unwrap()
         .permissions()
@@ -631,7 +757,7 @@ fn concurrent_cache_loads_never_observe_partial_files() {
         for _ in 0..threads {
             handles.push(scope.spawn(|| {
                 barrier.wait();
-                let mut host = WasmHost::with_cache_dir(cache_dir.clone());
+                let mut host = ObservedHost::with_cache_dir(cache_dir.clone());
                 host.load(PackSource {
                     info: info.clone(),
                     version: Version::new(2, 0, 0),
@@ -668,14 +794,14 @@ fn concurrent_cache_loads_never_observe_partial_files() {
         for _ in 0..threads {
             handles.push(scope.spawn(|| {
                 warm_barrier.wait();
-                let mut host = WasmHost::with_cache_dir(cache_dir.clone());
+                let mut host = ObservedHost::with_cache_dir(cache_dir.clone());
                 host.load(PackSource {
                     info: info.clone(),
                     version: Version::new(2, 0, 0),
                     bytes: &bytes,
                 })
                 .unwrap();
-                assert_eq!(host.compilations(), 0);
+                assert_eq!(host.source_compilations(), 0);
                 let run = run_counter(&host);
                 assert_eq!(run.result, Ok(17));
                 assert_eq!(run.fuel, expected_fuel);
@@ -689,7 +815,7 @@ fn concurrent_cache_loads_never_observe_partial_files() {
 
 #[test]
 fn core_module_duplicate_version_and_cancel_precedence_hold() {
-    let mut host = WasmHost::default();
+    let mut host = ObservedHost::default();
     let core_module = wat::parse_str("(module)").unwrap();
     let core_err = host
         .load(PackSource {
@@ -703,7 +829,7 @@ fn core_module_duplicate_version_and_cancel_precedence_hold() {
         "{core_err}"
     );
     assert!(
-        host.engine().is_none(),
+        !host.engine_was_initialized(),
         "core module must be refused before creating an engine"
     );
 
@@ -726,9 +852,9 @@ fn core_module_duplicate_version_and_cancel_precedence_hold() {
         Err(LoadError::Version(_, _))
     ));
 
-    load(&mut host, "counter", REPEAT).unwrap();
+    host.load_wat("counter", REPEAT).unwrap();
     assert!(matches!(
-        load(&mut host, "counter", REPEAT),
+        host.load_wat("counter", REPEAT),
         Err(LoadError::Duplicate(_))
     ));
 

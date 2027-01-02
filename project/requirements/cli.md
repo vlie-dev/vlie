@@ -96,19 +96,24 @@ how long and for whom each result may be cached.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
-  tests/crates/vlie-tests/tests/it/daemon.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+- tests: [tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/run.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/snapshot.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/staged_contracts.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
-  tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs,
-  tests/crates/vlied-tests/tests/it/overlay_engine.rs,
-  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
+  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
+  tests/crates/vlie-tests/tests/it/check_cli.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  tests/crates/vlied-tests/tests/it/editor_script/gate.rs]
+  tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
+  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
+  tests/crates/vlied-tests/tests/it/overlay_engine.rs,
+  tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs,
+  tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
 diagnostics a source file would produce for caller-supplied text without
@@ -629,6 +634,7 @@ explicit server configuration or per-call directory arguments.
 - verification: behavioural
 - tests: [tests/crates/vlie-mcp-tests/tests/it/bounded_results.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
+  tests/crates/vlie-script-tests/tests/it/owner_contracts.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs]
 
 An MCP tool that returns diagnostics MUST include in its structured
@@ -1185,35 +1191,35 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
-  tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
-  tests/crates/vlie-tests/tests/it/refactor_cli.rs,
-  tests/crates/vlie-tests/tests/it/rename_cli.rs,
-  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
-  tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
-  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
-  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
+- tests: [crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
+  tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/semantic.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
-  tests/crates/vlie-script-tests/tests/it/semantic.rs,
-  tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
-  tests/crates/vlied-tests/tests/it/script_transaction_contract.rs,
-  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
-  tests/crates/vlied-tests/tests/it/editor_script.rs,
-  tests/crates/vlied-tests/tests/it/script.rs,
-  tests/crates/vlied-tests/tests/it/transaction_engine.rs,
-  crates/base/vlie-core/src/path.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
+  tests/crates/vlie-tests/tests/it/refactor_cli.rs,
+  tests/crates/vlie-tests/tests/it/rename_cli.rs,
+  tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
+  tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
+  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_write_recovery_contract.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
-  tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
-  tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,
-  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs,
-  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
-  tests/crates/vlie-tests/tests/it/unsaved_buffers.rs]
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
+  tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,
+  tests/crates/vlied-tests/tests/it/script.rs,
+  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs,
+  tests/crates/vlied-tests/tests/it/script_transaction_contract.rs,
+  tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
+  tests/crates/vlied-tests/tests/it/transaction_engine.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server
@@ -1271,14 +1277,14 @@ seconds, and it MUST never start a sync or build.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/skills_check.rs,
-  crates/tools/vlie-xtask-verify/src/verify.rs,
-  crates/ext/vlie-script-api/src/skills.rs,
-  tests/crates/vlie-script-tests/tests/it/api.rs,
-  tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
+- tests: [crates/tools/vlie-xtask-verify/src/verify.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_skills.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
+  tests/crates/vlie-script-api-tests/tests/it/skills.rs,
+  tests/crates/vlie-script-tests/tests/it/api.rs,
   tests/crates/vlie-tests/tests/it/agent_page.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-tests/tests/it/skills_check.rs,
   tests/crates/vlie-xtask-tests/tests/it/release.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
@@ -1294,7 +1300,12 @@ script list, read and search the Agent Skills of the running binary.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/api.rs,
+- tests: [tests/crates/vlie-script-api-tests/tests/it/api_paging.rs,
+  tests/crates/vlie-script-api-tests/tests/it/bounds.rs,
+  tests/crates/vlie-script-api-tests/tests/it/describe.rs,
+  tests/crates/vlie-script-api-tests/tests/it/hint.rs,
+  tests/crates/vlie-script-api-tests/tests/it/reference_wrap.rs,
+  tests/crates/vlie-script-tests/tests/it/api.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 The script host MUST let a script list and describe every function,

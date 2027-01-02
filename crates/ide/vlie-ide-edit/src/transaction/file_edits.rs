@@ -9,7 +9,7 @@ use std::ops::Deref;
 use rustc_hash::FxHashMap;
 use vlie_core::FileId;
 
-use super::{FileEdit, TextEdit};
+use super::{FileEdit, TextEdit, TransactionError};
 
 #[cfg(feature = "test-utils")]
 thread_local! {
@@ -46,17 +46,23 @@ impl FileEdits {
 
     /// Add the edits of `entry` to those of its file, or `entry` itself when
     /// its file has no edits yet. Returns whether the file had an entry.
-    pub fn join(&mut self, entry: FileEdit) -> bool {
-        match self.edits_of_mut(entry.file) {
-            Some(edits) => {
-                edits.extend(entry.edits);
-                true
-            }
-            None => {
-                self.push(entry);
-                false
-            }
+    ///
+    /// # Errors
+    /// Returns [`TransactionError::StaleContent`] when the two entries name
+    /// different snapshots of one file, leaving its edits untouched.
+    pub fn join(&mut self, entry: FileEdit) -> Result<bool, TransactionError> {
+        let Some(&at) = self.positions.get(&entry.file) else {
+            self.push(entry);
+            return Ok(false);
+        };
+        #[cfg(feature = "test-utils")]
+        VISITED.set(VISITED.get() + 1);
+        let existing = &mut self.entries[at];
+        if existing.content_hash != entry.content_hash {
+            return Err(TransactionError::StaleContent(entry.file));
         }
+        existing.edits.extend(entry.edits);
+        Ok(true)
     }
 
     /// The edits of `file`, or `None` when it has no entry.

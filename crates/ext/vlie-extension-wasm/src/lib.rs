@@ -41,12 +41,45 @@
 //! | Store handle-limit errors surface their cause cleanly. | an error path that no source file can reach | REQ-8813, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::handle_limit_error_surfaces_reason` |
 //! | Oversized compiled cache payloads are refused before writing to disk. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::write_atomic_refuses_payload_over_limit` |
 //! | Unix FIFO cache entries open non-blocking and are refused as non-regular files. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::fifo_cache_entry_does_not_block_and_is_ignored` |
-//! | Opened Windows reparse-point cache attributes are refused after opening. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::windows_reparse_point_attribute_check_refuses_reparse_flag` |
+//! | Opened Windows reparse-point cache attributes are refused after opening. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::opened_windows_reparse_point_is_refused` |
+//! | Malformed binary headers are refused separately from core modules. | bytecode decoding | REQ-8810 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_distinguishes_binary_errors_from_core_modules` |
+//! | Container nesting counts the root, nested components and core modules. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_applies_container_depth_to_modules_and_components` |
+//! | Expression depth is bounded per function across block, loop, if and try expressions. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_counts_structured_expression_depth_in_each_function` |
+//! | Expansion counts the root, actual and synthetic instances at the limit. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_counts_root_and_synthetic_instances_at_exact_limit` |
+//! | Repeated component bytes are charged only for instantiated definitions. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_counts_repeated_bytes_only_for_instantiated_definitions` |
+//! | Unknown component indices or scopes cannot be instantiated. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_rejects_unresolvable_component_targets` |
+//! | Instance arguments preserve exported component identity and expansion cost. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_tracks_exported_instances_passed_as_arguments` |
+//! | Only compatible interface names of instance kind are admitted as root imports. | bytecode decoding | REQ-1430, REQ-1432 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs::component_admission_restricts_root_import_names_versions_and_kinds` |
+//! | Guest memory maximum denial does not consume the shared host allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_memory_maximum_refusal_does_not_consume_host_allowance` |
+//! | Guest table maximum denial does not consume the shared host allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::guest_table_maximum_refusal_does_not_consume_host_allowance` |
+//! | Table allocations across core instances consume one common budget. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::aggregate_table_elements_are_charged_at_exact_limit` |
+//! | A final cancellation probe overrides a result or trap. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::host_final_cancellation_precedes_guest_trap_and_discards_successful_output` |
+//! | A refused pack does not disturb the descriptors and instances already loaded. | an error path that no source file can reach | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_descriptor_order_and_leave_no_partial_pack` |
+//! | Path imports charge two input bytes for every decoded UTF-8 byte. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_path_budget_charges_utf16_upper_bound` |
+//! | Nonempty type, value or member arenas each reserve a full hostcall allowance. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_arena_budget_charges_for_each_nonempty_collection` |
+//! | Cancellation takes precedence over exhausted import input allowance. | concurrency or cancellation | REQ-8813, REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/semantic_imports.rs::semantic_import_cancellation_precedes_exhausted_budget` |
+//! | Cache keys bind every byte of the content, version and configuration. | property over generated input | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_digest_binds_content_version_and_configuration_in_order` |
+//! | The encoded cache envelope carries the exact key, digest and payload length. | property over generated input | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_write_round_trips_exact_envelope_and_replaces_entry` |
+//! | A cache publication failure retains the old directory and cleans up the temporary file. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_atomic_failure_does_not_replace_a_directory_or_leak_temporary_file` |
+//! | Cache reads refuse missing, nonregular and oversized entries. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_refuses_nonregular_missing_and_oversized_entries` |
+//! | Cache reads and writes refuse a symlinked root. | an error path that no source file can reach | REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/cache.rs::cache_reader_and_writer_refuse_a_symlinked_cache_root` |
+//! | Source binary admission accepts exactly its byte allowance and refuses one more byte. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::component_admission_accepts_the_exact_source_byte_limit` |
+//! | Each validation failure reports its pack identity and leaves loaded packs available. | an error path that no source file can reach | REQ-1429, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::load_refusals_preserve_the_identity_in_each_validation_error` |
+//! | Invalid resource growth propagates limiter failures and discards the store. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/execution_errors.rs::invalid_native_resource_growth_aborts_the_invocation_without_continuing` |
+//!
+//! Binary admission and generated imports run over owned in-memory inputs.
+//! Cache filesystem tests exercise the real adapter because no substitute
+//! can verify permission bits, no-follow opens, or atomic publication. Native
+//! allocation failures, engine-construction failures with the fixed valid
+//! configuration, and a concurrent replacement between metadata and open
+//! remain platform conditions. Tests exercise the corresponding refusal
+//! contracts without depending on an allocator failure or a race occurring
+//! at a particular instruction.
 
 pub mod admission;
 pub mod cache;
 pub mod imports;
-pub mod limits;
+mod limits;
 
 use std::panic::resume_unwind;
 use std::path::PathBuf;
@@ -122,7 +155,6 @@ impl CompiledEngine {
 pub struct WasmHost {
     compiled: Option<CompiledEngine>,
     cache: Option<cache::DiskCache>,
-    compilations: u64,
     components: Vec<InstancePre<CallState>>,
     info: Vec<ExtensionInfo>,
 }
@@ -139,21 +171,6 @@ impl WasmHost {
             cache: Some(cache::DiskCache::new(cache_dir)),
             ..Self::default()
         }
-    }
-
-    /// Number of source compilations performed by this host.
-    pub fn compilations(&self) -> u64 {
-        self.compilations
-    }
-
-    /// The engine if a pack has required one.
-    pub fn engine(&self) -> Option<&Engine> {
-        self.compiled.as_ref().map(|compiled| &compiled.engine)
-    }
-
-    /// Cache configuration used by this host.
-    pub fn disk_cache(&self) -> Option<&cache::DiskCache> {
-        self.cache.as_ref()
     }
 
     /// Validate and compile one pack before publishing its descriptor.
@@ -191,6 +208,7 @@ impl WasmHost {
                 let created = engine()
                     .and_then(CompiledEngine::from_engine)
                     .map_err(|error| failure(format!("{error:#}")))?;
+                tracing::debug!(engine_initialized = true, "initialized WebAssembly extension engine");
                 self.compiled.insert(created)
             }
         };
@@ -198,11 +216,12 @@ impl WasmHost {
             self.cache.as_ref().and_then(|cache| {
                 cache.load(&compiled.engine, &compiled.config_hash, &info.content_hash)
             }) {
+            tracing::debug!(pack = %info.id, cache_hit = true, "loaded compiled WebAssembly extension from cache");
             (component, true)
         } else {
             let component = Component::from_binary(&compiled.engine, bytes)
                 .map_err(|error| failure(format!("{error:#}")))?;
-            self.compilations = self.compilations.saturating_add(1);
+            tracing::debug!(pack = %info.id, cache_hit = false, "compiled WebAssembly extension from source");
             (component, false)
         };
         for (name, _) in component.component_type().imports(&compiled.engine) {
@@ -222,6 +241,8 @@ impl WasmHost {
         Ok(())
     }
 
+    /// Instantiate an admitted component in a fresh bounded store and run one
+    /// invocation against the resulting instance.
     pub fn run<T>(
         &self,
         id: &str,
@@ -274,7 +295,7 @@ impl WasmHost {
     }
 }
 
-pub fn execution_error_reason(
+fn execution_error_reason(
     exceeded: Option<limits::Exceeded>,
     error: &wasmtime::Error,
     id: &str,
@@ -305,7 +326,9 @@ pub fn execution_error_reason(
 
 /// Result and consumed fuel of one bounded extension invocation.
 pub struct Run<T> {
+    /// Invocation return value or cancellation or failure.
     pub result: Result<T, CallError>,
+    /// Fuel units consumed by the invocation.
     pub fuel: u64,
 }
 
@@ -334,7 +357,7 @@ impl ExtensionHost for WasmHost {
     }
 }
 
-pub fn engine() -> wasmtime::Result<Engine> {
+fn engine() -> wasmtime::Result<Engine> {
     let mut config = Config::new();
     config
         .consume_fuel(true)

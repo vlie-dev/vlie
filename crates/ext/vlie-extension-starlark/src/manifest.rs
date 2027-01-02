@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use smol_str::SmolStr;
-use vlie_extension_abi::{API_VERSION, FilePrecondition, SCRIPT_API_VERSION};
+use vlie_extension_abi::{
+    API_VERSION, FilePrecondition, SCRIPT_API_VERSION, admits_script_api_for,
+};
 
 use crate::args::{ArgDecl, ArgDeclError, ArgSchema, ArgType, is_one_line};
 
@@ -445,14 +447,6 @@ fn precondition(value: String) -> Result<FilePrecondition, ManifestError> {
     } else {
         Err(ManifestError::Precondition(value))
     }
-}
-
-/// Whether `range` holds `host` or an earlier minor version in the same major
-/// line whose stable calls `host` still offers.
-pub fn admits_script_api_for(range: &VersionReq, host: &Version) -> bool {
-    let first_minor = u64::from(host.major == 0);
-    range.matches(host)
-        || (first_minor..host.minor).any(|minor| range.matches(&Version::new(host.major, minor, 0)))
 }
 
 /// Whether `range` holds this script API version or an earlier minor one,

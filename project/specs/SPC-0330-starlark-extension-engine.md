@@ -96,7 +96,7 @@ states:
 | Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host and bindings), `crates/ext/vlie-script-api` (binding declarations and documentation), `crates/ext/vlie-script-execution` (run state, limits, staged editing and validation), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-script-commands/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, compatibility rules, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host and bindings), `crates/ext/vlie-script-api` (binding declarations and documentation), `crates/ext/vlie-script-execution` (run state, error construction, path projection, limits, staged editing and validation), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-script-commands/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
@@ -138,25 +138,25 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ```mermaid
 flowchart LR
- Disk[".vlie/extensions/ + bundled extensions/"] --> Ws["vlie-workspace::extensions"]
+ Disk[".vlie/extensions/ + bundled extensions/"] --> Ws["vlie-workspace-extensions::extensions"]
  Cfg["Extension config files + imports"] --> Ws
  Toml[".vlie.toml [extensions]"] --> Ws
  Ws --> Inputs["Salsa inputs: ActiveExtensions, ExtensionConfigFiles"]
- Inputs --> Def["vlie-declaration-index::extensions (java_declarations, extension_config)"]
+ Inputs --> Def["vlie-extension-declarations::extensions (java_declarations, extension_config)"]
  Ws --> Star["vlie-extension-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
- Def -->|"Db::extension_host"| Host["ExtensionHost"]
- Star -->|"implements"| Host
+ Def -->|"Db::extension_host"| ExtHost["ExtensionHost"]
+ Star -->|"implements"| ExtHost
  Abi["vlie-extension-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
  Abi -.->|"data model"| Star
- Disk --> Scripts["vlie-workspace::scripts"]
- Scripts --> Host["vlie-script (script host)"]
- Host --> Star
- Host --> Svc["IDE owner crates, vlie-declaration-index, vlie-analysis (through the caller)"]
+ Disk --> Scripts["vlie-workspace-extensions::scripts"]
+ Scripts --> ScriptHost["vlie-script (script host)"]
+ ScriptHost --> Star
+ ScriptHost --> Svc["IDE owner crates, vlie-declaration-index, vlie-analysis (through the caller)"]
  Def --> HirCfg["vlie-hir-queries / vlie-cfg-queries (field_init, default ctor)"]
  Def --> Res["vlie-name-resolution (field constants, WrittenNames)"]
  Def --> Inf["vlie-inference-bodies (processor_facts, delegates)"]
  Def --> Ana["vlie-analysis (J33058, J33059, J33060)"]
- Lsp["vlie-lsp::workspace (file watchers)"] --> Inputs
+ Lsp["vlie-lsp-session::watch (file watchers)"] --> Inputs
 ```
 
 `vlie-extension-abi` owns the `ExtensionHost: Send + Sync` interface,
@@ -166,7 +166,8 @@ reads (`ClassDecl` and its member declarations), the member outputs
 (`Member` and the `*Out` types), the facts (`Fact`), the plugin output
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
 outcome (`CallError`), transform file preconditions
-(`FilePrecondition`), and the interface version (`API_VERSION`). It
+(`FilePrecondition`), and the interface versions (`API_VERSION` and
+`SCRIPT_API_VERSION`) and their compatibility rules. It
 depends only on `vlie-core` among Vlie crates and on no runtime, Salsa,
 or `rowan`, so code that reads a plugin's output needs no Starlark. The
 WebAssembly binding of the same model is `SPC-0333`.
@@ -178,9 +179,9 @@ argument declaration and its checks (`args.rs`), the Starlark prelude
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
 `sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
 above the IDE owner crates and below the binaries that call it.
-`vlie-declaration-index/src/extensions.rs` adapts `ItemTree`
+`vlie-extension-declarations/src/extensions.rs` adapts `ItemTree`
 declarations to and from the `vlie_extension_abi` types inside tracked
-Salsa queries, and `vlie-workspace/src/extensions.rs` loads extension
+Salsa queries, and `vlie-workspace-extensions/src/extensions.rs` loads extension
 sources and configuration files and installs the immutable
 `StarlarkHost` alongside the Wasmtime host in `ExtensionHosts`
 identically for `vlie check` and `vlie lsp` (`REQ-1457`).
@@ -234,9 +235,9 @@ validates every manifest as untrusted input with
 - `plugin.entry`: relative `.star` path inside the extension directory
   with no `..`, `.`, `\`, `:`, `\0`, or leading `/`, reached through no
   symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
-- `plugin.config`: optional list of bare file names (1–64 chars, no
+- `plugin.config`: optional list of bare file names (1–64 UTF-8 bytes, no
   separators, `:`, or `\0`), such as `["lombok.config"]`.
-- `plugin.config_import`: optional single alphabetic word (1–32 chars),
+- `plugin.config_import`: optional single alphabetic word (1–32 UTF-8 bytes),
   such as `"import"`.
 - `enable`: must specify either `processor` (a valid dotted binary class
   name) or `always = true` (mutually exclusive). Optional `library`
@@ -431,7 +432,7 @@ reports `J33058`.
 Every returned Starlark value crosses a strict validation boundary in
 `convert.rs` (checking Java identifiers via `is_java_identifier`, access
 levels, type shapes, and constant ranges) and a class-level validation
-boundary in `vlie-declaration-index`'s `Checked::of` (checking slot
+boundary in `Checked::of` in `vlie-extension-declarations` (checking slot
 bounds, causes, field names, and annotations) so a plugin's output
 applies atomically or not at all (`REQ-1448`).
 
@@ -512,8 +513,13 @@ language's own functions. Nothing else of the script runs until the
 arguments have been checked, so a refused invocation has no effect and
 prints nothing. A second binding of `ARGS` at the top level, one under a
 condition or through a tuple, and a declaration in a text without `main`
-end the run with an error, and so does a packaged script that binds
-`ARGS`, so a script has one declaration.
+end the run with an error. The sandbox dialect refuses module-level
+conditional statements, loops and `load` before evaluation. The last
+callable bound to `main` determines its calling convention: a script
+function with exactly two positional parameters, the first named `ctx`,
+receives the workspace and `args`; other callables receive only `args`.
+A packaged script that binds `ARGS` is also refused, so a script has one
+declaration.
 
 #### Declaring a transform
 
@@ -760,6 +766,9 @@ binding, run every example and check the reference file.
   experimental ones.
 - A range that holds only an earlier minor version admits the stable
   calls, and one that holds no offered version refuses the extension.
+  `vlie-extension-abi` owns the offered-version rule: earlier versions
+  share the current major, carry patch zero, and start at minor one for
+  major zero or minor zero for other majors.
 - Inline text and single files may make every call, because they run
   against the binary at hand.
 
@@ -825,7 +834,10 @@ The bounds hold for the JSON a result writes. A list that would pass its
 bound is continued by name: `scripts` gives `next` as `scripts:<n>`, a
 script's entry gives the first argument it leaves out, each argument
 gives the one after it, and an argument with many values gives `more`. A
-search says how many matches it leaves out.
+search says how many matches it leaves out. A script or enum value that
+exceeds an empty page's item allowance is omitted. Its cursor advances
+past that item if later entries remain, including when the page itself
+is empty; a cursor never repeats an index.
 
 `api("scripts")` lists the scripts the caller may run, so a workspace's
 own appear once the workspace is trusted (`REQ-0792`). The list is made
@@ -881,8 +893,11 @@ Each answer comes from the function that serves the same question on the
 other surfaces: the IDE owner crates for navigation, references,
 hierarchies, hover, completion, symbols, and rename, and the caller's
 `Analysis` for diagnostics and fixes, which `vlied` implements with the
-code behind `vlie check` (`REQ-0782`). A diagnostic is the object
-`SPC-0760` defines, without its `codeActions`;
+code behind `vlie check` (`REQ-0782`). The analysis port selects the
+requested source files, orders findings by path and position, and
+returns empty `codeActions` whenever fixes are omitted. A diagnostic is
+the object `SPC-0760` defines, without its `codeActions`; JSON integers retain their
+exact signed or unsigned value when read by Starlark.
 `file.code_actions(diagnostic)` returns those. A diagnostic is told from
 others by its `file`, `code`, `message`, and `range`, and
 `file.code_actions` refuses one of another file.
@@ -893,7 +908,8 @@ returns `items`, `total`, and `truncated` (`REQ-0786`).
 `total`. An entry of `callers` or `callees` holds at most `limit`
 `sites`, with a `total` and `truncated` of its own. `rename_preview`
 returns at most `limit` `edits` and `moves`, with `total_edits`,
-`total_moves`, and one `truncated`. The preview uses the workspace
+`total_moves`, and one `truncated`. The execution run projects moves to
+workspace-relative paths, ordered by path and destination name. The preview uses the workspace
 rename settings (`SPC-0360`, `SPC-0770`). It verifies the resolved
 declaration against its written name and refuses a synthesized
 declaration without a name of its own (`SPC-0360`).
@@ -918,7 +934,9 @@ message gives its whole size (memoizing shared compound values and
 shared large scalar values — strings and big integers — by identity so
 shared DAGs and repeated payloads report their exact saturating size
 without exponential expansion or repeated scanning) and the bound
-(`REQ-0785`):
+(`REQ-0785`). A trace event records the rendered character count and
+number of string scans for diagnosing rendering work. The refusal
+message includes the count:
 
 ```text
 script result is 2,000,002 characters, over the 60,000-character bound
@@ -946,7 +964,10 @@ One native call is one evaluator tick however much it does, so the host
 also charges 100 ticks for each call that reads the workspace, one for
 each item it returns, 1,000 ticks for each read or `tx.check` of staged
 state, and another 10,000 ticks for the first such call after further
-staging. The budget bounds the sum of both counts. The host compares the
+staging. The accumulated host charge saturates at the largest
+representable count and retains whether it overflowed. The combined
+evaluator and host count admits an exact configured limit and refuses
+an overflow even at the maximum configurable limit. The host compares the
 sum at each host call, before reading staged state, and once more when
 the script has ended and its result is rendered, so no run whose sum is
 over the budget succeeds. Between two host calls the evaluator compares
@@ -1123,6 +1144,11 @@ source file declares it (`REQ-1447`, `REQ-1485`):
 | `interfaces`        | List of written superinterface type structs                                                                                                                                                                                                                                     |
 | `config`            | List of `struct(dir, text, imports = [struct(path, text)])`, nearest directory first                                                                                                                                                                                            |
 
+Slot indices in the model and in facts are unsigned 32-bit integers.
+The runtime accepts their full range and refuses negative, oversized or
+non-integer indices; declaration analysis checks whether a slot names a
+member of the supplied class.
+
 An annotation struct holds `name` (as written), `qualified_name`
 (resolved from the file's declarations and imports, or `None`), and
 `values` (a dict keyed by element name, `"value"` for positional
@@ -1177,7 +1203,7 @@ Key invariants and validation rules on plugin outputs:
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
   data computed from one file with written types and classified Java
   nullability annotations, never Starlark callbacks invoked during
-  inference. `vlie-declaration-index` performs no name or type
+  inference. `vlie-extension-declarations` performs no name or type
   resolution on facts; `plugin_outputs` and `java_declarations` are
   Salsa memos unaffected by body-only edits, and each downstream
   Java-only stage resolves written types in the class's scope. The fact

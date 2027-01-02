@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use wasmparser::{
-    ComponentAlias, ComponentExport, ComponentExternalKind, ComponentImport, ComponentInstance,
+    ComponentAlias, ComponentExternalKind, ComponentInstance,
     ComponentOuterAliasKind, Encoding, Operator, Parser, Payload,
 };
 
@@ -19,22 +19,31 @@ const EXPANDED_INSTANCES: usize = 128;
 /// Bound repeated translation of a large definition as well as tiny instances.
 const EXPANDED_BYTES: usize = 8 * SOURCE_BYTES;
 
+/// Why a binary component cannot be expanded within the admission bounds.
 #[derive(Debug, thiserror::Error)]
 pub enum AdmissionError {
+    /// The binary parser encountered invalid syntax.
     #[error("invalid WebAssembly binary: {0}")]
     Binary(#[from] wasmparser::BinaryReaderError),
+    /// The binary is a core module rather than a component.
     #[error("expected a WebAssembly component, not a core module")]
     NotComponent,
+    /// Component or core module nesting exceeded the container allowance.
     #[error("component nesting exceeds {CONTAINER_DEPTH} levels")]
     Container,
+    /// A function has too many nested structured expressions.
     #[error("expression nesting exceeds {EXPRESSION_DEPTH} levels")]
     Expression,
+    /// Component expansion would create too many instances.
     #[error("expanded instance count exceeds {EXPANDED_INSTANCES}")]
     Instances,
+    /// Expanded component bodies consume too many bytes.
     #[error("expanded component input exceeds {EXPANDED_BYTES} bytes")]
     ExpandedBytes,
+    /// The root imports an unreviewed name or item kind.
     #[error("refused import `{0}`")]
     Import(String),
+    /// An instantiation target cannot be found in the binary.
     #[error("component instantiation target cannot be resolved from the admitted binary")]
     Unresolved,
 }
@@ -48,11 +57,29 @@ enum Value {
     Opaque,
 }
 
+/// The two component index spaces needed by bounded expansion.
+#[derive(Copy, Clone)]
+enum Kind {
+    Component,
+    Instance,
+}
+
+impl Kind {
+    fn from_external(kind: ComponentExternalKind) -> Option<Self> {
+        match kind {
+            ComponentExternalKind::Component => Some(Self::Component),
+            ComponentExternalKind::Instance => Some(Self::Instance),
+            _ => None,
+        }
+    }
+}
+
 enum Operation<'a> {
     Define(usize),
-    Import(ComponentImport<'a>),
-    Export(ComponentExport<'a>),
-    Alias(ComponentAlias<'a>),
+    Import { name: &'a str, kind: Kind },
+    Export { name: &'a str, kind: Kind, index: u32 },
+    OuterAlias { count: u32, index: u32 },
+    InstanceAlias { kind: Kind, instance: u32, name: &'a str },
     Instance(ComponentInstance<'a>),
     CoreInstances(usize),
 }
@@ -74,20 +101,18 @@ struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    fn get(&self, kind: ComponentExternalKind, index: u32) -> Value {
+    fn get(&self, kind: Kind, index: u32) -> Value {
         let values = match kind {
-            ComponentExternalKind::Component => &self.components,
-            ComponentExternalKind::Instance => &self.instances,
-            _ => return Value::Opaque,
+            Kind::Component => &self.components,
+            Kind::Instance => &self.instances,
         };
         values.get(index as usize).copied().unwrap_or(Value::Opaque)
     }
 
-    fn insert(&mut self, kind: ComponentExternalKind, value: Value) {
+    fn insert(&mut self, kind: Kind, value: Value) {
         match kind {
-            ComponentExternalKind::Component => self.components.push(value),
-            ComponentExternalKind::Instance => self.instances.push(value),
-            _ => {}
+            Kind::Component => self.components.push(value),
+            Kind::Instance => self.instances.push(value),
         }
     }
 }
@@ -98,15 +123,12 @@ struct Frame {
     next: usize,
 }
 
-fn is_expandable(kind: ComponentExternalKind) -> bool {
-    matches!(
-        kind,
-        ComponentExternalKind::Component | ComponentExternalKind::Instance
-    )
-}
-
 /// Count containers, expression nesting and expanded instance declarations
 /// before the JIT sees the binary. Wasmtime subsequently validates its types.
+///
+/// # Errors
+/// Returns the syntax, import, expansion or nesting reason for an admission
+/// refusal.
 pub fn check(bytes: &[u8]) -> Result<(), AdmissionError> {
     let bodies = read_bodies(bytes)?;
     count_expansion(&bodies)
@@ -189,31 +211,33 @@ fn read_bodies(bytes: &[u8]) -> Result<Vec<Body<'_>>, AdmissionError> {
                             {
                                 return Err(AdmissionError::Import(import.name.name.to_owned()));
                             }
-                            if is_expandable(import.ty.kind()) {
-                                operations.push(Operation::Import(import));
+                            if let Some(kind) = Kind::from_external(import.ty.kind()) {
+                                operations.push(Operation::Import { name: import.name.name, kind });
                             }
                         }
                     }
                     Payload::ComponentExportSection(section) => {
                         for export in section {
                             let export = export?;
-                            if is_expandable(export.kind) {
-                                operations.push(Operation::Export(export));
+                            if let Some(kind) = Kind::from_external(export.kind) {
+                                operations.push(Operation::Export { name: export.name.name, kind, index: export.index });
                             }
                         }
                     }
                     Payload::ComponentAliasSection(section) => {
                         for alias in section {
-                            let alias = alias?;
-                            if matches!(
-                                alias,
+                            match alias? {
                                 ComponentAlias::Outer {
                                     kind: ComponentOuterAliasKind::Component,
-                                    ..
+                                    count,
+                                    index,
+                                } => operations.push(Operation::OuterAlias { count, index }),
+                                ComponentAlias::InstanceExport { kind, instance_index, name } => {
+                                    if let Some(kind) = Kind::from_external(kind) {
+                                        operations.push(Operation::InstanceAlias { kind, instance: instance_index, name });
+                                    }
                                 }
-                            ) || matches!(alias, ComponentAlias::InstanceExport { kind, .. } if is_expandable(kind))
-                            {
-                                operations.push(Operation::Alias(alias));
+                                _ => {}
                             }
                         }
                     }
@@ -273,50 +297,36 @@ fn count_expansion(bodies: &[Body<'_>]) -> Result<(), AdmissionError> {
                 body: *body,
                 scope: current,
             }),
-            Operation::Import(import) => {
+            Operation::Import { name, kind } => {
                 let value = scopes[current]
                     .arguments
-                    .get(import.name.name)
+                    .get(*name)
                     .copied()
                     .unwrap_or(Value::Opaque);
-                scopes[current].insert(import.ty.kind(), value);
+                scopes[current].insert(*kind, value);
             }
-            Operation::Export(export) => {
-                let value = scopes[current].get(export.kind, export.index);
-                scopes[current].exports.insert(export.name.name, value);
+            Operation::Export { name, kind, index } => {
+                let value = scopes[current].get(*kind, *index);
+                scopes[current].exports.insert(*name, value);
                 // Exports also introduce an alias into the corresponding index space.
-                scopes[current].insert(export.kind, value);
+                scopes[current].insert(*kind, value);
             }
-            Operation::Alias(alias) => {
-                let (kind, value) = match alias {
-                    ComponentAlias::Outer { count, index, .. } => {
-                        let mut scope = current;
-                        for _ in 0..*count {
-                            scope = scopes[scope].parent.ok_or(AdmissionError::Unresolved)?;
-                        }
-                        (
-                            ComponentExternalKind::Component,
-                            scopes[scope].get(ComponentExternalKind::Component, *index),
-                        )
+            Operation::OuterAlias { count, index } => {
+                let mut scope = current;
+                for _ in 0..*count {
+                    scope = scopes[scope].parent.ok_or(AdmissionError::Unresolved)?;
+                }
+                let value = scopes[scope].get(Kind::Component, *index);
+                scopes[current].insert(Kind::Component, value);
+            }
+            Operation::InstanceAlias { kind, instance, name } => {
+                let value = match scopes[current].get(Kind::Instance, *instance) {
+                    Value::Instance(index) => {
+                        instances[index].get(*name).copied().unwrap_or(Value::Opaque)
                     }
-                    ComponentAlias::InstanceExport {
-                        kind,
-                        instance_index,
-                        name,
-                    } => {
-                        let value = match scopes[current]
-                            .get(ComponentExternalKind::Instance, *instance_index)
-                        {
-                            Value::Instance(index) => {
-                                instances[index].get(name).copied().unwrap_or(Value::Opaque)
-                            }
-                            _ => Value::Opaque,
-                        };
-                        (*kind, value)
-                    }
-                    _ => continue,
+                    _ => Value::Opaque,
                 };
-                scopes[current].insert(kind, value);
+                scopes[current].insert(*kind, value);
             }
             Operation::CoreInstances(count) => charge(
                 &mut expanded,
@@ -337,7 +347,7 @@ fn count_expansion(bodies: &[Body<'_>]) -> Result<(), AdmissionError> {
                         args,
                     } => {
                         let Value::Component { body, scope } =
-                            scopes[current].get(ComponentExternalKind::Component, *component_index)
+                            scopes[current].get(Kind::Component, *component_index)
                         else {
                             return Err(AdmissionError::Unresolved);
                         };
@@ -349,8 +359,10 @@ fn count_expansion(bodies: &[Body<'_>]) -> Result<(), AdmissionError> {
                         )?;
                         let arguments = args
                             .iter()
-                            .filter(|arg| is_expandable(arg.kind))
-                            .map(|arg| (arg.name, scopes[current].get(arg.kind, arg.index)))
+                            .filter_map(|arg| {
+                                Kind::from_external(arg.kind)
+                                    .map(|kind| (arg.name, scopes[current].get(kind, arg.index)))
+                            })
                             .collect();
                         let index = scopes.len();
                         scopes.push(Scope {
@@ -369,12 +381,10 @@ fn count_expansion(bodies: &[Body<'_>]) -> Result<(), AdmissionError> {
                         instances.push(
                             exports
                                 .iter()
-                                .filter(|export| is_expandable(export.kind))
-                                .map(|export| {
-                                    (
-                                        export.name.name,
-                                        scopes[current].get(export.kind, export.index),
-                                    )
+                                .filter_map(|export| {
+                                    Kind::from_external(export.kind).map(|kind| {
+                                        (export.name.name, scopes[current].get(kind, export.index))
+                                    })
                                 })
                                 .collect(),
                         );

@@ -69,7 +69,7 @@ pub(crate) fn rename_declaration(
         .map_err(|e| e.to_string())?;
     tx.file_edits
         .map_files(|file| vlie_salsa::declaring_file(db, file));
-    tx.file_edits = merge::group_file_edits(tx.file_edits)
+    tx.file_edits = merge::group_file_edits(tx.file_edits)?
         .into_iter()
         .map(|mut edit| {
             edit.edits

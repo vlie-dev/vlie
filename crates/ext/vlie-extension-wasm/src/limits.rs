@@ -4,7 +4,7 @@
 use wasmtime::ResourceLimiter;
 
 /// One MiB accommodates compact binaries and caps validation and hashing work.
-pub const SOURCE_BYTES: usize = 1024 * 1024;
+pub(super) const SOURCE_BYTES: usize = 1024 * 1024;
 /// Bound parser container depth to keep translation stacks small.
 pub(super) const CONTAINER_DEPTH: usize = 64;
 /// Allow 256 structured blocks, including compiler-generated match arms. Raising
@@ -16,14 +16,14 @@ pub(super) const FUEL: u64 = 1_000_000;
 /// Allow 16 MiB across guest modules to fit adapters and small rule data.
 pub(super) const MEMORY_BYTES: usize = 16 * 1024 * 1024;
 /// Limit each guest-to-host ABI copy to one MiB, even for complex arenas.
-pub const HOSTCALL_BYTES: usize = 1024 * 1024;
+pub(super) const HOSTCALL_BYTES: usize = 1024 * 1024;
 /// Sixteen MiB of aggregate input lifting per invocation limits repeated copies.
 /// One rejected final crossing can lift at most another HOSTCALL_BYTES.
 pub(super) const TOTAL_HOSTCALL_BYTES: usize = 16 * HOSTCALL_BYTES;
 /// Allow a small resource table while bounding host metadata growth.
-pub const COMPONENT_HANDLES: usize = 4096;
+pub(super) const COMPONENT_HANDLES: usize = 4096;
 /// Reserve 256 KiB for guest recursion, leaving headroom for host frames.
-pub const STACK_BYTES: usize = 256 * 1024;
+pub(super) const STACK_BYTES: usize = 256 * 1024;
 /// Allow typical adapter graphs while bounding runtime instance metadata.
 pub(super) const ENTITIES: usize = 32;
 /// Allow dispatch tables while bounding their native pointer allocations.
@@ -37,7 +37,7 @@ pub(super) struct Limits {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum Exceeded {
+pub(super) enum Exceeded {
     #[error("linear memory exceeded {MEMORY_BYTES} bytes")]
     Memory,
     #[error("table elements exceeded {TABLE_ELEMENTS}")]

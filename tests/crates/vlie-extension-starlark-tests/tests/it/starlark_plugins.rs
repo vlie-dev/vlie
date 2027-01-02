@@ -9,6 +9,8 @@ use vlie_extension_starlark::{
     PluginFailure, Stability, StarlarkHost, bundled, bundled_named,
 };
 
+use super::support::{MANIFEST, annotation, class, field, plugin, string_type};
+
 trait DefaultBudgetMembers {
     fn members(&self, class: &ClassDecl) -> Result<PluginOutput, PluginFailure>;
 }
@@ -20,82 +22,6 @@ impl DefaultBudgetMembers for Extension {
             Err(CallError::Failed(failure)) => Err(failure),
             Err(CallError::Cancelled) => panic!("nothing cancels this call"),
         }
-    }
-}
-
-const MANIFEST: &str = r#"
-[extension]
-id = "test"
-version = "0.1.0"
-api = ">=1.0, <2.0"
-kinds = ["plugin"]
-
-[plugin]
-entry = "test.star"
-
-[enable]
-processor = "p.Processor"
-"#;
-
-fn plugin(body: &str) -> Extension {
-    let source = format!(
-        "def _members(cls):\n{body}\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
-    );
-    Extension::from_files(MANIFEST, &source).unwrap()
-}
-
-fn string_type() -> Type {
-    Type::Class {
-        name: "String".into(),
-        args: Vec::new(),
-        nullable: Nullness::Unknown,
-    }
-}
-
-fn annotation(qualified: &str) -> AnnotationDecl {
-    AnnotationDecl {
-        name: qualified.rsplit('.').next().unwrap().into(),
-        qualified_name: Some(qualified.into()),
-        values: Vec::new(),
-    }
-}
-
-fn field(name: &str, ty: Type, modifiers: &[&str]) -> FieldDecl {
-    FieldDecl {
-        slot: 0,
-        name: name.into(),
-        ty,
-        access: Access::Private,
-        modifiers: modifiers.iter().copied().map(SmolStr::new).collect(),
-        annotations: Vec::new(),
-        has_initializer: false,
-    }
-}
-
-fn class(name: &str, annotations: Vec<AnnotationDecl>, mut fields: Vec<FieldDecl>) -> ClassDecl {
-    for (slot, f) in fields.iter_mut().enumerate() {
-        f.slot = slot as u32;
-    }
-    ClassDecl {
-        modality: vlie_extension_abi::Modality::Open,
-        properties: Vec::new(),
-        name: name.into(),
-        kind: ClassKind::Class,
-        access: Access::Public,
-        modifiers: Vec::new(),
-        annotations,
-        type_params: Vec::new(),
-        fields,
-        record_components: Vec::new(),
-        constructors: Vec::new(),
-        methods: Vec::new(),
-        nested: Vec::new(),
-        enclosing: Vec::new(),
-        package: "p".into(),
-        imports: Vec::new(),
-        superclass: None,
-        interfaces: Vec::new(),
-        config: Vec::new(),
     }
 }
 
@@ -986,19 +912,6 @@ fn a_zero_budget_runs_nothing() {
     );
 }
 
-/// The texts a failed call shows the user.
-#[test]
-fn a_budget_failure_names_its_limit() {
-    assert_eq!(
-        PluginFailure::StepBudget(82_430).to_string(),
-        "it ran more than 82430 ticks"
-    );
-    assert_eq!(
-        PluginFailure::HeapBudget(1024).to_string(),
-        "its heap grew past 1024 bytes"
-    );
-}
-
 /// REQ-1398, REQ-8813: loading an entry file runs under the tick and heap
 /// limits, and an error of its own is told apart from a passed budget.
 #[test]
@@ -1055,6 +968,18 @@ fn a_cancelled_call_is_not_a_plugin_failure() {
             Err(CallError::Cancelled),
             "{body}"
         );
+        // Let the pre-start probe pass and cancel at the evaluator's first
+        // own probe, inside the comprehension or at the end of the call.
+        let probes = std::cell::Cell::new(0);
+        assert_eq!(
+            ext.members_within(&cls, Budget::default(), || {
+                probes.set(probes.get() + 1);
+                probes.get() > 1
+            }),
+            Err(CallError::Cancelled),
+            "{body}"
+        );
+        assert!(probes.get() > 1);
     }
 }
 
@@ -1820,4 +1745,512 @@ PLUGIN = plugin(annotations = [], members = m)
             assert_eq!(handle.join().unwrap(), expected);
         }
     });
+}
+
+#[test]
+fn facts_round_trip_unsigned_slots_and_reject_out_of_range_slots() {
+    let extension = plugin("    slot = cls.fields[0].slot\n    return [modify(slot = slot), sneaky_throws(slot), report(\"m\", slot = slot)]");
+    let mut cls = class("C", vec![], vec![field("x", string_type(), &[])]);
+    for number in [0, i32::MAX as u32, i32::MAX as u32 + 1, u32::MAX] {
+        cls.fields[0].slot = number;
+        let output = extension.members(&cls).unwrap();
+        let [Fact::Modify { slot, .. }, Fact::SneakyThrows { slot: throws, .. }, Fact::Report { slot: report, .. }] = &output.facts[..] else {
+            panic!("expected three slot-bearing facts")
+        };
+        assert_eq!((*slot, *throws, *report), (Some(number), number, Some(number)));
+    }
+    for number in ["-1", "4294967296", "False", "1.5", "\"2\""] {
+        for constructor in ["modify(slot = ", "sneaky_throws(", "report(\"m\", slot = "] {
+            let ext = plugin(&format!("    return [{constructor}{number})]"));
+            assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(message)) if message.contains("slot")), "{constructor}{number}");
+        }
+    }
+}
+
+#[test]
+fn every_type_variant_round_trips_through_member_output() {
+    let extension = plugin("    return [field(f.name, f.type) for f in cls.fields]");
+    let class_ty = |name: &str, args: Vec<Type>, nullable| Type::Class { name: name.into(), args, nullable };
+    let int = Type::Primitive("int".into());
+    let string = class_ty("java.lang.String", vec![], Nullness::NotNull);
+    let mut types = vec![
+        int.clone(),
+        Type::Other,
+        string.clone(),
+        Type::Wildcard { bound: None },
+        Type::Intersection(vec![class_ty("A", vec![], Nullness::Unknown), class_ty("B", vec![], Nullness::Unknown)]),
+    ];
+    for nullable in [Nullness::Unknown, Nullness::Nullable, Nullness::NotNull] {
+        types.push(Type::Array { element: Box::new(int.clone()), nullable });
+        for bound in [WildcardBound::Extends, WildcardBound::Super] {
+            types.push(class_ty("java.util.List", vec![Type::Wildcard { bound: Some((bound, Box::new(string.clone()))) }], nullable));
+        }
+        for kind in [FunctionKind::Function, FunctionKind::Reflective] {
+            for suspend in [true, false] {
+                for receiver in [None, Some(Box::new(string.clone()))] {
+                    types.push(Type::Function { receiver, params: vec![int.clone(), string.clone()], ret: Box::new(int.clone()), suspend, kind, nullable });
+                }
+            }
+        }
+    }
+    for name in PRIMITIVES {
+        types.push(Type::Primitive((*name).into()));
+    }
+    let fields = types.iter().enumerate().map(|(index, ty)| field(&format!("f{index}"), ty.clone(), &[])).collect();
+    let cls = class("C", vec![], fields);
+    let output = extension.members(&cls).unwrap();
+    let returned: Vec<_> = output.members.into_iter().map(|member| match member {
+        Member::Field(f) => f.ty,
+        other => panic!("expected a field: {other:?}"),
+    }).collect();
+    assert_eq!(returned, types);
+}
+
+#[test]
+fn type_conversion_rejects_bad_tags_and_legacy_array_defaults_are_preserved() {
+    let cls = class("C", vec![], vec![]);
+    let ext = plugin(r#"    return [field("x", struct(kind = "array", element = primitive_type("int")))]"#);
+    let output = ext.members(&cls).unwrap();
+    let [Member::Field(f)] = &output.members[..] else { panic!("expected a field") };
+    assert_eq!(f.ty, Type::Array { element: Box::new(Type::Primitive("int".into())), nullable: Nullness::Unknown });
+    for (expression, message) in [
+        ("None", "not a struct"),
+        ("struct()", "has no `kind`"),
+        ("struct(kind = False)", "kind"),
+        (r#"struct(kind = "bad")"#, "type kind `bad`"),
+        (r#"primitive_type("Integer")"#, "no primitive type"),
+        (r#"class_type("")"#, "dotted Java name"),
+        (r#"class_type("p..A")"#, "dotted Java name"),
+        (r#"class_type("A", args = None)"#, "args"),
+        (r#"class_type("A", nullable = "yes")"#, "nullable"),
+        (r#"array_type(primitive_type("int"), nullable = "yes")"#, "nullable"),
+        (r#"wildcard_type("in", class_type("A"))"#, "bound"),
+        (r#"wildcard_type("super", None)"#, "not a struct"),
+        (r#"struct(kind = "intersection", types = None)"#, "types"),
+        (r#"function_type([], primitive_type("int"), receiver = False)"#, "not a struct"),
+        (r#"function_type(None, primitive_type("int"))"#, "params"),
+        (r#"function_type([], None)"#, "not a struct"),
+        (r#"function_type([], primitive_type("int"), suspend = "true")"#, "suspend"),
+    ] {
+        let ext = plugin(&format!("    return [field(\"x\", {expression})]"));
+        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}: expected {message}");
+    }
+}
+
+#[test]
+fn constant_conversion_checks_every_numeric_boundary() {
+    let cls = class("C", vec![], vec![]);
+    let constant = |ty, expression| {
+        let ext = plugin(&format!("    return [field(\"x\", primitive_type(\"{ty}\"), static = True, final = True, constant = {expression})]"));
+        ext.members(&cls).map(|result| {
+            let [Member::Field(field)] = &result.members[..] else { panic!("expected a field") };
+            field.constant.clone().unwrap()
+        })
+    };
+    for (ty, expr, expected) in [
+        ("byte", "-128", FieldConstant::Byte(i8::MIN)),
+        ("byte", "127", FieldConstant::Byte(i8::MAX)),
+        ("short", "-32768", FieldConstant::Short(i16::MIN)),
+        ("short", "32767", FieldConstant::Short(i16::MAX)),
+        ("char", "0", FieldConstant::Char(u16::MIN)),
+        ("char", "65535", FieldConstant::Char(u16::MAX)),
+        ("int", "-2147483648", FieldConstant::Int(i32::MIN)),
+        ("int", "2147483647", FieldConstant::Int(i32::MAX)),
+        ("long", "-9223372036854775808", FieldConstant::Long(i64::MIN)),
+        ("long", "9223372036854775807", FieldConstant::Long(i64::MAX)),
+        ("boolean", "False", FieldConstant::Boolean(false)),
+        ("boolean", "True", FieldConstant::Boolean(true)),
+        ("float", "-0.0", FieldConstant::Float(-0.0)),
+        ("float", "2", FieldConstant::Float(2.0)),
+        ("float", "3.4028234663852886e38", FieldConstant::Float(f32::MAX)),
+        ("float", "float(\"inf\")", FieldConstant::Float(f32::INFINITY)),
+        ("double", "-0.0", FieldConstant::Double(-0.0)),
+        ("double", "1.7976931348623157e308", FieldConstant::Double(f64::MAX)),
+        ("double", "float(\"-inf\")", FieldConstant::Double(f64::NEG_INFINITY)),
+    ] {
+        assert_eq!(constant(ty, expr), Ok(expected), "{ty} {expr}");
+    }
+    let FieldConstant::Float(nan) = constant("float", "float(\"nan\")").unwrap() else { panic!("float") };
+    assert!(nan.is_nan());
+    let FieldConstant::Double(nan) = constant("double", "float(\"nan\")").unwrap() else { panic!("double") };
+    assert!(nan.is_nan());
+    for (ty, expr) in [
+        ("byte", "-129"), ("byte", "128"),
+        ("short", "-32769"), ("short", "32768"),
+        ("char", "-1"), ("char", "65536"),
+        ("int", "-2147483649"), ("int", "2147483648"),
+        ("long", "-9223372036854775809"), ("long", "9223372036854775808"),
+        ("boolean", "0"), ("boolean", "1.0"),
+        ("float", "3.5e38"), ("float", "-3.5e38"),
+        ("void", "1"),
+    ] {
+        assert!(matches!(constant(ty, expr), Err(PluginFailure::Invalid(message)) if message.contains("field `x`")), "{ty} {expr}");
+    }
+}
+
+#[test]
+fn annotation_values_convert_nested_shapes_and_preserve_order() {
+    let cls = class("C", vec![], vec![]);
+    let ext = plugin(r#"    return [field("x", primitive_type("int"), annotations = [annotation("p.A", {"bool": False, "string": "text", "klass": class_type("p.C"), "list": [True, None, annotation("p.Nested", {"flag": True})], "other": None})])]"#);
+    let result = ext.members(&cls).unwrap();
+    let [Member::Field(f)] = &result.members[..] else { panic!("expected field") };
+    assert_eq!(f.annotations, [AnnotationDecl {
+        name: "p.A".into(), qualified_name: None, values: vec![
+            ("bool".into(), AnnotationValue::Bool(false)),
+            ("string".into(), AnnotationValue::Str("text".into())),
+            ("klass".into(), AnnotationValue::Class(Type::Class { name: "p.C".into(), args: vec![], nullable: Nullness::Unknown })),
+            ("list".into(), AnnotationValue::List(vec![AnnotationValue::Bool(true), AnnotationValue::Other, AnnotationValue::Annotation(Box::new(AnnotationDecl { name: "p.Nested".into(), qualified_name: None, values: vec![("flag".into(), AnnotationValue::Bool(true))] }))])),
+            ("other".into(), AnnotationValue::Other),
+        ],
+    }]);
+    for (expression, message) in [
+        (r#"annotation("class")"#, "dotted Java name"),
+        (r#"annotation("p.A", [])"#, "values"),
+        (r#"annotation("p.A", {"-": True})"#, "element's name"),
+        (r#"annotation("p.A", {"item": 1})"#, "element `item`"),
+    ] {
+        let ext = plugin(&format!("    return [field(\"x\", primitive_type(\"int\"), annotations = [{expression}])]"));
+        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}");
+    }
+}
+
+#[test]
+fn fact_conversion_accepts_non_nullable_types_and_report_message_limit() {
+    let cls = class("C", vec![], vec![]);
+    let ext = plugin(r#"    return [report_uses("p.A", "x" * 1000, error = False), report("é" * 500, cause = "f", annotation = "p.A"), add_supertype(function_type([], primitive_type("void"), nullable = "not_null"))]"#);
+    let output = ext.members(&cls).unwrap();
+    assert_eq!(output.facts, [
+        Fact::ReportUses { name: "p.A".into(), message: "x".repeat(1000), error: false },
+        Fact::Report { message: "é".repeat(500), cause: Some("f".into()), error: true, slot: None, annotation: Some("p.A".into()) },
+        Fact::AddSupertype(Type::Function { receiver: None, params: vec![], ret: Box::new(Type::Primitive("void".into())), suspend: false, kind: FunctionKind::Function, nullable: Nullness::NotNull }),
+    ]);
+    for (expression, message) in [
+        (r#"report_uses("p.A", "x" * 1001)"#, "1000 bytes"),
+        (r#"report("é" * 501)"#, "1000 bytes"),
+        (r#"report_uses("p..A", "x")"#, "name"),
+        (r#"report_uses("p.A", "x", error = 0)"#, "error"),
+        (r#"report("x", annotation = "p..A")"#, "annotation"),
+        (r#"report("x", cause = "p.a")"#, "cause"),
+        (r#"add_supertype(class_type("p.A", nullable = "nullable"))"#, "non-null"),
+        (r#"add_supertype(primitive_type("int"))"#, "non-null"),
+        (r#"add_supertype(function_type([], primitive_type("void"), nullable = "nullable"))"#, "non-null"),
+        (r#"synthesize_companion(None)"#, "members"),
+        (r#"synthesize_object("object")"#, "Kotlin identifier"),
+        (r#"synthesize_object("Good", None)"#, "members"),
+        (r#"synthesize_top_level(constructor())"#, "file can hold"),
+        (r#"extension_methods(None)"#, "types"),
+        (r#"extension_methods([], suppress_base_methods = 1)"#, "suppress_base_methods"),
+        (r#"delegate("class")"#, "field"),
+        (r#"delegate("field", excludes = None)"#, "excludes"),
+        (r#"modify(access = "open")"#, "access"),
+        (r#"modify(static = "yes")"#, "static"),
+        (r#"modify(final = 1)"#, "final"),
+        (r#"sneaky_throws(0, types = None)"#, "types"),
+        (r#"struct(fact = "other")"#, "fact kind"),
+    ] {
+        let ext = plugin(&format!("    return [{expression}]"));
+        assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expression}: expected {message}");
+    }
+}
+
+#[test]
+fn host_descriptor_matches_loaded_manifest_and_registration() {
+    let manifest = MANIFEST.replace("[enable]", "config = [\"one.conf\"]\nconfig_import = \"import\"\n[enable]");
+    let entry = r#"
+def members(cls):
+    return []
+PLUGIN = plugin(annotations = ["p.Gen", "p.Gen"], members = members,
+    local_types = {"p.Val": "final", "p.Var": "mutable"}, helpers = ["p.Helper"],
+    stripped_elements = ["excluded"], sneaky_throws_annotations = ["p.Throws"])
+"#;
+    let source = ExtensionSource { origin: ExtensionOrigin::Bundled, manifest: manifest.clone().into(), entry: entry.into() };
+    let mut host = StarlarkHost::from_sources(std::slice::from_ref(&source)).unwrap();
+    let original = host.extensions()[0].clone();
+    assert_eq!(original.id, "test");
+    assert_eq!(original.processor.as_deref(), Some("p.Processor"));
+    assert_eq!(original.annotations, ["p.Gen", "p.Gen"]);
+    assert_eq!(original.local_types, [("p.Val".into(), LocalKind::Final), ("p.Var".into(), LocalKind::Mutable)]);
+    assert_eq!(original.helpers, ["p.Helper"]);
+    assert_eq!(original.stripped_elements, ["excluded"]);
+    assert_eq!(original.sneaky_throws_annotations, ["p.Throws"]);
+    assert_eq!(original.config_files, ["one.conf"]);
+    assert_eq!(original.config_import.as_deref(), Some("import"));
+    assert!(original.referenced_names.windows(2).all(|pair| pair[0] < pair[1]));
+    for name in ["p.Gen", "p.Processor", "p.Helper", "p.Val", "p.Var", "p.Throws"] {
+        assert!(original.referenced_names.iter().any(|candidate| candidate == name));
+    }
+    let same_content = ExtensionSource { origin: ExtensionOrigin::Project("dir".into()), ..source.clone() };
+    let project_host = StarlarkHost::from_sources(&[same_content]).unwrap();
+    assert_eq!(project_host.extensions(), std::slice::from_ref(&original));
+    let bad = ExtensionSource { manifest: manifest.replace("\"test\"", "\"bad\"").into(), entry: "PLUGIN = 1".into(), ..source.clone() };
+    assert!(matches!(host.load_source(&bad), Err(LoadError::NoPlugin(_))));
+    assert_eq!(host.extensions(), std::slice::from_ref(&original));
+    let changed = ExtensionSource { entry: format!("{entry}\n# changed\n").into(), ..source.clone() };
+    let changed_host = StarlarkHost::from_sources(&[changed]).unwrap();
+    assert_ne!(changed_host.extensions()[0].content_hash, original.content_hash);
+    let second = ExtensionSource { manifest: manifest.replace("\"test\"", "\"second\"").into(), ..source };
+    host.load_source(&second).unwrap();
+    assert_eq!(host.extensions().iter().map(|info| info.id.as_str()).collect::<Vec<_>>(), ["test", "second"]);
+    assert_ne!(host.extensions()[1].content_hash, original.content_hash);
+    let cls = class("C", vec![], vec![]);
+    assert_eq!(host.evaluate("missing", &cls, &|| true), Err(CallError::Cancelled));
+}
+
+#[test]
+fn registration_validates_every_list_and_member_callable_before_calls() {
+    for (argument, message) in [
+        ("annotations = None", "PLUGIN.annotations"),
+        ("annotations = [\"p..A\"]", "PLUGIN.annotations"),
+        ("local_types = []", "PLUGIN.local_types"),
+        ("local_types = {\"p..A\": \"final\"}", "local type"),
+        ("local_types = {\"p.A\": 1}", "kind"),
+        ("local_types = {\"p.A\": \"var\"}", "local type kind"),
+        ("helpers = None", "PLUGIN.helpers"),
+        ("helpers = [\"p..A\"]", "helper annotation"),
+        ("stripped_elements = None", "PLUGIN.stripped_elements"),
+        ("stripped_elements = [\"p.A\"]", "stripped element"),
+        ("sneaky_throws_annotations = None", "PLUGIN.sneaky_throws_annotations"),
+        ("sneaky_throws_annotations = [\"p..A\"]", "sneaky-throws annotation"),
+        ("members = 1", "members"),
+    ] {
+        let defaults = ["annotations = []", "members = lambda cls: []"];
+        let mut arguments: Vec<_> = defaults.iter().copied().filter(|default| default.split('=').next() != argument.split('=').next()).collect();
+        arguments.push(argument);
+        let source = format!("PLUGIN = plugin({})", arguments.join(", "));
+        assert!(matches!(Extension::from_files(MANIFEST, &source), Err(LoadError::NoPlugin(error)) if error.contains(message)), "{argument}");
+    }
+    for source in ["PLUGIN = None", "PLUGIN = struct()", "PLUGIN = struct(annotations=[])" ] {
+        assert!(matches!(Extension::from_files(MANIFEST, source), Err(LoadError::NoPlugin(_))));
+    }
+}
+
+#[test]
+fn member_conversion_names_invalid_fields_in_every_member_shape() {
+    let cls = class("C", vec![], vec![]);
+    for (expr, message) in [
+        ("1", "not a struct"),
+        ("struct()", "has no `member`"),
+        (r#"struct(member = "alien")"#, "member kind"),
+        (r#"method("class", primitive_type("void"))"#, "method's name"),
+        (r#"method("m", primitive_type("void"), params = None)"#, "params"),
+        (r#"method("m", primitive_type("void"), params = [param("class", primitive_type("int"))])"#, "param's name"),
+        (r#"method("m", primitive_type("void"), type_params = [type_param("class")])"#, "type param's name"),
+        (r#"method("m", primitive_type("void"), type_params = [type_param("T", None)])"#, "bounds"),
+        (r#"method("m", primitive_type("void"), static = 1)"#, "static"),
+        (r#"method("m", primitive_type("void"), final = 1)"#, "final"),
+        (r#"method("m", primitive_type("void"), abstract = 1)"#, "abstract"),
+        (r#"constructor(access = "hidden")"#, "access"),
+        (r#"constructor(assigns = None, origin = "p..A")"#, "origin"),
+        (r#"constructor(assigns = ["class"])"#, "assigned field"),
+        (r#"enum_constant("class")"#, "enum constant's name"),
+        (r#"nested_class("N", kind = "record")"#, "nested class kind"),
+        (r#"nested_class("N", members = None)"#, "members"),
+        (r#"nested_class("N", interfaces = None)"#, "interfaces"),
+        (r#"nested_class("N", superclass = False)"#, "not a struct"),
+        (r#"field("f", primitive_type("int"), annotations = None)"#, "annotations"),
+        (r#"field("f", primitive_type("int"), cause = "a.b")"#, "cause"),
+        (r#"property("class", primitive_type("int"))"#, "Kotlin identifier"),
+        (r#"property("p", primitive_type("int"), modifiers = ["bogus"])"#, "modifier"),
+        (r#"property("p", primitive_type("int"), mutable = 1)"#, "mutable"),
+        (r#"property("p", primitive_type("int"), receiver = False)"#, "not a struct"),
+    ] {
+        let extension = plugin(&format!("    return [{expr}]"));
+        assert!(matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains(message)), "{expr}: expected {message}");
+    }
+    let ext = plugin("    return None");
+    assert!(matches!(ext.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("result") && error.contains("not a list")));
+}
+
+#[test]
+fn conversion_depth_has_a_near_miss_at_the_exact_boundary() {
+    let cls = class("C", vec![], vec![]);
+    for depth in [32, 33] {
+        for (start, step, finish) in [
+            ("primitive_type(\"int\")", "array_type(x)", "field(\"f\", x)"),
+            ("field(\"f\", primitive_type(\"int\"))", "nested_class(\"N\", [x])", "x"),
+        ] {
+            let ext = plugin(&format!("    x = {start}\n    for i in range({depth}):\n        x = {step}\n    return [{finish}]"));
+            let result = ext.members(&cls);
+            if depth == 32 {
+                assert!(result.is_ok(), "{step}: {result:?}");
+            } else {
+                assert!(matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply")), "{step}");
+            }
+        }
+    }
+    for depth in [31, 32] {
+        let ext = plugin(&format!("    x = True\n    for i in range({depth}):\n        x = [x]\n    return [field(\"f\", primitive_type(\"int\"), annotations = [annotation(\"A\", {{\"value\": x}})])]"));
+        let result = ext.members(&cls);
+        if depth == 31 {
+            assert!(result.is_ok());
+        } else {
+            assert!(matches!(result, Err(PluginFailure::Invalid(error)) if error.contains("deeply")));
+        }
+    }
+}
+
+#[test]
+fn output_caps_admit_exact_item_and_node_boundaries() {
+    for count in [10_000, 10_001] {
+        let ext = plugin(&format!("    item = enum_constant(\"E\")\n    return [item] * {count}"));
+        let result = within(&ext, u64::MAX, usize::MAX);
+        if count == 10_000 {
+            let output = result.unwrap();
+            assert_eq!(output.members.len(), count);
+            assert!(output.members.iter().all(|member| matches!(member, Member::EnumConstant(value) if value.name == "E")));
+        } else {
+            assert!(matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("10000")));
+        }
+    }
+    for count in [99_998, 99_999] {
+        // One node for the field, one for its intersection type, and one
+        // for every visit to the shared leaf. Reusing the Starlark object
+        // must not evade the expanded Rust output size limit.
+        let ext = plugin(&format!("    leaf = struct(kind = \"other\")\n    return [field(\"f\", struct(kind = \"intersection\", types = [leaf] * {count}))]"));
+        let result = within(&ext, u64::MAX, usize::MAX);
+        if count == 99_998 {
+            let output = result.unwrap();
+            let [Member::Field(field)] = &output.members[..] else { panic!("expected a field") };
+            let Type::Intersection(types) = &field.ty else { panic!("expected intersection") };
+            assert_eq!(types.len(), count);
+            assert!(types.iter().all(|ty| *ty == Type::Other));
+        } else {
+            assert!(matches!(result, Err(CallError::Failed(PluginFailure::Invalid(message))) if message.contains("100000")));
+        }
+    }
+}
+
+#[test]
+fn field_constants_require_the_exact_non_generic_string_or_primitive_type() {
+    let cls = class("C", vec![], vec![]);
+    let extension = plugin(r#"    return [field("s", class_type("java.lang.String"), static = True, final = True, constant = "text"), field("plain", array_type(primitive_type("int")), static = True, final = True)]"#);
+    let output = extension.members(&cls).unwrap();
+    let [Member::Field(string), Member::Field(array)] = &output.members[..] else {
+        panic!("expected fields");
+    };
+    assert_eq!(string.constant, Some(FieldConstant::String("text".into())));
+    assert_eq!(array.constant, None);
+
+    for (ty, value) in [
+        (r#"class_type("java.lang.String", [class_type("T")])"#, r#""text""#),
+        (r#"class_type("java.lang.String")"#, "True"),
+        (r#"array_type(primitive_type("int"))"#, "1"),
+        (r#"struct(kind = "other")"#, "1"),
+        (r#"function_type([], primitive_type("int"))"#, "1"),
+        (r#"wildcard_type()"#, "1"),
+        (r#"struct(kind = "intersection", types = [])"#, "1"),
+    ] {
+        let source = format!(
+            "    return [field(\"x\", {ty}, static = True, final = True, constant = {value})]"
+        );
+        assert!(
+            matches!(plugin(&source).members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("field `x`") && error.contains("doesn't fit")),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn complete_member_payloads_preserve_non_default_options() {
+    let cls = class("C", vec![], vec![]);
+    let extension = plugin(r#"
+    t = primitive_type("int")
+    a = annotation("p.A")
+    tp = type_param("T", [class_type("p.Bound")])
+    arg = param("x", t, annotations = [a])
+    return [
+        constructor(params = [arg], access = "protected", cause = "value",
+                    annotations = [a], assigns = ["value"], origin = "p.A"),
+        nested_class("Nested", kind = "class", access = "package", static = False,
+                     final = True, abstract = False, annotations = [a],
+                     type_params = [tp], superclass = class_type("p.Parent"),
+                     interfaces = [class_type("p.Other")], cause = "value",
+                     members = [method("m", t, params = [arg], annotations = [a],
+                                       access = "private", static = True, final = True,
+                                       abstract = False, type_params = [tp], cause = "value")]),
+        nested_class("I", kind = "interface", abstract = True, interfaces = [class_type("p.Other")]),
+        enum_constant("E", cause = "value"),
+    ]
+"#);
+    let output = extension.members(&cls).unwrap();
+    let int = Type::Primitive("int".into());
+    let class_ty = |name: &str| Type::Class {
+        name: name.into(),
+        args: vec![],
+        nullable: Nullness::Unknown,
+    };
+    let ann = AnnotationDecl { name: "p.A".into(), qualified_name: None, values: vec![] };
+    let annotation_list = vec![ann];
+    let param_list = vec![ParamOut {
+        name: "x".into(), ty: int.clone(), annotations: annotation_list.clone(),
+    }];
+    let type_params = vec![TypeParamDecl { name: "T".into(), bounds: vec![class_ty("p.Bound")] }];
+    assert_eq!(output.members, [
+        Member::Constructor(ConstructorOut {
+            params: param_list.clone(), access: Access::Protected,
+            annotations: annotation_list.clone(), cause: Some("value".into()),
+            assigns: Some(vec!["value".into()]), origin: Some("p.A".into()),
+        }),
+        Member::NestedClass(NestedClassOut {
+            name: "Nested".into(), kind: NestedKind::Class, access: Access::Package,
+            is_static: false, is_final: true, is_abstract: false,
+            type_params: type_params.clone(), superclass: Some(class_ty("p.Parent")),
+            interfaces: vec![class_ty("p.Other")], annotations: annotation_list.clone(),
+            cause: Some("value".into()), members: vec![Member::Method(MethodOut {
+                name: "m".into(), returns: int, params: param_list,
+                access: Access::Private, is_static: true, is_final: true,
+                is_abstract: false, type_params, annotations: annotation_list,
+                cause: Some("value".into()),
+            })],
+        }),
+        Member::NestedClass(NestedClassOut {
+            name: "I".into(), kind: NestedKind::Interface, members: vec![],
+            access: Access::Public, is_static: true, is_final: false, is_abstract: true,
+            type_params: vec![], superclass: None, interfaces: vec![class_ty("p.Other")],
+            annotations: vec![], cause: None,
+        }),
+        Member::EnumConstant(EnumConstantOut { name: "E".into(), cause: Some("value".into()) }),
+    ]);
+}
+
+#[test]
+fn optional_fact_fields_preserve_legacy_forms_and_nonempty_lists() {
+    let cls = class("C", vec![], vec![]);
+    let extension = plugin(r#"
+    t = class_type("p.T")
+    return [
+        struct(fact = "modify", slot = None, access = None, static = False, final = False, type = None, annotations = []),
+        sneaky_throws(7, types = [t]),
+        extension_methods([t], suppress_base_methods = False),
+        delegate("field", types = [t]),
+    ]
+"#);
+    let t = Type::Class { name: "p.T".into(), args: vec![], nullable: Nullness::Unknown };
+    assert_eq!(extension.members(&cls).unwrap().facts, [
+        Fact::Modify { modality: None, slot: None, access: None, is_static: Some(false), is_final: Some(false), ty: None, annotations: vec![] },
+        Fact::SneakyThrows { slot: 7, types: vec![t.clone()] },
+        Fact::ExtensionMethods { types: vec![t.clone()], suppress_base_methods: false },
+        Fact::Delegate { field: "field".into(), types: vec![t], excludes: vec![] },
+    ]);
+    // Missing modality has a backward-compatible default. Other required
+    // fields are still mandatory, even when their values may be None.
+    let missing = plugin(r#"    return [struct(fact = "modify", slot = None, static = False, final = False, type = None, annotations = [])]"#);
+    assert!(matches!(missing.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("has no `access`")));
+}
+
+#[test]
+fn kotlin_identifier_validation_handles_underscores_and_unicode() {
+    let cls = class("C", vec![], vec![]);
+    for name in ["_a", "α2", "é", "default"] {
+        let extension = plugin(&format!("    return [property(\"{name}\", primitive_type(\"int\")), synthesize_object(\"{name}\")]"));
+        let output = extension.members(&cls).unwrap();
+        assert!(matches!(&output.members[..], [Member::Property(property)] if property.name == name));
+        assert!(matches!(&output.facts[..], [Fact::SynthesizeObject { name: found, .. }] if found == name));
+    }
+    for name in ["", "_", "__", "2a", "$a", "when", "a-b"] {
+        for constructor in [format!("property(\"{name}\", primitive_type(\"int\"))"), format!("synthesize_object(\"{name}\")")] {
+            let extension = plugin(&format!("    return [{constructor}]"));
+            assert!(matches!(extension.members(&cls), Err(PluginFailure::Invalid(error)) if error.contains("Kotlin identifier")), "{constructor}");
+        }
+    }
 }

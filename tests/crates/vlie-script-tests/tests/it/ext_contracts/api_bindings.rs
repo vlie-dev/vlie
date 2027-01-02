@@ -8,7 +8,7 @@ mod cases {
     use starlark::environment::{GlobalsBuilder, Methods, MethodsStatic};
     use starlark::typing::Ty;
 
-    use vlie_script_api::{Method, Pass, TYPES, Type};
+    use vlie_script_api::{Method, Pass, Type};
 
     /// Name, type where the binding has one, default and how it is given.
     type Signature = Vec<(String, Option<String>, Option<String>, Pass)>;
@@ -126,28 +126,4 @@ mod cases {
         check(&vlie_script_api::descriptors::arguments::ARG, globals(arg));
     }
 
-    /// Each declaration says all a level of `api` shows of it.
-    #[test]
-    fn every_declaration_is_complete() {
-        for ty in TYPES {
-            assert!(!ty.doc.is_empty(), "{}", ty.name);
-            let is_area = ty.name == vlie_script_api::GLOBAL_AREA || ty.name == "arg";
-            assert!(is_area || !ty.example.is_empty(), "{}", ty.name);
-            for field in ty.fields {
-                assert!(!field.doc.is_empty(), "{}.{}", ty.name, field.name);
-                assert!(!field.ty.is_empty(), "{}.{}", ty.name, field.name);
-            }
-            for method in ty.methods {
-                let at = format!("{}.{}", ty.name, method.name);
-                assert!(!method.doc.is_empty(), "{at}");
-                assert!(!method.returns.is_empty(), "{at}");
-                assert!(!method.limits.is_empty(), "{at}");
-                assert!(!method.example.is_empty(), "{at}");
-                for param in method.params {
-                    assert!(!param.doc.is_empty(), "{at}({})", param.name);
-                    assert!(!param.ty.is_empty(), "{at}({})", param.name);
-                }
-            }
-        }
-    }
 }

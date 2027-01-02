@@ -798,3 +798,19 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
         assert_eq!(source.content(db.db()).as_ref(), original);
     }
 }
+
+#[test]
+fn semantic_gate_rejects_disagreement_between_physical_and_compilation_view_hashes() {
+    let original = "class A { int x; int y; }";
+    let (mut db,mut vfs) = fixture(&[("A.java",original)]);
+    let physical = FileId::new(0);
+    let view = vfs.add_view(physical);
+    let (_,source_view) = db.add_file_at("/w/A.java","class A { int x; int z; }",vlie_core::Language::Java);
+    assert_eq!(source_view,view);
+    db.seal_workspace();
+    let mut tx = RefactoringTransaction::new("rename two compilation views");
+    replace(&mut tx,&db,physical,"x;","a;");
+    replace(&mut tx,&db,view,"z;","b;");
+    assert_eq!(validate(&mut db,&vfs,&tx),Err(ScriptError::Raised("a file changed since the edit was computed".into())));
+    assert_eq!(db.lookup_file(physical).unwrap().content(&*db).as_ref(),original);
+}
