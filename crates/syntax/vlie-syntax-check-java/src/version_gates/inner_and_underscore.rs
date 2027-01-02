@@ -11,7 +11,7 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::SyntaxNode;
 
-use super::features::{has_modifier, name_range};
+use super::features::{has_modifier, modifier_token, name_range};
 use super::{gate, preview_is_current};
 
 /// The `_` rules of JLS 3.9 and 6.1. From Java 9 on `_` is a keyword; from
@@ -111,7 +111,6 @@ fn may_declare_unnamed(node: &SyntaxNode, parent_map: &ParentMap) -> bool {
     };
     match parent.kind() {
         TYPE_PATTERN | LAMBDA_EXPR | LOCAL_VAR_DECL | CATCH_CLAUSE | FOR_EACH_STMT => true,
-        PARAM_LIST => parent.parent().is_some_and(|p| p.kind() == LAMBDA_EXPR),
         DECLARATOR => parent.parent().is_some_and(|p| p.kind() == LOCAL_VAR_DECL),
         PARAM => {
             parent_map.ancestors(&parent).find_map(|a| match a.kind() {
@@ -168,34 +167,28 @@ pub(super) fn static_members_of_inner_class(
                 member.text_range()
             }
             INTERFACE_DECL | ENUM_DECL | ANNOTATION_DECL => declaration_keyword(&member),
-            CLASS_DECL if has_modifier(&member, STATIC_KW) => {
-                let modifier = member
-                    .children()
-                    .find(|c| c.kind() == MODIFIER_LIST)
-                    .and_then(|ml| {
-                        ml.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| t.kind() == STATIC_KW)
-                    });
-                if let Some(modifier) = modifier {
-                    let class_kw = member
-                        .children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .find(|t| t.kind() == CLASS_KW);
-                    let d = if member_kind == DiagnosticKind::PreviewFeatureUse {
-                        Diagnostic::with_args(
-                            DiagnosticKind::PreviewFeatureUse,
-                            modifier.text_range(),
-                            [smol_str::SmolStr::new(row.name)],
-                        )
-                    } else {
-                        Diagnostic::new(DiagnosticKind::JModifierNotAllowed, modifier.text_range())
-                    };
-                    out.push(match class_kw {
-                        Some(kw) => d.with_reported_at(kw.text_range().start()),
-                        None => d,
-                    });
-                }
+            CLASS_DECL => {
+                let Some(modifier) = modifier_token(&member, STATIC_KW) else {
+                    continue;
+                };
+                // javac reports the modifier at the `class` keyword.
+                let class_kw = member
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == CLASS_KW);
+                let d = if member_kind == DiagnosticKind::PreviewFeatureUse {
+                    Diagnostic::with_args(
+                        DiagnosticKind::PreviewFeatureUse,
+                        modifier.text_range(),
+                        [smol_str::SmolStr::new(row.name)],
+                    )
+                } else {
+                    Diagnostic::new(DiagnosticKind::JModifierNotAllowed, modifier.text_range())
+                };
+                out.push(match class_kw {
+                    Some(kw) => d.with_reported_at(kw.text_range().start()),
+                    None => d,
+                });
                 continue;
             }
             _ => continue,

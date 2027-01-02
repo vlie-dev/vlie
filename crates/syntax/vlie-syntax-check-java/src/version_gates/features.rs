@@ -219,9 +219,18 @@ impl SyntaxCheck for FeatureGateCheck {
 const MODULE_KW_TEXT: &str = "module";
 
 pub(super) fn has_modifier(node: &SyntaxNode, keyword: SyntaxKind) -> bool {
+    modifier_token(node, keyword).is_some()
+}
+
+pub(super) fn modifier_token(
+    node: &SyntaxNode,
+    keyword: SyntaxKind,
+) -> Option<vlie_syntax::SyntaxToken> {
     node.children()
-        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .is_some_and(|ml| ml.children_with_tokens().any(|t| t.kind() == keyword))
+        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)?
+        .children_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.kind() == keyword)
 }
 
 fn has_annotation(node: &SyntaxNode, simple_name: &str) -> bool {
