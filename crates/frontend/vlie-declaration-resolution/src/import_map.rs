@@ -164,7 +164,6 @@ const KOTLIN_IMPORT_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KConflictingImport,
     DiagnosticKind::KDeserializationError,
     DiagnosticKind::KInvisibleReference,
-    DiagnosticKind::KMissingDependencyClass,
     DiagnosticKind::KPackageCannotBeImported,
     DiagnosticKind::KUnresolvedImport,
 ];

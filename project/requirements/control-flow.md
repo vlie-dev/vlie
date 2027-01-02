@@ -368,7 +368,8 @@ error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/checked.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Checked-exception diagnostics MUST match each thrown type against the
 declared type of each catch clause.

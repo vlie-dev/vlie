@@ -1236,3 +1236,99 @@ fn gradle_synced_shared_generated_root_avoids_k03007_in_test() {
         "expected K03007 for genuinely duplicate declaration: {diagnostics:?}"
     );
 }
+
+/// The recorded Kotlin output can also occur in a compilation's archive
+/// list. Its source declarations have one identity throughout the workspace.
+#[test]
+fn modeled_kotlin_output_does_not_repeat_source_callables() {
+    use vlie_diagnostics::Severity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let output = root.join("lib/build/classes/kotlin/main");
+    let source_dir = root.join("lib/src");
+    let caller_dir = root.join("app/src");
+    for path in [&output, &source_dir, &caller_dir, &root.join(".vlie")] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let archive = std::fs::File::open(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-binary-library-tests/tests/fixtures/kotlin-callables.jar"),
+    )
+    .unwrap();
+    zip::ZipArchive::new(archive)
+        .unwrap()
+        .extract(&output)
+        .unwrap();
+    std::fs::write(
+        source_dir.join("Callables.kt"),
+        r#"package lib.calls
+fun launch(count: Int): Int = count
+val version: String = "1"
+fun String.shout(): String = this
+class Box<T>(val item: T)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        source_dir.join("Use.kt"),
+        r#"package lib.calls
+fun use(): Int = launch(1)
+fun extension(): String = "hello".shout()
+fun String.forward(): String = shout()
+fun property(): String = version
+fun constructor(): Box<Int> = Box(1)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        caller_dir.join("Use.kt"),
+        r#"package app
+import lib.calls.launch
+import lib.calls.version
+import lib.calls.shout
+import lib.calls.Box
+fun use(): Int = launch(1)
+fun qualified(): Int = lib.calls.launch(1)
+fun extension(): String = "hello".shout()
+fun String.forward(): String = shout()
+fun property(): String = version
+fun constructor(): Box<Int> = Box(1)
+"#,
+    )
+    .unwrap();
+    let model = serde_json::json!({
+        "version": 4, "build_system": "gradle",
+        "jar_pool": [{"id": "output", "group": "", "artifact": "", "version": "", "path": output}],
+        "modules": [
+            {"id": "lib", "path": "lib",
+                "source_roots": [{"path": "lib/src", "kind": "source", "language": "kotlin"}],
+                "dependency_refs": [{"ref": 0, "scope": "compile"}],
+                "compilations": [{"name": "main", "source_roots": ["lib/src"], "scopes": ["compile"],
+                    "classpath": [{"ref": 0}], "other_outputs": [{"compiler": "kotlinc", "path": output}]}]},
+            {"id": "app", "path": "app",
+                "source_roots": [{"path": "app/src", "kind": "source", "language": "kotlin"}],
+                "dependency_refs": [{"ref": 0, "scope": "compile"}],
+                "module_deps": [{"id": "lib", "scope": "compile", "exported": false}],
+                "compilations": [{"name": "main", "source_roots": ["app/src"], "scopes": ["compile"],
+                    "classpath": [{"module": "lib", "compilation": "main"}, {"ref": 0}]}]}
+        ]
+    });
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    let mut db = VlieDatabase::default();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut Vfs::new(), &root);
+    let _warnings = vlie_workspace::bootstrap_classpath(&mut db, &root);
+    let errors: Vec<_> = report
+        .files_indexed
+        .iter()
+        .filter_map(|&file| db.lookup_file(file))
+        .flat_map(|source| {
+            vlie_analysis::all_diagnostics(&db, source)
+                .iter()
+                .filter(|diagnostic| diagnostic.kind.default_severity() == Severity::Error)
+                .map(|diagnostic| (source.path(&db).clone(), diagnostic.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}

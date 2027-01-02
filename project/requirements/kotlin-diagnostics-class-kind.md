@@ -518,7 +518,9 @@ with a different signature MUST NOT suppress the inherited conflict.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_interface.kt,
+  [tests/crates/vlie-inference-tests/tests/it/java_kotlin_overload.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_inherited_java_sam_constructor.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_interface.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_object.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_object_with_other_members.kt]
 
@@ -526,7 +528,11 @@ When a Kotlin call's receiverless, package-qualified, or
 outer-class-qualified callee resolves to a source object, source
 non-functional interface or Java non-functional interface that declares
 neither an operator invoke nor a companion object, the type inference
-MUST report K14035 ObjectOrInterfaceInstantiated.
+MUST report K14035 ObjectOrInterfaceInstantiated. A Java SAM or Kotlin
+`fun interface` constructor MUST be recognized when the abstract method
+is inherited, including equivalent methods with a common substituted
+signature, before inferring omitted type arguments from its function
+argument.
 
 ## REQ-6286
 

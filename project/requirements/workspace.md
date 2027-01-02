@@ -187,6 +187,8 @@ class into an error.
 - tests: [crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_checkout.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/portable_compilation_contract.rs,

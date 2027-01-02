@@ -479,3 +479,38 @@ package sp; public class Helper {}
     assert!(finished.contains("## Source\n"));
     assert!(finished.contains("## Diagnostics\n"));
 }
+
+#[test]
+fn kotlin_output_archive_belongs_to_named_compilation() {
+    let source = include_str!(
+        "../../../../diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_refining_output_identity.kt"
+    );
+    let writer = GoldWriter::try_new(source, "KotlinOutput.kt", Language::Kotlin)
+        .expect("valid Kotlin output archive fixture");
+    let db = writer.test_db().db();
+    let fc = vlie_salsa::Db::file_compilations(db).expect("module compilations");
+    let id = |module: &str| vlie_salsa::CompilationId {
+        module: module.into(),
+        name: "main".into(),
+    };
+    let compilations = fc.compilations(db);
+    let outputs = &compilations[&id("jvmMain")].kotlin_output_dirs;
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0].file_name().unwrap(), "platform-output.jar");
+    assert!(outputs[0].is_file());
+    assert!(
+        compilations[&id("commonMain")]
+            .kotlin_output_dirs
+            .is_empty()
+    );
+    assert!(compilations[&id("client")].kotlin_output_dirs.is_empty());
+    for malformed in [
+        source.replace("kotlin-output: jvmMain", "kotlin-output: absent"),
+        source.replace(
+            "kotlin-output: jvmMain platform-output.jar",
+            "kotlin-output: jvmMain unknown.jar",
+        ),
+    ] {
+        assert!(GoldWriter::try_new(&malformed, "KotlinOutput.kt", Language::Kotlin).is_err());
+    }
+}

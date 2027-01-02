@@ -187,7 +187,7 @@ impl KtDriver<'_, '_> {
     /// Parse a declaration's body block, or skip it in diet mode.
     pub(super) fn push_body_block_or_stub(&mut self) {
         if self.p.is_diet() {
-            self.p.diet_skip_block();
+            crate::diet::diet_skip_block(self.p);
         } else {
             self.push_body_block();
         }
@@ -219,6 +219,7 @@ impl KtDriver<'_, '_> {
                 cp,
                 errors,
             } => {
+                self.p.leave_full_bodies();
                 self.p.finish_type_annotation_arguments(
                     at,
                     *cp,
@@ -485,6 +486,9 @@ impl KtDriver<'_, '_> {
                     self.step_annotation_entry_finish(state);
                     return;
                 };
+                // An error in a body decides too, so a diet parse reads the
+                // bodies in the arguments in full.
+                self.p.enter_full_bodies();
                 KtDeclTask::AnnotationArgumentsFinish {
                     state,
                     at,

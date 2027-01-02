@@ -45,6 +45,7 @@ fn wire_snapshot() {
     });
     stub.read_notes.major = 65;
     stub.annotation_targets = Some(vec!["TYPE".into()]);
+    stub.member_class_name = Some("Long$ClassName".into());
     let mut index = JarClassIndex::default();
     index.insert(stub.fqn.to_string(), "pkg/LongClassName.class".into());
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&(stub, index)).unwrap();
@@ -54,7 +55,7 @@ fn wire_snapshot() {
             DECL_INDEX_FORMAT_VERSION,
             xxhash_rust::xxh3::xxh3_64(&bytes)
         ),
-        (94, 59, 7_160_608_510_108_094_130)
+        (95, 59, 15_179_284_674_680_330_918)
     );
 }
 

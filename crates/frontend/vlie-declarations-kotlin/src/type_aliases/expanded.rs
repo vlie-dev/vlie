@@ -145,13 +145,40 @@ const _: () = assert!(std::mem::size_of::<ExpandedAliasType<'_>>() <= 64);
 
 impl<'db> PartialEq for ExpandedAliasType<'db> {
     fn eq(&self, other: &Self) -> bool {
-        if std::ptr::eq(self, other) {
+        self.compare(other, |a, b| a == b, false)
+    }
+}
+
+impl<'db> ExpandedAliasType<'db> {
+    pub(super) fn equivalent_in_view(
+        &self,
+        db: &dyn Db,
+        view: vlie_declaration_index::decl_queries::ClassViewKey<'db>,
+        other: &Self,
+    ) -> bool {
+        self.compare(
+            other,
+            |a, b| {
+                vlie_declaration_index::canonical_in_view(db, view, a)
+                    == vlie_declaration_index::canonical_in_view(db, view, b)
+            },
+            true,
+        )
+    }
+
+    fn compare(
+        &self,
+        other: &Self,
+        same_class: impl Fn(TypeId<'db>, TypeId<'db>) -> bool,
+        signature: bool,
+    ) -> bool {
+        if !signature && std::ptr::eq(self, other) {
             return true;
         }
         let mut seen: FxHashSet<(*const Self, *const Self)> = FxHashSet::default();
         let mut stack: Vec<(&Self, &Self)> = vec![(self, other)];
         while let Some((lhs, rhs)) = stack.pop() {
-            if std::ptr::eq(lhs, rhs) || !seen.insert((lhs, rhs)) {
+            if (!signature && std::ptr::eq(lhs, rhs)) || !seen.insert((lhs, rhs)) {
                 continue;
             }
             match (lhs, rhs) {
@@ -169,7 +196,8 @@ impl<'db> PartialEq for ExpandedAliasType<'db> {
                         nullable: b_null,
                     },
                 ) => {
-                    if a_id != b_id || a_null != b_null || a_args.len() != b_args.len() {
+                    if !same_class(*a_id, *b_id) || a_null != b_null || a_args.len() != b_args.len()
+                    {
                         return false;
                     }
                     match (a_outer, b_outer) {
@@ -220,7 +248,10 @@ impl<'db> PartialEq for ExpandedAliasType<'db> {
                         nullable: b_null,
                     },
                 ) => {
-                    if a_owner != b_owner || a_idx != b_idx || a_name != b_name || a_null != b_null
+                    if !same_class(*a_owner, *b_owner)
+                        || a_idx != b_idx
+                        || a_name != b_name
+                        || a_null != b_null
                     {
                         return false;
                     }
@@ -278,7 +309,7 @@ impl<'db> PartialEq for ExpandedAliasType<'db> {
                     }
                 }
                 (Self::Error(a), Self::Error(b)) => {
-                    if a != b {
+                    if signature || a != b {
                         return false;
                     }
                 }
@@ -496,8 +527,8 @@ impl ExpansionBudget {
 
 impl<'db> ExpandedAliasType<'db> {
     /// Returns this type made nullable when `use_site` is
-    /// [`Nullability::Nullable`], leaving non-nullable and error types as they
-    /// are.
+    /// [`Nullability::Nullable`], `T & Any` as `T?`, leaving primitive,
+    /// intersection and error types as they are.
     pub fn or_nullable(self: &Arc<Self>, use_site: Nullability) -> Arc<Self> {
         if use_site != Nullability::Nullable {
             return Arc::clone(self);
@@ -566,10 +597,8 @@ impl<'db> ExpandedAliasType<'db> {
                     nullable: Nullability::Nullable,
                 })
             }
-            Self::Primitive(_)
-            | Self::DefinitelyNonNull(_)
-            | Self::Intersection(_)
-            | Self::Error(_) => Arc::clone(self),
+            Self::DefinitelyNonNull(inner) => inner.or_nullable(use_site),
+            Self::Primitive(_) | Self::Intersection(_) | Self::Error(_) => Arc::clone(self),
         }
     }
 

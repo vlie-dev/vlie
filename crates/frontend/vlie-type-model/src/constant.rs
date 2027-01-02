@@ -322,59 +322,49 @@ impl Constant {
         })
     }
 
-    fn as_f64(&self) -> Option<f64> {
-        Some(match self {
-            Constant::Float(v) => f64::from(*v),
-            Constant::Double(v) => *v,
-            other => other.as_i64()? as f64,
-        })
-    }
-
-    fn as_f32(&self) -> Option<f32> {
-        Some(match self {
-            Constant::Float(v) => *v,
-            Constant::Double(v) => *v as f32,
-            other => other.as_i64()? as f32,
-        })
+    fn floating(&self) -> Option<f64> {
+        match self {
+            Constant::Float(v) => Some(f64::from(*v)),
+            Constant::Double(v) => Some(*v),
+            _ => None,
+        }
     }
 
     /// The value converted to `target` as a cast does (JLS 5.1.2, 5.1.3,
-    /// 5.5), or `None` where no cast between the two exists. A cast to
-    /// `String` keeps a string; a cast to `boolean` keeps a boolean.
+    /// 5.5), or `None` where no cast between the two exists: a `boolean`
+    /// converts to itself alone, and a string or a Kotlin unsigned number to
+    /// no primitive type.
     pub fn cast(&self, target: PrimitiveType) -> Option<Constant> {
-        if let Constant::Boolean(b) = self {
-            return (target == PrimitiveType::Boolean).then_some(Constant::Boolean(*b));
-        }
-        if matches!(self, Constant::String(_)) || target == PrimitiveType::Boolean {
-            return None;
-        }
         // An integral value narrows by keeping its low bits; a floating
         // value converts to `long` or `int` saturating, `NaN` to zero, which
         // is what Rust's `as` does (JLS 5.1.3).
-        let integral = |v: i64| match target {
-            PrimitiveType::Byte => Constant::Byte(v as i8),
-            PrimitiveType::Short => Constant::Short(v as i16),
-            PrimitiveType::Char => Constant::Char(v as u16),
-            PrimitiveType::Int => Constant::Int(v as i32),
-            PrimitiveType::Long => Constant::Long(v),
-            PrimitiveType::Float => Constant::Float(v as f32),
-            PrimitiveType::Double => Constant::Double(v as f64),
-            PrimitiveType::Boolean => unreachable!("handled above"),
+        let integral = |v: i64| {
+            Some(match target {
+                PrimitiveType::Byte => Constant::Byte(v as i8),
+                PrimitiveType::Short => Constant::Short(v as i16),
+                PrimitiveType::Char => Constant::Char(v as u16),
+                PrimitiveType::Int => Constant::Int(v as i32),
+                PrimitiveType::Long => Constant::Long(v),
+                PrimitiveType::Float => Constant::Float(v as f32),
+                PrimitiveType::Double => Constant::Double(v as f64),
+                PrimitiveType::Boolean => return None,
+            })
         };
-        Some(match self {
-            Constant::Float(_) | Constant::Double(_) => {
-                let d = self.as_f64()?;
-                match target {
-                    PrimitiveType::Float => Constant::Float(self.as_f32()?),
-                    PrimitiveType::Double => Constant::Double(d),
-                    PrimitiveType::Long => Constant::Long(d as i64),
-                    // A floating value narrows to `int` first, then to the
-                    // smaller type by its low bits (JLS 5.1.3).
-                    _ => integral(i64::from(d as i32)),
-                }
-            }
-            other => integral(other.as_i64()?),
-        })
+        if let Constant::Boolean(b) = self {
+            return (target == PrimitiveType::Boolean).then_some(Constant::Boolean(*b));
+        }
+        let Some(value) = self.floating() else {
+            return integral(self.as_i64()?);
+        };
+        match target {
+            // A `float` widened to `double` narrows to itself.
+            PrimitiveType::Float => Some(Constant::Float(value as f32)),
+            PrimitiveType::Double => Some(Constant::Double(value)),
+            PrimitiveType::Long => Some(Constant::Long(value as i64)),
+            // A floating value narrows to `int` first, then to the smaller
+            // type by its low bits (JLS 5.1.3).
+            _ => integral(i64::from(value as i32)),
+        }
     }
 
     /// Whether the constant, of type `byte`, `short`, `char` or `int`, can be
@@ -407,7 +397,10 @@ impl Constant {
             Constant::Double(d) => java_float_text(*d, false).into(),
             Constant::String(s) => s.clone(),
             Constant::Unsigned(v) => v.jvm_value().java_string(),
-            other => other.as_i64().unwrap_or(0).to_string().into(),
+            Constant::Byte(v) => v.to_string().into(),
+            Constant::Short(v) => v.to_string().into(),
+            Constant::Int(v) => v.to_string().into(),
+            Constant::Long(v) => v.to_string().into(),
         }
     }
 }

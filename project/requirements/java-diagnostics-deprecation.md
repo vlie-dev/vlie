@@ -48,6 +48,9 @@ and not when it follows), an order a project's sources do not fix.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/class_loading.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/InternalProprietaryApiUse_classpath_shim.java]
 
 When a type position, an expression that names a type, or an import that
 selects a class names a class of the Java Development Kit that javac
@@ -235,6 +238,7 @@ and runs `Check.checkDeprecated` on it at that name, which for an elided
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/members.rs]
 
 When a type named outside an import, a constructor invoked by a class
 instance creation, or a method or field declared in source or in a class
@@ -253,6 +257,9 @@ by default, because javac 25 reports
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/members.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/deprecation.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_source_qualified.java]
 
 When a type named outside an import, a constructor, a method or a field
 is deprecated but not for removal, and the use is neither inside the

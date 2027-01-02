@@ -100,7 +100,15 @@ pub struct Parse<T: AstNode> {
 
 A Kotlin expression stub ends where the full parser ends the expression.
 An unclosed `(` or `[` in one ends at the declaration it runs into, so
-the declarations after it stay in the diet tree.
+the declarations after it stay in the diet tree. The first trailing
+lambda after call arguments can begin on the next line, including an
+annotated or labeled lambda. Full and diet mode use the same lookahead
+for this form. The diet scan reads nested generic arguments iteratively
+and delegates ambiguous expression boundaries and expressions beyond the
+scan's link or nesting limits to the full grammar. Postfix operators end
+the special first-trailing-lambda continuation after call arguments. A
+selector's identifier is read as a name even if it is also a soft
+modifier keyword, such as `value`.
 
 In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do
 Java `static final` field initializers, Kotlin `const val` initializers

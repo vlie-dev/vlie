@@ -140,6 +140,7 @@ impl Portable {
             kotlin_platform,
             patches,
             class_output_dir,
+            kotlin_output_dirs,
         } = compilation;
         Compilation {
             target_platform: *target_platform,
@@ -180,6 +181,10 @@ impl Portable {
                 ClassOutputDirectory::Absent => ClassOutputDirectory::Absent,
                 ClassOutputDirectory::Unknown => ClassOutputDirectory::Unknown,
             },
+            kotlin_output_dirs: kotlin_output_dirs
+                .iter()
+                .map(|path| self.path(path))
+                .collect(),
         }
     }
 

@@ -60,16 +60,6 @@ pub fn synthetic_enum_entries_decl() -> MemberDecl {
     }
 }
 
-pub fn synthetic_enum_entries_type_ref_for(owner_ty: TypeRef) -> TypeRef {
-    TypeRef::Named {
-        qualifier: Box::new([Name::new("kotlin"), Name::new("enums")]),
-        name: Name::new("EnumEntries"),
-        type_args: Box::new([owner_ty]),
-        qualifier_args: Box::new([]),
-        nullable: vlie_item_tree::item_tree::Nullability::NotNull,
-    }
-}
-
 pub fn synthetic_enum_entries_type_ref(owner: &FqName) -> TypeRef {
     let mut owner_qual: Vec<Name> = if owner.package.is_empty() {
         Vec::new()
@@ -90,7 +80,13 @@ pub fn synthetic_enum_entries_type_ref(owner: &FqName) -> TypeRef {
         qualifier_args: Box::new([]),
         nullable: vlie_item_tree::item_tree::Nullability::NotNull,
     };
-    synthetic_enum_entries_type_ref_for(owner_ty)
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin"), Name::new("enums")]),
+        name: Name::new("EnumEntries"),
+        type_args: Box::new([owner_ty]),
+        qualifier_args: Box::new([]),
+        nullable: vlie_item_tree::item_tree::Nullability::NotNull,
+    }
 }
 
 /// Ordered as the file nests its classes: a class before its nested classes,

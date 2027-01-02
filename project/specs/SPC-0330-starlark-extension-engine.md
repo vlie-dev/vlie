@@ -154,7 +154,7 @@ flowchart LR
  ScriptHost --> Svc["IDE owner crates, vlie-declaration-index, vlie-analysis (through the caller)"]
  Def --> HirCfg["vlie-hir-queries / vlie-cfg-queries (field_init, default ctor)"]
  Def --> Res["vlie-name-resolution (field constants, WrittenNames)"]
- Def --> Inf["vlie-inference-bodies (processor_facts, delegates)"]
+ Def --> Inf["vlie-inference-expressions (processor_facts), vlie-type-overrides (delegates)"]
  Def --> Ana["vlie-analysis (J33058, J33059, J33060)"]
  Lsp["vlie-lsp-session::watch (file watchers)"] --> Inputs
 ```
@@ -1311,7 +1311,7 @@ the tracked queries that feed every downstream Java stage:
   returns.
 - `java_declarations(db, file)`: reads the file's normalized declaration
   view from its `ItemTree` (persisted at
-  `ItemTreeIndex::FORMAT_VERSION = 26`), applies `modify` facts in
+  `ItemTreeIndex::FORMAT_VERSION = 27`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),
@@ -1354,15 +1354,16 @@ Downstream stage integration:
   field's source initializer) as a JLS 4.12.4 constant variable for
   annotation values, switch labels, definite assignment, and constant
   folding (`REQ-5869`).
-- **`vlie-inference-bodies`**: `walk/processor_facts.rs` and
-  `delegates.rs` consume `extension_local_types`, `SneakyThrows`,
-  `ExtensionMethods` (`BeforeBase`/`AfterBase`), `Delegate`, and
-  `extension_helpers`. `extension_methods` searches extension classes
-  from the innermost enclosing class outward in plugin-listed order,
-  with the first applicable `public static` method winning.
-  `sneaky_throws` adds its types (or `java.lang.Throwable` when empty)
-  to the method or constructor body's `J23001` check only while leaving
-  the declared `throws` signature unchanged for callers.
+- **`vlie-inference-expressions`** (`processor_facts.rs`) and
+  **`vlie-type-overrides`** (`delegates.rs`) consume
+  `extension_local_types`, `SneakyThrows`, `ExtensionMethods`
+  (`BeforeBase`/`AfterBase`), `Delegate`, and `extension_helpers`.
+  `extension_methods` searches extension classes from the innermost
+  enclosing class outward in plugin-listed order, with the first
+  applicable `public static` method winning. `sneaky_throws` adds its
+  types (or `java.lang.Throwable` when empty) to the method or
+  constructor body's `J23001` check only while leaving the declared
+  `throws` signature unchanged for callers.
 - **`vlie-analysis`**: `semantic/java/extensions.rs`
   (`ExtensionFailedCheck`) emits `J33058 ExtensionFailed`,
   `J33059 ExtensionError`, and `J33060 ExtensionWarning` (including

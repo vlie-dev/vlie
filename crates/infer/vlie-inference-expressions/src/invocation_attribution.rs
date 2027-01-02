@@ -642,7 +642,7 @@ pub fn finish_receiver_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Kotlin has no raw types, and `Pair("a", emptyList())` is a `Pair` of a
 /// `String` and a `List` whatever the list holds. `None` when `tid` isn't
 /// generic or the call writes another number of type arguments.
-pub fn generic_class_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn generic_class_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     tid: TypeId<'db>,
@@ -841,7 +841,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_declaration_types::DeclKind::Object
         | vlie_declaration_types::DeclKind::CompanionObject
         | vlie_declaration_types::DeclKind::Interface
-            if object_or_interface_call_is_illegal(ctx, tid, &class) =>
+            if object_or_interface_call_is_illegal(ctx, tid) =>
         {
             Some(vlie_diagnostics::DiagnosticKind::KObjectOrInterfaceInstantiated)
         }
@@ -1002,7 +1002,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Infer the interface type arguments from a Kotlin SAM constructor's function
 /// argument. Inapplicable expected types cannot dictate this solution.
-pub fn infer_sam_constructor_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn infer_sam_constructor_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     tid: TypeId<'db>,
     type_args: &[vlie_item_tree::TypeRef],
@@ -1137,7 +1137,7 @@ pub fn lookup_receiver_method<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 
 /// Report K04002 at `call` for the constructor of `class` hidden from it that
 /// takes its arguments, or for the first one when each is hidden.
-pub fn report_hidden_constructors<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn report_hidden_constructors<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
@@ -1208,7 +1208,7 @@ pub fn resolve_diamond_constructor_type_args<'db, Walk: vlie_inference_context::
 
 /// Settles the unstable smart cast of the argument of `call` against the
 /// function type that the SAM constructor of `class` takes.
-pub fn settle_sam_argument<'db>(
+fn settle_sam_argument<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
@@ -1237,7 +1237,7 @@ pub fn settle_sam_argument<'db>(
 /// through the constructor its selection `made` chose against the expected
 /// type in `ctx`, with whether the constructor's bound set was consistent.
 /// `made` is put back in the context.
-pub fn solve_diamond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn solve_diamond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     made: DiamondSelection<'db>,
@@ -1344,7 +1344,7 @@ pub fn type_class_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// call's diagnosis reads the same selection; a Kotlin call that finds no
 /// member it applies to answers with the best-effort type
 /// [`vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback::Allowed`] gives.
-pub fn type_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn type_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     lookup: &SelectionLookup<'_, 'db>,
 ) -> Option<InferTy<'db>> {

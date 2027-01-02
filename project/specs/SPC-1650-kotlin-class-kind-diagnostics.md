@@ -466,374 +466,379 @@ its companion's `invoke`; only a call no `invoke` takes reports:
   companion object with one or with a supertype, or a Java interface
   from a class file. A functional Java interface and a `fun interface`
   called with a function are excluded, as is a Kotlin object or
-  interface from a class file. Message:
+  interface from a class file. Java SAM eligibility reads the same
+  constructor parameter descriptor as call attribution, so an interface
+  with inherited equivalent abstract methods remains functional before
+  omitted type arguments are inferred. Message:
   `"An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the '{0}' directly."`
   FIR: `CONSTRUCTOR_IN_OBJECT`, `CONSTRUCTOR_IN_INTERFACE`,
   `NO_CONSTRUCTOR`. (REQ-6285)
 
 ### Conditions
 
-| Code     | Condition                                  | Kind      | What the fixture shows                                                         |
-| -------- | ------------------------------------------ | --------- | ------------------------------------------------------------------------------ |
-| `K14001` | `second-companion`                         | fires     | a class with two companion objects                                             |
-| `K14001` | `one-per-class`                            | near-miss | an outer and a nested class with one each                                      |
-| `K14001` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14001` | -                                          | gate      | no language version changes the result                                         |
-| `K14001` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14001` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14002` | `top-level`                                | fires     | a companion object at file level                                               |
-| `K14002` | `object-body`                              | fires     | a companion object in an object                                                |
-| `K14002` | `enum-entry-body`                          | fires     | a companion object in an enum entry body                                       |
-| `K14002` | `class-like-owners`                        | near-miss | companion objects in a class, interface, enum and annotation class             |
-| `K14002` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14002` | -                                          | gate      | no language version changes the result                                         |
-| `K14002` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14002` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14003` | `abstract`                                 | fires     | an `abstract enum class`                                                       |
-| `K14003` | `open`                                     | fires     | an `open enum class`                                                           |
-| `K14003` | `abstract-member`                          | near-miss | an enum with an abstract member                                                |
-| `K14003` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14003` | -                                          | gate      | no language version changes the result                                         |
-| `K14003` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14003` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14004` | `no-constructor`                           | fires     | a `data class` with no constructor                                             |
-| `K14004` | `empty-parameter-list`                     | fires     | a `data class` with `()`                                                       |
-| `K14004` | `secondary-only`                           | fires     | a `data class` with only a secondary constructor                               |
-| `K14004` | `with-parameters`                          | near-miss | a `data class` with properties and a body                                      |
-| `K14004` | `data-object`                              | near-miss | a `data object`, which needs no constructor                                    |
-| `K14004` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14004` | -                                          | gate      | no language version changes the result                                         |
-| `K14004` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14004` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14005` | `object-primary`                           | fires     | a primary constructor on an object                                             |
-| `K14005` | `object-secondary`                         | fires     | a secondary constructor in an object                                           |
-| `K14005` | `companion-primary`                        | fires     | a primary constructor on a companion object                                    |
-| `K14005` | `anonymous-object`                         | fires     | a constructor in an object expression                                          |
-| `K14005` | `interface-primary`                        | fires     | a parameter list on an interface                                               |
-| `K14005` | `interface-primary-keyword`                | fires     | the `constructor` keyword on an interface header                               |
-| `K14005` | `interface-secondary`                      | fires     | a secondary constructor in an interface                                        |
-| `K14005` | `class-primary`                            | near-miss | a class with a primary constructor                                             |
-| `K14005` | `class-secondary`                          | near-miss | a class with a secondary constructor                                           |
-| `K14005` | `object-without`                           | near-miss | an object without a constructor                                                |
-| `K14005` | `interface-without`                        | near-miss | an interface without a constructor                                             |
-| `K14005` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14005` | -                                          | gate      | no language version changes the result                                         |
-| `K14005` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14005` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14006` | `non-property`                             | fires     | parameters without `val` or `var`                                              |
-| `K14006` | `vararg`                                   | fires     | a `vararg val` parameter                                                       |
-| `K14006` | `stray-comma-in-data-class`                | fires     | a comma where a parameter is expected                                          |
-| `K14006` | `val-and-var`                              | near-miss | `val` and `var` parameters                                                     |
-| `K14006` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14006` | -                                          | gate      | no language version changes the result                                         |
-| `K14006` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14006` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14007` | `two-declared`                             | fires     | two abstract functions                                                         |
-| `K14007` | `zero-declared`                            | fires     | only a function with a body and no supertype                                   |
-| `K14007` | `inherited-none`                           | fires     | a supertype with no abstract function                                          |
-| `K14007` | `inherited-two`                            | fires     | one abstract function from each of two supertypes                              |
-| `K14007` | `inherited-abstract-overload`              | fires     | an abstract overload of an inherited function                                  |
-| `K14007` | `concrete-override`                        | fires     | the only inherited function is implemented                                     |
-| `K14007` | `distinct-inherited-primitive-and-wrapper` | fires     | a Java `Integer` and a Kotlin `Int` signature                                  |
-| `K14007` | `declared-any-member`                      | fires     | an abstract `toString()` beside an inherited function                          |
-| `K14007` | `inherited-any-member`                     | fires     | an abstract `hashCode()` from a Kotlin supertype                               |
-| `K14007` | `single-declared`                          | near-miss | one abstract function                                                          |
-| `K14007` | `inherited-single`                         | near-miss | one function from a supertype or a function type                               |
-| `K14007` | `concrete-overload`                        | near-miss | an overload with a body                                                        |
-| `K14007` | `reabstracts-default`                      | near-miss | an inherited default declared abstract again                                   |
-| `K14007` | `implementing-class`                       | near-miss | a class that implements the interface                                          |
-| `K14007` | `sam-constructor`                          | near-miss | a SAM constructor call                                                         |
-| `K14007` | `uncertain-signature`                      | unknown   | parameter types that don't resolve                                             |
-| `K14007` | -                                          | gate      | no language version changes the count                                          |
-| `K14007` | `jar-two`                                  | binary    | two interfaces from the JDK                                                    |
-| `K14007` | `jar-single`                               | binary    | one interface from the JDK                                                     |
-| `K14007` | `jar-any-member`                           | binary    | `Comparator`, which restates `equals`                                          |
-| `K14007` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14008` | `enum`                                     | fires     | an enum with a type parameter                                                  |
-| `K14008` | `enum-without`                             | near-miss | an enum without type parameters                                                |
-| `K14008` | `generic-class`                            | near-miss | a generic class                                                                |
-| `K14008` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14008` | -                                          | gate      | no language version changes the result                                         |
-| `K14008` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14008` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14009` | `function`                                 | fires     | a function in an annotation class                                              |
-| `K14009` | `property`                                 | fires     | a property in an annotation class                                              |
-| `K14009` | `constructor-property`                     | near-miss | a `val` constructor parameter                                                  |
-| `K14009` | `empty-body`                               | near-miss | an empty body                                                                  |
-| `K14009` | `nested-declarations`                      | near-miss | nested classifiers and a companion object                                      |
-| `K14009` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14009` | -                                          | gate      | no language version changes the result                                         |
-| `K14009` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14009` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14010` | `no-constructor`                           | fires     | a value class with no constructor                                              |
-| `K14010` | `empty-parameter-list`                     | fires     | an empty parameter list                                                        |
-| `K14010` | `two-parameters`                           | fires     | two parameters                                                                 |
-| `K14010` | `var-parameter`                            | fires     | a `var` parameter                                                              |
-| `K14010` | `plain-parameter`                          | fires     | a parameter without `val`                                                      |
-| `K14010` | `vararg-parameter`                         | fires     | a `vararg val` parameter                                                       |
-| `K14010` | `single-val`                               | near-miss | one `val` parameter                                                            |
-| `K14010` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14010` | -                                          | gate      | multi-field value classes need a compiler flag, not a language version         |
-| `K14010` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14010` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14011` | `public-primary`                           | fires     | a `public` primary constructor                                                 |
-| `K14011` | `internal-primary`                         | fires     | an `internal` primary constructor                                              |
-| `K14011` | `protected-primary`                        | fires     | a `protected` primary constructor                                              |
-| `K14011` | `public-secondary`                         | fires     | a `public` secondary constructor                                               |
-| `K14011` | `private-constructor`                      | near-miss | a `private` constructor                                                        |
-| `K14011` | `implicit-modifier`                        | near-miss | a constructor without a modifier                                               |
-| `K14011` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14011` | -                                          | gate      | no language version changes the result                                         |
-| `K14011` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14011` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14012` | `class`                                    | fires     | a class supertype                                                              |
-| `K14012` | `interface`                                | fires     | an interface supertype                                                         |
-| `K14012` | `no-supertype`                             | near-miss | an annotation class without supertypes                                         |
-| `K14012` | `regular-class`                            | near-miss | a regular class with a supertype                                               |
-| `K14012` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14012` | -                                          | gate      | no language version changes the result                                         |
-| `K14012` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14012` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14013` | `public-primary`                           | fires     | a `public` primary constructor                                                 |
-| `K14013` | `internal-primary`                         | fires     | an `internal` primary constructor                                              |
-| `K14013` | `public-secondary`                         | fires     | a `public` secondary constructor                                               |
-| `K14013` | `internal-secondary`                       | fires     | an `internal` secondary constructor                                            |
-| `K14013` | `private-constructor`                      | near-miss | a `private` constructor                                                        |
-| `K14013` | `protected-constructor`                    | near-miss | a `protected` constructor                                                      |
-| `K14013` | `implicit-modifier`                        | near-miss | a constructor without a modifier                                               |
-| `K14013` | `regular-class`                            | near-miss | a `public` constructor on a class that isn't sealed                            |
-| `K14013` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14013` | -                                          | gate      | no language version changes the result                                         |
-| `K14013` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14013` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14014` | `object`                                   | fires     | a generic object                                                               |
-| `K14014` | `companion`                                | fires     | a generic companion object                                                     |
-| `K14014` | `object-expression`                        | near-miss | an object expression                                                           |
-| `K14014` | `supertype-type-arguments`                 | near-miss | type arguments on a supertype                                                  |
-| `K14014` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14014` | -                                          | gate      | no language version changes the result                                         |
-| `K14014` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14014` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14015` | `val`                                      | fires     | an abstract `val`                                                              |
-| `K14015` | `explicit-abstract-var`                    | fires     | a `var` marked `abstract`                                                      |
-| `K14015` | `getter`                                   | near-miss | a property with a getter                                                       |
-| `K14015` | `plain-interface`                          | near-miss | an interface without `fun`                                                     |
-| `K14015` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14015` | -                                          | gate      | no language version changes the result                                         |
-| `K14015` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14015` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14016` | `unbounded`                                | fires     | a type parameter without a bound                                               |
-| `K14016` | `bounded`                                  | fires     | a type parameter with a bound                                                  |
-| `K14016` | `concrete-generic-method`                  | near-miss | a generic function with a body                                                 |
-| `K14016` | `interface-type-parameter`                 | near-miss | a type parameter on the interface                                              |
-| `K14016` | `plain-interface`                          | near-miss | an interface without `fun`                                                     |
-| `K14016` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14016` | -                                          | gate      | no language version changes the result                                         |
-| `K14016` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14016` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14017` | `abstract-method`                          | fires     | a default value on the abstract function                                       |
-| `K14017` | `no-default`                               | near-miss | a parameter without a default                                                  |
-| `K14017` | `concrete-method`                          | near-miss | a default on a function with a body                                            |
-| `K14017` | `plain-interface`                          | near-miss | an interface without `fun`                                                     |
-| `K14017` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                |
-| `K14017` | -                                          | gate      | no language version changes the result                                         |
-| `K14017` | -                                          | binary    | the rule reads no other declaration                                            |
-| `K14017` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14018` | `open-class`                               | fires     | an `open` class supertype                                                      |
-| `K14018` | `abstract-class`                           | fires     | an `abstract` class supertype                                                  |
-| `K14018` | `sealed-class`                             | fires     | a `sealed` class supertype                                                     |
-| `K14018` | `final-class`                              | fires     | a final class supertype, also `K13016`                                         |
-| `K14018` | `interface`                                | near-miss | an interface supertype                                                         |
-| `K14018` | `unresolved-supertype`                     | unknown   | a supertype that doesn't resolve                                               |
-| `K14018` | -                                          | gate      | no language version lets an enum extend a class                                |
-| `K14018` | `jar-class`                                | binary    | a class from the JDK                                                           |
-| `K14018` | `jar-interface`                            | binary    | an interface from the JDK                                                      |
-| `K14018` | `later-error`                              | recovery  | an error after the report is still reported                                    |
-| `K14019` | `in-function`                              | fires     | An annotation class in a function body.                                        |
-| `K14019` | `in-init-block`                            | fires     | An annotation class in an `init` block.                                        |
-| `K14019` | `in-local-class`                           | fires     | An annotation class nested in a local class.                                   |
-| `K14019` | `in-lambda`                                | fires     | An annotation class in a lambda body.                                          |
-| `K14019` | `member-of-class`                          | near-miss | An annotation class that is a member of a class.                               |
-| `K14019` | -                                          | unknown   | The rule reads only where the declaration stands and resolves nothing.         |
-| `K14019` | -                                          | gate      | No language version permits a local annotation class.                          |
-| `K14019` | -                                          | binary    | The rule reads the declaration it reports, which is always source.             |
-| `K14019` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14020` | `in-function`                              | fires     | A value class in a function body.                                              |
-| `K14020` | `in-init-block`                            | fires     | A value class in an `init` block.                                              |
-| `K14020` | `in-local-class`                           | fires     | A value class nested in a local class.                                         |
-| `K14020` | `in-lambda`                                | fires     | A value class in a lambda body.                                                |
-| `K14020` | `top-level`                                | near-miss | A top-level value class.                                                       |
-| `K14020` | `member-of-class`                          | near-miss | A value class that is a member of a class.                                     |
-| `K14020` | -                                          | unknown   | The rule reads only where the declaration stands and resolves nothing.         |
-| `K14020` | -                                          | gate      | No language version permits a local value class.                               |
-| `K14020` | -                                          | binary    | The rule reads the declaration it reports, which is always source.             |
-| `K14020` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14021` | `component`                                | fires     | A declared `component1()`.                                                     |
-| `K14021` | `copy`                                     | fires     | A declared `copy` with the constructor parameter types.                        |
-| `K14021` | `other-parameters`                         | near-miss | `copy` and `component1` with other parameter counts.                           |
-| `K14021` | `leading-zero`                             | near-miss | `component01` and `component0`.                                                |
-| `K14021` | `index-out-of-range`                       | near-miss | `component99` and `copy2`.                                                     |
-| `K14021` | `vararg-copy`                              | near-miss | A `copy` with a `vararg` parameter.                                            |
-| `K14021` | `generic-member`                           | near-miss | Generic `copy` and `component1` functions.                                     |
-| `K14021` | `extension-member`                         | near-miss | Member extensions named `component1` and `copy`.                               |
-| `K14021` | -                                          | unknown   | The rule compares the parameter types as written and resolves no name.         |
-| `K14021` | -                                          | gate      | The generated members have the same signatures at every language version.      |
-| `K14021` | -                                          | binary    | The rule reads only the members the data class itself declares.                |
-| `K14021` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14022` | `abstract`                                 | fires     | An `abstract` value class.                                                     |
-| `K14022` | `open`                                     | fires     | An `open` value class.                                                         |
-| `K14022` | `explicit-final`                           | near-miss | A value class written `final`.                                                 |
-| `K14022` | -                                          | unknown   | The rule reads only the modifiers and resolves nothing.                        |
-| `K14022` | -                                          | gate      | No language version permits a value class that is not final.                   |
-| `K14022` | -                                          | binary    | The rule reads the declaration it reports, which is always source.             |
-| `K14022` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14023` | `inner`                                    | fires     | An `inner` value class.                                                        |
-| `K14023` | `nested`                                   | near-miss | A nested value class without `inner`.                                          |
-| `K14023` | -                                          | unknown   | The rule reads only the modifiers and resolves nothing.                        |
-| `K14023` | -                                          | gate      | No language version permits an inner value class.                              |
-| `K14023` | -                                          | binary    | The rule reads the declaration it reports, which is always source.             |
-| `K14023` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14024` | `initializer`                              | fires     | A body property with an initializer.                                           |
-| `K14024` | `getter-only`                              | near-miss | A computed property with only a getter.                                        |
-| `K14024` | `init-block`                               | near-miss | An `init` block that declares no property.                                     |
-| `K14024` | `member-function`                          | near-miss | A member function.                                                             |
-| `K14024` | `companion-property`                       | near-miss | A companion object property with an initializer.                               |
-| `K14024` | -                                          | unknown   | The rule reads only the property syntax and resolves nothing.                  |
-| `K14024` | -                                          | gate      | No language version permits a backing field in a value class body.             |
-| `K14024` | -                                          | binary    | The rule reads only the members the value class itself declares.               |
-| `K14024` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14025` | `self-cycle`                               | fires     | A value class holds its own type.                                              |
-| `K14025` | `two-class-cycle`                          | fires     | Two value classes hold each other.                                             |
-| `K14025` | `nullable-self`                            | fires     | The parameter type is the class itself, nullable.                              |
-| `K14025` | `chain-into-cycle`                         | fires     | A value class holds a type from a cycle it is not part of.                     |
-| `K14025` | `through-plain-class`                      | near-miss | A plain class in the chain ends it.                                            |
-| `K14025` | `primitive-parameter`                      | near-miss | The parameter type is `Int`.                                                   |
-| `K14025` | `array-of-self`                            | near-miss | The parameter is an array of the class.                                        |
-| `K14025` | `unresolved-parameter`                     | unknown   | The parameter type does not resolve.                                           |
-| `K14025` | -                                          | gate      | No language version permits a recursive value class.                           |
-| `K14025` | `classpath-value-class`                    | binary    | The chain reaches `kotlin.time.Duration`, a value class from a JAR, and ends.  |
-| `K14025` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14026` | `open-class`                               | fires     | The supertype is an `open` class.                                              |
-| `K14026` | `abstract-class`                           | fires     | The supertype is an `abstract` class.                                          |
-| `K14026` | `sealed-class`                             | fires     | The supertype is a `sealed` class.                                             |
-| `K14026` | `interface`                                | near-miss | The supertype is an interface.                                                 |
-| `K14026` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
-| `K14026` | -                                          | gate      | No language version lets a value class extend a class.                         |
-| `K14026` | `classpath-class`                          | binary    | The supertype is `java.lang.Thread`.                                           |
-| `K14026` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14027` | `too-few-arguments`                        | fires     | An entry passes fewer arguments than the constructor requires.                 |
-| `K14027` | `too-many-arguments`                       | fires     | An entry passes more arguments than the constructor takes.                     |
-| `K14027` | `secondary-constructors-only`              | fires     | Entries miss every secondary constructor, a bare entry among them.             |
-| `K14027` | `implicit-constructor`                     | fires     | An argument to an enum that declares no constructor.                           |
-| `K14027` | `bare-entry`                               | fires     | A bare entry of an enum whose constructor requires an argument.                |
-| `K14027` | `default-values`                           | near-miss | Entries leave a defaulted parameter out.                                       |
-| `K14027` | `vararg-constructor`                       | near-miss | A `vararg` constructor takes any count.                                        |
-| `K14027` | `secondary-constructor`                    | near-miss | An entry matches the secondary constructor.                                    |
-| `K14027` | `bare-secondary-constructor`               | near-miss | A bare entry matches a secondary constructor without parameters.               |
-| `K14027` | `lambda-argument`                          | near-miss | Entries pass a lambda, which is not counted.                                   |
-| `K14027` | -                                          | unknown   | The rule counts written arguments and parameters and resolves nothing.         |
-| `K14027` | -                                          | gate      | Entry arguments are checked the same way at every language version.            |
-| `K14027` | -                                          | binary    | The constructors are those of the enum that holds the entry, always source.    |
-| `K14027` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14028` | `other-package`                            | fires     | The subclass is in another named package.                                      |
-| `K14028` | `default-package`                          | fires     | The subclass is in the default package and the sealed class in a named one.    |
-| `K14028` | `same-package`                             | near-miss | A subclass in the package of the sealed class.                                 |
-| `K14028` | `interface-same-package`                   | near-miss | An implementation in the package of the sealed interface.                      |
-| `K14028` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
-| `K14028` | -                                          | gate      | No language version permits a direct subclass in another package.              |
-| `K14028` | `classpath-sealed-class`                   | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                    |
-| `K14028` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14029` | `local-class`                              | fires     | A local class extends a sealed class.                                          |
-| `K14029` | `local-object`                             | fires     | A local object implements a sealed interface.                                  |
-| `K14029` | `in-lambda`                                | fires     | A class in a lambda body implements a sealed interface.                        |
-| `K14029` | `top-level-class`                          | near-miss | A top-level class extends the sealed class.                                    |
-| `K14029` | `unsealed-supertype`                       | near-miss | A local class implements an interface that is not sealed.                      |
-| `K14029` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
-| `K14029` | -                                          | gate      | No language version lets a local class extend a sealed type.                   |
-| `K14029` | `classpath-sealed-interface`               | binary    | The sealed interface is `java.lang.constant.ConstantDesc` from the JDK.        |
-| `K14029` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14030` | `enum-entries`                             | fires     | `==` between entries of two enums.                                             |
-| `K14030` | `not-equals`                               | fires     | `!=` between parameters of two enum types.                                     |
-| `K14030` | `common-interface`                         | fires     | The two enums implement one interface.                                         |
-| `K14030` | `script-enum-comparison`                   | fires     | The comparison is in a script.                                                 |
-| `K14030` | `identity`                                 | fires     | `===` between two enum types.                                                  |
-| `K14030` | `one-nullable`                             | fires     | One operand is nullable.                                                       |
-| `K14030` | `same-enum`                                | near-miss | Both operands have one enum type.                                              |
-| `K14030` | `same-enum-with-interface`                 | near-miss | Both operands have one enum type, which implements an interface.               |
-| `K14030` | `null-operand`                             | near-miss | An enum compared with `null`.                                                  |
-| `K14030` | `not-enums`                                | near-miss | Two unrelated plain classes.                                                   |
-| `K14030` | `both-nullable`                            | near-miss | Both operands are nullable, so both can be `null`.                             |
-| `K14030` | `unresolved-operand`                       | unknown   | One operand type does not resolve.                                             |
-| `K14030` | -                                          | gate      | Comparing unrelated enums is an error at every language version.               |
-| `K14030` | `classpath-enums`                          | binary    | Two enums from the JDK.                                                        |
-| `K14030` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14031` | `bare-call`                                | fires     | A call with no arguments.                                                      |
-| `K14031` | `call-with-arguments`                      | fires     | A call whose arguments fit the constructor.                                    |
-| `K14031` | `qualified-call`                           | fires     | A package-qualified call.                                                      |
-| `K14031` | `nested-class`                             | fires     | A call through the outer class name.                                           |
-| `K14031` | `concrete-class`                           | near-miss | A concrete class is constructed.                                               |
-| `K14031` | `concrete-subclass`                        | near-miss | A concrete subclass is constructed.                                            |
-| `K14031` | `companion-member`                         | near-miss | A companion member is read through the class name.                             |
-| `K14031` | `companion-invoke`                         | near-miss | The companion `invoke` takes the call.                                         |
-| `K14031` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                              |
-| `K14031` | -                                          | gate      | No language version permits creating an abstract class.                        |
-| `K14031` | `classpath-class`                          | binary    | The abstract class is `java.util.TimeZone`.                                    |
-| `K14031` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14032` | `bare-call`                                | fires     | A call with no arguments.                                                      |
-| `K14032` | `call-with-arguments`                      | fires     | A call whose arguments fit the constructor.                                    |
-| `K14032` | `nested-class`                             | fires     | A call through the outer class name.                                           |
-| `K14032` | `concrete-subclass`                        | near-miss | A subclass of the sealed class is constructed.                                 |
-| `K14032` | `companion-invoke`                         | near-miss | The companion `invoke` takes the call.                                         |
-| `K14032` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                              |
-| `K14032` | -                                          | gate      | No language version permits creating a sealed class.                           |
-| `K14032` | `classpath-class`                          | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                    |
-| `K14032` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14033` | `final-copy`                               | fires     | A final inherited `copy` of the generated signature.                           |
-| `K14033` | `own-overload`                             | fires     | A written overload leaves the generated component in conflict.                 |
-| `K14033` | `final-component`                          | fires     | A final inherited `component1()`.                                              |
-| `K14033` | `open-component`                           | near-miss | An open `component1()` that the generated one overrides.                       |
-| `K14033` | `component-with-parameter`                 | near-miss | An inherited `component1` with a parameter is an overload.                     |
-| `K14033` | `copy-other-count`                         | near-miss | An inherited `copy` with another parameter count.                              |
-| `K14033` | `copy-other-type`                          | near-miss | A final inherited `copy` with another parameter type.                          |
-| `K14033` | `package-private-member`                   | near-miss | The Java superclass declares a final `component1()` outside the class package. |
-| `K14033` | `unrelated-member`                         | near-miss | An open member with another name.                                              |
-| `K14033` | `unrelated-final-member`                   | near-miss | A final member with another name.                                              |
-| `K14033` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
-| `K14033` | -                                          | gate      | The generated members conflict the same way at every language version.         |
-| `K14033` | `classpath-other-signature`                | binary    | The superclass is `javax.swing.JTextField`, whose `copy` takes no parameters.  |
-| `K14033` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14034` | `own-overload`                             | fires     | A written overload leaves the generated copy in conflict.                      |
-| `K14034` | `open-class-copy`                          | fires     | An open `copy` of a superclass.                                                |
-| `K14034` | `interface-copy`                           | fires     | A `copy` of an interface.                                                      |
-| `K14034` | `copy-other-type`                          | near-miss | An inherited `copy` with another parameter type.                               |
-| `K14034` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                |
-| `K14034` | -                                          | gate      | The generated `copy` has default values at every language version.             |
-| `K14034` | `classpath-other-signature`                | binary    | The superclass is `javax.swing.JTextField`, whose `copy` takes no parameters.  |
-| `K14034` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14035` | `object`                                   | fires     | An object with no `invoke` is called.                                          |
-| `K14035` | `interface`                                | fires     | An interface with no companion is called.                                      |
-| `K14035` | `object-with-other-members`                | fires     | The object declares members, none of them `invoke`.                            |
-| `K14035` | `companion-without-invoke`                 | fires     | The companion declares no `invoke` and has no supertype.                       |
-| `K14035` | `own-invoke`                               | near-miss | The object declares `operator fun invoke`.                                     |
-| `K14035` | `companion-invoke`                         | near-miss | The companion declares `operator fun invoke`.                                  |
-| `K14035` | `fun-interface`                            | near-miss | A `fun interface` is called with a lambda.                                     |
-| `K14035` | `java-functional-interface`                | near-miss | `Runnable`, a Java interface from the JDK, is called with a lambda.            |
-| `K14035` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                              |
-| `K14035` | -                                          | gate      | No language version permits calling an object or interface without `invoke`.   |
-| `K14035` | `classpath-java-interface`                 | binary    | The interface is `java.util.List` from the JDK.                                |
-| `K14035` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14036` | `other-module`                             | fires     | The subclass is in another build module.                                       |
-| `K14036` | `same-module`                              | near-miss | Both declarations are in one module.                                           |
-| `K14036` | `no-module`                                | unknown   | Neither file has a module assigned.                                            |
-| `K14036` | -                                          | gate      | No language version permits a direct subclass in another module.               |
-| `K14036` | `classpath-sealed-class`                   | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                    |
-| `K14036` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
-| `K14037` | `delegate`                                 | fires     | A body property with a `by` delegate.                                          |
-| `K14037` | `companion-delegate`                       | near-miss | A delegated property of the companion object.                                  |
-| `K14037` | -                                          | unknown   | The rule reads only the property syntax and resolves nothing.                  |
-| `K14037` | -                                          | gate      | No language version permits a delegated property in a value class.             |
-| `K14037` | -                                          | binary    | The rule reads only the members the value class itself declares.               |
-| `K14037` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                |
+| Code     | Condition                                  | Kind      | What the fixture shows                                                                             |
+| -------- | ------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------- |
+| `K14001` | `second-companion`                         | fires     | a class with two companion objects                                                                 |
+| `K14001` | `one-per-class`                            | near-miss | an outer and a nested class with one each                                                          |
+| `K14001` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14001` | -                                          | gate      | no language version changes the result                                                             |
+| `K14001` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14001` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14002` | `top-level`                                | fires     | a companion object at file level                                                                   |
+| `K14002` | `object-body`                              | fires     | a companion object in an object                                                                    |
+| `K14002` | `enum-entry-body`                          | fires     | a companion object in an enum entry body                                                           |
+| `K14002` | `class-like-owners`                        | near-miss | companion objects in a class, interface, enum and annotation class                                 |
+| `K14002` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14002` | -                                          | gate      | no language version changes the result                                                             |
+| `K14002` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14002` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14003` | `abstract`                                 | fires     | an `abstract enum class`                                                                           |
+| `K14003` | `open`                                     | fires     | an `open enum class`                                                                               |
+| `K14003` | `abstract-member`                          | near-miss | an enum with an abstract member                                                                    |
+| `K14003` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14003` | -                                          | gate      | no language version changes the result                                                             |
+| `K14003` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14003` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14004` | `no-constructor`                           | fires     | a `data class` with no constructor                                                                 |
+| `K14004` | `empty-parameter-list`                     | fires     | a `data class` with `()`                                                                           |
+| `K14004` | `secondary-only`                           | fires     | a `data class` with only a secondary constructor                                                   |
+| `K14004` | `with-parameters`                          | near-miss | a `data class` with properties and a body                                                          |
+| `K14004` | `data-object`                              | near-miss | a `data object`, which needs no constructor                                                        |
+| `K14004` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14004` | -                                          | gate      | no language version changes the result                                                             |
+| `K14004` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14004` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14005` | `object-primary`                           | fires     | a primary constructor on an object                                                                 |
+| `K14005` | `object-secondary`                         | fires     | a secondary constructor in an object                                                               |
+| `K14005` | `companion-primary`                        | fires     | a primary constructor on a companion object                                                        |
+| `K14005` | `anonymous-object`                         | fires     | a constructor in an object expression                                                              |
+| `K14005` | `interface-primary`                        | fires     | a parameter list on an interface                                                                   |
+| `K14005` | `interface-primary-keyword`                | fires     | the `constructor` keyword on an interface header                                                   |
+| `K14005` | `interface-secondary`                      | fires     | a secondary constructor in an interface                                                            |
+| `K14005` | `class-primary`                            | near-miss | a class with a primary constructor                                                                 |
+| `K14005` | `class-secondary`                          | near-miss | a class with a secondary constructor                                                               |
+| `K14005` | `object-without`                           | near-miss | an object without a constructor                                                                    |
+| `K14005` | `interface-without`                        | near-miss | an interface without a constructor                                                                 |
+| `K14005` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14005` | -                                          | gate      | no language version changes the result                                                             |
+| `K14005` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14005` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14006` | `non-property`                             | fires     | parameters without `val` or `var`                                                                  |
+| `K14006` | `vararg`                                   | fires     | a `vararg val` parameter                                                                           |
+| `K14006` | `stray-comma-in-data-class`                | fires     | a comma where a parameter is expected                                                              |
+| `K14006` | `val-and-var`                              | near-miss | `val` and `var` parameters                                                                         |
+| `K14006` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14006` | -                                          | gate      | no language version changes the result                                                             |
+| `K14006` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14006` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14007` | `two-declared`                             | fires     | two abstract functions                                                                             |
+| `K14007` | `zero-declared`                            | fires     | only a function with a body and no supertype                                                       |
+| `K14007` | `inherited-none`                           | fires     | a supertype with no abstract function                                                              |
+| `K14007` | `inherited-two`                            | fires     | one abstract function from each of two supertypes                                                  |
+| `K14007` | `inherited-abstract-overload`              | fires     | an abstract overload of an inherited function                                                      |
+| `K14007` | `concrete-override`                        | fires     | the only inherited function is implemented                                                         |
+| `K14007` | `distinct-inherited-primitive-and-wrapper` | fires     | a Java `Integer` and a Kotlin `Int` signature                                                      |
+| `K14007` | `declared-any-member`                      | fires     | an abstract `toString()` beside an inherited function                                              |
+| `K14007` | `inherited-any-member`                     | fires     | an abstract `hashCode()` from a Kotlin supertype                                                   |
+| `K14007` | `single-declared`                          | near-miss | one abstract function                                                                              |
+| `K14007` | `inherited-single`                         | near-miss | one function from a supertype or a function type                                                   |
+| `K14007` | `concrete-overload`                        | near-miss | an overload with a body                                                                            |
+| `K14007` | `reabstracts-default`                      | near-miss | an inherited default declared abstract again                                                       |
+| `K14007` | `implementing-class`                       | near-miss | a class that implements the interface                                                              |
+| `K14007` | `sam-constructor`                          | near-miss | a SAM constructor call                                                                             |
+| `K14007` | `uncertain-signature`                      | unknown   | parameter types that don't resolve                                                                 |
+| `K14007` | -                                          | gate      | no language version changes the count                                                              |
+| `K14007` | `jar-two`                                  | binary    | two interfaces from the JDK                                                                        |
+| `K14007` | `jar-single`                               | binary    | one interface from the JDK                                                                         |
+| `K14007` | `jar-any-member`                           | binary    | `Comparator`, which restates `equals`                                                              |
+| `K14007` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14008` | `enum`                                     | fires     | an enum with a type parameter                                                                      |
+| `K14008` | `enum-without`                             | near-miss | an enum without type parameters                                                                    |
+| `K14008` | `generic-class`                            | near-miss | a generic class                                                                                    |
+| `K14008` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14008` | -                                          | gate      | no language version changes the result                                                             |
+| `K14008` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14008` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14009` | `function`                                 | fires     | a function in an annotation class                                                                  |
+| `K14009` | `property`                                 | fires     | a property in an annotation class                                                                  |
+| `K14009` | `constructor-property`                     | near-miss | a `val` constructor parameter                                                                      |
+| `K14009` | `empty-body`                               | near-miss | an empty body                                                                                      |
+| `K14009` | `nested-declarations`                      | near-miss | nested classifiers and a companion object                                                          |
+| `K14009` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14009` | -                                          | gate      | no language version changes the result                                                             |
+| `K14009` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14009` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14010` | `no-constructor`                           | fires     | a value class with no constructor                                                                  |
+| `K14010` | `empty-parameter-list`                     | fires     | an empty parameter list                                                                            |
+| `K14010` | `two-parameters`                           | fires     | two parameters                                                                                     |
+| `K14010` | `var-parameter`                            | fires     | a `var` parameter                                                                                  |
+| `K14010` | `plain-parameter`                          | fires     | a parameter without `val`                                                                          |
+| `K14010` | `vararg-parameter`                         | fires     | a `vararg val` parameter                                                                           |
+| `K14010` | `single-val`                               | near-miss | one `val` parameter                                                                                |
+| `K14010` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14010` | -                                          | gate      | multi-field value classes need a compiler flag, not a language version                             |
+| `K14010` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14010` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14011` | `public-primary`                           | fires     | a `public` primary constructor                                                                     |
+| `K14011` | `internal-primary`                         | fires     | an `internal` primary constructor                                                                  |
+| `K14011` | `protected-primary`                        | fires     | a `protected` primary constructor                                                                  |
+| `K14011` | `public-secondary`                         | fires     | a `public` secondary constructor                                                                   |
+| `K14011` | `private-constructor`                      | near-miss | a `private` constructor                                                                            |
+| `K14011` | `implicit-modifier`                        | near-miss | a constructor without a modifier                                                                   |
+| `K14011` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14011` | -                                          | gate      | no language version changes the result                                                             |
+| `K14011` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14011` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14012` | `class`                                    | fires     | a class supertype                                                                                  |
+| `K14012` | `interface`                                | fires     | an interface supertype                                                                             |
+| `K14012` | `no-supertype`                             | near-miss | an annotation class without supertypes                                                             |
+| `K14012` | `regular-class`                            | near-miss | a regular class with a supertype                                                                   |
+| `K14012` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14012` | -                                          | gate      | no language version changes the result                                                             |
+| `K14012` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14012` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14013` | `public-primary`                           | fires     | a `public` primary constructor                                                                     |
+| `K14013` | `internal-primary`                         | fires     | an `internal` primary constructor                                                                  |
+| `K14013` | `public-secondary`                         | fires     | a `public` secondary constructor                                                                   |
+| `K14013` | `internal-secondary`                       | fires     | an `internal` secondary constructor                                                                |
+| `K14013` | `private-constructor`                      | near-miss | a `private` constructor                                                                            |
+| `K14013` | `protected-constructor`                    | near-miss | a `protected` constructor                                                                          |
+| `K14013` | `implicit-modifier`                        | near-miss | a constructor without a modifier                                                                   |
+| `K14013` | `regular-class`                            | near-miss | a `public` constructor on a class that isn't sealed                                                |
+| `K14013` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14013` | -                                          | gate      | no language version changes the result                                                             |
+| `K14013` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14013` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14014` | `object`                                   | fires     | a generic object                                                                                   |
+| `K14014` | `companion`                                | fires     | a generic companion object                                                                         |
+| `K14014` | `object-expression`                        | near-miss | an object expression                                                                               |
+| `K14014` | `supertype-type-arguments`                 | near-miss | type arguments on a supertype                                                                      |
+| `K14014` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14014` | -                                          | gate      | no language version changes the result                                                             |
+| `K14014` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14014` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14015` | `val`                                      | fires     | an abstract `val`                                                                                  |
+| `K14015` | `explicit-abstract-var`                    | fires     | a `var` marked `abstract`                                                                          |
+| `K14015` | `getter`                                   | near-miss | a property with a getter                                                                           |
+| `K14015` | `plain-interface`                          | near-miss | an interface without `fun`                                                                         |
+| `K14015` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14015` | -                                          | gate      | no language version changes the result                                                             |
+| `K14015` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14015` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14016` | `unbounded`                                | fires     | a type parameter without a bound                                                                   |
+| `K14016` | `bounded`                                  | fires     | a type parameter with a bound                                                                      |
+| `K14016` | `concrete-generic-method`                  | near-miss | a generic function with a body                                                                     |
+| `K14016` | `interface-type-parameter`                 | near-miss | a type parameter on the interface                                                                  |
+| `K14016` | `plain-interface`                          | near-miss | an interface without `fun`                                                                         |
+| `K14016` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14016` | -                                          | gate      | no language version changes the result                                                             |
+| `K14016` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14016` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14017` | `abstract-method`                          | fires     | a default value on the abstract function                                                           |
+| `K14017` | `no-default`                               | near-miss | a parameter without a default                                                                      |
+| `K14017` | `concrete-method`                          | near-miss | a default on a function with a body                                                                |
+| `K14017` | `plain-interface`                          | near-miss | an interface without `fun`                                                                         |
+| `K14017` | -                                          | unknown   | the rule reads syntax only and resolves nothing                                                    |
+| `K14017` | -                                          | gate      | no language version changes the result                                                             |
+| `K14017` | -                                          | binary    | the rule reads no other declaration                                                                |
+| `K14017` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14018` | `open-class`                               | fires     | an `open` class supertype                                                                          |
+| `K14018` | `abstract-class`                           | fires     | an `abstract` class supertype                                                                      |
+| `K14018` | `sealed-class`                             | fires     | a `sealed` class supertype                                                                         |
+| `K14018` | `final-class`                              | fires     | a final class supertype, also `K13016`                                                             |
+| `K14018` | `interface`                                | near-miss | an interface supertype                                                                             |
+| `K14018` | `unresolved-supertype`                     | unknown   | a supertype that doesn't resolve                                                                   |
+| `K14018` | -                                          | gate      | no language version lets an enum extend a class                                                    |
+| `K14018` | `jar-class`                                | binary    | a class from the JDK                                                                               |
+| `K14018` | `jar-interface`                            | binary    | an interface from the JDK                                                                          |
+| `K14018` | `later-error`                              | recovery  | an error after the report is still reported                                                        |
+| `K14019` | `in-function`                              | fires     | An annotation class in a function body.                                                            |
+| `K14019` | `in-init-block`                            | fires     | An annotation class in an `init` block.                                                            |
+| `K14019` | `in-local-class`                           | fires     | An annotation class nested in a local class.                                                       |
+| `K14019` | `in-lambda`                                | fires     | An annotation class in a lambda body.                                                              |
+| `K14019` | `member-of-class`                          | near-miss | An annotation class that is a member of a class.                                                   |
+| `K14019` | -                                          | unknown   | The rule reads only where the declaration stands and resolves nothing.                             |
+| `K14019` | -                                          | gate      | No language version permits a local annotation class.                                              |
+| `K14019` | -                                          | binary    | The rule reads the declaration it reports, which is always source.                                 |
+| `K14019` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14020` | `in-function`                              | fires     | A value class in a function body.                                                                  |
+| `K14020` | `in-init-block`                            | fires     | A value class in an `init` block.                                                                  |
+| `K14020` | `in-local-class`                           | fires     | A value class nested in a local class.                                                             |
+| `K14020` | `in-lambda`                                | fires     | A value class in a lambda body.                                                                    |
+| `K14020` | `top-level`                                | near-miss | A top-level value class.                                                                           |
+| `K14020` | `member-of-class`                          | near-miss | A value class that is a member of a class.                                                         |
+| `K14020` | -                                          | unknown   | The rule reads only where the declaration stands and resolves nothing.                             |
+| `K14020` | -                                          | gate      | No language version permits a local value class.                                                   |
+| `K14020` | -                                          | binary    | The rule reads the declaration it reports, which is always source.                                 |
+| `K14020` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14021` | `component`                                | fires     | A declared `component1()`.                                                                         |
+| `K14021` | `copy`                                     | fires     | A declared `copy` with the constructor parameter types.                                            |
+| `K14021` | `other-parameters`                         | near-miss | `copy` and `component1` with other parameter counts.                                               |
+| `K14021` | `leading-zero`                             | near-miss | `component01` and `component0`.                                                                    |
+| `K14021` | `index-out-of-range`                       | near-miss | `component99` and `copy2`.                                                                         |
+| `K14021` | `vararg-copy`                              | near-miss | A `copy` with a `vararg` parameter.                                                                |
+| `K14021` | `generic-member`                           | near-miss | Generic `copy` and `component1` functions.                                                         |
+| `K14021` | `extension-member`                         | near-miss | Member extensions named `component1` and `copy`.                                                   |
+| `K14021` | -                                          | unknown   | The rule compares the parameter types as written and resolves no name.                             |
+| `K14021` | -                                          | gate      | The generated members have the same signatures at every language version.                          |
+| `K14021` | -                                          | binary    | The rule reads only the members the data class itself declares.                                    |
+| `K14021` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14022` | `abstract`                                 | fires     | An `abstract` value class.                                                                         |
+| `K14022` | `open`                                     | fires     | An `open` value class.                                                                             |
+| `K14022` | `explicit-final`                           | near-miss | A value class written `final`.                                                                     |
+| `K14022` | -                                          | unknown   | The rule reads only the modifiers and resolves nothing.                                            |
+| `K14022` | -                                          | gate      | No language version permits a value class that is not final.                                       |
+| `K14022` | -                                          | binary    | The rule reads the declaration it reports, which is always source.                                 |
+| `K14022` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14023` | `inner`                                    | fires     | An `inner` value class.                                                                            |
+| `K14023` | `nested`                                   | near-miss | A nested value class without `inner`.                                                              |
+| `K14023` | -                                          | unknown   | The rule reads only the modifiers and resolves nothing.                                            |
+| `K14023` | -                                          | gate      | No language version permits an inner value class.                                                  |
+| `K14023` | -                                          | binary    | The rule reads the declaration it reports, which is always source.                                 |
+| `K14023` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14024` | `initializer`                              | fires     | A body property with an initializer.                                                               |
+| `K14024` | `getter-only`                              | near-miss | A computed property with only a getter.                                                            |
+| `K14024` | `init-block`                               | near-miss | An `init` block that declares no property.                                                         |
+| `K14024` | `member-function`                          | near-miss | A member function.                                                                                 |
+| `K14024` | `companion-property`                       | near-miss | A companion object property with an initializer.                                                   |
+| `K14024` | -                                          | unknown   | The rule reads only the property syntax and resolves nothing.                                      |
+| `K14024` | -                                          | gate      | No language version permits a backing field in a value class body.                                 |
+| `K14024` | -                                          | binary    | The rule reads only the members the value class itself declares.                                   |
+| `K14024` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14025` | `self-cycle`                               | fires     | A value class holds its own type.                                                                  |
+| `K14025` | `two-class-cycle`                          | fires     | Two value classes hold each other.                                                                 |
+| `K14025` | `nullable-self`                            | fires     | The parameter type is the class itself, nullable.                                                  |
+| `K14025` | `chain-into-cycle`                         | fires     | A value class holds a type from a cycle it is not part of.                                         |
+| `K14025` | `through-plain-class`                      | near-miss | A plain class in the chain ends it.                                                                |
+| `K14025` | `primitive-parameter`                      | near-miss | The parameter type is `Int`.                                                                       |
+| `K14025` | `array-of-self`                            | near-miss | The parameter is an array of the class.                                                            |
+| `K14025` | `unresolved-parameter`                     | unknown   | The parameter type does not resolve.                                                               |
+| `K14025` | -                                          | gate      | No language version permits a recursive value class.                                               |
+| `K14025` | `classpath-value-class`                    | binary    | The chain reaches `kotlin.time.Duration`, a value class from a JAR, and ends.                      |
+| `K14025` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14026` | `open-class`                               | fires     | The supertype is an `open` class.                                                                  |
+| `K14026` | `abstract-class`                           | fires     | The supertype is an `abstract` class.                                                              |
+| `K14026` | `sealed-class`                             | fires     | The supertype is a `sealed` class.                                                                 |
+| `K14026` | `interface`                                | near-miss | The supertype is an interface.                                                                     |
+| `K14026` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                                    |
+| `K14026` | -                                          | gate      | No language version lets a value class extend a class.                                             |
+| `K14026` | `classpath-class`                          | binary    | The supertype is `java.lang.Thread`.                                                               |
+| `K14026` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14027` | `too-few-arguments`                        | fires     | An entry passes fewer arguments than the constructor requires.                                     |
+| `K14027` | `too-many-arguments`                       | fires     | An entry passes more arguments than the constructor takes.                                         |
+| `K14027` | `secondary-constructors-only`              | fires     | Entries miss every secondary constructor, a bare entry among them.                                 |
+| `K14027` | `implicit-constructor`                     | fires     | An argument to an enum that declares no constructor.                                               |
+| `K14027` | `bare-entry`                               | fires     | A bare entry of an enum whose constructor requires an argument.                                    |
+| `K14027` | `default-values`                           | near-miss | Entries leave a defaulted parameter out.                                                           |
+| `K14027` | `vararg-constructor`                       | near-miss | A `vararg` constructor takes any count.                                                            |
+| `K14027` | `secondary-constructor`                    | near-miss | An entry matches the secondary constructor.                                                        |
+| `K14027` | `bare-secondary-constructor`               | near-miss | A bare entry matches a secondary constructor without parameters.                                   |
+| `K14027` | `lambda-argument`                          | near-miss | Entries pass a lambda, which is not counted.                                                       |
+| `K14027` | -                                          | unknown   | The rule counts written arguments and parameters and resolves nothing.                             |
+| `K14027` | -                                          | gate      | Entry arguments are checked the same way at every language version.                                |
+| `K14027` | -                                          | binary    | The constructors are those of the enum that holds the entry, always source.                        |
+| `K14027` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14028` | `other-package`                            | fires     | The subclass is in another named package.                                                          |
+| `K14028` | `default-package`                          | fires     | The subclass is in the default package and the sealed class in a named one.                        |
+| `K14028` | `same-package`                             | near-miss | A subclass in the package of the sealed class.                                                     |
+| `K14028` | `interface-same-package`                   | near-miss | An implementation in the package of the sealed interface.                                          |
+| `K14028` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                                    |
+| `K14028` | -                                          | gate      | No language version permits a direct subclass in another package.                                  |
+| `K14028` | `classpath-sealed-class`                   | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                                        |
+| `K14028` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14029` | `local-class`                              | fires     | A local class extends a sealed class.                                                              |
+| `K14029` | `local-object`                             | fires     | A local object implements a sealed interface.                                                      |
+| `K14029` | `in-lambda`                                | fires     | A class in a lambda body implements a sealed interface.                                            |
+| `K14029` | `top-level-class`                          | near-miss | A top-level class extends the sealed class.                                                        |
+| `K14029` | `unsealed-supertype`                       | near-miss | A local class implements an interface that is not sealed.                                          |
+| `K14029` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                                    |
+| `K14029` | -                                          | gate      | No language version lets a local class extend a sealed type.                                       |
+| `K14029` | `classpath-sealed-interface`               | binary    | The sealed interface is `java.lang.constant.ConstantDesc` from the JDK.                            |
+| `K14029` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14030` | `enum-entries`                             | fires     | `==` between entries of two enums.                                                                 |
+| `K14030` | `not-equals`                               | fires     | `!=` between parameters of two enum types.                                                         |
+| `K14030` | `common-interface`                         | fires     | The two enums implement one interface.                                                             |
+| `K14030` | `script-enum-comparison`                   | fires     | The comparison is in a script.                                                                     |
+| `K14030` | `identity`                                 | fires     | `===` between two enum types.                                                                      |
+| `K14030` | `one-nullable`                             | fires     | One operand is nullable.                                                                           |
+| `K14030` | `same-enum`                                | near-miss | Both operands have one enum type.                                                                  |
+| `K14030` | `same-enum-with-interface`                 | near-miss | Both operands have one enum type, which implements an interface.                                   |
+| `K14030` | `null-operand`                             | near-miss | An enum compared with `null`.                                                                      |
+| `K14030` | `not-enums`                                | near-miss | Two unrelated plain classes.                                                                       |
+| `K14030` | `both-nullable`                            | near-miss | Both operands are nullable, so both can be `null`.                                                 |
+| `K14030` | `unresolved-operand`                       | unknown   | One operand type does not resolve.                                                                 |
+| `K14030` | -                                          | gate      | Comparing unrelated enums is an error at every language version.                                   |
+| `K14030` | `classpath-enums`                          | binary    | Two enums from the JDK.                                                                            |
+| `K14030` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14031` | `bare-call`                                | fires     | A call with no arguments.                                                                          |
+| `K14031` | `call-with-arguments`                      | fires     | A call whose arguments fit the constructor.                                                        |
+| `K14031` | `qualified-call`                           | fires     | A package-qualified call.                                                                          |
+| `K14031` | `nested-class`                             | fires     | A call through the outer class name.                                                               |
+| `K14031` | `concrete-class`                           | near-miss | A concrete class is constructed.                                                                   |
+| `K14031` | `concrete-subclass`                        | near-miss | A concrete subclass is constructed.                                                                |
+| `K14031` | `companion-member`                         | near-miss | A companion member is read through the class name.                                                 |
+| `K14031` | `companion-invoke`                         | near-miss | The companion `invoke` takes the call.                                                             |
+| `K14031` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                                                  |
+| `K14031` | -                                          | gate      | No language version permits creating an abstract class.                                            |
+| `K14031` | `classpath-class`                          | binary    | The abstract class is `java.util.TimeZone`.                                                        |
+| `K14031` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14032` | `bare-call`                                | fires     | A call with no arguments.                                                                          |
+| `K14032` | `call-with-arguments`                      | fires     | A call whose arguments fit the constructor.                                                        |
+| `K14032` | `nested-class`                             | fires     | A call through the outer class name.                                                               |
+| `K14032` | `concrete-subclass`                        | near-miss | A subclass of the sealed class is constructed.                                                     |
+| `K14032` | `companion-invoke`                         | near-miss | The companion `invoke` takes the call.                                                             |
+| `K14032` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                                                  |
+| `K14032` | -                                          | gate      | No language version permits creating a sealed class.                                               |
+| `K14032` | `classpath-class`                          | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                                        |
+| `K14032` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14033` | `final-copy`                               | fires     | A final inherited `copy` of the generated signature.                                               |
+| `K14033` | `own-overload`                             | fires     | A written overload leaves the generated component in conflict.                                     |
+| `K14033` | `final-component`                          | fires     | A final inherited `component1()`.                                                                  |
+| `K14033` | `open-component`                           | near-miss | An open `component1()` that the generated one overrides.                                           |
+| `K14033` | `component-with-parameter`                 | near-miss | An inherited `component1` with a parameter is an overload.                                         |
+| `K14033` | `copy-other-count`                         | near-miss | An inherited `copy` with another parameter count.                                                  |
+| `K14033` | `copy-other-type`                          | near-miss | A final inherited `copy` with another parameter type.                                              |
+| `K14033` | `package-private-member`                   | near-miss | The Java superclass declares a final `component1()` outside the class package.                     |
+| `K14033` | `unrelated-member`                         | near-miss | An open member with another name.                                                                  |
+| `K14033` | `unrelated-final-member`                   | near-miss | A final member with another name.                                                                  |
+| `K14033` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                                    |
+| `K14033` | -                                          | gate      | The generated members conflict the same way at every language version.                             |
+| `K14033` | `classpath-other-signature`                | binary    | The superclass is `javax.swing.JTextField`, whose `copy` takes no parameters.                      |
+| `K14033` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14034` | `own-overload`                             | fires     | A written overload leaves the generated copy in conflict.                                          |
+| `K14034` | `open-class-copy`                          | fires     | An open `copy` of a superclass.                                                                    |
+| `K14034` | `interface-copy`                           | fires     | A `copy` of an interface.                                                                          |
+| `K14034` | `copy-other-type`                          | near-miss | An inherited `copy` with another parameter type.                                                   |
+| `K14034` | `unresolved-supertype`                     | unknown   | The supertype does not resolve.                                                                    |
+| `K14034` | -                                          | gate      | The generated `copy` has default values at every language version.                                 |
+| `K14034` | `classpath-other-signature`                | binary    | The superclass is `javax.swing.JTextField`, whose `copy` takes no parameters.                      |
+| `K14034` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14035` | `object`                                   | fires     | An object with no `invoke` is called.                                                              |
+| `K14035` | `interface`                                | fires     | An interface with no companion is called.                                                          |
+| `K14035` | `object-with-other-members`                | fires     | The object declares members, none of them `invoke`.                                                |
+| `K14035` | `companion-without-invoke`                 | fires     | The companion declares no `invoke` and has no supertype.                                           |
+| `K14035` | `own-invoke`                               | near-miss | The object declares `operator fun invoke`.                                                         |
+| `K14035` | `companion-invoke`                         | near-miss | The companion declares `operator fun invoke`.                                                      |
+| `K14035` | `fun-interface`                            | near-miss | A `fun interface` is called with a lambda.                                                         |
+| `K14035` | `java-functional-interface`                | near-miss | `Runnable`, a Java interface from the JDK, is called with a lambda.                                |
+| `K14035` | `inherited-java-sam-source`                | near-miss | A source interface inherits equivalent generic abstract methods and is called with a function.     |
+| `K14035` | `inherited-java-sam-binary`                | binary    | A class-file interface inherits equivalent generic abstract methods and is called with a function. |
+| `K14035` | `unresolved-callee`                        | unknown   | The called name does not resolve.                                                                  |
+| `K14035` | -                                          | gate      | No language version permits calling an object or interface without `invoke`.                       |
+| `K14035` | `classpath-java-interface`                 | binary    | The interface is `java.util.List` from the JDK.                                                    |
+| `K14035` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14036` | `other-module`                             | fires     | The subclass is in another build module.                                                           |
+| `K14036` | `same-module`                              | near-miss | Both declarations are in one module.                                                               |
+| `K14036` | `no-module`                                | unknown   | Neither file has a module assigned.                                                                |
+| `K14036` | -                                          | gate      | No language version permits a direct subclass in another module.                                   |
+| `K14036` | `classpath-sealed-class`                   | binary    | The sealed class is `kotlin.DeepRecursiveScope` from a JAR.                                        |
+| `K14036` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
+| `K14037` | `delegate`                                 | fires     | A body property with a `by` delegate.                                                              |
+| `K14037` | `companion-delegate`                       | near-miss | A delegated property of the companion object.                                                      |
+| `K14037` | -                                          | unknown   | The rule reads only the property syntax and resolves nothing.                                      |
+| `K14037` | -                                          | gate      | No language version permits a delegated property in a value class.                                 |
+| `K14037` | -                                          | binary    | The rule reads only the members the value class itself declares.                                   |
+| `K14037` | `later-error`                              | recovery  | The fault is reported once and a later error is still reported.                                    |
 
 ## Failure paths
 

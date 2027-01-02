@@ -3,6 +3,7 @@
 
 //! Salsa-free lossless recursive-descent Kotlin CST parser.
 
+mod body_shape;
 pub mod declarations;
 mod diet;
 pub(crate) mod driver;
@@ -26,6 +27,13 @@ pub use stubs::expand_kotlin_declaration_stub;
 /// Parse a Kotlin block body starting at `{`.
 pub fn parse_block(p: &mut Parser) {
     statements::s00_block_and_dispatch::parse_block(p);
+}
+
+/// Stub a Kotlin block body starting at `{`, and return `true`. Return `false`
+/// when its brackets don't show where it ends: recovery from a syntax error in
+/// it may then depend on what follows it.
+pub fn skip_closed_block(p: &mut Parser) -> bool {
+    diet::skip_closed_block(p)
 }
 
 /// The diagnostics the Kotlin parser reports.

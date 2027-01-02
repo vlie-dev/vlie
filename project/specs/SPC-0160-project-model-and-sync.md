@@ -2694,27 +2694,31 @@ builds are chosen and merged as follows:
   (`archives: None`) falls back to unhidden pool entries.
 - **Mixed-language and non-analyzed compiler outputs**: `other_outputs`
   records directories from compilers other than `javac` (REQ-9991).
-  Reading `kotlinc` or `kapt` class directories into Vlie's classpath
-  would duplicate declarations already analyzed from Kotlin source,
-  whereas non-parsed languages (`ajc`, `groovyc`, `scalac`) have
-  bytecode as their only declarations: directories from `javac`,
-  `kotlinc`, and `kapt` are analyzed from source
-  (`analyzed_from_source == true`), while outputs from other compilers
-  are added as bytecode archives (REQ-9993). Gradle reads the source
-  set's class directories independently of the Java compile task's
-  destination. If that destination cannot be read, the conventional Java
-  class directory is excluded by its parent directory name. It maps the
-  non-`compileJava` directories by name (`kotlin` -> `kotlinc`,
-  `aspectj` -> `ajc`, `groovy` -> `groovyc`, `scala` -> `scalac`,
-  `tmp/kapt3/` -> `kapt`, else parent directory name). A Gradle source
-  set with no Java or Kotlin roots and an existing unanalyzed output, or
-  a source-bearing compile task writing a declared unanalyzed output,
-  retains its compilation with empty `source_roots`, its
-  `other_outputs`, its scoped classpath and its API export identity. The
-  compile task is identified from the class-directory writers, including
-  direct dependencies of the source set's classes lifecycle task on
-  Gradle releases that expose that task as the writer. When generation
-  fails before the compiler writes its output, its compilation carries
+  Gradle also records the destination of each Kotlin compilation task,
+  including Android variants and multiplatform compilations without Java
+  source sets. Workspace bootstrap retains the modeled kotlinc paths in
+  `Compilation::kotlin_output_dirs` for source-facade ownership. Reading
+  `kotlinc` or `kapt` class directories into Vlie's classpath would
+  duplicate declarations already analyzed from Kotlin source, whereas
+  non-parsed languages (`ajc`, `groovyc`, `scalac`) have bytecode as
+  their only declarations: directories from `javac`, `kotlinc`, and
+  `kapt` are analyzed from source (`analyzed_from_source == true`),
+  while outputs from other compilers are added as bytecode archives
+  (REQ-9993). Gradle reads the source set's class directories
+  independently of the Java compile task's destination. If that
+  destination cannot be read, the conventional Java class directory is
+  excluded by its parent directory name. It maps the non-`compileJava`
+  directories by name (`kotlin` -> `kotlinc`, `aspectj` -> `ajc`,
+  `groovy` -> `groovyc`, `scala` -> `scalac`, `tmp/kapt3/` -> `kapt`,
+  else parent directory name). A Gradle source set with no Java or
+  Kotlin roots and an existing unanalyzed output, or a source-bearing
+  compile task writing a declared unanalyzed output, retains its
+  compilation with empty `source_roots`, its `other_outputs`, its scoped
+  classpath and its API export identity. The compile task is identified
+  from the class-directory writers, including direct dependencies of the
+  source set's classes lifecycle task on Gradle releases that expose
+  that task as the writer. When generation fails before the compiler
+  writes its output, its compilation carries
   `generated_sources_incomplete`, which propagates to consumers through
   the compilation edges. Consumers of its directories or source-set
   archive read the same bytecode through their compilation edge,

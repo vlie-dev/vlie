@@ -158,7 +158,8 @@ J09009 MalformedTypeParameterBounds.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java]
+  [tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java]
 
 When an allowed Java cast whose operand is neither a lambda expression
 nor a method reference converts to a parameterized type with a type
@@ -198,6 +199,8 @@ MUST NOT report J09012.
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs]
 
 When a method invocation, class instance creation, explicit constructor
 invocation, enum constant's argument list or method reference is
@@ -227,7 +230,9 @@ category `unchecked`, off by default, because javac 25 reports
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation.java,
+  [tests/crates/vlie-inference-bodies-tests/src/review_facades.rs,
+  tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond_lambda_result.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
@@ -296,6 +301,8 @@ otherwise inference supplies them from the type it matches (JLS 18.5.5).
 - revised: 2026-11-15
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs]
 
 When a Java value in an assignment context (JLS 5.2), a local or field
 initializer, an assignment, a `return`, a lambda's result or an array
@@ -327,6 +334,9 @@ parameterized type is unchecked too.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/expressions.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_deep_array_parameter.java]
 
 When a Java instance method of a source or class-file class is called
 through a receiver (`super` included) whose view of the method's
@@ -406,6 +416,8 @@ check of `Attr.checkCastablePattern` notes an `unchecked` warning.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs]
 
 When a Java assignment's target is an instance field reached through a
 receiver of raw type whose declared type names a type variable of the
@@ -546,7 +558,8 @@ local's initializer and a use in a nested class's body report nothing.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType.java,
+  [tests/crates/vlie-inference-diagnostics-tests/src/lint_cases.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_constructor.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_constructor_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond.java]

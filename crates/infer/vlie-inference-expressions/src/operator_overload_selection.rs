@@ -35,15 +35,15 @@ use vlie_inference_type_attribution::operator_lookup_result::Miss;
 use vlie_inference_type_attribution::operator_lookup_result::SiteMembers;
 
 /// The search for the function that one operator call calls.
-pub struct Search<'a, 'db> {
-    pub ctx: &'a InferenceContext<'db>,
-    pub call: &'a ReceiverCall<'a, 'db>,
+struct Search<'a, 'db> {
+    ctx: &'a InferenceContext<'db>,
+    call: &'a ReceiverCall<'a, 'db>,
     /// The operand that receives the call.
-    pub operand: ExprId<'db>,
-    pub arg_types: Vec<Type<'db>>,
+    operand: ExprId<'db>,
+    arg_types: Vec<Type<'db>>,
     /// Whether a function without the `operator` modifier takes the call.
-    pub any_function: bool,
-    pub extension_cache: RefCell<FxHashMap<ExtensionCacheKey<'db>, Option<(Candidate<'db>, bool)>>>,
+    any_function: bool,
+    extension_cache: RefCell<FxHashMap<ExtensionCacheKey<'db>, Option<(Candidate<'db>, bool)>>>,
 }
 
 impl<'a, 'db> Search<'a, 'db> {
@@ -989,7 +989,7 @@ pub fn select<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Select the function that `call`, which a compiler plugin writes, calls on
 /// `operand`, a value of type `receiver`: as [`select`], but of the functions
 /// of the name whether or not they are declared `operator`.
-pub fn select_function<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+pub(crate) fn select_function<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     operand: ExprId<'db>,

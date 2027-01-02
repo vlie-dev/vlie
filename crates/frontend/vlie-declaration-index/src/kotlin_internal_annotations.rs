@@ -9,6 +9,10 @@ use vlie_salsa::Db;
 
 use vlie_item_tree::{Annotation, ImportItem, Name};
 
+fn dotted(path: &[Name]) -> String {
+    path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")
+}
+
 fn annotation_is_kotlin(
     db: &dyn Db,
     source: Option<FileId>,
@@ -47,28 +51,37 @@ fn annotation_is_kotlin(
                 && path[target_pkg.len()].as_str() == class;
         }
     }
-    if simple != class {
+    // An alias import takes the class's own name out of its package and of
+    // every star import of it.
+    let renamed = |pkg: &str| {
+        header.imports.iter().any(|import| match import {
+            ImportItem::Named {
+                path,
+                alias: Some(_),
+            } => path
+                .split_last()
+                .is_some_and(|(name, parent)| name.as_str() == simple && dotted(parent) == pkg),
+            _ => false,
+        })
+    };
+    let target = target_pkg.join(".");
+    if simple != class || renamed(&target) {
         return false;
     }
     let current_pkg = header
         .package
         .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(Name::as_str)
-                .collect::<Vec<_>>()
-                .join(".")
-        })
+        .map(|p| dotted(p.segments()))
         .unwrap_or_default();
-    if current_pkg == target_pkg.join(".") {
+    if current_pkg == target {
         return true;
     }
     let file_id = file_ref.file_id(db);
     let scoped = crate::ScopedTypeIndex::new(db, file_id);
     let has_type = |pkg: &str| {
-        !scoped.lookup(pkg, simple).is_empty()
-            || crate::classpath_type_id_from(db, file_id, pkg, simple).is_some()
+        !renamed(pkg)
+            && (!scoped.lookup(pkg, simple).is_empty()
+                || crate::classpath_type_id_from(db, file_id, pkg, simple).is_some())
     };
     if has_type(&current_pkg) {
         return false;
@@ -78,7 +91,7 @@ fn annotation_is_kotlin(
         if let ImportItem::Star { path } = import {
             if matches_pkg(path) {
                 star_imported = true;
-            } else if has_type(&path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")) {
+            } else if has_type(&dotted(path)) {
                 return false;
             }
         }

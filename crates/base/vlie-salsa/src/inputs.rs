@@ -584,6 +584,8 @@ pub struct Compilation {
     pub patches: Arc<[PatchArchive]>,
     /// The class output location recorded for this compilation.
     pub class_output_dir: ClassOutputDirectory,
+    /// Kotlin class outputs reported by the build for this compilation.
+    pub kotlin_output_dirs: Arc<[std::path::PathBuf]>,
 }
 
 /// The effective class output location of a compilation.

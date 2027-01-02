@@ -631,3 +631,136 @@ fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
         }
     }
 }
+
+/// The recorded Maven model is the external build tool's captured input.
+/// No sync, compiler process, or source scan is needed to exercise these
+/// workspace bootstrap decisions.
+fn modular_maven_capture(root: &Path) -> PathBuf {
+    write_java(
+        root,
+        "src/main/java/module-info.java",
+        "module app { requires library; requires absent; }",
+    );
+    std::fs::create_dir_all(root.join("plain/src/main/java")).unwrap();
+    let jar = root.join("library-1.0.jar");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+    archive
+        .start_file("api/Type.class", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    archive.finish().unwrap();
+
+    let modules = [("app", "src/main/java"), ("plain", "plain/src/main/java")]
+        .into_iter()
+        .map(|(name, source)| {
+            let mut module = module_with_roots(name, &[(source, false)], &[]);
+            module
+                .dependency_refs
+                .push(vlie_project_model::DependencyRef {
+                    index: 0,
+                    scope: "compile".into(),
+                });
+            module
+        })
+        .collect();
+    let mut config = project(modules);
+    config.jar_pool.push(vlie_project_model::DependencyConfig {
+        id: "g:library:1.0".into(),
+        group: "g".into(),
+        artifact: "library".into(),
+        version: "1.0".into(),
+        classifier: None,
+        path: jar.to_string_lossy().into_owned(),
+        source_path: None,
+        scope: "compile".into(),
+        direct: true,
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    jar
+}
+
+/// REQ-6964: the captured model reaches the installed compiler options.
+/// The same archive is kept off the module path for a nonmodular sibling.
+#[test]
+fn a_modular_maven_compilation_infers_its_module_path() {
+    use vlie_salsa::{CompilationId, TestDb};
+    use vlie_workspace::bootstrap::{
+        WorkspaceInputs, install_workspace_inputs, model::resolve_synced_modules,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let jar = modular_maven_capture(tmp.path());
+    let modules = resolve_synced_modules(tmp.path()).expect("captured Maven modules");
+    let mut fixture = TestDb::new();
+    let (_, app) = fixture.add_java("class Use {}");
+    let (_, plain) = fixture.add_java("class Plain {}");
+    let files = [(app, ":app"), (plain, ":plain")];
+    install_workspace_inputs(
+        fixture.db_mut(),
+        &Vfs::new(),
+        WorkspaceInputs {
+            workspace_root: tmp.path(),
+            workspace_descriptor: None,
+            modules: &modules,
+            file_ids: &[app, plain],
+            keepers: Default::default(),
+            overrides: Default::default(),
+            default_versions: Default::default(),
+            assignments: files
+                .iter()
+                .map(|(file, module)| (*file, (*module).into()))
+                .collect(),
+            module_dependencies: Default::default(),
+            by_file: files
+                .iter()
+                .map(|(file, module)| {
+                    (
+                        *file,
+                        CompilationId {
+                            module: (*module).into(),
+                            name: "main".into(),
+                        },
+                    )
+                })
+                .collect(),
+            incomplete: Default::default(),
+            unbuilt: Default::default(),
+            placements: Default::default(),
+            source_path_roots: Default::default(),
+            on_source_path: Default::default(),
+            captured: None,
+        },
+    );
+    let db = fixture.db();
+    assert!(db.compiler_options().is_some());
+    assert_eq!(vlie_salsa::javac_options_of(db, app).module_path, [jar]);
+    assert!(
+        vlie_salsa::javac_options_of(db, plain)
+            .module_path
+            .is_empty()
+    );
+}
+
+/// Classpath bootstrap accepts the captured Maven dependency, even when
+/// two compilations read it, without warning or duplicating the archive.
+#[test]
+fn a_modular_maven_dependency_bootstraps_without_warnings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let jar = modular_maven_capture(tmp.path());
+    let mut db = VlieDatabase::new();
+    let warnings = vlie_workspace::bootstrap_classpath(&mut db, tmp.path());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let classpath = db.classpath().expect("classpath installed");
+    assert_eq!(
+        classpath
+            .jars(&db)
+            .iter()
+            .filter(|entry| entry.path == jar)
+            .count(),
+        1
+    );
+}

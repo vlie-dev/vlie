@@ -97,6 +97,17 @@ pub fn classpath_module_names(db: &dyn Db) -> Arc<FxHashSet<SmolStr>>;
 fn compilation_module_names(db: &dyn Db, file: SourceFile) -> Arc<FxHashSet<SmolStr>>;
 ```
 
+Defined in `vlie-declaration-visibility/src/module_path.rs`:
+
+```rust
+#[salsa::interned]
+struct ModulePathKey<'db> { entries: Arc<[PathBuf]> }
+
+#[salsa::tracked(returns(clone))]
+fn module_path_modules<'db>(db: &'db dyn Db, key: ModulePathKey<'db>) -> Arc<ModulePath>;
+
+```
+
 Defined in the `module_graph/` submodules:
 
 ```rust
@@ -109,13 +120,6 @@ fn file_graph_seeds(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]>;
 
 #[salsa::tracked(returns(clone))]
 fn projected_graph<'db>(db: &'db dyn Db, view: GraphView<'db>) -> Arc<ModuleGraph>;
-
-// module_path.rs
-#[salsa::interned]
-struct ModulePathKey<'db> { entries: Arc<[PathBuf]> }
-
-#[salsa::tracked(returns(clone))]
-fn module_path_modules<'db>(db: &'db dyn Db, key: ModulePathKey<'db>) -> Arc<ModulePath>;
 
 // membership.rs
 #[salsa::tracked(returns(clone))]
@@ -158,16 +162,20 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   module options. It needs no attributed source packages.
   `descriptor_modules` projects the build module, compilation ID and
   module name of each merged descriptor for compilation option grouping.
-- `module_path_modules` decodes a compilation's module path once per
-  distinct entry list into a `ModulePath`: each archive's `PathModule`
-  (name, `requires`, `exports`, packages) by its classpath index, in
-  module-path order, where the first module of a name decides it. Every
-  reader — readability, unnamed-module roots, visibility,
-  `option_modules`, and the `exports` lint — reads this one map,
-  borrowing its exports rather than cloning them.
-  `jdk_modules_for_archive` is keyed by the archive's `JarId` — its
-  path, the 16-byte hash of its `ClasspathInput` pool entry, and the
-  release it is read at — as `vlie_stubs::jdk_module_archive_for_file`,
+- `vlie-declaration-visibility::module_path` decodes a compilation's
+  module path once per distinct entry list into a `ModulePath`: each
+  archive's `PathModule` (name, `requires`, `exports`, packages) by its
+  classpath index, in module-path order, where the first module of a
+  name decides it. Every reader — readability, unnamed-module roots,
+  visibility, `option_modules`, module imports, and the `exports` lint —
+  reads this one map, borrowing its exports rather than cloning them.
+  When compiler options are known, an archive absent from the module
+  path contributes no module descriptor, even if it is on the class
+  path. Without those options, the compilation's class view supplies
+  available descriptors. `jdk_modules_for_archive` is keyed by the
+  archive's `JarId` — its path, the 16-byte hash of its `ClasspathInput`
+  pool entry, and the release it is read at — as
+  `vlie_stubs::jdk_module_archive_for_file`,
   `jdk_module_archive_for_release`, and
   `jdk_module_archive_for_platform` select it, so a JDK replaced in
   place, which the pool records with a new hash, interns a new key and
@@ -442,6 +450,11 @@ package access at compile time.
   hyphen followed by ASCII digits and either a dot or the end. ASCII
   alphanumeric runs join with dots. The result may start with a digit
   but cannot be empty.
+- **Module import closure**: Automatic modules contribute exports from
+  other effective automatic modules. A workspace source descriptor takes
+  precedence over an archive of the same name; among archives the first
+  visible copy wins. This selection applies with a recorded module path
+  and with the compilation-visible archive fallback.
 - **Platform allowlist**: `PLATFORM_MODULES` lists the standard JDK 21
   module set (~70 `java.*` and `jdk.*` modules) so a `requires` or
   `import module` naming a platform module is never flagged as not found
@@ -490,7 +503,7 @@ package access at compile time.
 
 | Category                            | Codes                                                                                                                                                                                                                                                                                                                                                                                               | Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Module graph & `requires`           | `J25001` (`ModuleNotFound`), `J25002` (`CyclicRequires`), `J25006` (`ModuleNameMismatch`), `J25007` (`PackageClashFromRequires`)                                                                                                                                                                                                                                                                    | Missing modules (not in the graph, the JDK catalog of the compilation's release or the compilation's class path; `PLATFORM_MODULES` stands in only when no JDK descriptors are available), `requires` cycles from the file's descriptor, exploded-module directory mismatch, and duplicate visible packages across concretely read modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Module graph & `requires`           | `J25001` (`ModuleNotFound`), `J25002` (`CyclicRequires`), `J25006` (`ModuleNameMismatch`), `J25007` (`PackageClashFromRequires`)                                                                                                                                                                                                                                                                    | Missing modules (not in the graph, the JDK catalog of the compilation's release or the compilation's module path (class path if options are unknown); `PLATFORM_MODULES` stands in only when no JDK descriptors are available), `requires` cycles from the file's descriptor, exploded-module directory mismatch, and duplicate visible packages across concretely read modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Services (`provides ... with`)      | `J25010` (`InvalidServiceImplementation`), `ProviderMethodReturnNotService`, `ServiceIsEnum`, `ServiceImplementationNotInModule`, `ServiceImplementationWithoutNoArgsConstructor`, `ServiceImplementationConstructorNotPublic`, `ServiceImplementationIsInner`, `ServiceImplementationNotPublic`                                                                                                    | Service type, subtype (`SubtypeChecker`), ownership, accessibility, constructor, and `provider` checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `import module` (Java 25+, JEP 511) | `J25011` (`ImportModuleNotFound`), `J25012` (`ImportModuleDoesNotRead`), `J25045` (`ImportModuleDoesNotReadUnnamed`)                                                                                                                                                                                                                                                                                | Existence and readability of `import module M;`; unnamed-module files are never flagged with `J25012` (`REQ-5211`) and receive `J25045` when `M` is an unresolved JDK or module-path module.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Packages & module layout            | `J25014` (`UnnamedPackageInNamedModule`), `J25016` (`PackageInOtherModule`), `J25044` (`ModuleInfoWithoutModule`), `J25046` (`NotInModuleOnModuleSourcePath`), `J25047` (`FileNotOnSourcePath`), `DuplicateModuleOnSourcePath`, `ModuleInfoNotAtModuleRoot`, `TooManyModules`                                                                                                                       | Split packages across read/exported modules (Java 9+, including patched and unnamed files against JDK and module-path exporters), unnamed packages in named modules, and single-/multi-module source-path placement checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -503,18 +516,19 @@ diagnostics (`J04002`, `J04003`, `J04009`, `J04010`, `J25011`, `J25012`,
 emitted by `module_diagnostics` in `vlie-analysis`, never by
 `vlie_resolve::import_map::file_import_map`. Package export closures for
 `import module M;` across workspace `module-info.java` descriptors,
-classpath archives, and JDK modules live below `vlie-name-resolution` in
-`vlie_def::module_imports` (reading `item_tree` only, without symbol
-resolution, `REQ-2800`). The closure reads another module's main
-descriptors, chosen by `FileCompilations::tests` as the graph's are, and
-the importing file's own module through the descriptor the file is
-compiled against (`REQ-2856`), which for a file a `ModulePlacements`
-entry puts into a module is its compilation's descriptor of that module,
-so `file_import_map` resolves all `import module` declarations without
-inverting the `vlie-analysis -> vlie-name-resolution` crate dependency
-or risking Salsa cycles. Cross-module readability and visibility
-diagnostics remain in `module_diagnostics`, which re-walks `item_tree`
-explicit imports and qualified `CLASS_TYPE` nodes through
+module-path archives, and JDK modules live below `vlie-name-resolution`
+in `vlie-declaration-visibility::module_imports` (reading `item_tree`
+only, without symbol resolution, `REQ-2800`). The closure reads another
+module's main descriptors, chosen by `FileCompilations::tests` as the
+graph's are, and the importing file's own module through the descriptor
+the file is compiled against (`REQ-2856`), which for a file a
+`ModulePlacements` entry puts into a module is its compilation's
+descriptor of that module, so `file_import_map` resolves all
+`import module` declarations without inverting the
+`vlie-analysis -> vlie-name-resolution` crate dependency or risking
+Salsa cycles. Cross-module readability and visibility diagnostics remain
+in `module_diagnostics`, which re-walks `item_tree` explicit imports and
+qualified `CLASS_TYPE` nodes through
 `vlie_resolve::resolve_type_ref_to_id` so `file_import_map` and
 `resolve_type_ref_to_id` agree on import targets. Revisit this split
 only if the full `module_graph` diagnostic pass moves below

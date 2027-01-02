@@ -108,36 +108,24 @@ impl CheckoutStore {
 
     /// The references `entries` stand for, without those of unknown content.
     pub fn references(&self, entries: &[StoreEntry]) -> Vec<FileReference> {
-        entries
-            .iter()
-            .filter(|entry| !entry.content_hash.is_unknown())
-            .map(|entry| self.reference(entry))
-            .collect()
+        super::CheckoutPort::references(self, entries)
     }
 
     /// The digest that names the file at `path` in every checkout. A module
     /// found by convention is named by its directory, so its name is relative
     /// to the worktree as the path is.
-    fn identity_of(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
+    pub(super) fn identity_of(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
         identity_below(&self.worktree, path, compilation)
     }
 
     /// What `entry` holds, as this checkout's references record it.
     pub fn reference(&self, entry: &StoreEntry) -> FileReference {
-        FileReference {
-            identity: self.identity_of(&entry.path, entry.compilation.as_ref()),
-            content: *entry.content_hash.as_bytes(),
-        }
+        super::CheckoutPort::reference(self, entry)
     }
 
     /// The key of the value `table` holds for `entry`.
     pub fn key(&self, entry: &StoreEntry, table: Table) -> Vec<u8> {
-        entry_key(
-            table,
-            &entry.content_hash,
-            reading(entry.language, &entry.path),
-            || self.reference(entry).identity,
-        )
+        super::CheckoutPort::key(self, entry, table)
     }
 }
 

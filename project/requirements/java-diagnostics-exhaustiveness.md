@@ -63,7 +63,8 @@ analysis MUST report J22002 NonExhaustiveSwitchStatement at the
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
+  [tests/crates/vlie-inference-diagnostics-tests/src/switch_cases.rs,
+  tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
   tests/diagnostics/java/22-exhaustiveness/PatternDominated.java]
 
 When a case's resolved type pattern is a subtype of an earlier unguarded
@@ -114,6 +115,8 @@ contribute a label when the pattern-switch feature is unavailable.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-inference-diagnostics-tests/src/switch_cases.rs]
 
 When an unguarded type pattern of a switch matches every value of the
 selector, its type being a supertype of the selector type's erasure, and
@@ -354,7 +357,8 @@ label whenever `allowPatternSwitch` is false.
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_constantExpression.java,
+  [tests/crates/vlie-inference-diagnostics-tests/src/switch_cases.rs,
+  tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_constantExpression.java,
   tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_constants.java,
   tests/diagnostics/java/22-exhaustiveness/DuplicateCaseLabel_distinct_escapes_negative.java]
 

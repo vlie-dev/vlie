@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_salsa::{Db, FqName, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
 use crate::declaration_resolver::{DirectSupertypes, TypeParameterScope};
-use vlie_item_tree::item_tree::{Modifiers, Nullability};
+use vlie_item_tree::item_tree::Nullability;
 
 use super::bytecode::BytecodeTypeDecl;
 use super::kotlin_builtins::{
@@ -20,9 +20,7 @@ use super::kotlin_builtins::{
 use super::kotlin_types;
 use super::source_supertypes::enclosing_type_param;
 use super::{DeclProvider, JavaNullabilityScopes, SupertypeTypeArg};
-use vlie_declaration_types::bytecode_mapping::{
-    binary_class_segments, split_stub_fqn, stub_fqn_to_def_fqn,
-};
+use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn};
 
 /// Adds what `stub` states for the types in its scope to the `scopes` around
 /// it.
@@ -111,8 +109,6 @@ impl BytecodeTypeDecl {
         // Full stub references include generic arguments and the entire
         // chain of enclosing types used for nested generic supertypes.
         self.kind(db) == other.kind(db)
-            && self.modifiers(db).contains(Modifiers::STATIC)
-                == other.modifiers(db).contains(Modifiers::STATIC)
             && a.is_inner == b.is_inner
             && a.unreadable.is_some() == b.unreadable.is_some()
             && self.default_nullability(db) == other.default_nullability(db)
@@ -123,61 +119,19 @@ impl BytecodeTypeDecl {
                 == b.kotlin_info.as_ref().map(|info| &info.supertypes)
     }
 
-    /// Canonical [`FqName`] of this bytecode declaration, preserving literal
-    /// `$` in top-level and nested class names by following `enclosing_class`
-    /// metadata within the same archive instead of blindly splitting on `$`.
+    /// Canonical [`FqName`] of this bytecode declaration in its reader's view.
     pub(super) fn canonical_fqn(&self, db: &dyn Db) -> FqName {
-        let Some(first_owner) = self.stub.enclosing_class.clone() else {
-            return stub_fqn_to_def_fqn(&self.stub.fqn);
-        };
-        let fallback = || {
-            let (pkg, simple) = split_stub_fqn(&self.stub.fqn);
-            let class_path: Box<[SmolStr]> = binary_class_segments(simple)
-                .into_iter()
-                .map(SmolStr::new)
-                .collect();
-            FqName::new(SmolStr::new(pkg), class_path)
-        };
-        let Some(classpath) = db.classpath() else {
-            return fallback();
-        };
-        let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize) else {
-            return fallback();
-        };
-        let jar_id = entry.jar_id(db);
-        let index = vlie_library_index::jar_class_index(db, jar_id);
-        let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
-        seen.insert(self.stub.fqn.clone());
-        let mut segments: Vec<SmolStr> = Vec::new();
-        let mut cur_fqn = self.stub.fqn.clone();
-        let mut cur_owner = Some(first_owner);
-        while let Some(owner_fqn) = cur_owner {
-            if !seen.insert(owner_fqn.clone()) {
-                return fallback();
-            }
-            let Some(child_simple) = cur_fqn
-                .strip_prefix(owner_fqn.as_str())
-                .and_then(|rest| rest.strip_prefix('$'))
-                .filter(|s| !s.is_empty())
-            else {
-                return fallback();
-            };
-            segments.push(SmolStr::new(child_simple));
-            let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
-                return fallback();
-            };
-            let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
-            let Some(owner_stub) = vlie_library_index::lookup_class_stub(db, jar_id, interned)
-            else {
-                return fallback();
-            };
-            cur_fqn = owner_stub.fqn.clone();
-            cur_owner = owner_stub.enclosing_class.clone();
+        if let Some(fqn) = &self.reader_fqn {
+            return fqn.clone();
         }
-        let (pkg, top_simple) = split_stub_fqn(&cur_fqn);
-        segments.push(SmolStr::new(top_simple));
-        segments.reverse();
-        FqName::new(SmolStr::new(pkg), segments.into_boxed_slice())
+        let view = self.compilation.as_ref().map_or_else(
+            || {
+                crate::ClassViewKey::of_archive(db, self.copy.jar_index)
+                    .unwrap_or(crate::ClassViewKey::POOL)
+            },
+            |compilation| crate::ClassViewKey::of_compilation_view(db, compilation.clone()),
+        );
+        crate::canonical::binary_class_fqn(db, view, &self.stub, &self.copy.class_path)
     }
 
     /// The scopes that default the nullability of this class's types:
@@ -266,6 +220,27 @@ impl BytecodeTypeDecl {
             .compilation
             .as_ref()
             .map(|c| crate::ClassViewKey::of_compilation_view(db, c.clone()));
+        if simple.contains('$') {
+            let selected = view.unwrap_or(crate::ClassViewKey::POOL);
+            let source = |name: &str| {
+                let tid = crate::resolve_type_id_in_view(db, selected, pkg, name)?;
+                matches!(tid.origin(db), DeclOrigin::Source(_)).then_some(tid)
+            };
+            let source_type = || {
+                source(simple).or_else(|| {
+                    crate::decl_queries::source_binary_member(db, selected, simple, source)
+                })
+            };
+            let binary_type = || crate::resolve_binary_class(db, selected, pkg, simple);
+            let resolved = if view.is_none() && self.prefers_classpath(db, pkg, outer) {
+                binary_type().or_else(source_type)
+            } else {
+                source_type().or_else(binary_type)
+            };
+            if let Some(tid) = resolved {
+                return Some(crate::canonical_in_view(db, selected, tid));
+            }
+        }
         // A class-file reference whose outer class is available only in the
         // pool must resolve every '$' segment there too (JLS 13.1). Keep the
         // compilation for a visible outer so hidden nested copies stay hidden.
@@ -274,7 +249,7 @@ impl BytecodeTypeDecl {
                 Some(tid) => (tid, view),
                 None => match crate::classpath_type_id(db, pkg, outer) {
                     Some(tid) => (tid, crate::ClassViewKey::POOL),
-                    None if is_kotlin_builtin_named(pkg, outer) => {
+                    None if !self.java_view && is_kotlin_builtin_named(pkg, outer) => {
                         (kotlin_builtin_type_id_in_view(db, view, outer)?, view)
                     }
                     None => return None,

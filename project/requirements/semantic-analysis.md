@@ -701,6 +701,7 @@ project.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/callable_edits.rs,
   tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
@@ -847,8 +848,7 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
   tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 When two types share no nearer common supertype, the least-upper-bound
@@ -1190,14 +1190,15 @@ check narrows regardless of unrelated assignments in the loop.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/source_nullability.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_entry.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
-  tests/crates/vlie-inference-tests/tests/restored/walk_entry.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
@@ -1221,7 +1222,7 @@ nullability annotation. A Kotlin type without `?` resolves to not-null.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 When a source class `Dog` extends `Animal`, the subtype checker MUST
 report `Dog` as a subtype of `Animal`.
@@ -1233,7 +1234,8 @@ report `Dog` as a subtype of `Animal`.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
+  [tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-postponed-receiver-sam-bounds.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaTypedWildcardAndExtensionProperty.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaCrossBodyDelegation.kt,
@@ -1310,8 +1312,7 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
 The assignability check MUST accept a `List<String>` where a
@@ -1337,7 +1338,7 @@ section 5.2.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedAssignment.java]
 
 When a raw type is assigned to a parameterized type, the analyzer MUST
 still warn.
@@ -1453,7 +1454,8 @@ every level of nested scope-function chains.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_library-suspend-function-result.kt]
 
 A `suspend` lambda MUST remain assignable to a `suspend` functional type
 parameter after type-parameter substitution, which preserves the
@@ -1466,7 +1468,8 @@ parameter after type-parameter substitution, which preserves the
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_anonymous-fun-to-suspend-function-type.kt]
 
 The assignability check MUST NOT silently accept a non-`suspend` lambda
 where a `suspend` functional type is required.
@@ -1518,8 +1521,9 @@ from that source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
+- tests:
+  [crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/schema.rs,
   tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
@@ -1542,8 +1546,8 @@ inference, completion, and navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A compiler-plugin extension MUST NOT mutate the CST. It augments the
 HIR, item tree, or inferred declaration model with synthetic members
@@ -1830,6 +1834,7 @@ the error type.
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
+  tests/crates/vlie-parser-tests/tests/diet_parse_work.rs,
   tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
@@ -1853,6 +1858,7 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/callable_edits.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1982,10 +1988,13 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   crates/base/vlie-runtime/src/depth.rs,
   tests/crates/vlie-runtime-tests/tests/it/depth.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/capture_bounds.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/graph.rs,
+  tests/crates/vlie-type-tests/tests/it/type_model/kind.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
-  tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
   tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/item_nav.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,

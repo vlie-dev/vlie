@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2600,
@@ -410,11 +410,12 @@ pub struct FunctionLoc {
 - `file_annotation_bodies(db, file)`: Enumerates the annotation
   element-value bodies of a Java or Kotlin file's package or file
   annotations, types, module declarations, members, and record
-  components. `annotation_sites(db, file, root)` pairs each of them with
-  the syntax node that carries the annotations. Excluded from
-  `file_functions` and `vlie_inference_bodies::type_diagnostics` so
-  inference does not duplicate or conflict with semantic annotation
-  element-value checks.
+  components. A Java annotation element with an empty array default has
+  an annotation body with no element-value expressions.
+  `annotation_sites(db, file, root)` pairs each of them with the syntax
+  node that carries the annotations. Excluded from `file_functions` and
+  `vlie_inference_bodies::type_diagnostics` so inference does not
+  duplicate or conflict with semantic annotation element-value checks.
 
 No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered
 `Body` values are immutable across revisions (`REQ-2622`).

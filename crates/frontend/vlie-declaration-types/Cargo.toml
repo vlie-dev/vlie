@@ -19,5 +19,6 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-type-model = { path = "../vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 smol_str = { workspace = true }
+rustc-hash = { workspace = true }
 smallvec = "1"
 salsa = "0.28"

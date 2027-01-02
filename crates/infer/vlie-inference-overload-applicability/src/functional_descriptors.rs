@@ -214,20 +214,48 @@ fn descriptor_from_shape<'db>(
             InternalDescriptor::NotFunctional(NotFunctional::SeveralAbstracts)
         }
         Some(FunctionalShape::Functional { method, merged }) => {
-            let Some(first) = member_function_type(ctx, ty, base, *method, rule) else {
-                return InternalDescriptor::Unknown;
-            };
             let descriptor = if merged.is_empty() {
-                InternalDescriptor::Function(first)
+                match member_function_type(ctx, ty, base, *method, rule) {
+                    Some(first) => InternalDescriptor::Function(first),
+                    None => InternalDescriptor::Unknown,
+                }
             } else {
-                let Some(others) = merged
-                    .iter()
-                    .map(|&m| member_function_type(ctx, ty, base, m, rule))
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    return InternalDescriptor::Unknown;
+                let methods_at = |target| {
+                    std::iter::once(*method)
+                        .chain(merged.iter().copied())
+                        .map(|m| member_function_type(ctx, target, base, m, rule))
+                        .collect::<Option<Vec<_>>>()
                 };
-                merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
+                if rule.is_kotlin() {
+                    // Choose the inherited descriptor while the return types
+                    // still refer to declared class parameters. In a SAM
+                    // constructor, unresolved call arguments cannot decide
+                    // whether two inherited `T get()` methods agree. Once
+                    // chosen, read each signature at the actual target only
+                    // once, so a symbolic Java `T!` does not add flexibility
+                    // to the contextual argument before its substitution.
+                    let identity = vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, base);
+                    let Some(declared) = methods_at(identity) else {
+                        return InternalDescriptor::Unknown;
+                    };
+                    let chosen = match descriptor_method(ctx, &declared) {
+                        Ok(chosen) => chosen,
+                        Err(reason) => return reason,
+                    };
+                    let methods = if identity == ty {
+                        declared
+                    } else if let Some(methods) = methods_at(ty) {
+                        methods
+                    } else {
+                        return InternalDescriptor::Unknown;
+                    };
+                    merge_descriptor_at(ctx, methods, chosen)
+                } else {
+                    let Some(methods) = methods_at(ty) else {
+                        return InternalDescriptor::Unknown;
+                    };
+                    merge_descriptors(ctx, methods)
+                }
             };
             match descriptor {
                 InternalDescriptor::Function(mut f)
@@ -359,8 +387,18 @@ fn merge_descriptors<'db>(
     ctx: &InferenceContext<'db>,
     methods: Vec<FunctionType<'db>>,
 ) -> InternalDescriptor<'db> {
+    match descriptor_method(ctx, &methods) {
+        Ok(chosen) => merge_descriptor_at(ctx, methods, chosen),
+        Err(reason) => reason,
+    }
+}
+
+fn descriptor_method<'db>(
+    ctx: &InferenceContext<'db>,
+    methods: &[FunctionType<'db>],
+) -> Result<usize, InternalDescriptor<'db>> {
     if methods.iter().any(|m| m.ret.has_error(ctx.db)) {
-        return InternalDescriptor::Unknown;
+        return Err(InternalDescriptor::Unknown);
     }
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     let substitutable = |checker: &mut SubtypeChecker<'db>, r1: Type<'db>, r2: Type<'db>| match (
@@ -375,13 +413,23 @@ fn merge_descriptors<'db>(
         (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => false,
         _ => checker.is_subtype(r1, r2),
     };
-    let Some(chosen) = (0..methods.len()).find(|&i| {
-        methods
-            .iter()
-            .all(|other| substitutable(&mut checker, methods[i].ret, other.ret))
-    }) else {
-        return InternalDescriptor::NotFunctional(NotFunctional::IncompatibleDescriptors);
-    };
+    (0..methods.len())
+        .find(|&i| {
+            methods
+                .iter()
+                .all(|other| substitutable(&mut checker, methods[i].ret, other.ret))
+        })
+        .ok_or(InternalDescriptor::NotFunctional(
+            NotFunctional::IncompatibleDescriptors,
+        ))
+}
+
+fn merge_descriptor_at<'db>(
+    ctx: &InferenceContext<'db>,
+    mut methods: Vec<FunctionType<'db>>,
+    chosen: usize,
+) -> InternalDescriptor<'db> {
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     let thrown: Vec<Type<'db>> = methods[chosen]
         .thrown
         .iter()
@@ -392,7 +440,6 @@ fn merge_descriptors<'db>(
                 .all(|other| other.thrown.iter().any(|&o| checker.is_subtype(t, o)))
         })
         .collect();
-    let mut methods = methods;
     let mut function = methods.swap_remove(chosen);
     function.thrown = thrown;
     InternalDescriptor::Function(function)

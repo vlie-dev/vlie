@@ -515,6 +515,8 @@ fn java_literal_initializers_use_translated_unicode_escapes() {
 /// them, one statement per value: an array's elements and a nested
 /// annotation's values each one, a record's components in a body of their
 /// own, and a field declaration's annotations in its first variable's body.
+/// An annotation element with an empty array default has a body with no
+/// expressions.
 /// No body that reports diagnostics lists them.
 #[test]
 fn annotation_element_values_are_bodies_of_their_own() {
@@ -547,6 +549,7 @@ fn annotation_element_values_are_bodies_of_their_own() {
     assert_eq!(
         shape,
         [
+            (false, Annotated::Member(0), 0),
             (false, Annotated::Member(1), 1),
             (false, Annotated::Member(2), 1),
             (true, Annotated::Member(2), 3),

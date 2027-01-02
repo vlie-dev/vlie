@@ -65,7 +65,6 @@ use vlie_inference_receiver_lookup::call_site::is_local_function_declaration;
 use vlie_inference_receiver_lookup::call_site::nested_call_has_error_arg;
 use vlie_inference_receiver_lookup::call_site::record_kotlin_argument_facts;
 use vlie_inference_receiver_lookup::call_site::replay_postponed_assignability;
-use vlie_inference_receiver_lookup::call_site::source_modifiers;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
@@ -798,26 +797,17 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         found.extend(given.iter().filter(|candidate| accepts(candidate)).cloned());
         found
     };
-    // A platform source set sees the `expect` functions its `actual` ones
-    // stand for, and kotlinc counts each pair as the `actual` alone.
-    let platform = !extensions(&|candidate| {
-        source_modifiers(ctx, candidate).contains(vlie_item_tree::Modifiers::ACTUAL)
-    })
-    .is_empty();
-    let counts = |candidate: &ResolvedName<'db>| {
-        !platform || !source_modifiers(ctx, candidate).contains(vlie_item_tree::Modifiers::EXPECT)
-    };
     let mut nearest =
         vlie_inference_expression_disambiguation::member_extension_candidates::member_extensions(
             ctx,
             expr,
             name,
-            &|candidate| counts(candidate),
+            &|_| true,
         )
         .into_iter()
         .map(|candidate| candidate.name)
         .collect::<Vec<_>>();
-    nearest.extend(extensions(&counts));
+    nearest.extend(extensions(&|_| true));
     // A receiver that is a type parameter is a class every value has until
     // its bounds are read, so kotlinc keeps such a default import.
     nearest.extend(vlie_name_resolution::resolve_extension_in_body(
@@ -825,7 +815,7 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         &site,
         name,
         &ctx.resolution_facts(),
-        &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
+        &|candidate| extends_its_type_parameter(ctx, candidate),
     ));
     let (additional, receiver_value) = if takes_values {
         additional_function_values::<Walk>(ctx, &site, expr, name)
@@ -843,7 +833,7 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // nearest one's single extension may hold another.
     if additional == 0
         && nearest.iter().all(|other| declaration(other) == one)
-        && extensions(&|candidate| counts(candidate) && declaration(candidate) != one).is_empty()
+        && extensions(&|candidate| declaration(candidate) != one).is_empty()
     {
         let recovery = nearest
             .first()

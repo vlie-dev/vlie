@@ -1,8 +1,9 @@
 # Gives a job the layers of the test environment that its tests read.
-# `test-environment.yml` has filled the caches, so a layer that is missing here is
-# an error. The checkout, `setup-mise`, and `setup-xtask` come first.
+# `test-environment.yml` has filled the caches. If a requested layer cannot be
+# restored, prepare it from its pinned tools. The checkout, `setup-mise`, and
+# `setup-xtask` come first.
 name: Set up the test environment
-description: Restore the shared layers of the test jobs and point the tests at them
+description: Restore or prepare the shared layers of the test jobs and point the tests at them
 
 inputs:
   runner:
@@ -19,23 +20,38 @@ runs:
   using: composite
   steps:
     - if: inputs.runner == 'true'
+      id: runner
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/runner
         key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
-        fail-on-cache-miss: true
+        fail-on-cache-miss: false
+    - if: inputs.runner == 'true' && steps.runner.outputs.cache-hit != 'true'
+      uses: ./.github/actions/prepare-test-layer
+      with:
+        layer: runner
     - if: inputs.jdk == 'true'
+      id: jdk
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/jdk
         key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
-        fail-on-cache-miss: true
+        fail-on-cache-miss: false
+    - if: inputs.jdk == 'true' && steps.jdk.outputs.cache-hit != 'true'
+      uses: ./.github/actions/prepare-test-layer
+      with:
+        layer: jdk
     - if: inputs.gold == 'true'
+      id: gold
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/gold
         key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
-        fail-on-cache-miss: true
+        fail-on-cache-miss: false
+    - if: inputs.gold == 'true' && steps.gold.outputs.cache-hit != 'true'
+      uses: ./.github/actions/prepare-test-layer
+      with:
+        layer: gold
     - shell: bash
       env:
         TEST_ENVIRONMENT: ${{ runner.temp }}/test-environment

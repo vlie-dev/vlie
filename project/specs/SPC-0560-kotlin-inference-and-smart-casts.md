@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2250,
@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate and modules | `vlie-inference-bodies` (body worklist), `vlie-inference-context` (per-body inference state), `vlie-inference-constraints-kotlin` (constraint policy), `vlie-inference-flow-facts` (flow graph, joins, and writes), `vlie-inference-flow-attribution` (contract, condition, loop, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-contract-attribution-kotlin` (contracts and stable places), `vlie-inference-expression-disambiguation` (references and candidate discovery), `vlie-inference-call-completion` (call, lambda, and receiver completion), `vlie-inference-call-selection` (call selection and diagnostics), `vlie-inference-receiver-lookup` (receiver tower), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-functional` (functional targets), `vlie-inference-member-attribution` (member resolution), `vlie-inference-dataframe-kotlin` (schema refinements), `vlie-declaration-index` and `vlie-hir-queries` (contracts) |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Owning crate and modules | `vlie-inference-bodies` (body worklist), `vlie-inference-context` (per-body inference state), `vlie-inference-constraints-kotlin` (constraint policy), `vlie-inference-flow-facts` (flow graph, joins, and writes), `vlie-inference-flow-attribution` (contract, condition, loop, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-contract-attribution-kotlin` (contracts and stable places), `vlie-inference-expression-disambiguation` (references and candidate discovery), `vlie-inference-call-completion` (call, lambda, and receiver completion), `vlie-inference-call-selection` (call selection and diagnostics), `vlie-inference-receiver-lookup` (receiver tower), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-functional` (functional targets), `vlie-inference-callback-attribution`, `vlie-inference-candidate-preparation`, `vlie-inference-candidate-mapping`, `vlie-inference-overload-applicability`, `vlie-inference-type-attribution`, `vlie-inference-type-lookup`, `vlie-inference-diagnostics`, `vlie-inference-member-attribution` (member resolution), `vlie-inference-dataframe-kotlin` (schema refinements), `vlie-declaration-index` and `vlie-hir-queries` (contracts) |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -77,14 +77,14 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   `crates/frontend/vlie-hir-model/src/expr.rs` holds only the receiver
   type an anonymous or local function writes) because the expected
   function type is unknown until the enclosing call's signature is
-  inferred. Instead, `vlie-inference-bodies` populates
-  `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, LambdaReceiver>`,
-  keyed by the lambda's own scope, and `InferenceContext::implicit_its`
-  once per lambda inside `bind_lambda_implicit_scope`
-  (`vlie-inference-callback-attribution`,
-  `method_reference_attribution.rs`), invoked by `schedule_lambda` for
-  inline lambdas (Cases A and B) and by `infer_lambda_deferred` for
-  Phase 2 deferred lambdas (Case C) before walking the lambda body.
+  inferred. `bind_lambda_implicit_scope` in
+  `vlie-inference-callback-attribution/src/method_reference_attribution.rs`
+  populates `InferenceContext::implicit_its` and binds
+  `InferenceContext::lambda_receiver_scopes`, keyed by the lambda's own
+  scope. `schedule_lambda` (Cases A and B) and `infer_lambda_deferred`
+  (Case C) in `vlie-inference-expressions`
+  (`lambda_and_constructor_scheduling.rs`) invoke it before walking the
+  lambda body.
 - Call signature resolution must run before lambda argument scheduling
   so the expected `T. -> R` receiver is on `expected_stack` when
   `schedule_lambda` runs. `InferenceContext::fixup` keeps the solved
@@ -105,13 +105,14 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   effective labels of their enclosing receiver scopes.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
-  (`vlie-inference-diagnostics`, `dsl_scope.rs`) runs after the walk
+  (`vlie-inference-diagnostics/src/dsl_scope.rs`) runs after the walk
   over each bare name and call, and over each call of a member extension
   on a written receiver: it finds the implicit receivers the selected
   member or extension is reached through, with the dispatch receiver
   that selection chose for a member extension of a generic class
   (`Candidate::dispatch`), and reports `K06004` when a nearer receiver
-  shares one of its markers (`vlie_resolve::dsl_markers_of`). The walk
+  shares one of its markers
+  (`vlie_declaration_resolution::receivers::dsl_markers_of`). The walk
   selects the declaration first and the restriction then rejects it, as
   kotlinc does, so a declaration further out doesn't answer in its
   place, and the use keeps its type. Constructors, enum entries and
@@ -142,14 +143,15 @@ reads its receiver type in its declaring file's scope, and a class
 file's takes it from the class file's metadata. The candidate carries it
 (`Candidate::extended`), with a member extension's class type parameters
 replaced by its dispatch receiver's arguments (`SPC-0550`), and
-`extension_constraint` in candidate preparation relates it to the actual
-receiver. Scope-resolved calls use parameter shapes from source
-declarations or Kotlin metadata to pass the supplied arguments and their
-mapped formal types to the Kotlin overload selection and call inference
-(SPC-0550). Positional vararg elements and spreads are checked against
-the element type. A named vararg argument without a spread is checked
-against the corresponding Kotlin array type, such as `CharArray` for
-`vararg delimiters: Char` or `Array<out String>` for
+`extension_constraint`
+(`vlie-inference-candidate-preparation/src/candidate_preparation.rs`)
+relates it to the actual receiver. Scope-resolved calls use parameter
+shapes from source declarations or Kotlin metadata to pass the supplied
+arguments and their mapped formal types to the Kotlin overload selection
+and call inference (SPC-0550). Positional vararg elements and spreads
+are checked against the element type. A named vararg argument without a
+spread is checked against the corresponding Kotlin array type, such as
+`CharArray` for `vararg delimiters: Char` or `Array<out String>` for
 `vararg delimiters: String`. For a star or default import, inference
 compares receiver classifiers with the actual type and its supertypes in
 import order. A bound property reference has no parameters. An unbound
@@ -171,21 +173,23 @@ return the property's type with receiver arguments substituted.
   with the delegated interface as the expected type. Delegated
   properties with a written type (`val x: D by expr`) derive an expected
   delegate type from the delegate factory's return class and `getValue`
-  in delegate attribution (chaining `provideDelegate` into `getValue`
-  when the delegate factory returns a provider) so lambdas, delegate
-  constructor arguments, and labeled returns inside the delegate inherit
-  `D`. Kotlin branching arguments (`if`, `when`, `try`, `?:`, and block
-  tails) propagate argument and lambda-result positions via
-  `add_poly_operands` and join their leaf expressions into the enclosing
-  call's constraint system through `JoinedKind::Branches`.
-- **Implicit property types (property attribution)**: A source property
-  whose header omits its type takes the type of its initializer or the
-  result of its delegate's `getValue`. A getter-only property takes its
-  getter's written return type or, when the getter omits it, its
-  expression body's type. Bare and qualified reads of named class
-  members and file facade properties use the same inferred type. Member
-  reads substitute the receiver's type arguments. The property body
-  participates in the same cycle-safe type inference as an
+  in `vlie-inference-expressions/src/delegate_contract_attribution.rs`
+  (chaining `provideDelegate` into `getValue` when the delegate factory
+  returns a provider) so lambdas, delegate constructor arguments, and
+  labeled returns inside the delegate inherit `D`. Kotlin branching
+  arguments (`if`, `when`, `try`, `?:`, and block tails) propagate
+  argument and lambda-result positions via `add_poly_operands` and join
+  their leaf expressions into the enclosing call's constraint system
+  through `JoinedKind::Branches`.
+- **Implicit property types
+  (`vlie-inference-type-lookup/src/property_type_inference.rs`)**: A
+  source property whose header omits its type takes the type of its
+  initializer or the result of its delegate's `getValue`. A getter-only
+  property takes its getter's written return type or, when the getter
+  omits it, its expression body's type. Bare and qualified reads of
+  named class members and file facade properties use the same inferred
+  type. Member reads substitute the receiver's type arguments. The
+  property body participates in the same cycle-safe type inference as an
   expression-bodied function (SPC-0540).
 - **Extension functions (candidate preparation and call completion)**:
   Candidates come from `file_import_map` and enclosing scopes, with
@@ -220,19 +224,25 @@ return the property's type with receiver arguments substituted.
   (`Check { it.isEmpty() }`, also qualified as `Outer.Check { }` or
   `java.util.function.Function<Box, Int> { }`) has the interface
   method's function type as its expected type
-  (`sam_constructor_parameter`), at the type arguments the call writes,
-  else at those of the interface type the call is expected to give.
-  Kotlin identity type arguments name bare type parameters, so
-  substitution of a written type argument keeps its nullability. Java
-  SAM constructor parameters retain the Java signature's flexibility. In
-  both cases an unsolved SAM return type argument is refined from the
-  inferred body type via `refine_sam_return_type_arg`. A contextual JDK
-  SAM constructor whose lambda reports a return nullability violation
-  retains the contextual interface type, so the same violation does not
-  also become an initializer mismatch. A lambda passed to a generic
-  class constructor takes its SAM target from the constructor's
-  partially instantiated candidate, including class type arguments fixed
-  by the expected constructed type or other call arguments (SPC-0550).
+  (`sam_constructor_parameter`). The descriptor of the interface's
+  declared type merges override-equivalent inherited methods while its
+  type parameters still have their declared identities. The call's
+  written type arguments, or those of the expected interface type,
+  instantiate the selected member directly. Symbolic Java type arguments
+  used to choose the declaration cannot introduce additional platform
+  flexibility into its contextual signature. Uninferred arguments become
+  unknown only in the resulting function type. Kotlin identity type
+  arguments name bare type parameters, so substitution of a written type
+  argument keeps its nullability. Java SAM constructor parameters retain
+  the Java signature's flexibility. In both cases an unsolved SAM return
+  type argument is refined from the inferred body type via
+  `refine_sam_return_type_arg`. A contextual JDK SAM constructor whose
+  lambda reports a return nullability violation retains the contextual
+  interface type, so the same violation does not also become an
+  initializer mismatch. A lambda passed to a generic class constructor
+  takes its SAM target from the constructor's partially instantiated
+  candidate, including class type arguments fixed by the expected
+  constructed type or other call arguments (SPC-0550).
   `target_descriptor` applies the target declaration's Kotlin
   fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
   converts to a Kotlin `fun interface`, to a Java single-abstract-method
@@ -520,30 +530,38 @@ return the property's type with receiver arguments substituted.
   enclosing invocation or callback continue in its joint constraint
   system. A type variable is one unknown type, so `U : Animal` and `Dog`
   join to `Animal`.
-- **Implicit parameter `it` (callback attribution, type attribution,
-  expression disambiguation, call completion, `REQ-8482`)**: A lambda
+- **Implicit parameter `it`
+  (`vlie-inference-receiver-lookup/src/implicit_parameter_types.rs`,
+  `vlie-inference-callback-attribution/src/method_reference_attribution.rs`,
+  `vlie-inference-expression-disambiguation/src/path_and_field_attribution.rs`,
+  `vlie-inference-bodies/src/call_entry.rs`, `REQ-8482`)**: A lambda
   written without a parameter list takes an implicit parameter `it` only
   where its target is a function type or a functional interface's method
   of one parameter besides a receiver. When `schedule_lambda` reaches
-  such a lambda, implicit parameter entry decides what its target gives:
-  the parameter's type (`ImplicitParam::Typed`), no parameter
-  (`Absent`), or nothing that inference can tell (`Unknown`).
+  such a lambda, `enter` in
+  `vlie-inference-callback-attribution/src/implicit_parameter_entry.rs`
+  decides what its target gives: the parameter's type
+  (`ImplicitParam::Typed`), no parameter (`Absent`), or nothing that
+  inference can tell (`Unknown`).
 - **Targets that give no `it`**: The parameter is `Absent` when the
   target takes none or several parameters, when it is a type Kotlin
   makes no function of (`Any`, a plain interface, `Function<R>`, a type
   parameter with such bounds), and when there is no target at all
-  (`implicit_it::gives_no_target`): the initializer of a `val` without a
-  written type, an expression body without a written result, the operand
-  of a cast or of `==`, or an argument whose type variable nothing else
-  informs, as in `listOf({ it })` or `run { { it } }`. The parameter is
-  `Unknown`, and nothing is reported, when the call around the lambda
-  resolves to no function or its candidates expect different types. The
-  frames of `expected_stack` keep the two apart: `Expected::Nothing` and
+  (`gives_no_target` in
+  `vlie-inference-callback-attribution/src/implicit_parameter_entry.rs`):
+  the initializer of a `val` without a written type, an expression body
+  without a written result, the operand of a cast or of `==`, or an
+  argument whose type variable nothing else informs, as in
+  `listOf({ it })` or `run { { it } }`. The parameter is `Unknown`, and
+  nothing is reported, when the call around the lambda resolves to no
+  function or its candidates expect different types. The frames of
+  `expected_stack` keep the two apart: `Expected::Nothing` and
   `Expected::Inferred` (the result of a declaration that writes no type)
   say that nothing is expected, `Expected::Type` holds the expected
   type, and `Expected::Unknown` says that inference couldn't tell it. A
   sibling result of a function type informs a lambda in an `if`, `when`,
-  `try` or elvis expression (`implicit_it::informed_frame`), and a
+  `try` or elvis expression (`informed_frame` in
+  `vlie-inference-type-lookup/src/implicit_parameter_context.rs`), and a
   `return` with such a value informs the other results of its lambda, so
   neither lambda counts as one without a target.
 - **What a name `it` means**: `InferenceContext::implicit_its` holds,
@@ -571,17 +589,19 @@ return the property's type with receiver arguments substituted.
   resolves as any other name, so it reports `K06004` when nothing else
   declares it (`SPC-1570`).
 - **`it` in the members of a nested class**: Where a body declares a
-  local or anonymous class, `implicit_it::record_at_class` records what
-  `it` names there and its ordered dotted-call candidates, with the
-  smart casts in force, as `InferenceExtras::class_implicit_params`. The
-  body of a member reads its declaring body's owned entry
-  (`ParameterlessLambda::Enclosing`, `vlie-inference-type-attribution`,
-  `class_facts.rs`) through the query that also gives it the class's
-  flow facts, whose cycle recovery yields `Unknown`. Captured declared
-  bindings retain their defining body and binding identity. Captured
-  implicit parameters retain their narrowed types in lexical order. The
-  candidates follow the member's own lexical scopes. A class nested in
-  such a member passes the enclosing sequence on.
+  local or anonymous class, `record_at_class` in
+  `vlie-inference-expressions/src/implicit_parameter_class_recording.rs`
+  records what `it` names there and its ordered dotted-call candidates,
+  with the smart casts in force, as
+  `InferenceExtras::class_implicit_params`. The body of a member reads
+  its declaring body's owned entry (`ParameterlessLambda::Enclosing`,
+  `vlie-inference-type-attribution/src/class_facts.rs`) through the
+  query that also gives it the class's flow facts, whose cycle recovery
+  yields `Unknown`. Captured declared bindings retain their defining
+  body and binding identity. Captured implicit parameters retain their
+  narrowed types in lexical order. The candidates follow the member's
+  own lexical scopes. A class nested in such a member passes the
+  enclosing sequence on.
 - A lambda without a parameter list never takes Case C, since `kotlinc`
   gives a lambda with no expected function type no implicit parameter to
   infer. `InferenceResult::implicit_lambda_param` gives consumers the
@@ -594,24 +614,27 @@ return the property's type with receiver arguments substituted.
   callee is a value of a function type (`f(1)` for a local, parameter or
   property `f`) has that type's result.
 - **Lambda implicit receivers (`REQ-8373`)**:
-  `bind_lambda_implicit_scope` in callback attribution binds both
-  `implicit_it` and `InferenceContext::lambda_receiver_scopes` once per
-  lambda, shared by `schedule_lambda` (Cases A and B, including
-  zero-parameter builder lambdas) and `infer_lambda_deferred` (Case C
-  once unified), when the expected or unified type carries
-  `Function { receiver: Some(T), .. }` or shared callback inputs with a
-  receiver, or with the receiver type an anonymous or local function
-  writes. `vlie-inference-receiver-lookup`, `lexical_receiver_tower.rs`
-  builds the lexical tower (`lexical_receivers`) innermost first,
-  interleaving each local or anonymous class before the lambdas around
-  its declaration and before enclosing item-tree classes. `Expr::This`
-  and `this@label` (`kotlin_this`, reading outer lambda labels in O(1)
-  from `InferenceResult::lambda_receiver_with_label` via
-  `capture_site`), bare calls (bare-call applicability), and property
-  lookup (bare property paths via `infer_path` in
-  `path_and_field_attribution.rs` and extension property lookup via
-  extension property attribution and candidate preparation, applying
-  `member_smartcast` and matching prepass write targets in
+  `vlie-inference-callback-attribution/src/method_reference_attribution.rs`
+  binds both `implicit_it` and
+  `InferenceContext::lambda_receiver_scopes` once per lambda, shared by
+  `schedule_lambda` (Cases A and B, including zero-parameter builder
+  lambdas) and `infer_lambda_deferred` (Case C once unified), when the
+  expected or unified type carries `Function { receiver: Some(T), .. }`
+  or shared callback inputs with a receiver, or with the receiver type
+  an anonymous or local function writes.
+  `vlie-inference-receiver-lookup/src/lexical_receiver_tower.rs` builds
+  the lexical tower (`lexical_receivers`) innermost first, interleaving
+  each local or anonymous class before the lambdas around its
+  declaration and before enclosing item-tree classes. `Expr::This` and
+  `this@label` (`kotlin_this`, reading outer lambda labels in O(1) from
+  `InferenceResult::lambda_receiver_with_label` via `capture_site`),
+  bare calls
+  (`vlie-inference-member-attribution/src/bare_call_receiver_scope.rs`),
+  and property lookup (bare property paths via `infer_path` in
+  `vlie-inference-expression-disambiguation/src/path_and_field_attribution.rs`
+  and extension property lookup via
+  `vlie-inference-candidate-preparation/src/extension_property_lookup.rs`,
+  applying `member_smartcast` and matching prepass write targets in
   `resolve_narrow_target`) consult it through
   `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
   the statements between them (`REQ-8530`). A receiver lambda can supply
@@ -694,82 +717,94 @@ return the property's type with receiver arguments substituted.
     resolve, an extension whose type arguments the receiver and the
     arguments disagree on, and a variable that a closure reassigns leave
     a missing function unjudged.
-- **Operator reports (`vlie-inference-expressions`,
-  `operator_report.rs`)**: An operator that selects no function is
-  reported with the code of kotlinc's verdict: `K06004` when nothing of
-  the name takes the receiver, `K06011` when one extension of another
-  receiver exists, `K11003` when several operators of the name don't
-  take the operands (`SPC-1570`, `SPC-1620`), `K18005` when only a
-  function without the modifier takes them (`SPC-1690`), and `K06008`
-  when it is ambiguous. One operator function that alone fails its
-  argument is unreported, as for a named call. The range is the
-  operator's token between or after operands, the whole expression for a
-  prefix operator and an index expression, the brackets for a missing
-  `get` or `set`, and the whole assignment for an assignment operator
-  without the modifier. A nullable receiver has its own check (`K12005`,
-  `SPC-1630`).
-- **Operators typed apart from their function
-  (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
-  `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and
-  `dec`. A prefix increment or decrement has the type of the target read
-  after the write. `flow::narrow_to_assigned` establishes the candidate
-  type, including a non-null narrowing, and tests the post-write read
-  against the ordered capture relation. A local whose capturing writes
-  preserve the candidate keeps that type, as does a read before a
-  narrowing-breaking capture. An unstable local yields its declared
-  type. A property retains its read type, and an indexed target yields
-  the type of `get`. A postfix increment or decrement has the type of
-  the operand before the write. An indexed assignment calls `set` with
-  the indices and the value, which goes to the last parameter of `set`
-  whatever defaults or `vararg` come before it. The function is recorded
-  in `operator_resolutions` (`SPC-0540`), at the operator expression
-  and, for `set`, at the indexed target.
-- **Compound assignment (`vlie-inference-expressions`,
-  `assign_operator.rs`)**: `a += b` calls `plusAssign` or writes back
-  `a + b`. The value operator applies when its result, with the
-  receiver's type arguments substituted, is assignable to `a`. When both
-  apply, a target that can't be reassigned (a `val`, a parameter, a
-  call's result, the property of a Java getter with no setter) takes the
-  assignment operator and any other target is ambiguous (`K06008`). An
-  operand of an unknown type records neither. Flow analysis reads the
-  same selection, so an ambiguous assignment writes nothing there.
+- **Operator reports
+  (`vlie-inference-expressions/src/operator_report.rs`)**: An operator
+  that selects no function is reported with the code of kotlinc's
+  verdict: `K06004` when nothing of the name takes the receiver,
+  `K06011` when one extension of another receiver exists, `K11003` when
+  several operators of the name don't take the operands (`SPC-1570`,
+  `SPC-1620`), `K18005` when only a function without the modifier takes
+  them (`SPC-1690`), and `K06008` when it is ambiguous. One operator
+  function that alone fails its argument is unreported, as for a named
+  call. The range is the operator's token between or after operands, the
+  whole expression for a prefix operator and an index expression, the
+  brackets for a missing `get` or `set`, and the whole assignment for an
+  assignment operator without the modifier. A nullable receiver has its
+  own check (`K12005`, `SPC-1630`).
+- **Operator callbacks**: The binary convention supplies the receiver
+  and argument orientation for child evaluation and callback scheduling.
+  For `in` and `!in`, the right operand is the receiver of `contains`
+  and the left operand takes the selected parameter's expected type.
+- **Operators typed apart from their function (`record_function` in
+  `vlie-inference-expressions/src/operator_attribution.rs`)**: `<`, `>`,
+  `<=` and `>=` are `Boolean` whatever `compareTo` returns, `++` and
+  `--` call `inc` and `dec`. A prefix increment or decrement has the
+  type of the target read after the write. `narrow_to_assigned` in
+  `vlie-inference-expressions/src/statement_attribution.rs` establishes
+  the candidate type, including a non-null narrowing, and tests the
+  post-write read against the ordered capture relation. A local whose
+  capturing writes preserve the candidate keeps that type, as does a
+  read before a narrowing-breaking capture. An unstable local yields its
+  declared type. A property retains its read type, and an indexed target
+  yields the type of `get`. A postfix increment or decrement has the
+  type of the operand before the write. An indexed assignment calls
+  `set` with the indices and the value, which goes to the last parameter
+  of `set` whatever defaults or `vararg` come before it. The function is
+  recorded in `operator_resolutions` (`SPC-0540`), at the operator
+  expression and, for `set`, at the indexed target.
+- **Compound assignment
+  (`vlie-inference-expressions/src/assign_operator.rs`)**: `a += b`
+  calls `plusAssign` or writes back `a + b`. The value operator applies
+  when its result, with the receiver's type arguments substituted, is
+  assignable to `a`. When both apply, a target that can't be reassigned
+  (a `val`, a parameter, a call's result, the property of a Java getter
+  with no setter) takes the assignment operator and any other target is
+  ambiguous (`K06008`). An operand of an unknown type records neither.
+  Flow analysis reads the same selection, so an ambiguous assignment
+  writes nothing there.
 - **Indexed write-back**: `a[i] += v` and `a[i]++` read `get`, and `set`
   is selected with the type of the value operator's result, not with the
   type of `v` or of the element. An indexed target counts as one that
   can be reassigned when a `set` takes that result. An assignment
   operator calls no `set`.
-- **Built-in operators (`operator_call::built_in_sign`)**: The operators
-  of the number classes, `Boolean`, `Char` and `String` are typed by the
-  walk. The wider operand decides the type of an arithmetic operator,
-  and nothing is narrower than `Int`: `Int + Long` is a `Long`, and
-  `Byte + Byte` and `-byte` are an `Int`. `Char - Char` is an `Int`,
-  `Char + Int` is a `Char`, the unsigned classes promote among
-  themselves to `UInt` or `ULong`, and a `String` concatenation is a
-  non-null `String`. When the other operand is of no built-in type, the
-  operator is a convention call on the built-in receiver: `2.0 * v`
+- **Built-in operators (`built_in_sign` in
+  `vlie-inference-receiver-lookup/src/intrinsic_operator_shapes.rs`)**:
+  The operators of the number classes, `Boolean`, `Char` and `String`
+  are typed by the walk. The wider operand decides the type of an
+  arithmetic operator, and nothing is narrower than `Int`: `Int + Long`
+  is a `Long`, and `Byte + Byte` and `-byte` are an `Int`. `Char - Char`
+  is an `Int`, `Char + Int` is a `Char`, the unsigned classes promote
+  among themselves to `UInt` or `ULong`, and a `String` concatenation is
+  a non-null `String`. When the other operand is of no built-in type,
+  the operator is a convention call on the built-in receiver: `2.0 * v`
   calls `operator fun Double.times(v: V)`.
 - **Members through an extension receiver
-  (`resolve::member_type_on_extension_receiver`)**: In an extension of
-  `Row<String>`, a member of `Row<T>` named without a receiver has the
-  receiver's type arguments: `value` of type `T` is a `String`
-  (`REQ-2259`). The member lookup and implicit-self substitutions read a
-  function-typed receiver through its parameterized `FunctionN` or
-  `SuspendFunctionN` class (receiver lookup), so an implicit `invoke()`
-  on an extension receiver of type `() -> Box<String>` yields
-  `Box<String>`, including when the receiver type is a type alias or a
-  type variable with a function bound. Bound collection
-  (`declared_bounds.rs`) takes the parameterized class view of each
-  Kotlin function bound, including a suspend function bound. Extension
-  overload applicability uses the same parameterized class view and
-  excludes incompatible function signatures (`SPC-0550`). The function
-  type's written signature also supplies the result of an explicit
-  `this.invoke()`. `this` outside a class, an extension and a function
-  literal with a receiver names nothing and is of an unknown type.
-- **Index read** (`vlie-inference-expressions`, `expression_lookup.rs`):
+  (`member_type_on_extension_receiver` in
+  `vlie-inference-candidate-preparation/src/value_member_lookup.rs`)**:
+  In an extension of `Row<String>`, a member of `Row<T>` named without a
+  receiver has the receiver's type arguments: `value` of type `T` is a
+  `String` (`REQ-2259`). The member lookup and implicit-self
+  substitutions read a function-typed receiver through its parameterized
+  `FunctionN` or `SuspendFunctionN` class
+  (`vlie-inference-receiver-lookup/src/receiver_scope.rs`), so an
+  implicit `invoke()` on an extension receiver of type
+  `() -> Box<String>` yields `Box<String>`, including when the receiver
+  type is a type alias or a type variable with a function bound. Bound
+  collection (`declared_bounds.rs`) takes the parameterized class view
+  of each Kotlin function bound, including a suspend function bound.
+  Extension overload applicability uses the same parameterized class
+  view and excludes incompatible function signatures (`SPC-0550`). The
+  function type's written signature also supplies the result of an
+  explicit `this.invoke()`. `this` outside a class, an extension and a
+  function literal with a receiver names nothing and is of an unknown
+  type.
+- **Index read
+  (`vlie-inference-expressions/src/expression_lookup.rs`)**:
   `Expr::Index` dispatches to `infer_index`, which types array indexing
   (`arr[0]`) from the array's element type and otherwise as the call of
   the receiver's `get` operator (`REQ-2262`).
-- **Calls of function values (call completion)**: A call of a local
+- **Calls of function values
+  (`vlie-inference-bodies/src/call_entry.rs`)**: A call of a local
   `fun`, or of a local, parameter or property of a function type, is
   typed as the function type's return type. Of several local functions
   of one name in sight, the call means the nearest whose parameters
@@ -897,7 +932,7 @@ return the property's type with receiver arguments substituted.
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.
   An extension, such as the `java` property of `kotlin.jvm`, hides none.
-- **Kotlin contracts (`vlie-declaration-index/src/contracts.rs`,
+- **Kotlin contracts (`vlie-declaration-types/src/contracts.rs`,
   `vlie-hir-queries/src/contracts.rs`,
   `vlie-inference-contract-attribution-kotlin/src/contracts.rs`,
   `vlie-inference-flow-attribution/src/contract_returns.rs`)**: Both
@@ -907,39 +942,41 @@ return the property's type with receiver arguments substituted.
   functions and property getters (`vlie_hir_queries::function_contract`,
   a bounded Salsa query guarded by `kotlin.contracts` import, package,
   or qualification so files without contracts never trigger a full
-  parse) normalize to `vlie_def::ContractEffect` (`CallsInPlace` and
-  `ReturnsImplies`). At a resolved Kotlin call, `apply_return_contracts`
-  aligns call arguments to value parameters through
-  `vlie_def::map_kotlin_call_args` (excluding the synthetic `$this`
-  parameter on source file facades), resolves `is`/`!is` target types in
-  the callee's own scope (`resolve_kotlin_member_type_ref` /
-  `resolve_top_level_contract_type`, preserving Kotlin nullability) with
-  method and owner class type-argument substitution. A member call
-  substitutes the owner class parameters from its selected dispatch
-  receiver, or an owner-compatible implicit receiver when no dispatch
-  was recorded. A member extension's written receiver supplies its
-  extension parameters. Resolution retains modeled Kotlin builtin types
-  without a library declaration and completes bare generic targets from
-  the narrowed argument through `vlie-inference-type-lookup`,
-  `bare_type.rs`, and walks `&&`/`||`/`!` conclusions with an explicit
-  worklist (`REQ-2257`, `REQ-9889`). Reads of resolved source and
-  bytecode Kotlin properties use the selected getter's effects through
-  the same return-effect transfer with no value arguments. The labelled
-  extension receiver (`this@property`) or member receiver maps to the
-  receiver expression, and target types resolve in the property's
-  declaration scope, canonicalized in the caller's compilation view,
-  with extension, dispatch, and enclosing receiver type arguments
-  substituted. The property read establishes facts only about the
-  receiver it reads, on the matching result branch. Unconditional
-  `returns() implies` effects narrow `ctx.refinements` immediately after
-  the call or getter read (including null-result implications of a
-  mapped local argument and non-null argument transfers through
-  `non_null_facts` for `requireNotNull`/`checkNotNull` and boolean
-  parameter arguments such as `require(cond)` and `check(cond)`, which
-  apply `narrowings_of(cond)`). Conditional `returns(true)`,
-  `returns(false)`, `returns(null)`, and `returnsNotNull()` effects are
-  recorded in `InferenceContext::call_contract_narrowings` and consumed
-  by `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
+  parse) normalize to
+  `vlie_declaration_types::contracts::ContractEffect` (`CallsInPlace`
+  and `ReturnsImplies`). At a resolved Kotlin call,
+  `apply_return_contracts` aligns call arguments to value parameters
+  through `vlie_item_tree::map_kotlin_call_args` (excluding the
+  synthetic `$this` parameter on source file facades), resolves
+  `is`/`!is` target types in the callee's own scope
+  (`resolve_kotlin_member_type_ref` / `resolve_top_level_contract_type`,
+  preserving Kotlin nullability) with method and owner class
+  type-argument substitution. A member call substitutes the owner class
+  parameters from its selected dispatch receiver, or an owner-compatible
+  implicit receiver when no dispatch was recorded. A member extension's
+  written receiver supplies its extension parameters. Resolution retains
+  modeled Kotlin builtin types without a library declaration and
+  completes bare generic targets from the narrowed argument through
+  `vlie-inference-type-lookup/src/bare_type.rs`, and walks `&&`/`||`/`!`
+  conclusions with an explicit worklist (`REQ-2257`, `REQ-9889`). Reads
+  of resolved source and bytecode Kotlin properties use the selected
+  getter's effects through the same return-effect transfer with no value
+  arguments. The labelled extension receiver (`this@property`) or member
+  receiver maps to the receiver expression, and target types resolve in
+  the property's declaration scope, canonicalized in the caller's
+  compilation view, with extension, dispatch, and enclosing receiver
+  type arguments substituted. The property read establishes facts only
+  about the receiver it reads, on the matching result branch.
+  Unconditional `returns() implies` effects narrow `ctx.refinements`
+  immediately after the call or getter read (including null-result
+  implications of a mapped local argument and non-null argument
+  transfers through `non_null_facts` for `requireNotNull`/`checkNotNull`
+  and boolean parameter arguments such as `require(cond)` and
+  `check(cond)`, which apply `narrowings_of(cond)`). Conditional
+  `returns(true)`, `returns(false)`, `returns(null)`, and
+  `returnsNotNull()` effects are recorded in
+  `InferenceContext::call_contract_narrowings` and consumed by
+  `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
   `!`, `== null`, `!= null`, boolean literal comparisons, subjectless
   `when`, and nested boolean contracts), `assume_expr_non_null` (`?.`,
   `?:` with a diverging fallback, and `!!`), `assume_expr_null` (Elvis
@@ -1033,7 +1070,7 @@ in JVM bytecode while preserving the `suspend` flag and
 - **Metadata-backed suspend function types (`vlie-library-index`,
   `vlie-declaration-index`, `vlie-inference-bodies`)**:
   `KotlinType::function_arguments`
-  (`vlie-library-index/src/kotlin_model.rs`) unwraps any CPS
+  (`vlie-binary-declarations/src/kotlin_model.rs`) unwraps any CPS
   `Continuation<R>` and `Any?` tail on a `suspend` function type, and
   `kotlin_types::declared`
   (`vlie-declaration-index/src/decl_provider/kotlin_types.rs`) lowers it
@@ -1058,35 +1095,38 @@ in JVM bytecode while preserving the `suspend` flag and
   and constrain `R` directly. Java callers continue to read the raw JVM
   `FunctionN` descriptor with `Continuation` as an ordinary parameter.
 - **Trailing-lambda alignment and partial-solution argument mapping
-  (candidate mapping and call completion)**: Both `resolve_call_targets`
-  and `positions_candidates_disagree_on` share the same mapped candidate
-  collector (`call_candidates` / `receiver_member_candidates`),
-  projecting Kotlin bare, member, inherited-member, extension, and
-  constructor candidates (across both source `ParamItem` declarations
-  and Kotlin bytecode `@kotlin.Metadata` records) into call-argument
-  order through `kotlin_call::apply_expected_argument_mapping` (backed
-  by `vlie_def::map_kotlin_arguments`) before arity/applicability
-  filtering, disagreement comparison, and partial solving
-  (`generic_param_types`). Named and reordered arguments, omitted
-  defaulted parameters, non-trailing `vararg` spans (supplying array
-  expected types to named or `*spread` `vararg` arguments), and trailing
-  lambdas therefore align with their formal types across signature
-  resolution and overload disagreement detection (including the recovery
-  fallback), and concrete plain-argument types narrow potentially
-  applicable candidates before callbacks are scheduled (`SPC-0550`). The
-  receiver-member priority check also uses those known plain arguments
-  before choosing a callback target, for both implicit and explicit
-  receivers. A member whose arguments cannot fit leaves the applicable
-  extension available to supply the trailing lambda's receiver and
-  parameter types (`REQ-7341`). When no applicable candidate exists, the
-  member remains available for call recovery. Spread arguments (`*arr`)
-  unwrap to their array element type when paired against an
-  element-typed `vararg` placeholder during partial solving. For Kotlin
-  calls whose callee exposes no parameter metadata and supplies fewer
-  arguments than declared parameters with a trailing lambda,
-  `align_expected_to_args` aligns the trailing lambda to the **last**
-  parameter before partial solving, disagreement comparison, and
-  postponed-variable detection so omitted leading parameters with
+  (`vlie-inference-candidate-preparation/src/kotlin_call_mapping.rs`,
+  `vlie-inference-call-completion/src/invocation_and_lambda_attribution.rs`,
+  `vlie-inference-member-attribution/src/bare_call_receiver_scope.rs`)**:
+  Both `resolve_call_targets` and `positions_candidates_disagree_on`
+  share the same mapped candidate collector (`call_candidates` /
+  `receiver_member_candidates`), projecting Kotlin bare, member,
+  inherited-member, extension, and constructor candidates (across both
+  source `ParamItem` declarations and Kotlin bytecode `@kotlin.Metadata`
+  records) into call-argument order through
+  `vlie_inference_candidate_preparation::kotlin_call_mapping::apply_expected_argument_mapping`
+  (backed by `vlie_item_tree::map_kotlin_arguments`) before
+  arity/applicability filtering, disagreement comparison, and partial
+  solving (`generic_param_types`). Named and reordered arguments,
+  omitted defaulted parameters, non-trailing `vararg` spans (supplying
+  array expected types to named or `*spread` `vararg` arguments), and
+  trailing lambdas therefore align with their formal types across
+  signature resolution and overload disagreement detection (including
+  the recovery fallback), and concrete plain-argument types narrow
+  potentially applicable candidates before callbacks are scheduled
+  (`SPC-0550`). The receiver-member priority check also uses those known
+  plain arguments before choosing a callback target, for both implicit
+  and explicit receivers. A member whose arguments cannot fit leaves the
+  applicable extension available to supply the trailing lambda's
+  receiver and parameter types (`REQ-7341`). When no applicable
+  candidate exists, the member remains available for call recovery.
+  Spread arguments (`*arr`) unwrap to their array element type when
+  paired against an element-typed `vararg` placeholder during partial
+  solving. For Kotlin calls whose callee exposes no parameter metadata
+  and supplies fewer arguments than declared parameters with a trailing
+  lambda, `align_expected_to_args` aligns the trailing lambda to the
+  **last** parameter before partial solving, disagreement comparison,
+  and postponed-variable detection so omitted leading parameters with
   defaults (as in `runBlocking { 42 }`) do not misalign the lambda
   against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also
   record explicit defaults.
@@ -1113,7 +1153,7 @@ dead expression exits for the diagnostic CFG (`REQ-7900`).
 pub(crate) struct InferenceFlow<'db> {
     db: &'db dyn Db,
     graph: RefinementGraph<'db>,
-    view: vlie_def::ClassViewKey<'db>,
+    view: vlie_declaration_index::ClassViewKey<'db>,
 }
 
 pub enum PropertyReceiver<'db> {
@@ -1274,25 +1314,24 @@ pub(crate) enum Narrowing<'db> {
   gives, unless the right operand assigns the left one's place
   (`REQ-2251`).
 - The conditions of a `when` test the value that its subject had when
-  the `when` began
-  (`vlie-inference-flow-attribution/src/when_facts.rs`). A condition or
-  a guard that assigns the subject's place, or a place that a fact about
-  the subject names, ends what that condition, the other conditions of
-  its entry and every later entry tell of the place, where they match
-  and where they fail. A condition's own value keeps the facts that a
-  later assignment doesn't reach, and an assignment in an entry's body
-  reaches no other entry. For a compiler before 2.2.0 a condition after
-  the assignment still tells of the subject's own place (SPC-0180)
-  (`REQ-2251`).
+  the `when` began (`vlie_inference_flow_attribution::when_facts`). A
+  condition or a guard that assigns the subject's place, or a place that
+  a fact about the subject names, ends what that condition, the other
+  conditions of its entry and every later entry tell of the place, where
+  they match and where they fail. A condition's own value keeps the
+  facts that a later assignment doesn't reach, and an assignment in an
+  entry's body reaches no other entry. For a compiler before 2.2.0 a
+  condition after the assignment still tells of the subject's own place
+  (SPC-0180) (`REQ-2251`).
 - Equality also gives each Kotlin operand the type of the other
-  (`vlie-inference-flow-attribution`, `equality.rs`) on the equal
-  outcome of `===`, `==`, their negations and a `when` condition, whose
-  subject is the left operand. Equality with a non-null subject also
-  establishes that a nullable condition value is non-null on a match.
-  The redundancy check treats the operands' type parameters as rigid, so
-  distinct parameterizations of a generic type contribute their
-  respective types to the intersection. `===` always does. `==` does
-  when the `equals` of the left operand accepts no value of another
+  (`vlie_inference_flow_attribution::equality::equal_type_facts`) on the
+  equal outcome of `===`, `==`, their negations and a `when` condition,
+  whose subject is the left operand. Equality with a non-null subject
+  also establishes that a nullable condition value is non-null on a
+  match. The redundancy check treats the operands' type parameters as
+  rigid, so distinct parameterizations of a generic type contribute
+  their respective types to the intersection. `===` always does. `==`
+  does when the `equals` of the left operand accepts no value of another
   class: its type, or a bound or component of it, is `String`, an enum
   or a final class whose `equals` is that of `Any`; a function of that
   name with other parameters or a receiver replaces none. A data, value
@@ -1438,39 +1477,41 @@ pub(crate) enum Narrowing<'db> {
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
   evaluation (`REQ-2252`). In Kotlin the written value then smart casts
-  a local variable (`flow::narrow_to_assigned`, `REQ-2258`): to the
-  value's type when that is a subtype of the declared type, and to a
-  non-null value when only that is known. After `x += 1` and `x++` the
-  value is the operator's result, and an assignment operator
-  (`plusAssign`) writes nothing and keeps the facts. A `null` or unknown
-  value and a property get no such smart cast. An assignment establishes
-  the candidate narrowing on a local or captured local; each subsequent
-  read judges capture stability at its own position. An initializer
-  casts no variable that declares its type. The capture scan
-  (`refinements/writes/scan.rs`) records each write of a mutable local
-  from a closure: the lambdas and local functions around it that the
-  local's scope strictly encloses, or a deferred member body of a class
-  the body declares, which `vlie_hir_queries::inner_class_bodies` lists.
-  A body without a lambda or member placement skips the lookup of writes
-  on later closure continuations. Each candidate identifies the
-  performing body and write expression. The first inference stage
-  records the assigned value type (the write-back result for updates),
-  and the completing stage loads those grounded types from this body and
-  its member bodies and revalidates member values against the completed
-  lexical environment. A candidate invalidates a needed narrowing when
-  its stored type fails the flexible Kotlin subtype check or is
-  unresolved at the read. A resolved error type supplies no additional
-  stability error. An assignment operator does not write back, so it
-  supplies no type proof for capture stability. An update operator
-  callable on the declared receiver requires no smart cast when the same
-  operator is selected on that receiver. Capture alone does not make an
-  absent operator's selection unknown, so a resolved assignment operator
-  can still be selected when its value operator is absent. A direct
-  untyped local copy requires identity stability and takes the declared
-  type when an escaping reassignment can change the copied local. A
-  direct anonymous-object `init` block or property initializer runs in
-  place when constructed and counts only through its enclosing lambdas;
-  a deferred member body enters at the outermost non-in-place enclosing
+  a local variable (`narrow_to_assigned` in
+  `vlie-inference-expressions/src/statement_attribution.rs`,
+  `REQ-2258`): to the value's type when that is a subtype of the
+  declared type, and to a non-null value when only that is known. After
+  `x += 1` and `x++` the value is the operator's result, and an
+  assignment operator (`plusAssign`) writes nothing and keeps the facts.
+  A `null` or unknown value and a property get no such smart cast. An
+  assignment establishes the candidate narrowing on a local or captured
+  local; each subsequent read judges capture stability at its own
+  position. An initializer casts no variable that declares its type. The
+  capture scan (`refinements/writes/scan.rs`) records each write of a
+  mutable local from a closure: the lambdas and local functions around
+  it that the local's scope strictly encloses, or a deferred member body
+  of a class the body declares, which
+  `vlie_hir_queries::inner_class_bodies` lists. A body without a lambda
+  or member placement skips the lookup of writes on later closure
+  continuations. Each candidate identifies the performing body and write
+  expression. The first inference stage records the assigned value type
+  (the write-back result for updates), and the completing stage loads
+  those grounded types from this body and its member bodies and
+  revalidates member values against the completed lexical environment. A
+  candidate invalidates a needed narrowing when its stored type fails
+  the flexible Kotlin subtype check or is unresolved at the read. A
+  resolved error type supplies no additional stability error. An
+  assignment operator does not write back, so it supplies no type proof
+  for capture stability. An update operator callable on the declared
+  receiver requires no smart cast when the same operator is selected on
+  that receiver. Capture alone does not make an absent operator's
+  selection unknown, so a resolved assignment operator can still be
+  selected when its value operator is absent. A direct untyped local
+  copy requires identity stability and takes the declared type when an
+  escaping reassignment can change the copied local. A direct
+  anonymous-object `init` block or property initializer runs in place
+  when constructed and counts only through its enclosing lambdas; a
+  deferred member body enters at the outermost non-in-place enclosing
   lambda or else at the class declaration. A write counts from where the
   outermost of its lambdas that its callee doesn't run in place
   (`in_place_closures`,
@@ -1508,8 +1549,10 @@ pub(crate) enum Narrowing<'db> {
   callee keeps its declared type unless the invocation fails on the
   declared type and applies on the narrowed type (`TypeKind::Function`
   or `operator fun invoke`), in which case it commits its stability code
-  non-speculatively (`invoke::invoke_member_callee`, `SPC-1680`).
-  `InferenceResult::value_callees` holds the local a call names.
+  non-speculatively (`invoke_member_callee` in
+  `vlie-inference-expressions/src/property_call_dispatch.rs`,
+  `SPC-1680`). `InferenceResult::value_callees` holds the local a call
+  names.
 - A Kotlin callee is read before the arguments of its call.
   `InferenceContext::callee_facts` keeps the facts in force after the
   receiver and before the arguments, and the callee's type, its smart
@@ -1661,11 +1704,11 @@ pub(crate) enum Narrowing<'db> {
   execution. An in-place write can invalidate a caller's fact. For
   example, `run { x!! }; x.length` still requires a safe call when `x`
   was nullable on entry.
-- For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps
-  named arguments, `vararg` spans, defaulted parameters, and trailing
-  lambdas to parameter slots. Inference intersects unconditional
-  `callsInPlace` contracts from `@kotlin.Metadata` and source
-  `contract { ... }` blocks (matched only when qualified as
+- For a call-argument lambda, `vlie_item_tree::map_kotlin_call_args`
+  maps named arguments, `vararg` spans, defaulted parameters, and
+  trailing lambdas to parameter slots. Inference intersects
+  unconditional `callsInPlace` contracts from `@kotlin.Metadata` and
+  source `contract { ... }` blocks (matched only when qualified as
   `kotlin.contracts.contract`, or unqualified inside package
   `kotlin.contracts` or with an unaliased `kotlin.contracts.contract` or
   `kotlin.contracts.*` import) across applicable candidates. When the

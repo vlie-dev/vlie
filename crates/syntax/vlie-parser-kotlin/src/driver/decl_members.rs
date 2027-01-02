@@ -12,7 +12,7 @@ use super::{KtDriver, KtTask};
 use crate::declarations::{self, ConsumedModifiers, FunHeader, PropertyPart};
 use crate::statements::{self, EntryKeyword};
 use crate::types;
-use vlie_syntax::parser::core::{Checkpoint, MemberBodies, SpeculationAt as At};
+use vlie_syntax::parser::core::{Checkpoint, MemberBodies, Parser, SpeculationAt as At};
 use vlie_syntax::parser::marker::Marker;
 
 impl KtDriver<'_, '_> {
@@ -80,7 +80,7 @@ impl KtDriver<'_, '_> {
         if self.p.at(SyntaxKind::L_BRACE) {
             self.push_body_block_or_stub();
         } else if self.p.is_diet() {
-            crate::diet::diet_skip_expression_body(self.p);
+            crate::diet::diet_skip_expression_body(self.p, super::run_parse_function_expression);
         } else {
             if header.has_name && self.p.in_local_body {
                 self.push_decl(KtDeclTask::FinishLocalExpressionBody);
@@ -92,15 +92,8 @@ impl KtDriver<'_, '_> {
     /// Parse the `= expr` body of a function.
     fn push_expression_body(&mut self) {
         self.p.bump(); // =
-        // `= @Anno class Foo {}`: kotlinc keeps the declaration in the body and
-        // reports that an expression has to stand there.
-        if declarations::is_expression_body_declaration(self.p) {
-            self.p
-                .error_diagnostic(DiagnosticKind::KExpressionBodyIsDeclaration);
-            self.push_decl(KtDeclTask::Declaration);
-        } else {
-            self.tasks.push(KtTask::RequiredExpr);
-        }
+        let task = function_expression(self.p);
+        self.tasks.push(task);
     }
 
     /// Parse a `fun` in the place of an expression, after the keyword.
@@ -200,7 +193,9 @@ impl KtDriver<'_, '_> {
         types::parse_optional_type_constraints(self.p, has_type_params);
         self.push_decl(KtDeclTask::PropertyParts { m });
         if self.p.at(SyntaxKind::EQ) && self.p.is_diet() && !is_const {
-            crate::diet::diet_skip_expression_body(self.p);
+            crate::diet::diet_skip_expression_body(self.p, |p| {
+                super::run_parse_required_expr(p);
+            });
         } else if self.p.eat(SyntaxKind::EQ) {
             self.tasks.push(KtTask::RequiredExpr);
         } else if self.p.at_ident("by") {
@@ -315,7 +310,9 @@ impl KtDriver<'_, '_> {
         if self.p.at(SyntaxKind::L_BRACE) {
             self.push_body_block_or_stub();
         } else if self.p.at(SyntaxKind::EQ) && self.p.is_diet() {
-            crate::diet::diet_skip_expression_body(self.p);
+            crate::diet::diet_skip_expression_body(self.p, |p| {
+                super::run_parse_required_expr(p);
+            });
         } else if self.p.eat(SyntaxKind::EQ) {
             self.tasks.push(KtTask::RequiredExpr);
         }
@@ -386,5 +383,18 @@ impl KtDriver<'_, '_> {
             self.p
                 .missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
         }
+    }
+}
+
+/// The task that parses what follows the `=` of a function.
+///
+/// `= @Anno class Foo {}`: kotlinc keeps the declaration in the body and
+/// reports that an expression has to stand there.
+pub(super) fn function_expression(p: &mut Parser) -> KtTask {
+    if declarations::is_expression_body_declaration(p) {
+        p.error_diagnostic(DiagnosticKind::KExpressionBodyIsDeclaration);
+        KtTask::Decl(Box::new(KtDeclTask::Declaration))
+    } else {
+        KtTask::RequiredExpr
     }
 }

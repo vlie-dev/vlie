@@ -35,14 +35,11 @@ jobs:
           path: ${{ runner.temp }}/test-environment/runner
           key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
-      - name: Install nextest
-        if: steps.runner.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: github:nextest-rs/nextest
       - name: Prepare the test runner
         if: steps.runner.outputs.cache-hit != 'true'
-        run: mise run ci:prepare-env --layer runner --directory "$RUNNER_TEMP/test-environment"
+        uses: ./.github/actions/prepare-test-layer
+        with:
+          layer: runner
       - name: Save the test runner
         if: steps.runner.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -56,14 +53,11 @@ jobs:
           path: ${{ runner.temp }}/test-environment/jdk
           key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
-      - name: Install the JDK
-        if: steps.jdk.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: java
       - name: Prepare the JDK and the Kotlin libraries
         if: steps.jdk.outputs.cache-hit != 'true'
-        run: mise run ci:prepare-env --layer jdk --directory "$RUNNER_TEMP/test-environment"
+        uses: ./.github/actions/prepare-test-layer
+        with:
+          layer: jdk
       - name: Save the JDK and the Kotlin libraries
         if: steps.jdk.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -81,15 +75,11 @@ jobs:
           path: ${{ runner.temp }}/test-environment/gold
           key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
-      - name: Install the JDKs of the gold tests
-        if: steps.gold.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: java
-          directory: tests/toolchains/gold
       - name: Prepare the JDKs of the gold tests
         if: steps.gold.outputs.cache-hit != 'true'
-        run: mise run ci:prepare-env --layer gold --directory "$RUNNER_TEMP/test-environment"
+        uses: ./.github/actions/prepare-test-layer
+        with:
+          layer: gold
       - name: Save the JDKs of the gold tests
         if: steps.gold.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

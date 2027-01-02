@@ -103,7 +103,7 @@ impl<'db> NestedLookup<'db> {
 /// Inheritance-blind: it returns the child `TypeId` — `parent`'s class-path
 /// extended by `name` — only when `parent`'s own body declares a nested type of
 /// that name. Supports source parents (via the item tree) and, best-effort,
-/// bytecode parents (via the JAR index's `Outer$Inner` binary name).
+/// bytecode parents (via the member's class-file identity).
 pub fn declared_nested_type_id<'db>(
     db: &'db dyn Db,
     parent: TypeId<'db>,
@@ -114,7 +114,7 @@ pub fn declared_nested_type_id<'db>(
 
 /// [`declared_nested_type_id`] as the view `view` sees the classpath
 /// (ADR-0571, ADR-0702): a bytecode nested type resolves when an archive
-/// `view` reads holds `Outer$Inner`, or, for a Java reader, when the class
+/// `view` reads holds the member class, or, for a Java reader, when the class
 /// file of `Outer` it reads declares the member class, which javac then fails
 /// to complete (see [`crate::classpath_class_unloadable`]).
 pub fn declared_nested_type_id_in<'db>(
@@ -144,11 +144,8 @@ pub fn declared_nested_type_id_in<'db>(
             Some(TypeId::new(db, DeclOrigin::Source(file_id), child))
         }
         DeclOrigin::Bytecode => {
-            // Binary nested name: `pkg.Outer$Inner`, one identity whichever
-            // archive holds it (ADR-0571), checked against `view` so hidden
-            // archives cannot leak removed nested types (ADR-0702).
-            let binary = format!("{}${name}", binary_name(&fqn));
-            if class_copy_named(db, view, &binary).is_none()
+            let binary = binary_name(&fqn);
+            if !bytecode_member_exists(db, view, &binary, name)
                 && !declares_member_class(db, view, parent, name)
             {
                 return None;
@@ -160,6 +157,56 @@ pub fn declared_nested_type_id_in<'db>(
         }
         _ => None,
     }
+}
+
+/// Resolves a binary name by following the actual names of source members.
+/// Dollar signs can be part of any one of those names. Each candidate
+/// boundary is tested against a declaration, starting with the longest.
+pub(crate) fn source_binary_member<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    simple: &str,
+    mut top_level: impl FnMut(&str) -> Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    let mut pending = Vec::new();
+    for (offset, _) in simple.match_indices('$') {
+        if let Some(top) = top_level(&simple[..offset]) {
+            pending.push((top, &simple[offset + 1..]));
+        }
+    }
+    while let Some((parent, rest)) = pending.pop() {
+        if let Some(member) = declared_nested_type_id_in(db, view, parent, rest) {
+            return Some(member);
+        }
+        for (offset, _) in rest.match_indices('$') {
+            if let Some(member) = declared_nested_type_id_in(db, view, parent, &rest[..offset]) {
+                pending.push((member, &rest[offset + 1..]));
+            }
+        }
+    }
+    None
+}
+
+/// A JVM class's member identity comes from its own InnerClasses entry.
+/// Metadata-only library entries do not have a JVM attribute, so their
+/// encoded member name is used.
+fn bytecode_member_exists(db: &dyn Db, view: ClassViewKey<'_>, outer: &str, name: &str) -> bool {
+    let binary = format!("{outer}${name}");
+    let Some(copy) = class_copy_named(db, view, &binary) else {
+        return false;
+    };
+    let Some(stub) = bytecode_class_stub(db, copy.jar_index, &copy.class_path) else {
+        return false;
+    };
+    if stub.member_class_name.is_some() {
+        return stub.enclosing_class.as_deref() == Some(outer)
+            && stub.member_class_name.as_deref() == Some(name);
+    }
+    copy.class_path
+        .starts_with(vlie_binary_archives::jar::BUILTINS_SENTINEL_PREFIX)
+        && !name.is_empty()
+        && !name.contains('$')
+        && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// Simple names of nested types declared directly inside `parent`, as `view`
@@ -205,11 +252,9 @@ pub fn declared_nested_type_names_in<'db>(
                 .into_iter()
                 .filter_map(|simple| {
                     let rest = simple.strip_prefix(&prefix)?;
-                    if rest.is_empty() || rest.contains('$') {
+                    if !bytecode_member_exists(db, view, &base_binary, rest) {
                         return None;
                     }
-                    let binary = format!("{base_binary}${rest}");
-                    class_copy_named(db, view, &binary)?;
                     Some(SmolStr::new(rest))
                 })
                 .collect();
@@ -257,8 +302,12 @@ pub fn enclosing_class_type_id_in<'db>(
             Some(TypeId::new(db, DeclOrigin::Source(file_id), enclosing))
         }
         DeclOrigin::Bytecode => {
-            class_copy_in(db, view, tid)?;
-            class_copy_named(db, view, &binary_name(&enclosing))?;
+            let name = fqn.class_path.last()?;
+            let binary = binary_name(&enclosing);
+            if !bytecode_member_exists(db, view, &binary, name) {
+                return None;
+            }
+            class_copy_named(db, view, &binary)?;
             Some(TypeId::new(db, DeclOrigin::Bytecode, enclosing))
         }
         _ => None,

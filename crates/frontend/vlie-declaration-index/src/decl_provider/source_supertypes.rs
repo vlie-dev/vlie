@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 use vlie_salsa::{Db, TypeId};
 
 use crate::declaration_resolver::{TypeParameterScope, TypeScope, class_named};
@@ -48,52 +48,24 @@ pub(super) fn source_all_type_param_bound_vars(
     if type_params.is_empty() || type_params.iter().all(|tp| tp.bounds.is_empty()) {
         return Box::default();
     }
-    let mut by_name: FxHashMap<&str, u16> =
-        FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
-    for (i, p) in type_params.iter().enumerate() {
-        if let Ok(idx) = u16::try_from(i) {
-            #[cfg(feature = "test-utils")]
-            super::record_bound_var_work();
-            by_name.entry(p.name.as_str()).or_insert(idx);
-        }
-    }
-    type_params
-        .iter()
-        .map(|tp| {
-            if tp.bounds.is_empty() {
-                return Arc::from([]);
+    vlie_type_model::graph::parameter_bound_indices(
+        type_params,
+        |parameter| parameter.name.as_str(),
+        |parameter| {
+            let mut pending: SmallVec<[&TypeRef; 4]> = parameter.bounds.iter().rev().collect();
+            let mut names: SmallVec<[&str; 2]> = SmallVec::new();
+            while let Some(bound) = pending.pop() {
+                match bound.unannotated() {
+                    TypeRef::Intersection(parts) => pending.extend(parts.iter().rev()),
+                    TypeRef::Named {
+                        qualifier, name, ..
+                    } if qualifier.is_empty() => names.push(name.as_str()),
+                    _ => {}
+                }
             }
-            let mut out = Vec::new();
-            for type_ref in tp.bounds.iter() {
-                push_bound_var_indices_indexed(type_ref, &by_name, &mut out);
-            }
-            Arc::from(out)
-        })
-        .collect()
-}
-
-fn push_bound_var_indices_indexed(
-    type_ref: &TypeRef,
-    by_name: &FxHashMap<&str, u16>,
-    out: &mut Vec<u16>,
-) {
-    match type_ref.unannotated() {
-        TypeRef::Intersection(parts) => {
-            for part in parts.iter() {
-                push_bound_var_indices_indexed(part, by_name, out);
-            }
-        }
-        TypeRef::Named {
-            qualifier, name, ..
-        } if qualifier.is_empty() => {
-            #[cfg(feature = "test-utils")]
-            super::record_bound_var_work();
-            if let Some(&index) = by_name.get(name.as_str()) {
-                out.push(index);
-            }
-        }
-        _ => {}
-    }
+            names
+        },
+    )
 }
 
 /// Resolve each of a supertype reference's own type arguments (`extends
@@ -150,6 +122,11 @@ fn resolve_supertype_type_arg<'db>(
             )));
         }
         TypeRef::Primitive(p) => return SupertypeTypeArg::Primitive(*p),
+        TypeRef::DefinitelyNonNull(inner) => {
+            return super::kotlin_types::definitely_non_null(supertype_type_arg_from_ref(
+                db, owner, scope, inner,
+            ));
+        }
         TypeRef::Wildcard { bound: None } => return SupertypeTypeArg::Wildcard,
         TypeRef::Wildcard {
             bound: Some((direction, bound)),

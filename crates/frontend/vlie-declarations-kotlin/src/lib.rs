@@ -15,6 +15,7 @@
 //! | Kotlin library alias declarations preserve metadata visibility. | bytecode decoding | — | `tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs::library_alias_declarations_preserve_metadata_visibility` |
 //! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs::library_metadata_inner_class_alias_preserves_outer_type` |
 //! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs::library_metadata_context_params_absent_alias_and_budget_propagation` |
+//! | An edit in a body runs no reader of the JVM projection again. | incremental recomputation | — | `tests/crates/vlie-declaration-tests/tests/it/query_reruns.rs::a_reader_of_the_jvm_projection_runs_again_for_a_changed_declaration_alone` |
 
 pub mod expanded_type;
 pub mod jvm_projection;
@@ -69,5 +70,7 @@ inventory::submit! {
         jvm_projection_tree,
         jvm_projection_kotlin_decl,
         expand_alias_in: expand_alias_in_impl,
+        actual_typealias_target: type_aliases::actual_typealias_target,
+        top_level_callable_matches: type_aliases::top_level_callable_matches,
     }
 }

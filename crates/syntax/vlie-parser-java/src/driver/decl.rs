@@ -786,50 +786,33 @@ impl JavaDriver<'_, '_> {
 
     /// Parse a member body in its own context, or stub it in diet mode.
     pub(super) fn push_member_body(&mut self) {
-        if !self.p.at(SyntaxKind::L_BRACE) {
-            let context = self.p.enter_body_context();
-            if self.p.is_diet() {
-                let checkpoint = self.p.checkpoint();
-                self.p.with_full_bodies(super::run_block);
-                let end = self.p.current_pos();
-                self.p.rollback(checkpoint);
-                let stub = self.p.start();
-                while self.p.current_pos() < end {
-                    self.p.bump();
-                }
-                stub.complete(self.p, SyntaxKind::BLOCK_STUB);
-                self.p.leave_body_context(&context);
-            } else {
-                self.push_decl(JavaDeclTask::FinishMemberBody {
-                    context: Box::new(context),
-                    saved_limit: None,
-                    stray_modifier: None,
-                });
-                self.tasks.push(JavaTask::Block { recovering: false });
-            }
-            return;
-        }
-        let end = recovery::member_body_end(self.p);
+        let end = self
+            .p
+            .at(SyntaxKind::L_BRACE)
+            .then(|| recovery::member_body_end(self.p));
+        let stray_modifier = end.and_then(|end| end.stray_modifier);
         if self.p.is_diet() {
-            let m = self.p.start();
-            while self.p.current_pos() < end.position {
-                self.p.bump();
-            }
-            m.complete(self.p, SyntaxKind::BLOCK_STUB);
-            self.report_stray_modifier_in_body(end.stray_modifier);
+            let end = match crate::body_shape::closed_body_end(self.p) {
+                Some(end) => end,
+                None => self.p.end_of_full_parse(super::run_member_body),
+            };
+            let stub = self.p.start();
+            self.p.bump_to(end);
+            stub.complete(self.p, SyntaxKind::BLOCK_STUB);
+            self.report_stray_modifier_in_body(stray_modifier);
             return;
         }
         let context = Box::new(self.p.enter_body_context());
         let saved_limit = end
-            .stray_modifier
-            .map(|modifier| self.p.enter_token_limit(end.position, modifier.annotations));
+            .zip(stray_modifier)
+            .map(|(end, modifier)| self.p.enter_token_limit(end.position, modifier.annotations));
         self.push_decl(JavaDeclTask::FinishMemberBody {
             context,
             saved_limit,
-            stray_modifier: end.stray_modifier,
+            stray_modifier,
         });
         self.tasks.push(JavaTask::Block {
-            recovering: end.stray_modifier.is_some(),
+            recovering: stray_modifier.is_some(),
         });
     }
 

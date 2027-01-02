@@ -182,6 +182,29 @@ fn no_stdlib_modules_names_modules() {
 }
 
 #[test]
+fn kotlin_output_names_module_and_archive() {
+    let header =
+        FixtureHeader::parse("//! kotlin-output: jvm Main.jar\n//! kotlin-output: jvm Test.jar\n")
+            .unwrap();
+    assert_eq!(
+        header.kotlin_outputs,
+        [
+            ("jvm".to_string(), "Main.jar".to_string()),
+            ("jvm".to_string(), "Test.jar".to_string())
+        ]
+    );
+    for value in [
+        "jvm",
+        "jvm Main",
+        "jvm classpath/Main.jar",
+        "jvm Main.jar spare",
+        "jvm Main.jar\n//! kotlin-output: other Main.jar",
+    ] {
+        assert!(FixtureHeader::parse(&format!("//! kotlin-output: {value}\n")).is_err());
+    }
+}
+
+#[test]
 fn kotlin_module_name_is_an_explicit_compilation_input() {
     let header = FixtureHeader::parse("//! kotlin-module-name: core-lib\n").unwrap();
     assert_eq!(header.kotlin_module_name.as_deref(), Some("core-lib"));
@@ -282,6 +305,7 @@ fn a_key_that_states_nothing_is_rejected() {
         "module-options",
         "test-modules",
         "no-stdlib-modules",
+        "kotlin-output",
     ] {
         for value in ["", " ", " , ,"] {
             let source = format!("//! {key}:{value}\nclass A {{}}\n");

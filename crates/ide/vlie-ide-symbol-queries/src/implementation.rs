@@ -230,7 +230,9 @@ fn actuals(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<NavTarget> {
     let mut seen = FxHashSet::default();
     index
         .iter()
-        .filter(|d| d.fulfills(expected))
+        .filter(|d| {
+            vlie_declaration_index::declaration_resolver::expect_actual_matches(db, d, expected)
+        })
         .filter_map(|d| location_target(db, d.file, d.ast_id))
         .filter(|target| seen.insert(target.clone()))
         .collect()

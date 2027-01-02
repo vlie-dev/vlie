@@ -14,7 +14,7 @@ mod visibility;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, JarId, TypeId};
 
 use crate::decl_provider::TypeDecl;
@@ -27,6 +27,7 @@ pub use self::method_owners::{
     inner_method_type_param_owner, method_type_param_owner, method_type_param_owner_in_view,
     source_method_type_param_owner,
 };
+pub(crate) use self::nested_types::source_binary_member;
 pub use self::nested_types::{
     NestedLookup, class_item_for_fqn, companion_type_id, companion_type_id_in,
     declared_nested_type_id, declared_nested_type_id_in, declared_nested_type_names_in,
@@ -79,17 +80,15 @@ pub fn is_internal_proprietary(db: &dyn Db, tid: TypeId<'_>, from: FileId) -> bo
     let Some(copy) = class_copy_from(db, from, tid) else {
         return false;
     };
-    let jar_index = copy.jar_index;
-    let package = tid.fqn(db).package;
-    let from_image = db
+    let Some(archive) = db
         .classpath()
-        .and_then(|classpath| {
-            classpath
-                .jars(db)
-                .get(jar_index as usize)
-                .map(|entry| entry.path.file_name().is_some_and(|n| n == "modules"))
-        })
-        .unwrap_or(false);
+        .and_then(|classpath| classpath.jars(db).get(copy.jar_index as usize))
+        .filter(|archive| archive.jdk_platform)
+    else {
+        return false;
+    };
+    let package = tid.fqn(db).package;
+    let from_image = archive.path.file_name().is_some_and(|n| n == "modules");
     let without_modules =
         vlie_salsa::resolve_target_versions(db, from).java < vlie_core::JavaVersion(9);
     if from_image && without_modules {
@@ -416,7 +415,17 @@ pub fn class_copy_in(db: &dyn Db, key: ClassViewKey<'_>, tid: TypeId<'_>) -> Opt
 /// compilation hides is read from the pool's first, as a class-file
 /// reference to it is resolved by name.
 pub fn type_decl_from<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Arc<TypeDecl> {
-    if !copies_differ(db, tid)
+    // A single bytecode copy can still have competing owner copies.
+    let reader_identity = match tid.origin(db) {
+        DeclOrigin::Bytecode => {
+            let name = tid.fqn_ref(db);
+            name.class_path.len() > 1 || name.class_path.iter().any(|segment| segment.contains('$'))
+        }
+        DeclOrigin::BytecodeMethodTypeParams { .. } => true,
+        _ => false,
+    };
+    if !reader_identity
+        && !copies_differ(db, tid)
         && kotlin_source_file(db, tid).is_none()
         && (!matches!(tid.origin(db), DeclOrigin::Bytecode)
             || vlie_salsa::target_platform_of(db, from).uses_jvm())
@@ -467,7 +476,7 @@ pub fn type_decl_in<'db>(
             base
         }
         Some(comp) => TypeDecl::with_compilation(&base, comp),
-        None => base,
+        None => base.with_binary_view(db, key),
     }
 }
 
@@ -621,11 +630,12 @@ fn jar_id_at<'db>(
 
 /// Whether the copy of the classpath class `tid` the file `from` reads
 /// declares a superclass or an interface naming a transitive dependency type
-/// absent everywhere (source and classpath) — the fact
+/// absent from the reader's source and classpath view — the fact
 /// `MissingDependencyClass` (K06014) needs. Returns the first such missing
-/// dependency's dotted FQN (superclass checked before interfaces, in
-/// declaration order), or `None` when no classpath is set, `from` reads no
-/// copy, the copy is corrupt, or every declared supertype resolves.
+/// dependency's name as source spells it, `p.Outer.Inner` (superclass checked
+/// before interfaces, in declaration order), or `None` when no classpath is
+/// set, `from` reads no copy, the copy is corrupt, or every declared
+/// supertype resolves. A parameterized supertype counts by its class.
 ///
 /// Checks only the class's own **immediate** supertypes — one hop into the
 /// bytecode dependency graph. A deeper transitive gap (a supertype-of-a-
@@ -643,21 +653,44 @@ pub fn classpath_class_missing_dependency(
         .iter()
         .chain(stub.interfaces.iter())
         .find_map(|type_ref| {
-            let vlie_binary_declarations::TypeRef::Single(dep_fqn) = type_ref else {
+            let (vlie_binary_declarations::TypeRef::Single(name)
+            | vlie_binary_declarations::TypeRef::Generic { base: name, .. }) = type_ref
+            else {
                 return None;
             };
-            let (dep_package, dep_name) = crate::decl_provider::split_stub_fqn(dep_fqn);
-            if resolve_type_id(db, dep_package, dep_name).is_some() {
-                None
-            } else {
-                Some(dep_fqn.clone())
-            }
+            missing_class_name(db, from, name)
         })
+}
+
+/// The name source spells for the class of binary name `name`, when nothing
+/// declares it. A member class can come from source, whose declarations the
+/// index holds by top-level name alone, so its `$`-separated name is followed
+/// through the classes enclosing it (JLS 13.1).
+fn missing_class_name(db: &dyn Db, from: FileId, name: &str) -> Option<SmolStr> {
+    let (package, simple) = crate::decl_provider::split_stub_fqn(name);
+    if resolve_type_id_from(db, from, package, simple).is_some() {
+        return None;
+    }
+    let segments = crate::decl_provider::binary_class_segments(simple);
+    let view = ClassViewKey::of_file(db, from);
+    let declared = nested_types::source_binary_member(db, view, simple, |top| {
+        resolve_type_id_from(db, from, package, top)
+            .filter(|tid| matches!(tid.origin(db), DeclOrigin::Source(_)))
+    });
+    if declared.is_some() {
+        return None;
+    }
+    let classes = segments.join(".");
+    Some(if package.is_empty() {
+        SmolStr::from(classes)
+    } else {
+        format_smolstr!("{package}.{classes}")
+    })
 }
 
 /// The stub of the classfile at `class_path` in the classpath's
 /// `jar_index`-th jar, if the classpath has it.
-fn bytecode_class_stub(
+pub(super) fn bytecode_class_stub(
     db: &dyn Db,
     jar_index: u32,
     class_path: &SmolStr,
@@ -722,7 +755,9 @@ pub fn type_decl<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Arc<TypeDecl> {
     // (ADR-0571); `type_decl_from` reads the looking compilation's.
     if let DeclOrigin::Bytecode = origin {
         return match class_copies(db, type_id).first() {
-            Some(copy) => class_copy_decl_of(db, type_id, copy),
+            Some(copy) => {
+                class_copy_decl_of(db, type_id, copy).with_binary_view(db, ClassViewKey::POOL)
+            }
             None => Arc::new(TypeDecl::error(0)),
         };
     }

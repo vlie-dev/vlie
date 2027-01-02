@@ -195,3 +195,33 @@ fn a_broken_declaration_keeps_the_parts_it_has() {
         assert_eq!(root.text().to_string(), source);
     }
 }
+
+/// Recovery can end a body at another `}` than the one that pairs with its `{`.
+/// A stub ends there too, and the next member starts after it.
+#[test]
+fn a_stub_ends_where_recovery_ends_the_body() {
+    for source in [
+        "class A { void f() { switch (a) case 1: g(); } } int h; }",
+        "class A { void f() { try g(); } } int h; }",
+        "class A { void f() { class { } } } int h; }",
+        "class A { void f() { g(new int[{]); } int h; }",
+        "class A { void f() { class L { A() b } } } int h; }",
+    ] {
+        let members = |mode| {
+            let root = parse_java_raw(source, mode).cst();
+            assert_eq!(root.text().to_string(), source);
+            let body = root
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::CLASS_BODY)
+                .expect("a class body");
+            body.children()
+                .map(|n| (n.kind(), n.text_range()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            members(ParseMode::Diet),
+            members(ParseMode::Full),
+            "{source}"
+        );
+    }
+}

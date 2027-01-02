@@ -161,7 +161,11 @@ pub fn declaration(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec
             let mut seen = FxHashSet::default();
             let expects: Vec<Destination> = index
                 .iter()
-                .filter(|d| actual.fulfills(d))
+                .filter(|d| {
+                    vlie_declaration_index::declaration_resolver::expect_actual_matches(
+                        db, actual, d,
+                    )
+                })
                 .filter_map(|d| location_target(db, d.file, d.ast_id))
                 .filter(|target| seen.insert(target.clone()))
                 .map(Destination::Workspace)

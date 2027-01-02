@@ -34,19 +34,26 @@ pub struct JarModule {
     pub descriptor: Option<ModuleDescriptor>,
 }
 
-/// The module a classpath JAR or class directory is, or `None` if it cannot
+/// Whether a path names a JAR rather than another archive format.
+fn is_jar(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "jar")
+}
+
+/// The module a classpath `.jar` or class directory is, or `None` if it cannot
 /// be identified or is a directory that is no module. See the module-level
 /// doc comment for the resolution order of an archive. A directory is a
 /// module only when it holds a `module-info.class`, an exploded module, as
 /// javac's `Locations.ModulePathLocationHandler` reads one; it has no
 /// automatic name.
 pub fn jar_module(jar_path: &Path) -> Option<JarModule> {
+    if !is_jar(jar_path) {
+        return exploded_module(jar_path);
+    }
     match crate::jar::open_archive(jar_path) {
         Ok(mut archive) => archive_module(&mut archive, None, Some(jar_path))
             .ok()
             .flatten(),
-        Err(_) if jar_path.is_dir() => exploded_module(jar_path),
-        Err(_) => None,
+        Err(_) => exploded_module(jar_path),
     }
 }
 
@@ -55,6 +62,9 @@ pub fn identified_jar_module(
     path: &Path,
     release: Option<u16>,
 ) -> (Option<JarModule>, Option<vlie_core::ContentHash>) {
+    if !is_jar(path) {
+        return (None, None);
+    }
     match crate::jar::open_archive_identified(path) {
         Ok((mut archive, identity)) => {
             // A verified absence can be reused. A failed read cannot.
@@ -121,12 +131,15 @@ fn file_name_module(path: &Path) -> Option<JarModule> {
     })
 }
 
-/// The module an archive or class directory declares itself to be: one with
+/// The module a `.jar` or class directory declares itself to be: one with
 /// a `module-info.class`, or an archive whose manifest gives an
 /// `Automatic-Module-Name`. `None` for an archive that is a module only by
 /// the name its file name gives, which Gradle's module detector leaves on
 /// the class path (ADR-0678).
 pub fn declared_module(path: &Path) -> Option<JarModule> {
+    if !is_jar(path) {
+        return exploded_module(path);
+    }
     let Ok(file) = vlie_runtime::filesystem::open_read(path) else {
         return exploded_module(path);
     };

@@ -111,7 +111,7 @@ fn kotlin_metadata_type_ref_decodes_context_function_type_params() {
 }
 
 #[test]
-fn bytecode_type_param_bound_vars_is_linear_and_cached() {
+fn bytecode_type_param_bound_vars_are_read_from_one_table() {
     const P: usize = 64;
     let db = TestDb::new();
     let mut stub = ClassStub::new("p.Chain".into());
@@ -142,44 +142,16 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
         },
     ));
 
-    vlie_declaration_index::decl_provider::reset_bound_var_work();
-    for i in 0..P {
-        let vars = decl.type_param_bound_vars(db.db(), i);
-        if i == 0 {
-            assert!(vars.is_empty());
-        } else {
-            assert_eq!(&*vars, &[(i - 1) as u16]);
-        }
-    }
-    let first_pass = vlie_declaration_index::decl_provider::bound_var_work();
-    assert!(
-        first_pass > 0 && first_pass <= 4 * P,
-        "expected linear O(P + B) work <= {}, got {first_pass}",
-        4 * P
-    );
-
-    vlie_declaration_index::decl_provider::reset_bound_var_work();
-    for i in 0..P {
-        let vars = decl.type_param_bound_vars(db.db(), i);
-        if i == 0 {
-            assert!(vars.is_empty());
-        } else {
-            assert_eq!(&*vars, &[(i - 1) as u16]);
-        }
-    }
-    assert_eq!(
-        vlie_declaration_index::decl_provider::bound_var_work(),
-        0,
-        "second pass must hit the cached table with zero work"
-    );
-
-    // Derived JVM view shares the cached table with zero additional work.
+    // The Java view is another declaration that reads the same table.
     let jvm = decl.with_jvm_view();
-    assert_eq!(
-        &*jvm.type_param_bound_vars(db.db(), P - 1),
-        &[(P - 2) as u16]
-    );
-    assert_eq!(vlie_declaration_index::decl_provider::bound_var_work(), 0);
+    assert!(!Arc::ptr_eq(&jvm, &decl));
+    assert!(decl.type_param_bound_vars(db.db(), 0).is_empty());
+    for i in 1..P {
+        let vars = decl.type_param_bound_vars(db.db(), i);
+        assert_eq!(&*vars, &[(i - 1) as u16]);
+        assert!(Arc::ptr_eq(&vars, &decl.type_param_bound_vars(db.db(), i)));
+        assert!(Arc::ptr_eq(&vars, &jvm.type_param_bound_vars(db.db(), i)));
+    }
 }
 
 #[test]

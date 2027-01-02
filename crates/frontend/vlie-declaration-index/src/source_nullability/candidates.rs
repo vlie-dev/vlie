@@ -104,31 +104,14 @@ pub fn contains_candidate(root: &ClassItem) -> bool {
                             .map(Position::Type),
                     );
                 }
-                TypeRef::Array { element, .. } | TypeRef::DefinitelyNonNull(element) => {
-                    pending.push(Position::Type(element));
-                }
+                TypeRef::Array { element, .. } => pending.push(Position::Type(element)),
                 TypeRef::Wildcard {
                     bound: Some((_, bound)),
                 } => {
                     pending.push(Position::Type(bound));
                 }
                 TypeRef::Intersection(bounds) => pending.extend(bounds.iter().map(Position::Type)),
-                TypeRef::Function {
-                    context,
-                    receiver,
-                    params,
-                    ret,
-                    ..
-                } => {
-                    pending.extend(
-                        context
-                            .iter()
-                            .chain(receiver.iter().map(Box::as_ref))
-                            .chain(params)
-                            .map(Position::Type),
-                    );
-                    pending.push(Position::Type(ret));
-                }
+                // The other composite types are Kotlin's.
                 _ => {}
             },
         }

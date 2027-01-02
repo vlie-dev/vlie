@@ -11,9 +11,6 @@ description = "Interned type representation, nullability, and mapped Java/Kotlin
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 rustc-hash = { workspace = true }
 salsa = "0.28"

@@ -70,7 +70,9 @@ fn stdlib_less_list_standin_has_collections_fqn() {
     assert_eq!(id.origin(db), DeclOrigin::Error);
     let expected = FqName::from_segments("kotlin.collections", &["List"]);
     assert_eq!(id.fqn(db), expected);
-    assert_eq!(vlie_declaration_index::type_decl(db, id).fqn(db), expected);
+    let declaration = vlie_declaration_index::type_decl(db, id);
+    assert_eq!(declaration.fqn(db), expected);
+    assert!(declaration.members(db).is_empty());
 }
 
 #[test]

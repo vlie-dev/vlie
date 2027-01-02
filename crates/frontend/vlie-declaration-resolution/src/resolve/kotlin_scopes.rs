@@ -426,7 +426,7 @@ pub fn own_file_top_level_names<'db>(
     file: FileId,
     mut visit: impl FnMut(&str, ResolvedName<'db>),
 ) {
-    use vlie_item_tree::{Item, queries::item_tree};
+    use vlie_item_tree::{Item, Modifiers, queries::item_tree};
     let Some(sf) = db.lookup_file(file) else {
         return;
     };
@@ -438,12 +438,26 @@ pub fn own_file_top_level_names<'db>(
         };
         match item {
             Item::Function(f) => {
+                if f.modifiers.contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                    && vlie_declaration_index::top_level_callable_is_represented(
+                        db, file, file, f.ast_id,
+                    )
+                {
+                    continue;
+                }
                 visit(
                     f.name.as_str(),
                     ResolvedName::TopLevelFn { file, item_index },
                 );
             }
             Item::Property(p) => {
+                if p.modifiers.contains(Modifiers::EXPECT | Modifiers::ACTUAL)
+                    && vlie_declaration_index::top_level_callable_is_represented(
+                        db, file, file, p.ast_id,
+                    )
+                {
+                    continue;
+                }
                 let target = if script {
                     ResolvedName::ScriptProperty { file, item_index }
                 } else if let Some(owner) =

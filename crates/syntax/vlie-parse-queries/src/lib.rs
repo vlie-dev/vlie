@@ -71,6 +71,8 @@
 //! | Kotlin expressions survive `MAX_DEPTH` nesting on the default thread stack, stay lossless past the limit and preserve following declarations. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs::kotlin_parser_survives_max_depth_nested_expressions_on_default_stack` |
 //! | Kotlin statements survive `MAX_DEPTH` nesting on the default thread stack, stay lossless past the limit and preserve following declarations. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs::kotlin_parser_survives_max_depth_nested_statements_on_default_stack` |
 //! | Orphaned Java `case`/`default` switch groups inside a block report `J01076` once and wrap all trailing switch groups in one `ERROR` node. | pure data structure or algorithm | REQ-4176 | `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs::java_orphaned_switch_groups_wrap_all_groups_in_one_error` |
+//! | A diet parse skips a closed body without parsing it. | pure data structure or algorithm | REQ-1681 | `tests/crates/vlie-parser-tests/tests/diet_parse_work.rs::diet_parse_skips_a_closed_body_without_parsing_it` |
+//! | A diet parse reads broken bodies in linear work. | error path | — | `tests/crates/vlie-parser-tests/tests/diet_parse_work.rs::diet_parse_reads_broken_bodies_in_linear_work` |
 
 pub mod analysis;
 pub mod ast;

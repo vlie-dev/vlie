@@ -74,3 +74,44 @@ fn a_compilation_reads_its_own_actual_while_it_refines_the_expect() {
     assert_eq!(read(fixture.db(), jvm), (vec![jvm], common, common));
     assert_eq!(read(fixture.db(), native), (vec![native], native, native));
 }
+
+/// Actual aliases substitute the class in the refining target only, including
+/// nested classes. Removing the refinement changes the identity back.
+#[test]
+fn actual_typealias_class_identity_follows_refinement() {
+    let mut fixture = TestDb::new();
+    let (_, common) = fixture.add_kotlin("package p\nexpect class C<T> { class N }");
+    let (_, jvm) =
+        fixture.add_kotlin("package p\nclass Jvm<T> { class N }\nactual typealias C<T> = Jvm<T>");
+    let (_, native) = fixture
+        .add_kotlin("package p\nclass Native<T> { class N }\nactual typealias C<T> = Native<T>");
+    fixture.seal_workspace();
+    let table = FileCompilations::new(
+        fixture.db(),
+        [
+            (common, id("common")),
+            (jvm, id("jvm")),
+            (native, id("native")),
+        ]
+        .into(),
+        sets(&["common"]),
+    );
+    fixture.db_mut().set_file_compilations(table);
+    let read = |db: &dyn Db, from: FileId, name: &str| {
+        let index = workspace_type_index(db);
+        let expect = index.lookup("p", "C")[0];
+        let target = index.lookup("p", name)[0];
+        let nested = vlie_declaration_index::declared_nested_type_id(db, expect, "N").unwrap();
+        let target_nested =
+            vlie_declaration_index::declared_nested_type_id(db, target, "N").unwrap();
+        let view = ClassViewKey::of_file(db, from);
+        assert_eq!(canonical_in_view(db, view, expect), target);
+        assert_eq!(canonical_in_view(db, view, nested), target_nested);
+    };
+    read(fixture.db(), common, "C");
+    read(fixture.db(), jvm, "Jvm");
+    read(fixture.db(), native, "Native");
+    table.set_compilations(fixture.db_mut()).to(sets(&[]));
+    read(fixture.db(), jvm, "C");
+    read(fixture.db(), native, "Native");
+}

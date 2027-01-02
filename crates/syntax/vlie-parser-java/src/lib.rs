@@ -3,6 +3,7 @@
 
 //! Salsa-free lossless recursive-descent Java CST parser.
 
+mod body_shape;
 pub(crate) mod declarations;
 pub(crate) mod driver;
 pub mod expressions;
@@ -23,6 +24,17 @@ use vlie_syntax_kind::SyntaxKind;
 /// Parse a Java method or constructor body starting at `{`.
 pub fn parse_body(p: &mut Parser) {
     statements::s01_public_api::parse_body(p);
+}
+
+/// Stub a Java member body starting at `{` in diet mode, and return `true`.
+/// Return `false` without moving when its braces don't show where it ends:
+/// recovery from a syntax error in it may then depend on what follows it.
+pub fn skip_closed_body(p: &mut Parser) -> bool {
+    let closed = body_shape::closed_body_end(p).is_some();
+    if closed {
+        statements::s01_public_api::parse_body(p);
+    }
+    closed
 }
 
 /// The diagnostics the Java parser reports. A parser check inspects every

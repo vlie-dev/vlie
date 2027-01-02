@@ -3574,7 +3574,12 @@ allprojects {
                         friendOrder[name] = friendOrder.size()
                         def out = readFor(name, producer, 'destinationDirectory')
                         def file = out instanceof File ? out : readFor(name, out, 'asFile')
-                        if (file != null) friendOwners.get(vlieOutputKey(file), []) << name
+                        if (file != null) {
+                            friendOwners.get(vlieOutputKey(file), []) << name
+                            def compilation = bySet[name]
+                            compilation.other_outputs = ((compilation.other_outputs ?: []) +
+                                [[compiler: 'kotlinc', path: file.absolutePath]]).unique()
+                        }
                     }
                     bySet.each { name, c ->
                       kotlinModel(proj, name, 'compilation') {

@@ -282,6 +282,15 @@ pub struct KotlinDefPort {
     pub jvm_projection_kotlin_decl: fn(&dyn Db, SourceFile, &ItemLoc, u32) -> KotlinDecl,
     /// Expands `ty` when it names a Kotlin typealias in `scope`.
     pub expand_alias_in: for<'db> fn(&'db dyn Db, TypeScope<'_, 'db>, &TypeRef) -> Option<TypeRef>,
+    /// The class implementing an expect through a valid positional actual typealias.
+    pub actual_typealias_target:
+        for<'db> fn(&'db dyn Db, crate::TypeAliasLoc<'db>) -> Option<TypeId<'db>>,
+    /// Whether a top-level Kotlin actual and expect have equivalent resolved signatures.
+    pub top_level_callable_matches: fn(
+        &dyn Db,
+        &vlie_item_tree::expect_actual::ExpectActualDecl,
+        &vlie_item_tree::expect_actual::ExpectActualDecl,
+    ) -> bool,
 }
 
 inventory::collect!(KotlinDefPort);
@@ -355,4 +364,29 @@ pub(crate) fn expand_alias_in_port<'db>(
     ty: &TypeRef,
 ) -> Option<TypeRef> {
     (kotlin_def_port()?.expand_alias_in)(db, scope, ty)
+}
+
+/// Match an actual declaration against an expect. Top-level Kotlin callable
+/// types resolve in their own declaring compilation before comparison.
+pub fn expect_actual_matches(
+    db: &dyn Db,
+    actual: &vlie_item_tree::expect_actual::ExpectActualDecl,
+    expected: &vlie_item_tree::expect_actual::ExpectActualDecl,
+) -> bool {
+    if actual.owners.is_empty()
+        && actual.kind != vlie_item_tree::expect_actual::ExpectActualKind::Class
+    {
+        return kotlin_def_port()
+            .is_some_and(|port| (port.top_level_callable_matches)(db, actual, expected));
+    }
+    actual.fulfills(expected)
+}
+
+/// The direct class identity of an actual typealias, if its arguments pass
+/// through unchanged. Kotlin type expansion owns the validation.
+pub(crate) fn actual_typealias_target<'db>(
+    db: &'db dyn Db,
+    alias: crate::TypeAliasLoc<'db>,
+) -> Option<TypeId<'db>> {
+    (kotlin_def_port()?.actual_typealias_target)(db, alias)
 }

@@ -161,25 +161,26 @@ pub fn parameter_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode>
     }
 }
 
-/// The default value the declaration `decl` gives: the value a Java
-/// annotation interface's element writes after `default`, `E.X` in
-/// `E e() default E.X;`, or the value a Kotlin parameter writes after `=`.
-/// `None` when it gives none.
-pub fn default_value_node(decl: &SyntaxNode, language: Language) -> Option<SyntaxNode> {
+/// The values the declaration `decl` gives by default: what a Java annotation
+/// interface's element writes after `default`, `E.X` in `E e() default E.X;`
+/// and both elements of `default {1, 2}`, or the value a Kotlin parameter
+/// writes after `=`. Empty when it gives none, and for `default {}`.
+pub fn default_value_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
     let introducer = match language {
         Language::Java => SyntaxKind::DEFAULT_KW,
         Language::Kotlin | Language::KotlinScript => SyntaxKind::EQ,
-        _ => return None,
+        _ => return Vec::new(),
     };
-    let mut introduced = false;
-    for child in decl.children_with_tokens() {
-        match child {
-            NodeOrToken::Token(t) if t.kind() == introducer => introduced = true,
-            NodeOrToken::Node(n) if introduced => return Some(n),
-            _ => {}
-        }
-    }
-    None
+    decl.children_with_tokens()
+        .skip_while(|c| c.kind() != introducer)
+        .filter_map(NodeOrToken::into_node)
+        .collect()
+}
+
+/// The first of [`default_value_nodes`], which is the whole default unless a
+/// Java element gives an array initializer.
+pub fn default_value_node(decl: &SyntaxNode, language: Language) -> Option<SyntaxNode> {
+    default_value_nodes(decl, language).into_iter().next()
 }
 
 /// How a Kotlin function declaration writes its body.

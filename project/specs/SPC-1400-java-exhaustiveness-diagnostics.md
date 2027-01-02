@@ -42,7 +42,9 @@ states:
 - `vlie-cfg-queries` (`exhaustiveness.rs`, `exhaustiveness/java.rs`,
   `flow_diagnostics.rs`): `J22001`, `J22002`, `J22009`.
 - `vlie-inference-diagnostics` (`switch_labels.rs`): `J22003`, `J22004`,
-  `J22006`–`J22008`, `J22012`–`J22015`, `J22017`–`J22019`.
+  `J22006`–`J22008`, `J22018`–`J22019`.
+- `vlie-inference-operand-attribution` (`switch_check_case_label.rs`):
+  `J22012`–`J22015`, `J22017`.
 - `vlie-syntax-check-java` (`switch.rs`): `J22005`, `J22010`, `J22011`,
   `J22016`.
 
@@ -65,10 +67,11 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 - Syntax analysis (`vlie-syntax-check-java`, `SwitchLabelStructure` in
   `switch.rs`): type-free label structure checks `J22005`, `J22010`,
   `J22011`, and `J22016`.
-- Type inference (`vlie-inference-bodies`, `walk/switch_labels.rs`):
-  type-dependent attribution checks—per label as it is typed
-  (`J22012`–`J22015`, `J22017`) and across all labels of one switch once
-  the body is typed (`J22003`, `J22004`, `J22006`–`J22008`, `J22018`,
+- Type inference: `vlie-inference-operand-attribution`
+  (`switch_check_case_label.rs`) checks each label as it is typed
+  (`J22012`–`J22015`, `J22017`). `vlie-inference-diagnostics`
+  (`switch_labels.rs`) checks across all labels of one switch once the
+  body is typed (`J22003`, `J22004`, `J22006`–`J22008`, `J22018`,
   `J22019`). Because javac checks these during attribution, a label
   error in a body suppresses that body's flow errors.
 - Flow analysis (`vlie-cfg-queries`): switch coverage checks `J22001`
@@ -210,7 +213,7 @@ reference conversions under preview, REQ-9753), `J22003` fires
 `crates/infer/vlie-inference-diagnostics/src/switch_labels.rs`), not
 only the file's import scope; unresolved labels are skipped.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.pattern.dominated`
 - Message:
   `"This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first."`
@@ -231,7 +234,7 @@ by text. Enum labels compare by resolved `(enum, constant name)`, so
 (including inside `case null, default`) also fires. Pattern labels,
 `default`, and non-constant labels are skipped.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.duplicate.case.label`
 - Message:
   `"Duplicate case label: an earlier case of this switch already has this value. Remove one of the labels, or give it a different value."`
@@ -261,7 +264,7 @@ selector. A second unconditional pattern in the same switch fires
 `J22006` at the later pattern (REQ-5382). Record patterns and guarded
 cases are not treated as unconditional.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.duplicate.unconditional.pattern`
 - Message:
   `"An earlier pattern of this switch already matches every value of the selector, so this one never matches. Remove one of them."`
@@ -273,7 +276,7 @@ defined in `J22006`) fires `J22007` at whichever appears second: at
 `default` (alone or in `case null, default`) after the pattern, or at
 the pattern after `default` (REQ-5383, JLS 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.unconditional.pattern.and.default`
 - Message:
   `"This switch has both a 'default' and a pattern that matches every value of the selector, so one of them never matches. Remove one of them."`
@@ -285,7 +288,7 @@ literal, constant variable, or folded constant expression) fires
 `J22008` at the guard because its case can never match (REQ-5384, JLS
 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.guard.has.constant.expression.false`
 - Message:
   `"This guard is the constant 'false', so the case never matches. Remove the case, or fix the guard."`
@@ -364,7 +367,8 @@ enum constant fires `J22012` when the variable's type converts to the
 selector's type (REQ-5388, REQ-9753, JLS 14.11.1); incompatible types
 are reported as type errors.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference
+  (`vlie-inference-operand-attribution`)
 - javac ref: `compiler.err.pattern.or.enum.req`
 - Message:
   `"This case label is no constant, enum constant or pattern. Use a constant, an enum constant, or a type pattern."`
@@ -381,7 +385,8 @@ nullability)—so `case true:` over `Boolean` and `case 1L:` over `Long`
 are accepted, while `case 0:` over `Object` and `case "x":` over
 `CharSequence` fire (REQ-5389, REQ-9753, JLS 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference
+  (`vlie-inference-operand-attribution`)
 - javac ref: `compiler.err.constant.label.not.compatible`
 - Message:
   `"A constant label of type '{0}' can't match a selector of type '{1}'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum."`
@@ -394,7 +399,8 @@ constants with a qualifier (`case E.A:`) fires `J22014` at the label
 `-XDforcePreview` with preview disabled, where javac's `Attr` disallows
 pattern switches (REQ-6817).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference
+  (`vlie-inference-operand-attribution`)
 - javac ref: `compiler.err.enum.label.must.be.unqualified.enum`
 - Message:
   `"Before Java 21, an enum case label must be the constant's simple name. Drop the qualifier, or compile for Java 21 or later."`
@@ -406,7 +412,8 @@ enum's type other than one of its enum constants (such as a
 `static final` field) fires `J22015` at the label (REQ-5391, JLS
 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference
+  (`vlie-inference-operand-attribution`)
 - javac ref: `compiler.err.enum.label.must.be.enum.constant`
 - Message:
   `"A case label of a switch over an enum must name one of its constants. Use the constant's name."`
@@ -434,7 +441,8 @@ lowered as field accesses over path `A`, is folded as
 reports `compiler.err.const.expr.req` for integral selectors and
 `compiler.err.string.const.req` for `String` selectors.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference
+  (`vlie-inference-operand-attribution`)
 - javac ref: `compiler.err.const.expr.req`,
   `compiler.err.string.const.req`
 - Message:
@@ -446,7 +454,7 @@ In a switch over a `boolean` or `Boolean` selector, a `default` label
 following both unguarded `true` and `false` labels fires `J22018` at the
 `default` (REQ-5483, JLS 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref: `compiler.err.default.and.both.boolean.values`
 - Message:
   `"The 'true' and 'false' labels before this 'default' cover every value of the 'boolean' selector, so it never matches. Remove the 'default'."`
@@ -459,7 +467,7 @@ or `Object` over `boolean`; `Boolean` or `Object` over `Boolean`)
 following both unguarded `true` and `false` labels fires `J22019` at the
 pattern (REQ-5484, REQ-9753, JLS 14.11.1).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
+- Level: `Error` | Stage: type inference (`vlie-inference-diagnostics`)
 - javac ref:
   `compiler.err.unconditional.pattern.and.both.boolean.values`
 - Message:

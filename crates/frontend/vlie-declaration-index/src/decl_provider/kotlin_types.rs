@@ -525,7 +525,25 @@ fn state_type_nullness<'db>(
     if ty.flexible_upper_bound.is_some() {
         return stated;
     }
+    if ty.definitely_non_null {
+        return definitely_non_null(stated);
+    }
     stated.stated(ty.nullable)
+}
+
+/// `argument` written as `T & Any`. A bare `T` takes its nullness from the
+/// argument that replaces it, and this one doesn't hold `null` whatever that
+/// argument is.
+pub(super) fn definitely_non_null(argument: SupertypeTypeArg<'_>) -> SupertypeTypeArg<'_> {
+    match argument {
+        SupertypeTypeArg::OwnTypeParam(_) | SupertypeTypeArg::EnclosingTypeParam { .. } => {
+            SupertypeTypeArg::Stated {
+                nullable: false,
+                ty: Arc::new(argument),
+            }
+        }
+        other => other.stated(false),
+    }
 }
 
 /// Lowers a JVM `kotlin.jvm.functions.FunctionN` supertype argument paired

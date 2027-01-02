@@ -130,8 +130,7 @@ impl<B, F: FnMut(SyntaxNode) -> ControlFlow<B>> Walk<F> {
             match child.kind() {
                 SyntaxKind::METHOD_DECL
                 | SyntaxKind::CONSTRUCTOR_DECL
-                | SyntaxKind::INITIALIZER_BLOCK
-                | SyntaxKind::ANNOTATION_ELEM => self.emit(child)?,
+                | SyntaxKind::INITIALIZER_BLOCK => self.emit(child)?,
                 SyntaxKind::FIELD_DECL => {
                     for _ in crate::collector::java::class::field_declarators(&child) {
                         self.emit(child.clone())?;

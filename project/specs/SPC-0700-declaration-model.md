@@ -162,11 +162,13 @@ directly (`REQ-3006`).
 ## Behaviour
 
 Data classes expose `componentN` and `copy` for their constructor
-properties. Enums expose `values`, `valueOf` and `entries`, and supply
-themselves as the type argument to their implicit `Enum` superclass
-(`kotlin.Enum` in Kotlin declared views, `java.lang.Enum` in Java and
-JVM-projected views). These declarations use the source class or
-corresponding constructor property for navigation.
+properties. A component is as visible as its property, and a parameter
+that declares no property has none. Enums expose `values`, `valueOf` and
+`entries`, and supply themselves as the type argument to their implicit
+`Enum` superclass (`kotlin.Enum` in Kotlin declared views,
+`java.lang.Enum` in Java and JVM-projected views). These declarations
+use the source class or corresponding constructor property for
+navigation.
 
 Kotlin declarations preserve primary constructor properties, explicit
 accessors, initializer blocks and type-alias modifiers. The declaration
@@ -175,9 +177,10 @@ property signature when there is no written property type, initializer,
 or delegate. Property records distinguish the availability of a setter
 from an explicit setter declaration. Function types retain context
 parameters, receiver and suspension. A definitely non-null type wraps
-its underlying type. Source declarations distinguish value classes and
-functional interfaces and supply implicit Kotlin supertypes for classes,
-enums and annotations.
+its underlying type, and a nullable use of it, as an alias expansion
+makes, is the nullable underlying type. Source declarations distinguish
+value classes and functional interfaces and supply implicit Kotlin
+supertypes for classes, enums and annotations.
 
 ```mermaid
 flowchart LR
@@ -395,15 +398,15 @@ Declaration and index persistence uses `vlie-store` (LMDB via `heed`,
 prefixes retaining the 4 most recent versions, and atomic write
 transactions; `SPC-0175`):
 
-| Data                                                                                                                        | Current storage and lifecycle                                                                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Library `ClassStub`                                                                                                         | Persisted in the library LMDB store (`Table::Stubs`, format v66) keyed by archive hash + class path via `vlie-library-index::disk_cache`                                                                                                                          |
-| Library archive class index (`JarClassIndex`), symbol index (`LibrarySymbolIndex`) and class references (`ClassReferences`) | Persisted in the library LMDB store (`Table::DeclIndex`) keyed by content hash, optional target release and, for the last two, source set                                                                                                                         |
-| Source `ItemTree`                                                                                                           | Persisted in the salted workspace LMDB store (SPC-0175, `Table::ItemTree`, format v26) via `vlie-declaration-index::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
-| Per-file IDE indexes (`FileSymbols`, `WordFilter`, `TrigramSet`, `DeclarationHash`, `SubtypeEdges`, `FileUsages`)           | Persisted in the workspace LMDB store (`Table::Symbols`, `Table::WordIndex`, `Table::Trigrams`, `Table::DeclarationHash`, `Table::SubtypeEdges`, `Table::Usage`) via `vlie-declaration-index::persist::PerFileIndex`                                              |
-| Workspace type index (`workspace_type_index`)                                                                               | Interns names from `Table::TypeIndex` after dropping the read transaction. A miss derives the names from the item tree.                                                                                                                                           |
-| Workspace symbol FST (`UnitIndex`)                                                                                          | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie_ide_symbol_search::workspace_symbols`)                                                                                                                                             |
-| Library source navigation                                                                                                   | Implemented via `vlie_ide_declaration_rendering::library` (`vlie-lib:` URIs): reads source from sibling source JARs / JDK `src.zip` when available, or renders a Java/Kotlin stub from `ClassStub`                                                                |
+| Data                                                                                                                        | Current storage and lifecycle                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library `ClassStub`                                                                                                         | Persisted in the library LMDB store (`Table::Stubs`, format v95) keyed by archive hash + class path via `vlie-library-index::disk_cache`                                                                                                                  |
+| Library archive class index (`JarClassIndex`), symbol index (`LibrarySymbolIndex`) and class references (`ClassReferences`) | Persisted in the library LMDB store (`Table::DeclIndex`) keyed by content hash, optional target release and, for the last two, source set                                                                                                                 |
+| Source `ItemTree`                                                                                                           | Persisted in the salted workspace LMDB store (SPC-0175, `Table::ItemTree`, format v27) via `vlie-item-tree::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
+| Per-file IDE indexes (`FileSymbols`, `WordFilter`, `TrigramSet`, `DeclarationHash`, `SubtypeEdges`, `FileUsages`)           | Persisted in the workspace LMDB store (`Table::Symbols`, `Table::WordIndex`, `Table::Trigrams`, `Table::DeclarationHash`, `Table::SubtypeEdges`, `Table::Usage`) via `vlie-declaration-index::persist::PerFileIndex`                                      |
+| Workspace type index (`workspace_type_index`)                                                                               | Interns names from `Table::TypeIndex` after dropping the read transaction. A miss derives the names from the item tree.                                                                                                                                   |
+| Workspace symbol FST (`UnitIndex`)                                                                                          | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie_ide_symbol_search::workspace_symbols`)                                                                                                                                     |
+| Library source navigation                                                                                                   | Implemented via `vlie_ide_declaration_rendering::library` (`vlie-lib:` URIs): reads source from sibling source JARs / JDK `src.zip` when available, or renders a Java/Kotlin stub from `ClassStub`                                                        |
 
 ### Closed `TypeDeclKind`, structural per-class backdating, and facade index
 

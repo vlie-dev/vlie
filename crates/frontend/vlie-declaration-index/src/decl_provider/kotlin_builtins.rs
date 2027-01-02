@@ -45,9 +45,9 @@ type Supertype = (&'static str, &'static [Argument]);
 
 /// A builtin's shape.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Builtin {
-    pub name: &'static str,
-    pub kind: DeclKind,
+struct Builtin {
+    name: &'static str,
+    kind: DeclKind,
     modifiers: Modifiers,
     superclass: Option<&'static str>,
     interfaces: &'static [Supertype],
@@ -308,27 +308,18 @@ pub(crate) fn is_kotlin_builtin_named(package: &str, name: &str) -> bool {
     builtin_named(name).is_some_and(|(pkg, _)| pkg == package)
 }
 
-impl Builtin {
-    /// Number of interfaces modeled for this builtin.
-    pub fn interface_count(&self) -> usize {
-        self.interfaces.len()
-    }
-}
-
-/// The builtins of every modeled package, including function classes.
-pub fn builtin_descriptors() -> impl Iterator<Item = (&'static str, &'static Builtin)> {
-    PACKAGES
-        .iter()
-        .flat_map(|&(package, builtins)| builtins.iter().map(move |builtin| (package, builtin)))
-        .chain(FUNCTION_CLASSES.iter().flat_map(|&(_, package, builtins)| {
-            builtins.iter().map(move |builtin| (package, builtin))
-        }))
-}
-
 /// Every `(package, simple_name)` of the Kotlin builtins modeled without a
 /// classpath, function classes included.
 pub(crate) fn kotlin_builtin_entries() -> impl Iterator<Item = (&'static str, &'static str)> {
-    builtin_descriptors().map(|(package, builtin)| (package, builtin.name))
+    PACKAGES
+        .iter()
+        .copied()
+        .chain(
+            FUNCTION_CLASSES
+                .iter()
+                .map(|&(_, package, builtins)| (package, builtins)),
+        )
+        .flat_map(|(package, builtins)| builtins.iter().map(move |b| (package, b.name)))
 }
 
 /// Whether the class `fqn` is a Kotlin builtin type modeled without a

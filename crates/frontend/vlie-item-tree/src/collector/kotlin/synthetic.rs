@@ -24,6 +24,7 @@ fn named(path: &str, type_args: Box<[TypeRef]>) -> TypeRef {
 fn method(
     ast_id: FileAstId,
     name: &str,
+    visibility: Visibility,
     modifiers: Modifiers,
     params: Box<[ParamItem]>,
     result: TypeRef,
@@ -33,7 +34,7 @@ fn method(
         name: Name::new(name),
         modifiers: modifiers | Modifiers::SYNTHETIC,
         params,
-        visibility: Visibility::Public,
+        visibility,
         return_type: Some(result),
         receiver_type: None,
         type_params: Box::default(),
@@ -46,7 +47,10 @@ fn method(
     })
 }
 
-pub(super) fn append(class: &mut ClassItem) {
+/// Append to `class` the members that the compiler gives an enum class or a
+/// data class. The first `properties` members after the primary constructor are
+/// the properties it declares.
+pub(super) fn append(class: &mut ClassItem, properties: usize) {
     if class.kind != ClassKind::Enum && !class.modifiers.contains(Modifiers::DATA) {
         return;
     }
@@ -65,6 +69,7 @@ pub(super) fn append(class: &mut ClassItem) {
         members.push(method(
             id,
             "values",
+            Visibility::Public,
             Modifiers::STATIC,
             Box::default(),
             named("kotlin.Array", Box::new([owner.clone()])),
@@ -72,6 +77,7 @@ pub(super) fn append(class: &mut ClassItem) {
         members.push(method(
             id,
             "valueOf",
+            Visibility::Public,
             Modifiers::STATIC,
             Box::new([ParamItem {
                 name: Name::new("value"),
@@ -101,30 +107,42 @@ pub(super) fn append(class: &mut ClassItem) {
             receiver_type: None,
             context_params: Box::default(),
         }));
-    } else if let Some(MemberItem::Constructor(ctor)) = members.first() {
-        let mut params = ctor.params.clone();
-        let mut methods = Vec::new();
-        for (index, param) in params.iter_mut().enumerate() {
-            let Some(MemberItem::Property(property)) = members.get(index + 1) else {
+    } else if let [MemberItem::Constructor(primary), rest @ ..] = &members[..] {
+        let mut written = primary.params.iter();
+        let mut params = Vec::new();
+        let mut generated = Vec::new();
+        for (index, member) in rest.iter().take(properties).enumerate() {
+            let MemberItem::Property(property) = member else {
                 break;
             };
-            if property.name != param.name {
+            let Some(param) = written.find(|param| param.name == property.name) else {
                 break;
-            }
+            };
             // The implicit default is the corresponding property of this.
-            param.has_default = false;
-            param.modifiers |= Modifiers::IMPLICIT_DEFAULT;
-            methods.push(method(
+            params.push(ParamItem {
+                has_default: false,
+                modifiers: param.modifiers | Modifiers::IMPLICIT_DEFAULT,
+                ..param.clone()
+            });
+            generated.push(method(
                 property.ast_id,
                 &format!("component{}", index + 1),
+                property.visibility,
                 Modifiers::OPERATOR,
                 Box::default(),
-                param.type_ref.clone(),
+                property.type_ref.clone().unwrap_or(TypeRef::Error),
             ));
         }
-        if !params.is_empty() && methods.len() == params.len() {
-            members.extend(methods);
-            members.push(method(id, "copy", Modifiers(0), params, owner));
+        if !params.is_empty() {
+            members.extend(generated);
+            members.push(method(
+                id,
+                "copy",
+                Visibility::Public,
+                Modifiers::EMPTY,
+                params.into_boxed_slice(),
+                owner,
+            ));
         }
     }
     class.members = members.into_boxed_slice();

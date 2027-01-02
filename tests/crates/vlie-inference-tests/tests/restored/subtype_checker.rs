@@ -347,6 +347,42 @@ fn array_covariance_same_elem() {
     assert!(chk.is_subtype(a, b));
 }
 
+/// JLS 4.10.3: `S[]` is a `T[]` when `S` is a `T` and both are references.
+/// Kotlin's own array class is invariant.
+#[test]
+fn only_arrays_of_java_references_are_covariant() {
+    let mut db = new_db();
+    db.add_java("class Animal {} class Cat extends Animal {}");
+    db.seal_workspace();
+    let db = db.db();
+    let index = vlie_declaration_index::workspace_type_index(db);
+    let class = |name| {
+        let found = index.lookup("", name);
+        applied_ty(db, *found.first().expect("a workspace class"), &[])
+    };
+    let (animal, cat) = (class("Animal"), class("Cat"));
+    let long = Type::new_primitive(db, PrimitiveType::Long);
+    let array = |element| Type::new(db, TypeKind::Array(element), Nullability::NotNull);
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    for (from, to, expected) in [
+        (array(cat), array(animal), true),
+        (array(array(cat)), array(array(animal)), true),
+        (array(animal), array(cat), false),
+        (array(int_ty(db)), array(int_ty(db)), true),
+        (array(int_ty(db)), array(long), false),
+        (array(byte_ty(db)), array(int_ty(db)), false),
+        (array(int_ty(db)), array(animal), false),
+    ] {
+        assert_eq!(chk.is_subtype(from, to), expected, "{from:?} to {to:?}");
+    }
+    let array_class = vlie_declaration_index::kotlin_builtin_type_id(db, "Array");
+    let array_class = array_class.expect("Kotlin defines its array class");
+    let kotlin_array = |element| applied_ty(db, array_class, &[TypeArg::Invariant(element)]);
+    assert!(chk.is_subtype(kotlin_array(cat), kotlin_array(cat)));
+    assert!(!chk.is_subtype(kotlin_array(cat), kotlin_array(animal)));
+    assert!(!chk.is_subtype(kotlin_array(animal), kotlin_array(cat)));
+}
+
 // ── Rule 10: Intersection ─────────────────────────────────────────────
 
 #[test]

@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-0518,
@@ -114,6 +114,12 @@ for its public API, invariants, error paths, incremental recomputation
 workspace extensions, workspace bootstrap and workspace Git have
 separate companion test crates. Their CI subjects include
 `Workspace, Git and VFS` and `Workspace writes`.
+
+Production crates expose their normal public API to unit tests in
+`tests/crates/<crate>-tests/`. Query tests set real Salsa inputs;
+substitutes for external ports are shared by the test crates. Each
+companion belongs to one CI subject, and the owning crate documents
+tested invariants in its `# Testing` inventory (`REQ-9464`).
 
 ## Behaviour
 
@@ -367,8 +373,12 @@ the tests again.
 - **Compiler cache and tools** — each build uses `sccache` and the
   pinned Rust toolchain. See SPC-0100 for the exchange of compiled
   objects between jobs. `test-environment.yml` prepares the runner, JDK
-  and gold layers once. A subject restores only the layers it reads;
-  manifests declare `test-tools` and `test-binaries` under
+  and gold layers once for the run. A subject restores only the layers
+  it reads. If a requested archive cannot be restored, the subject
+  prepares that layer from the same pinned tools, replacing any
+  incomplete directory before activation. A preparation failure still
+  fails the job. The subject does not save another cache entry.
+  Manifests declare `test-tools` and `test-binaries` under
   `[package.metadata.vlie]`, and the subject configuration can select
   the relevant tools of a split package.
 - **Verdict** — each unit subject runs nextest once, checks that the
@@ -595,6 +605,7 @@ therefore corrected before its fixture's gold is regenerated.
 | `module-options:`      | `:mod <options>` passing per-build-module javac options after `options:` for multi-module fixtures, overriding any fixture-wide `-d` for that module's compilation. Its `-sourcepath sourcepath/<dir>` gives the module that directory as its own source path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `test-modules:`        | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `:a-test`) whose compilation compiles tests: the harness gives every build module of the fixture a compilation and marks these in `FileCompilations::tests`. It leaves the verdict unchanged, because `verdict` compiles each build module apart either way. The harness reports a header error where the two would compile the fixture differently: a named module no file is of, `module-source-path: none`, a `patcharchive/` file, or `// MODULE:` lines that don't state the complete graph `vlie_diagnostics::build_modules` orders for both (every file naming its module and its dependencies, each dependency a module of the fixture, with no cycle).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `no-stdlib-modules:`   | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `commonMain`) whose compilation receives an empty archive list (`archives: Some([])`) rather than the shared classpath pool, modeling a common source set compiled without `kotlin-stdlib` beside a refining platform compilation that sees the full classpath. Leaves the verdict hash unchanged; reports a header error when empty or naming a module no file belongs to.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `kotlin-output:`       | `<module> <archive>.jar` records the unique fixture classpath JAR as a Kotlin compiler output of the named build module. Repeat with distinct archives to record multiple outputs. Leaves the verdict hash unchanged. Missing modules, missing or ambiguous archives and repeated archive names are header errors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `processors:`          | Bundled Starlark processor plugin IDs (such as `lombok`) enabled in the database’s installed host and `ActiveExtensions` input and run by `verdict` via `reference.toml`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `compilation:`         | Expected position-less compilation-level diagnostic codes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `workspace-classpath:` | Simulates classpath-incomplete files (`incomplete`), an absent JDK (`no-jdk`), or an absent Kotlin standard library (`no-stdlib`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -975,21 +986,24 @@ to the same splitter). An optional `// MODULE: <id>` or
 records build-module identity and dependency edges in
 `ModuleAssignments`. For Kotlin fixtures, multi-module fixtures with an
 explicit `-d` in `options:` or `module-options:`, and fixtures with
-`test-modules:` or `no-stdlib-modules:`, the harness creates one
-compilation per build module, preserving dependency, `friend:`, and
-`refines:` edges, giving modules listed in `no-stdlib-modules:` an empty
-archive list, and recording each module's effective `class_output_dir`.
-A dependency prefixed with `friend:` grants internal access and
-`refines:` adds a source-set refinement edge. The language of each
-embedded file comes from its extension (`.java` or `.kt`, defaulting to
-the fixture language). Every fixture loads into a fresh `TestDb`
-(`REQ-9437`), with earlier source files registered as workspace context
-and the last compiled source file designated as primary (`REQ-3607`,
-`REQ-7914`). A fixture that embeds two files of one name, or whose files
-of one build module state different dependencies, fails, because the
-verdict command and the harness would compile it differently. A
-dependency on a build module that no file of the fixture belongs to
-fails too, because its edge would be lost without a word.
+`test-modules:`, `no-stdlib-modules:` or `kotlin-output:`, the harness
+creates one compilation per build module, preserving dependency,
+`friend:`, and `refines:` edges, giving modules listed in
+`no-stdlib-modules:` an empty archive list, recording each module's
+effective `class_output_dir`, and recording the classpath archive paths
+named by `kotlin-output:` in their owning compilation's
+`kotlin_output_dirs`. The verdict compiles with these archives on its
+classpath as usual. A dependency prefixed with `friend:` grants internal
+access and `refines:` adds a source-set refinement edge. The language of
+each embedded file comes from its extension (`.java` or `.kt`,
+defaulting to the fixture language). Every fixture loads into a fresh
+`TestDb` (`REQ-9437`), with earlier source files registered as workspace
+context and the last compiled source file designated as primary
+(`REQ-3607`, `REQ-7914`). A fixture that embeds two files of one name,
+or whose files of one build module state different dependencies, fails,
+because the verdict command and the harness would compile it
+differently. A dependency on a build module that no file of the fixture
+belongs to fails too, because its edge would be lost without a word.
 
 `GoldWriter::try_new` and `cargo xtask verdict` interpret embedded paths
 consistently:

@@ -72,7 +72,9 @@ pub(crate) fn parse_property_delegate(p: &mut Parser) {
         // Wrap the delegate expression in EXPRESSION_BODY_STUB — the delegate type
         // is a semantic concern resolved from the delegate's getValue return type.
         let stub_m = p.start();
-        crate::diet::diet_skip_expression(p, stub_m);
+        crate::diet::diet_skip_expression(p, stub_m, |p| {
+            expressions::parse_required_expr(p);
+        });
     } else {
         expressions::parse_required_expr(p);
     }

@@ -159,6 +159,10 @@ fn source_callable<'db>(
 ) -> Option<KotlinCallable<'db>> {
     let (file, visibility, package, is_extension, target) = match found {
         SourceCallable::Member(m) => {
+            if vlie_declaration_index::source_callables::source_callable_is_represented(db, from, m)
+            {
+                return None;
+            }
             let SourceTopLevel {
                 facade, item_index, ..
             } = m;

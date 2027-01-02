@@ -86,10 +86,9 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_api.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
-  crates/frontend/vlie-declaration-index/src/decl_provider.rs,
-  crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
@@ -211,8 +210,7 @@ tower, the type inference MUST report K06004 UnresolvedReference.
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_bare_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
-  crates/frontend/vlie-declaration-index/src/decl_provider.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs]
 
 When a Kotlin name in bare value position resolves only to a classifier
 that is not an object, type inference MUST treat the classifier as a
@@ -261,12 +259,16 @@ type inference MUST report K06007 FunctionExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
   tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
@@ -287,10 +289,18 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_collection_bound_receiver_ambiguity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_collection_bound_receiver_intersect.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_distinct_source_library_import.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_duplicate_import_paths.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_alias_signature.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_callable_identity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_callable_identity_own_file.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_typealias_identity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_typed_overload_is_more_specific.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_library_extension_receiver_overloads.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_overload_prefers_fewer_omitted_defaults.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_refining_output_genuine_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_refining_output_identity.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_reordered_overloads_are_ambiguous.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_import_tiers.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_star_imported_binary.kt,
@@ -330,9 +340,11 @@ type inference MUST report K06007 FunctionExpected.
 When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique
 most specific candidate, the type inference MUST report K06008
-OverloadResolutionAmbiguity. An extension whose resolved receiver does
-not accept the parameterized function signature of the actual receiver
-MUST NOT contribute to ambiguity, including function aliases and
+OverloadResolutionAmbiguity. Repeated paths to the same declaration,
+including its compiled facade and a paired expect/actual callable, MUST
+contribute one candidate. An extension whose resolved receiver does not
+accept the parameterized function signature of the actual receiver MUST
+NOT contribute to ambiguity, including function aliases and
 function-type bounds. Semantic analysis reports classifier ambiguity at
 a type, annotation, or context-sensitive type test when the winning
 scope contains multiple distinct classifiers. A conflicting explicit
@@ -430,12 +442,17 @@ DeserializationError.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/class_loading.rs,
+  tests/diagnostics/kotlin/06-resolution/MissingDependencyClass_unused_import_negative.kt,
+  tests/diagnostics/kotlin/06-resolution/MissingDependencyClass_superclass.kt,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a named Kotlin import resolves to a loadable classpath class whose
-immediate superclass or interface resolves nowhere in source or on the
-classpath, the import map MUST report K06014 MissingDependencyClass.
+When a Kotlin class inherits a loadable classpath class whose immediate
+superclass or interface is absent from both source and the classpath of
+the reading file's compilation, inheritance analysis MUST report K06014
+MissingDependencyClass at the subclass header. An unused import MUST NOT
+report K06014.
 
 ## REQ-5865
 
@@ -509,8 +526,8 @@ type inference MUST report K06017 AmbiguousContextArgument.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_static_chain.kt,

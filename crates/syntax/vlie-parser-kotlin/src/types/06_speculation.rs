@@ -14,13 +14,16 @@ const MAX_TYPE_ARGUMENT_TOKENS: usize = 512;
 /// `f<T>()`, and is no comparison, as in `a < b`: a list of types and its `>`
 /// follow, and no operator that would take the `>` for one.
 pub(crate) fn try_parse_type_arguments(p: &Parser) -> bool {
-    if !p.at(SyntaxKind::LT) {
-        return false;
-    }
+    p.at(SyntaxKind::LT) && type_arguments_at(p, 0)
+}
+
+/// Like [`try_parse_type_arguments`], for the `<` at the lookahead `offset`.
+pub(crate) fn type_arguments_at(p: &Parser, offset: usize) -> bool {
     let mut depth = 1u32;
-    let mut at = 1;
+    let mut at = offset + 1;
     for _ in 0..MAX_TYPE_ARGUMENT_TOKENS {
-        if depth == 1 && at > 1 && p.has_newline_before_nth(at) && !type_goes_on_at(p, at) {
+        if depth == 1 && at > offset + 1 && p.has_newline_before_nth(at) && !type_goes_on_at(p, at)
+        {
             return false;
         }
         match p.nth(at) {

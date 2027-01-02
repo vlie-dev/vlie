@@ -699,6 +699,7 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/module_units.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be

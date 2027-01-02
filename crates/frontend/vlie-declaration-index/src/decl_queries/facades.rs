@@ -3,8 +3,11 @@
 
 //! Resolved Kotlin source and classpath facade queries.
 
+use std::path::{Path, PathBuf};
+
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{CompilationId, Db, DeclOrigin, FileCompilations, TypeId};
 
 use super::{
     ClassCopy, ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl,
@@ -100,9 +103,10 @@ pub fn classpath_facades<'db>(
 }
 
 /// Whether `tid`'s selected classpath copy comes from the compiled class
-/// output of a visible workspace source compilation that declares a Kotlin
-/// file with the same package and facade simple name (including multifile
-/// facade parts whose `multifile_facade` names the shared facade). Independent
+/// output of a workspace compilation containing a visible Kotlin source
+/// file (its own or one of its refined source sets) with the same package
+/// and facade simple name (including multifile facade parts whose
+/// `multifile_facade` names the shared facade). Independent
 /// library archives are never shadowed even when a workspace source file
 /// shares the same facade name.
 fn is_shadowed_by_own_source_facade<'db>(
@@ -123,19 +127,10 @@ fn is_shadowed_by_own_source_facade<'db>(
     else {
         return false;
     };
-    let table = compilations.compilations(db);
-    let owns_archive = |comp: &vlie_salsa::Compilation| {
-        comp.class_output_dir
-            .as_deref()
-            .is_some_and(|dir| normalize_path(dir) == archive_path)
-            || comp
-                .kotlinc
-                .as_deref()
-                .is_some_and(|k| kotlinc_output_matches(&k.raw_args, &archive_path))
-    };
-    if !table.values().any(owns_archive) {
+    let Some(owners) = class_output_owners(db, compilations).get(&archive_path) else {
         return false;
-    }
+    };
+    let refinement = compilations.refinement(db);
     let fqn = tid.fqn(db);
     let own_name = fqn.class_path.first().map(SmolStr::as_str);
     let multifile_name = decl
@@ -152,27 +147,50 @@ fn is_shadowed_by_own_source_facade<'db>(
             vlie_workspace_type_index::source_files_for_facade(db, package, facade_name)
         })
         .any(|file_id| {
+            let file_id = vlie_salsa::declaring_file(db, file_id);
             let Some(src_comp_id) = compilations.compilation_of(db, file_id) else {
                 return false;
             };
-            let Some(src_comp) = table.get(&src_comp_id) else {
-                return false;
-            };
-            if !owns_archive(src_comp) {
-                return false;
-            }
-            match reader_comp {
-                Some(reader) => {
-                    *reader == src_comp_id
-                        || compilation_id_distance(db, compilations, reader, file_id).is_some()
-                }
-                None => true,
-            }
+            owners
+                .iter()
+                .any(|owner| *owner == src_comp_id || refinement.refines(owner, &src_comp_id))
+                && reader_comp.is_none_or(|reader| {
+                    compilation_id_distance(db, compilations, reader, file_id).is_some()
+                })
         })
 }
 
-fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
-    use std::path::{Component, PathBuf};
+/// The compilations that write each class output. Kotlin source sets can
+/// contribute to an output without owning its compiler invocation.
+#[salsa::tracked(returns(ref))]
+fn class_output_owners(
+    db: &dyn Db,
+    compilations: FileCompilations,
+) -> FxHashMap<PathBuf, Vec<CompilationId>> {
+    let mut owners: FxHashMap<PathBuf, Vec<CompilationId>> = FxHashMap::default();
+    for (id, compilation) in compilations.compilations(db) {
+        let kotlin_arg = compilation
+            .kotlinc
+            .as_deref()
+            .and_then(|options| kotlinc_output_path(&options.raw_args));
+        for path in compilation
+            .class_output_dir
+            .as_deref()
+            .into_iter()
+            .chain(compilation.kotlin_output_dirs.iter().map(PathBuf::as_path))
+            .chain(kotlin_arg)
+        {
+            let entries = owners.entry(normalize_path(path)).or_default();
+            if entries.last() != Some(id) {
+                entries.push(id.clone());
+            }
+        }
+    }
+    owners
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    use std::path::Component;
 
     let mut out = PathBuf::new();
     for comp in path.components() {
@@ -194,7 +212,7 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     out
 }
 
-fn kotlinc_output_matches(raw_args: &[String], archive_path: &std::path::Path) -> bool {
+fn kotlinc_output_path(raw_args: &[String]) -> Option<&Path> {
     let mut iter = raw_args.iter().map(String::as_str);
     let mut last_d: Option<&str> = None;
     while let Some(arg) = iter.next() {
@@ -206,7 +224,7 @@ fn kotlinc_output_matches(raw_args: &[String], archive_path: &std::path::Path) -
             last_d = Some(val);
         }
     }
-    last_d.is_some_and(|d| normalize_path(std::path::Path::new(d)) == normalize_path(archive_path))
+    last_d.map(Path::new)
 }
 
 /// The public static members of the Kotlin file facades `package` holds on

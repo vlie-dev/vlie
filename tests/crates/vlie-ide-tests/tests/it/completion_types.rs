@@ -6,7 +6,7 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::{ClasspathInput, SourceFile, TestDb};
 
 use super::completion_public::{end_of, labels};
 use vlie_ide_completion::completion::*;
@@ -15,12 +15,49 @@ use vlie_ide_tests::test_jar::classpath_of;
 /// The completions after `needle` in the last of `files`, with a classpath
 /// of `entries`.
 fn complete(files: &[(Language, &str)], entries: &[&str], needle: &str) -> Completions {
+    complete_on_classpath(files, needle, |db| classpath_of(db, entries))
+}
+
+/// Completions with real class files, giving the binary name and, for
+/// member classes, the explicit outer and simple names in InnerClasses.
+fn complete_with_members(
+    files: &[(Language, &str)],
+    entries: &[(&str, Option<(&str, &str)>)],
+    needle: &str,
+) -> Completions {
+    complete_on_classpath(files, needle, |db| {
+        let dir = tempfile::tempdir().unwrap();
+        let classes: Vec<_> = entries
+            .iter()
+            .map(|&(name, member)| {
+                (
+                    format!("{name}.class"),
+                    vlie_test_support::class_file::class_file(name, "java/lang/Object", 52, member),
+                )
+            })
+            .collect();
+        let entries: Vec<_> = classes
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+            .collect();
+        let entry = vlie_ide_tests::library_jar::jar_of(dir.path().join("members.jar"), &entries);
+        let classpath = ClasspathInput::new(db.db(), vec![entry].into());
+        db.db_mut().set_classpath(classpath);
+        dir
+    })
+}
+
+fn complete_on_classpath(
+    files: &[(Language, &str)],
+    needle: &str,
+    install: impl FnOnce(&mut TestDb) -> tempfile::TempDir,
+) -> Completions {
     let mut db = TestDb::new();
     let added: Vec<SourceFile> = files
         .iter()
         .map(|(language, text)| db.add_file_lang(text, *language).0)
         .collect();
-    let _jar = classpath_of(&mut db, entries);
+    let _jar = install(&mut db);
     db.seal_workspace();
     let text = files[files.len() - 1].1;
     completion(db.db(), added[added.len() - 1], end_of(text, needle))
@@ -106,14 +143,21 @@ fn an_import_offers_only_accessible_workspace_types() {
 fn an_import_offers_the_member_types_of_a_library_class() {
     let user = [(Language::Java, "import x.Outer.")];
     let entries = [
-        "x/Outer",
-        "x/Outer$Inner",
-        "x/Outer$Inner$Deep",
-        "x/Outer$1",
+        ("x/Outer", None),
+        ("x/Outer$Inner", Some(("x/Outer", "Inner"))),
+        ("x/Outer$Inner$Deep", Some(("x/Outer$Inner", "Deep"))),
+        ("x/Outer$1", None),
+        ("x/Outer$Literal", None),
     ];
-    assert_eq!(labels(&complete(&user, &entries, "Outer.")), ["Inner"]);
+    assert_eq!(
+        labels(&complete_with_members(&user, &entries, "Outer.")),
+        ["Inner"]
+    );
     let user = [(Language::Java, "import x.Outer.Inner.")];
-    assert_eq!(labels(&complete(&user, &entries, "Inner.")), ["Deep"]);
+    assert_eq!(
+        labels(&complete_with_members(&user, &entries, "Inner.")),
+        ["Deep"]
+    );
 }
 
 /// A segment in backticks names the package without them.
@@ -329,9 +373,13 @@ fn a_shadowed_type_of_the_unnamed_package_is_not_offered() {
 /// package, or a member type of one (JLS 7.5.1).
 #[test]
 fn a_java_import_offers_no_library_type_of_the_unnamed_package() {
-    let entries = ["Root", "Root$Inner", "root/Named"];
+    let entries = [
+        ("Root", None),
+        ("Root$Inner", Some(("Root", "Inner"))),
+        ("root/Named", None),
+    ];
     let imported = |language, text: &str, needle: &str| {
-        let found = complete(&[(language, text)], &entries, needle);
+        let found = complete_with_members(&[(language, text)], &entries, needle);
         found.items.into_iter().map(|i| i.label).collect::<Vec<_>>()
     };
     assert_eq!(imported(Language::Java, "import ", "import "), ["root"]);

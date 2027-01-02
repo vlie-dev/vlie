@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Private source declaration complexity probes.
+//! What a source declaration reads, and that it reads it once. The
+//! `declaration_provider_work` target bounds the same work by allocations.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -11,13 +12,15 @@ use vlie_item_tree::item_tree::Item;
 use vlie_item_tree::queries::{file_header, item_tree};
 use vlie_salsa::TestDb;
 
-use vlie_declaration_index::decl_provider::kotlin_api;
-use vlie_declaration_index::decl_provider::{SinceKotlinVersion, source_property_api_availability};
+use vlie_declaration_index::decl_provider::{
+    KotlinApiAvailability, SinceKotlinVersion, source_property_api_availability,
+};
 
-#[test]
-fn kotlin_api_availability_reads_header_once_for_many_annotations() {
-    let header_executions = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&header_executions);
+/// The availability of the first property of `text`, and how often that read
+/// computed a file header. The header is computed before it when `memoized`.
+fn header_reads(text: &str, memoized: bool) -> (KotlinApiAvailability, usize) {
+    let executions = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&executions);
     let mut fixture = TestDb::with_event_hook(move |event| {
         if matches!(event.kind, salsa::EventKind::WillExecute { .. })
             && format!("{:?}", event.kind).contains("file_header")
@@ -25,7 +28,28 @@ fn kotlin_api_availability_reads_header_once_for_many_annotations() {
             counter.fetch_add(1, Ordering::Relaxed);
         }
     });
+    let (source, file) = fixture.add_kotlin(text);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let Some(Item::Property(property)) = item_tree(db, source).items.first() else {
+        panic!("expected top-level property");
+    };
+    if memoized {
+        file_header(db, source);
+    }
+    let before = executions.load(Ordering::Relaxed);
+    assert_eq!(
+        before,
+        usize::from(memoized),
+        "the item tree reads no header"
+    );
+    let found =
+        source_property_api_availability(db, file, &property.annotations, &property.accessors);
+    (found, executions.load(Ordering::Relaxed) - before)
+}
 
+#[test]
+fn kotlin_api_availability_reads_header_once_for_many_annotations() {
     let mut src = String::from("package p\n");
     for i in 0..40 {
         let _ = writeln!(src, "import dep.pkg{i}.Type{i}");
@@ -35,59 +59,28 @@ fn kotlin_api_availability_reads_header_once_for_many_annotations() {
         let _ = writeln!(src, "@Ann{i}");
     }
     src.push_str("@Since(\"2.1\")\n@get:Since(\"2.2\")\nval value: Int = 1\n");
-
-    let (source, file) = fixture.add_kotlin(&src);
-    fixture.seal_workspace();
-    let db = fixture.db();
-    let Some(Item::Property(prop)) = item_tree(db, source).items.first() else {
-        panic!("expected top-level property");
+    let expected = KotlinApiAvailability {
+        property: Some(SinceKotlinVersion::new(2, 1, 0)),
+        getter: Some(SinceKotlinVersion::new(2, 2, 0)),
+        ..KotlinApiAvailability::ALWAYS
     };
-    let expected_imports = file_header(db, source).imports.len();
+    assert_eq!(header_reads(&src, true), (expected, 0));
+    assert_eq!(header_reads(&src, false), (expected, 1));
 
-    header_executions.store(0, Ordering::Relaxed);
-    kotlin_api::reset_import_visits();
-    let avail = source_property_api_availability(db, file, &prop.annotations, &prop.accessors);
-    assert_eq!(avail.property, Some(SinceKotlinVersion::new(2, 1, 0)));
-    assert_eq!(avail.getter, Some(SinceKotlinVersion::new(2, 2, 0)));
-    assert_eq!(
-        header_executions.load(Ordering::Relaxed),
-        0,
-        "file_header is already memoized; availability must not force re-execution"
-    );
-    assert_eq!(
-        kotlin_api::import_visits(),
-        expected_imports,
-        "availability must inspect each import item exactly once across all annotations"
-    );
-
-    // Qualified-only annotations never even load file_header or scan imports.
-    let qualified_executions = Arc::new(AtomicUsize::new(0));
-    let q_counter = Arc::clone(&qualified_executions);
-    let mut q_fixture = TestDb::with_event_hook(move |event| {
-        if matches!(event.kind, salsa::EventKind::WillExecute { .. })
-            && format!("{:?}", event.kind).contains("file_header")
-        {
-            q_counter.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    let (q_source, q_file) =
-        q_fixture.add_kotlin("@kotlin.SinceKotlin(\"2.1\")\nval qualified: Int = 1\n");
-    q_fixture.seal_workspace();
-    let q_db = q_fixture.db();
-    let Some(Item::Property(q_prop)) = item_tree(q_db, q_source).items.first() else {
-        panic!("expected qualified property");
+    // A qualified annotation needs no import, so it reads no header.
+    let since = KotlinApiAvailability {
+        property: Some(SinceKotlinVersion::new(2, 1, 0)),
+        ..KotlinApiAvailability::ALWAYS
     };
-    qualified_executions.store(0, Ordering::Relaxed);
-    kotlin_api::reset_import_visits();
-    let q_avail =
-        source_property_api_availability(q_db, q_file, &q_prop.annotations, &q_prop.accessors);
-    assert_eq!(q_avail.property, Some(SinceKotlinVersion::new(2, 1, 0)));
-    assert_eq!(qualified_executions.load(Ordering::Relaxed), 0);
-    assert_eq!(kotlin_api::import_visits(), 0);
+    let qualified = "@kotlin.SinceKotlin(\"2.1\")\nval qualified: Int = 1\n";
+    assert_eq!(header_reads(qualified, false), (since, 0));
+    let simple = "@SinceKotlin(\"2.1\")\nval simple: Int = 1\n";
+    assert_eq!(header_reads(simple, false).0, since);
+    assert!(header_reads(simple, false).1 > 0);
 }
 
 #[test]
-fn source_type_param_bound_vars_is_linear_and_cached() {
+fn source_type_param_bound_vars_are_read_from_one_table() {
     const P: usize = 64;
     let mut src = String::from("package p\nclass Chain<");
     for i in 0..P {
@@ -107,36 +100,12 @@ fn source_type_param_bound_vars_is_linear_and_cached() {
     let db = fixture.db();
     let decl = decl_for_in(db, "p", "Chain");
 
-    vlie_declaration_index::decl_provider::reset_bound_var_work();
-    for i in 0..P {
+    assert!(decl.type_param_bound_vars(db, 0).is_empty());
+    for i in 1..P {
         let vars = decl.type_param_bound_vars(db, i);
-        if i == 0 {
-            assert!(vars.is_empty());
-        } else {
-            assert_eq!(&*vars, &[(i - 1) as u16]);
-        }
+        assert_eq!(&*vars, &[(i - 1) as u16]);
+        assert!(Arc::ptr_eq(&vars, &decl.type_param_bound_vars(db, i)));
     }
-    let first_pass = vlie_declaration_index::decl_provider::bound_var_work();
-    assert!(
-        first_pass > 0 && first_pass <= 4 * P,
-        "expected linear O(P + B) work <= {}, got {first_pass}",
-        4 * P
-    );
-
-    vlie_declaration_index::decl_provider::reset_bound_var_work();
-    for i in 0..P {
-        let vars = decl.type_param_bound_vars(db, i);
-        if i == 0 {
-            assert!(vars.is_empty());
-        } else {
-            assert_eq!(&*vars, &[(i - 1) as u16]);
-        }
-    }
-    assert_eq!(
-        vlie_declaration_index::decl_provider::bound_var_work(),
-        0,
-        "second pass must hit the cached table with zero work"
-    );
 }
 
 /// Looks up the `TypeDecl` for the top-level class named `name` in

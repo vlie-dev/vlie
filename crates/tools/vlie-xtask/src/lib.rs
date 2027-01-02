@@ -45,6 +45,7 @@
 //! | A full oracle run selects every shard | pure data structure or algorithm | — | `tests/xtask_contracts/oracle.rs::a_full_run_has_every_shard_of_every_suite` |
 //! | The test environment pins each reference javac JDK | configuration, project-model or command-line parsing | — | `tests/xtask_contracts/prepare_env.rs::a_jdk_is_pinned_for_every_reference_javac` |
 //! | Layer activation requires every directory and regular JAR | port contract | REQ-9420 | `tests/xtask_contracts/prepare_env.rs::activation_requires_every_directory_and_regular_jar_before_returning_a_plan` |
+//! | Preparing a test layer replaces incomplete cache data, keeps its siblings and refuses a linked destination | port contract | REQ-9446 | `tests/xtask_contracts/prepare_env.rs::filling_layers_invokes_the_pinned_tools_and_propagates_failures` |
 //! | Compiler cache staging checks archive bodies before eviction or observation | port contract | REQ-9420 | `tests/xtask_contracts/compiler_cache.rs::a_corrupt_delta_body_leaves_retained_objects_and_observations_intact` |
 //! | Failed cache publication preserves original objects | error path | REQ-9420 | `tests/xtask_contracts/compiler_cache.rs::an_archive_publication_failure_restores_the_original_object_set` |
 //! | Cache adapters agree on copy and publication | port contract | REQ-9420 | `tests/xtask_contracts/compiler_cache.rs::cache_adapters_agree_on_new_entry_copy_staging_and_publication` |

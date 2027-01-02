@@ -243,10 +243,12 @@ member of `C` named `member` into scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_api.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
@@ -255,6 +257,9 @@ member of `C` named `member` into scope.
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_function_of_a_module_without_an_edge.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_platform_only_function.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_star_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_distinct_source_library_import.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_duplicate_import_paths.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_refining_output_identity.kt,
   tests/diagnostics/kotlin/06-resolution/SparkOverloadedBinaryReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_common_extension_used_from_refining_source_set.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_file_in_the_package.kt,
@@ -279,7 +284,10 @@ deprecation or an API-version requirement MUST be excluded before
 overload selection. For a facade with decoded Kotlin metadata, only
 metadata-declared functions and properties MUST enter the package
 overload set. Generated JVM overloads and accessors do not declare
-additional Kotlin callables.
+additional Kotlin callables. A visible source declaration and its facade
+member in its compilation's output or a refining compilation's output
+MUST supply one candidate. A named import MUST retain distinct source
+and library overloads.
 
 ## REQ-2516
 
@@ -448,6 +456,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/type_index_api/source_callables.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-ide-tests/tests/core/access_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_members.rs]
@@ -666,22 +675,36 @@ boundary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs,
   tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
   tests/crates/vlie-salsa-tests/tests/it/refinement.rs,
-  crates/frontend/vlie-declaration-index/src/actuals.rs,
   tests/crates/vlie-declaration-tests/tests/it/actual_views.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/actuals.rs,
+  tests/crates/vlie-declaration-tests/tests/it/type_index_api/source_callables.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_alias_signature.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_callable_identity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_callable_identity_own_file.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_expect_actual_typealias_identity.kt,
   tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs]
 
 A declaration in a Kotlin multiplatform source set MUST have one
 identity in every compilation that refines the source set. A compilation
 that sees an `expect` class and its `actual` MUST read one class, the
-`actual`. A compilation of another module MUST see the source set its
-dependency names and the ones that set refines, and no class of a
-sibling target.
+`actual` class or the expanded class target of its compatible actual
+typealias. A top-level callable and its matching `actual` MUST enter a
+callable scope only once when the pair is uniquely accessible.
+Parameter, context, receiver and return types MUST be resolved in their
+declaring compilations, with typealiases expanded and classifier
+identities compared in the actual declaration's compilation, including
+expect classifiers implemented by actual typealiases. The accessible
+`expect` function signature supplies its default arguments, and the
+actual property supplies its accessors. Distinct overloads and ambiguous
+pairings MUST retain their identities. A compilation of another module
+MUST see the source set its dependency names and the ones that set
+refines, and no class of a sibling target.
 
 kotlinc compiles a common source set once, and a platform compilation
 refines it with `actual` declarations without declaring it again. A
@@ -765,6 +788,9 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/kotlin_diagnostics.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,

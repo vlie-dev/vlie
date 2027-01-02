@@ -141,8 +141,8 @@ there (JLS 11.2.3, 14.21).
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/checked.rs,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_002.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_003.java]
 
@@ -365,8 +365,8 @@ unreported.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
+- tests: [tests/crates/vlie-inference-diagnostics-tests/src/checked.rs,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_002.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_003.java]
 

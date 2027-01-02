@@ -8,11 +8,9 @@ use std::sync::Arc;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
-use super::{
-    ClassViewKey, class_copy_from, class_copy_in, is_friend_archive, type_decl_in, visible_types,
-};
+use super::{ClassViewKey, class_copy_from, is_friend_archive, type_decl_in, visible_types};
 use vlie_declaration_visibility::{compilation_id_distance, filter_module_visible};
 use vlie_workspace_type_index::{TypeIndex, workspace_type_index};
 
@@ -171,9 +169,7 @@ fn classpath_type_id_in<'db>(
     package: &str,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    let tid = classpath_type_id(db, package, name)?;
-    class_copy_in(db, view, tid)?;
-    Some(tid)
+    crate::resolve_binary_class(db, view, package, name)
 }
 
 /// Whether a Java import declaration in `from_package` can bring in `tid`, a
@@ -225,7 +221,8 @@ pub fn classpath_type_id_from<'db>(
     package: &str,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    let tid = classpath_type_id(db, package, name)?;
+    let view = ClassViewKey::of_file(db, from);
+    let tid = classpath_type_id_in(db, view, package, name)?;
     let Some(classpath) = db.classpath() else {
         return Some(tid);
     };
@@ -318,20 +315,9 @@ pub fn package_exists(db: &dyn Db, language: Language, package: &str) -> bool {
     vlie_library_index::classpath_class_index(db, classpath).has_package(package)
 }
 
-/// Mint (or re-intern) the `TypeId` for a classpath class named `package.name`,
-/// scanning the registered JAR/jimage indexes. Returns `None` when no classpath
-/// is set or the class is absent. `TypeId::new` is interned, so repeated calls
-/// for the same class return the same id, whichever archives hold it
-/// (ADR-0571).
+/// Resolve the `TypeId` for a classpath class with the binary name
+/// `package.name` in the pool. The selected class file's member entries
+/// determine its class path, including any literal dollar signs in its name.
 pub fn classpath_type_id<'db>(db: &'db dyn Db, package: &str, name: &str) -> Option<TypeId<'db>> {
-    let classpath = db.classpath()?;
-    let fqn_str = if package.is_empty() {
-        name.to_string()
-    } else {
-        format!("{package}.{name}")
-    };
-    let index = vlie_library_index::classpath_class_index(db, classpath);
-    index.location(&fqn_str)?;
-    let fqn = FqName::new(SmolStr::new(package), Box::new([SmolStr::new(name)]));
-    Some(TypeId::new(db, DeclOrigin::Bytecode, fqn))
+    classpath_type_id_in(db, ClassViewKey::POOL, package, name)
 }

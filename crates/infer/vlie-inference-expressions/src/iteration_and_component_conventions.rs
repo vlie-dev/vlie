@@ -109,7 +109,7 @@ pub fn check_for_loop_convention_ambiguity<'db, Walk: vlie_inference_context::Ex
 /// (missing, none applicable, or ambiguous) soundly stops any further
 /// chaining rather than guessing a receiver, and so does a function without
 /// the `operator` modifier.
-pub fn for_loop<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn for_loop<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     iterable: ExprId<'db>,
     ty: Type<'db>,
@@ -180,7 +180,7 @@ pub fn for_loop_takes<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// resolution is ambiguous, and `K18005` when only a function without the
 /// `operator` modifier answers. An empty `range` has no place to report an
 /// ambiguity at.
-pub fn report_lookup<'db>(
+fn report_lookup<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &OperatorLookup<'db>,
     name: &str,

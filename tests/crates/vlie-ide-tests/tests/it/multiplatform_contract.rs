@@ -269,7 +269,7 @@ fn an_actual_leads_to_its_expect_from_every_view() {
         ("Time.kt", "package p\n\nexpect fun now(): Long\n", COMMON),
         (
             "Time.threaded.kt",
-            "package p\n\nactual fun now(): Long = 0L\n",
+            "package p\n\ntypealias Ticks = Long\nactual fun now(): Ticks = 0L\n",
             THREADED,
         ),
     ]);
@@ -285,6 +285,42 @@ fn an_actual_leads_to_its_expect_from_every_view() {
             })
             .collect();
         assert_eq!(found, [views.view("Time.kt", COMMON).1], "{set}");
+        assert_eq!(
+            views.implementations("Time.kt", set, "now"),
+            ["Time.threaded.kt@threaded:now"],
+            "{set}"
+        );
+    }
+}
+
+/// A callable signature uses the target of an actual typealias in both
+/// navigation directions, including a view that further refines the actual.
+#[test]
+fn actual_typealias_callable_navigation() {
+    let views = Views::new(&[
+        (
+            "Token.kt",
+            "package p\nexpect class Token\nexpect fun use(x: Token): Token\n",
+            COMMON,
+        ),
+        (
+            "Token.threaded.kt",
+            "package p\nclass Impl\nactual typealias Token = Impl\nactual fun use(x: Impl): Impl = x\n",
+            THREADED,
+        ),
+    ]);
+    let db = views.fixture.db();
+    for set in [THREADED, JVM] {
+        let file = views.view("Token.threaded.kt", set).0;
+        let at = TextSize::try_from(file.content(db).find("use").unwrap()).unwrap();
+        let [Destination::Workspace(target)] = &declaration(db, file, at)[..] else {
+            panic!("expected one callable declaration");
+        };
+        assert_eq!(target.file, views.view("Token.kt", COMMON).1);
+        assert_eq!(
+            views.implementations("Token.kt", set, "use"),
+            ["Token.threaded.kt@threaded:use"]
+        );
     }
 }
 
