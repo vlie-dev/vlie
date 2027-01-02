@@ -9,95 +9,56 @@
 //! cycles, read-edge checks) read the module graph across compilation units, so
 //! `crate::module_graph` reports them.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
+use crate::module_graph::{directive_operand_segments, module_exists, projection};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-/// The leading directive keyword (`requires` / `exports` / …) and the dotted
-/// target name that follows it (up to a `to` / `with` clause).
-fn directive_parts(node: &SyntaxNode) -> (Option<SmolStr>, Option<SmolStr>) {
-    let mut keyword: Option<SmolStr> = None;
-    let mut segments: Vec<SmolStr> = Vec::new();
-    let mut stop = false;
-    for child in node.children_with_tokens() {
-        if let Some(t) = child.as_token() {
-            if t.kind() == SyntaxKind::IDENT {
-                if keyword.is_none() {
-                    keyword = Some(SmolStr::new(t.text()));
-                } else if t.text() == "to" || t.text() == "with" {
-                    stop = true;
-                }
-            }
-        } else if let Some(n) = child.as_node()
-            && n.kind() == SyntaxKind::NAME_REF
-            && !stop
-            && let Some(id) = n
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-        {
-            segments.push(SmolStr::new(id.text()));
-        }
-    }
-    let target = if segments.is_empty() {
-        None
-    } else {
-        Some(SmolStr::new(segments.join(".")))
-    };
-    (keyword, target)
+/// A dotted name a directive writes, with its range.
+type DirectiveName = (SmolStr, rowan::TextRange);
+
+/// A directive that names what it is about.
+struct Directive {
+    node: SyntaxNode,
+    /// The leading word: `requires`, `exports`, `opens`, `uses`, `provides`.
+    keyword: SmolStr,
+    /// The module, package or service after the keyword.
+    subject: SmolStr,
+    /// The names after its `to` or `with`.
+    listed: Vec<DirectiveName>,
 }
 
-/// The names a directive lists after its `to` or `with`, each with its
-/// range: `exports p to a, b.c` lists `a` and `b.c`.
-fn listed_names(directive: &SyntaxNode) -> Vec<(SmolStr, rowan::TextRange)> {
-    let mut names = Vec::new();
-    let mut listing = false;
-    let mut current: Option<(Vec<SmolStr>, rowan::TextRange)> = None;
-    let mut flush = |current: &mut Option<(Vec<SmolStr>, rowan::TextRange)>| {
-        if let Some((segments, range)) = current.take() {
-            names.push((SmolStr::new(segments.join(".")), range));
-        }
-    };
-    for child in directive.children_with_tokens() {
-        match child {
-            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                if matches!(t.text(), "to" | "with") {
-                    listing = true;
-                }
-            }
-            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::COMMA => flush(&mut current),
-            rowan::NodeOrToken::Node(n) if listing && n.kind() == SyntaxKind::NAME_REF => {
-                let Some(id) = n
-                    .children_with_tokens()
-                    .filter_map(|c| c.into_token())
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-                else {
-                    continue;
-                };
-                match &mut current {
-                    Some((segments, range)) => {
-                        segments.push(SmolStr::new(id.text()));
-                        *range = range.cover(n.text_range());
-                    }
-                    None => current = Some((vec![SmolStr::new(id.text())], n.text_range())),
-                }
-            }
-            _ => {}
-        }
-    }
-    flush(&mut current);
-    names
+/// The directives of a module `body` in order, without those whose first
+/// name is missing.
+fn directives(body: &SyntaxNode) -> impl Iterator<Item = Directive> {
+    body.children()
+        .filter(|c| c.kind() == SyntaxKind::MODULE_DIRECTIVE)
+        .filter_map(|node| {
+            let (keyword, operands) = directive_operand_segments(&node);
+            let mut names = operands.into_iter().filter_map(|segments| {
+                let range = segments.iter().map(|s| s.1).reduce(|a, b| a.cover(b))?;
+                let names: Vec<&str> = segments.iter().map(|s| s.0.as_str()).collect();
+                Some((SmolStr::new(names.join(".")), range))
+            });
+            let (subject, _) = names.next()?;
+            let listed = names.collect();
+            Some(Directive {
+                node,
+                keyword: keyword?,
+                subject,
+                listed,
+            })
+        })
 }
 
-/// The rules on one directive's own operands (JLS 7.7): no module named
-/// twice after an `exports ... to` or `opens ... to` (J25024), no
-/// implementation named twice after `provides ... with` (J25025), no
-/// `opens` in an `open` module (J25026), and no `static` on `requires
-/// java.base` (J25027).
+/// The rules on a directive's own operands (JLS 7.7): no module named twice
+/// after the `to` of a package's `exports` or `opens` (J25024), no `opens`
+/// in an `open` module (J25026), and no `static` on `requires java.base`
+/// from Java 10 (J25027).
 pub struct ModuleDirectiveOperandCheck;
 
 impl SemanticCheck for ModuleDirectiveOperandCheck {
@@ -108,7 +69,6 @@ impl SemanticCheck for ModuleDirectiveOperandCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::DuplicateQualifiedTarget,
-            DiagnosticKind::DuplicateServiceImplementation,
             DiagnosticKind::OpensInOpenModule,
             DiagnosticKind::ModifierOnRequiresJavaBase,
         ]
@@ -123,69 +83,74 @@ struct ModuleDirectiveOperandVisitor;
 
 impl SemanticVisitor for ModuleDirectiveOperandVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::MODULE_DIRECTIVE]
+        &[SyntaxKind::MODULE_BODY]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let (Some(keyword), Some(target)) = directive_parts(node) else {
-            return;
-        };
-        match keyword.as_str() {
-            "exports" | "opens" | "provides" => {
-                let kind = if keyword == "provides" {
-                    DiagnosticKind::DuplicateServiceImplementation
-                } else {
-                    DiagnosticKind::DuplicateQualifiedTarget
-                };
-                let names = listed_names(node);
-                let mut seen = FxHashSet::default();
-                for (name, range) in &names {
-                    if !seen.insert(name) {
-                        out.push(Diagnostic::with_args(
-                            kind,
-                            *range,
-                            [name.clone(), target.clone()],
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let open_module = node.parent().is_some_and(|module| {
+            module
+                .children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "open")
+        });
+        // javac adds the targets of each directive to those its package has
+        // from the directives before it.
+        let mut targets: FxHashMap<(SmolStr, SmolStr), FxHashSet<SmolStr>> = FxHashMap::default();
+        let mut requires_java_base = false;
+        for directive in directives(node) {
+            match directive.keyword.as_str() {
+                "exports" | "opens" => {
+                    let opens = directive.keyword == "opens";
+                    let seen = targets
+                        .entry((directive.keyword, directive.subject.clone()))
+                        .or_default();
+                    for (name, range) in directive.listed {
+                        if !seen.insert(name.clone()) {
+                            out.push(Diagnostic::with_args(
+                                DiagnosticKind::DuplicateQualifiedTarget,
+                                range,
+                                [name, directive.subject.clone()],
+                            ));
+                        }
+                    }
+                    if opens && open_module {
+                        out.push(Diagnostic::new(
+                            DiagnosticKind::OpensInOpenModule,
+                            directive.node.text_range(),
                         ));
                     }
                 }
-                if keyword != "opens" {
-                    return;
+                // javac checks the modifiers of the first `requires` of a
+                // module; a second one is the repetition alone.
+                "requires"
+                    if directive.subject == "java.base"
+                        && !std::mem::replace(&mut requires_java_base, true) =>
+                {
+                    let is_static = directive
+                        .node
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::STATIC_KW);
+                    let file = cx.file().file_id(cx.db());
+                    if is_static
+                        && vlie_salsa::resolve_target_versions(cx.db(), file).java
+                            >= vlie_core::JavaVersion(10)
+                    {
+                        out.push(Diagnostic::with_args(
+                            DiagnosticKind::ModifierOnRequiresJavaBase,
+                            directive.node.text_range(),
+                            [SmolStr::new_static("static")],
+                        ));
+                    }
                 }
-                let open_module = node
-                    .ancestors()
-                    .find(|a| a.kind() == SyntaxKind::MODULE_DECL)
-                    .is_some_and(|decl| {
-                        decl.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "open")
-                    });
-                if open_module {
-                    out.push(Diagnostic::new(
-                        DiagnosticKind::OpensInOpenModule,
-                        node.text_range(),
-                    ));
-                }
+                _ => {}
             }
-            "requires" if target == "java.base" => {
-                let is_static = node
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .any(|t| t.kind() == SyntaxKind::STATIC_KW || t.text() == "static");
-                if is_static {
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::ModifierOnRequiresJavaBase,
-                        node.text_range(),
-                        [SmolStr::new_static("static")],
-                    ));
-                }
-            }
-            _ => {}
         }
     }
 }
 
-/// J25003/J25004/J25005/J25008/J25009 — duplicate `requires`/`exports`/`opens`/`uses`/
-/// `provides` directives within one module declaration.
+/// J25003/J25004/J25005 — duplicate `requires`/`exports`/`opens` directives
+/// within one module declaration. As javac compares them, two directives
+/// repeat each other when they name one module that exists or one package.
 pub struct ModuleDirectiveCheck;
 
 impl SemanticCheck for ModuleDirectiveCheck {
@@ -198,8 +163,6 @@ impl SemanticCheck for ModuleDirectiveCheck {
             DiagnosticKind::DuplicateRequires,
             DiagnosticKind::ConflictingExports,
             DiagnosticKind::ConflictingOpens,
-            DiagnosticKind::DuplicateUses,
-            DiagnosticKind::RepeatedProvidesForService,
         ]
     }
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
@@ -213,28 +176,35 @@ impl SemanticVisitor for ModuleDirectiveVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
         &[SyntaxKind::MODULE_BODY]
     }
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let mut seen = FxHashSet::default();
-        for directive in node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::MODULE_DIRECTIVE)
-        {
-            let (Some(kw), Some(target)) = directive_parts(&directive) else {
-                continue;
-            };
-            let kind = match kw.as_str() {
-                "requires" => DiagnosticKind::DuplicateRequires,
-                "exports" => DiagnosticKind::ConflictingExports,
-                "opens" => DiagnosticKind::ConflictingOpens,
-                "uses" => DiagnosticKind::DuplicateUses,
-                "provides" => DiagnosticKind::RepeatedProvidesForService,
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let (db, file) = (cx.db(), cx.file());
+        let mut names = FxHashSet::default();
+        for directive in directives(node) {
+            let Directive {
+                keyword, subject, ..
+            } = directive;
+            let (kind, repeats) = match keyword.as_str() {
+                // A `requires` of no module is that error alone, each time.
+                "requires" => (
+                    DiagnosticKind::DuplicateRequires,
+                    !names.insert((keyword, subject.clone()))
+                        && module_exists(db, &projection::file_graph(db, file), file, &subject),
+                ),
+                "exports" => (
+                    DiagnosticKind::ConflictingExports,
+                    !names.insert((keyword, subject.clone())),
+                ),
+                "opens" => (
+                    DiagnosticKind::ConflictingOpens,
+                    !names.insert((keyword, subject.clone())),
+                ),
                 _ => continue,
             };
-            if !seen.insert((kw, target.clone())) {
+            if repeats {
                 out.push(Diagnostic::with_args(
                     kind,
-                    directive.text_range(),
-                    [target],
+                    directive.node.text_range(),
+                    [subject],
                 ));
             }
         }

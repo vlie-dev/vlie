@@ -20,6 +20,7 @@ mod fault_recovery;
 mod java_declaration_recovery;
 mod java_lexer_error_recovery_diagnostics;
 mod java_make;
+mod java_statement_expressions;
 mod kotlin_annotations;
 mod kotlin_declaration_recovery;
 mod kotlin_destructuring;

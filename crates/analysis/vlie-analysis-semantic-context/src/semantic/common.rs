@@ -47,33 +47,19 @@ pub fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
 }
 
-/// A Kotlin class's written name qualified by its enclosing class chain
-/// (`Outer.Inner`), including unnamed companion objects.
-fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
+/// The names of the classes around the Kotlin class `node` and its own,
+/// outermost first, an unnamed companion object included.
+fn class_path(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
     let own = vlie_analysis_symbols::navigation::type_name(node)?;
-    let mut qualifier: Vec<vlie_item_tree::Name> = node
+    let mut path: Vec<SmolStr> = node
         .ancestors()
-        .skip(1) // `ancestors()` yields `node` itself first
-        .filter(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::CLASS_DECL
-                    | SyntaxKind::INTERFACE_DECL
-                    | SyntaxKind::ENUM_DECL
-                    | SyntaxKind::RECORD_DECL
-                    | SyntaxKind::ANNOTATION_DECL
-                    | SyntaxKind::KT_CLASS_DECL
-                    | SyntaxKind::KT_OBJECT_DECL
-            )
-        })
-        .filter_map(|a| vlie_analysis_symbols::navigation::type_name(&a))
-        .map(|n| vlie_item_tree::Name::new(n.as_str()))
+        .skip(1)
+        .filter(|around| vlie_analysis_symbols::navigation::is_type_declaration(around.kind()))
+        .filter_map(|around| vlie_analysis_symbols::navigation::type_name(&around))
         .collect();
-    qualifier.reverse(); // ancestors() is innermost-first; a qualifier is outermost-first
-    Some(TypeRef::named(
-        qualifier,
-        vlie_item_tree::Name::new(own.as_str()),
-    ))
+    path.reverse();
+    path.push(own);
+    Some(path)
 }
 
 /// Whether `node` is a Kotlin anonymous object or a declaration local to
@@ -98,7 +84,8 @@ pub fn is_kotlin_local(node: &SyntaxNode) -> bool {
 /// The class `node` declares, identified by its file and class path: a lookup
 /// of its name can find a namesake, such as a member class named like the
 /// class around it. Java body-local classes use the declaration identity
-/// recorded by HIR; Kotlin local classes resolve in their lexical scope.
+/// recorded by HIR. A Kotlin local class has no identity here, so it is
+/// `None`, as is a class inside one.
 pub fn declared_class<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     if !cx.language().is_kotlin() {
         // A Java declaration's own identity is independent of name lookup
@@ -114,24 +101,14 @@ pub fn declared_class<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Opti
                 .copied()
         };
     }
-    let self_ref = qualified_class_ref(node)?;
-    match &self_ref {
-        TypeRef::Named {
-            qualifier, name, ..
-        } if !is_kotlin_local(node) => {
-            let path: Vec<SmolStr> = qualifier
-                .iter()
-                .chain([name])
-                .map(|segment| SmolStr::new(segment.as_str()))
-                .collect();
-            Some(vlie_name_resolution::class_on_path(
-                cx.db(),
-                &cx.import_map(),
-                &path,
-            ))
-        }
-        _ => cx.resolve_type_ref_at(node, &self_ref),
+    if is_kotlin_local(node) {
+        return None;
     }
+    Some(vlie_name_resolution::class_on_path(
+        cx.db(),
+        &cx.import_map(),
+        &class_path(node)?,
+    ))
 }
 
 /// Whether a type declaration is a top-level class or a member of one

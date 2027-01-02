@@ -724,9 +724,11 @@ pub(super) fn overload_params(
     lists
 }
 
-/// The private parameterless constructor a sealed class that declares none
-/// has on the JVM, which Java would otherwise read as the public default one.
-pub(super) fn implicit_sealed_constructor(
+/// The private implicit constructor of a sealed class, enum, object or
+/// companion object whose source declares none. Java otherwise sees the
+/// public default constructor. An enum's synthetic name and ordinal are
+/// excluded from the Java source parameter list.
+pub(super) fn implicit_private_constructor(
     class: &ClassItem,
     loc: &ItemLoc,
 ) -> Option<(ConstructorItem, KotlinDecl)> {
@@ -734,7 +736,12 @@ pub(super) fn implicit_sealed_constructor(
         .members
         .iter()
         .any(|m| matches!(m, MemberItem::Constructor(_)));
-    if class.kind != ClassKind::Class || !class.modifiers.contains(Modifiers::SEALED) || declares {
+    let private = matches!(
+        class.kind,
+        ClassKind::Enum | ClassKind::Object | ClassKind::CompanionObject
+    ) || (class.kind == ClassKind::Class
+        && class.modifiers.contains(Modifiers::SEALED));
+    if !private || declares {
         return None;
     }
     let constructor = ConstructorItem {

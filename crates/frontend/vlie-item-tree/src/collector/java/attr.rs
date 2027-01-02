@@ -209,7 +209,7 @@ fn argument(name: Option<Name>, value: &SyntaxNode) -> AnnotationArgument {
 struct LiteralValue {
     boolean: Option<bool>,
     string: Option<smol_str::SmolStr>,
-    enum_constant: Option<Name>,
+    enum_constant: Option<Box<[Name]>>,
     class_literal: Option<Box<[Name]>>,
 }
 
@@ -258,12 +258,15 @@ impl LiteralValue {
                 }
             }
             SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR => LiteralValue {
-                enum_constant: value
-                    .descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .last()
-                    .map(|t| Name::new(t.text())),
+                enum_constant: {
+                    let path: Box<[Name]> = value
+                        .descendants_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .filter(|t| t.kind() == SyntaxKind::IDENT)
+                        .map(|t| Name::new(t.text()))
+                        .collect();
+                    (!path.is_empty()).then_some(path)
+                },
                 ..LiteralValue::default()
             },
             _ => LiteralValue::default(),

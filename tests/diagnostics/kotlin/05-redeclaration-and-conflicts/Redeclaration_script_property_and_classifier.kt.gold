@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=688b6d94182309be REDECLARATION@8:9 REDECLARATION@10:11
+//! tests: K05001 script-property-and-classifier
+// ===== file: script.kts =====
+val Top = 1
+class Top
+
+class Owner {
+    val Nested = 1
+     // ^^^^^^ K05001
+    class Nested
+       // ^^^^^^ K05001
+}
+
+## Diagnostics
+  (count: 2)
+K05001    KRedeclaration                       Conflicting declarations: 'Nested' is declared more than once in this scope. Rename or remove one declaration.  8:9..8:15     "Nested"
+K05001    KRedeclaration                       Conflicting declarations: 'Nested' is declared more than once in this scope. Rename or remove one declaration.  10:11..10:17  "Nested"

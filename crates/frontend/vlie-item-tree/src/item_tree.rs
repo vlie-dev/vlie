@@ -362,12 +362,12 @@ pub struct AnnotationArgument {
     pub class_literal: Option<Box<[Name]>>,
     /// When the argument's value is a bare or qualified reference expression
     /// that is not a class literal — e.g. an enum-constant path such as
-    /// `RequiresOptIn.Level.ERROR` or `Level.ERROR` — the last identifier
-    /// segment (`"ERROR"`). `None` for any other argument shape (string/number
+    /// `RequiresOptIn.Level.ERROR` or `Level.ERROR` — the full reference path.
+    /// `None` for any other argument shape (string/number
     /// literals, calls, collection literals, class literals, ...). Captured at
     /// collection time, the same way as [`Self::class_literal`], so opt-in
     /// `level` enforcement can read it without re-parsing the source range.
-    pub enum_constant: Option<Name>,
+    pub enum_constant: Option<Box<[Name]>>,
     /// When the argument's value is the literal `true` or `false`, that
     /// value, as `@Deprecated(forRemoval = true)` writes one. `None` for any
     /// other argument shape.
@@ -388,6 +388,14 @@ pub struct AnnotationArgument {
     /// other shape.
     #[rkyv(omit_bounds)]
     pub annotation: Option<Box<Annotation>>,
+}
+
+impl AnnotationArgument {
+    /// The last identifier of an enum reference, for callers that only need
+    /// the entry's written name.
+    pub fn enum_entry_name(&self) -> Option<&Name> {
+        self.enum_constant.as_deref()?.last()
+    }
 }
 
 impl Annotation {

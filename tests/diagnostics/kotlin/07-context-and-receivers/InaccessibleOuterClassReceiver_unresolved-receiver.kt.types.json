@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"086a9956119d21d3",
+"files":["InaccessibleOuterClassReceiver_unresolved-receiver.kt"],
+"records":[
+["6:9-14","d","kotlin.Int!"],
+["6:17-18","e","kotlin.Int!"],
+["9:21-30","d","kotlin.Int!"],
+["9:35-40","e","kotlin.Int!"],
+["11:20-25","d","kotlin.Int!"],
+["11:30-35","e","kotlin.Int!"]
+]
+}

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"578b1e9f9ff4aa15",
+"files":["m/q/Bounded.java","m/q/NestedBad.java","m/q/NestedGood.java","m/q/Unbounded.java"],
+"records":[
+[0,"3:70-74","e",":bottom?"],
+[0,"3:70-74","x","'B"],
+[1,"4:43-47","e",":bottom?"],
+[1,"4:43-47","x","q.NestedBad.Bad"],
+[2,"4:44-48","e",":bottom?"],
+[2,"4:44-48","x","q.NestedGood.Good"],
+[3,"3:73-77","e",":bottom?"],
+[3,"3:73-77","x","'B"]
+]
+}

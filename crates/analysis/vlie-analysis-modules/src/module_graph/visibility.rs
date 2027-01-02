@@ -64,12 +64,10 @@ pub(super) fn emit_visibility<'db>(
         modules,
         unnamed_resolved: unnamed_resolved.as_ref(),
     };
-    match &modules.membership {
-        Membership::Named(own) => {
-            checks.named_sites(own, sites, &mut reported, out);
-        }
-        Membership::Unnamed => checks.unnamed_sites(sites, &mut reported, out),
-        Membership::Unknown => return reported,
+    if let Membership::Named(own) = &modules.membership {
+        checks.named_sites(own, sites, &mut reported, out);
+    } else {
+        checks.unnamed_sites(sites, &mut reported, out);
     }
     checks.member_sites(root, &bodies, &reported, out);
     reported
@@ -133,15 +131,21 @@ impl<'db> Checks<'_, 'db> {
         type_name: &SmolStr,
         span: rowan::TextRange,
     ) -> Option<Diagnostic> {
-        if !self.modules.reads(own, owner.name) {
-            return Some(Diagnostic::with_args(
+        match vlie_jpms::named_module_access(self.modules, own, owner, package) {
+            vlie_jpms::ClassModuleAccess::Unreadable => Some(Diagnostic::with_args(
                 DiagnosticKind::PackageNotVisible,
                 span,
                 [package.clone(), own.name.clone(), owner.name.clone()],
-            ));
+            )),
+            vlie_jpms::ClassModuleAccess::Unexported => Some(not_exported(
+                type_name,
+                owner.name,
+                package,
+                Some(&own.name),
+                span,
+            )),
+            _ => None,
         }
-        (!owner.exports_to(package, &own.name, self.options()))
-            .then(|| not_exported(type_name, owner.name, package, Some(&own.name), span))
     }
 
     /// `J04009` when the unnamed module doesn't resolve `owner`, else
@@ -152,12 +156,15 @@ impl<'db> Checks<'_, 'db> {
         package: &SmolStr,
         span: rowan::TextRange,
     ) -> Option<Diagnostic> {
-        let kind = if !self.resolved(owner.name) {
-            DiagnosticKind::PackageNotReadFromUnnamed
-        } else if !owner.exports_to_unnamed(package, self.options()) {
-            DiagnosticKind::PackageNotExportedToUnnamed
-        } else {
-            return None;
+        let kind = match vlie_jpms::unnamed_module_access(
+            self.modules,
+            owner,
+            package,
+            self.resolved(owner.name),
+        ) {
+            vlie_jpms::ClassModuleAccess::Unreadable => DiagnosticKind::PackageNotReadFromUnnamed,
+            vlie_jpms::ClassModuleAccess::Unexported => DiagnosticKind::PackageNotExportedToUnnamed,
+            _ => return None,
         };
         Some(Diagnostic::with_args(
             kind,

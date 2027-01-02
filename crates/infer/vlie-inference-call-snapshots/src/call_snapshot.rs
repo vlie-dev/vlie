@@ -303,7 +303,9 @@ struct SavedCallState<'db> {
     call_candidates: Vec<(ExprId<'db>, Vec<ResolvedName<'db>>)>,
     refused_call_candidates: Vec<(ExprId<'db>, Vec<ResolvedName<'db>>)>,
     reported_calls: Vec<ExprId<'db>>,
+    super_calls_omitting_arguments: Vec<ExprId<'db>>,
     path_resolutions: Vec<(ExprId<'db>, ResolvedName<'db>)>,
+    implicit_it_reads: Vec<ExprId<'db>>,
     field_resolutions: Vec<(ExprId<'db>, Option<(TypeId<'db>, u32)>)>,
     method_ref_resolutions: Vec<(ExprId<'db>, Option<(TypeId<'db>, u32)>)>,
     constructor_resolutions: Vec<(ExprId<'db>, (TypeId<'db>, u32))>,
@@ -402,8 +404,18 @@ impl<'db> SavedCallState<'db> {
                 &mut counter,
             ),
             reported_calls: snapshot_set(&ctx.in_progress.reported_calls, &scope, &mut counter),
+            super_calls_omitting_arguments: snapshot_set(
+                &ctx.in_progress.super_calls_omitting_arguments,
+                &scope,
+                &mut counter,
+            ),
             path_resolutions: snapshot_arena(
                 &ctx.in_progress.path_resolutions,
+                &scope,
+                &mut counter,
+            ),
+            implicit_it_reads: snapshot_set(
+                &ctx.in_progress.implicit_it_reads,
                 &scope,
                 &mut counter,
             ),
@@ -582,6 +594,12 @@ impl<'db> SavedCallState<'db> {
             self.reported_calls,
             &mut counter,
         );
+        restore_set(
+            &mut ctx.in_progress.super_calls_omitting_arguments,
+            scope,
+            self.super_calls_omitting_arguments,
+            &mut counter,
+        );
         for (other, was_reported) in self.reported_extra {
             if was_reported {
                 if ctx.in_progress.reported_calls.insert(other) {
@@ -595,6 +613,12 @@ impl<'db> SavedCallState<'db> {
             &mut ctx.in_progress.path_resolutions,
             scope,
             self.path_resolutions,
+            &mut counter,
+        );
+        restore_set(
+            &mut ctx.in_progress.implicit_it_reads,
+            scope,
+            self.implicit_it_reads,
             &mut counter,
         );
         restore_arena(
@@ -879,6 +903,7 @@ pub fn try_call_attribution<'db>(
 pub fn clear_call_state<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) {
     ctx.in_progress.expr_tys.remove(call);
     ctx.in_progress.reported_calls.remove(&call);
+    ctx.in_progress.super_calls_omitting_arguments.remove(&call);
     ctx.in_progress.call_candidates.remove(&call);
     ctx.in_progress.refused_call_candidates.remove(&call);
     ctx.in_progress.call_resolutions.remove(call);

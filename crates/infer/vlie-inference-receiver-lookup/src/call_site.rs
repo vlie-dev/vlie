@@ -592,24 +592,7 @@ pub fn last_argument_of<'db>(
     }
 }
 
-/// The function literal of the local function `binding` names.
-pub fn local_function<'db>(
-    bws: &vlie_hir_queries::BodyWithSourceMap<'db>,
-    binding: vlie_hir_queries::BindingId<'db>,
-) -> Option<ExprId<'db>> {
-    let body = &bws.body;
-    let &stmt = body.local_declarations.get(binding)?;
-    let vlie_hir_queries::Stmt::Let {
-        initializer: Some(value),
-        ..
-    } = &body.stmts[stmt]
-    else {
-        return None;
-    };
-    bws.source_map
-        .is_kotlin_local_function(binding)
-        .then_some(*value)
-}
+pub use vlie_hir_queries::local_function;
 
 /// Whether `call` (or any nested call joined inside it) carries a genuinely
 /// erroneous or postponed argument of its own.

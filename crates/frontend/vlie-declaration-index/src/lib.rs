@@ -22,6 +22,8 @@
 //! | Nested argument recovery preserves written JVM references, raw Java types, star projections and enclosing types. | pure data structure or algorithm | REQ-3011 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_supertype_projection.rs::nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw` |
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_bytecode_view_members.rs::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_availability.rs::annotation_facts_gate_properties_and_preserve_experimental_apis` |
+//! | A hidden property is unavailable to the uses its nearest deprecation covers, in source and in a class file. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_availability.rs::a_hidden_property_is_unavailable_to_the_uses_its_annotation_covers` |
+//! | The level of a deprecation reads the imports of its file once, and only when there is one. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_import_work.rs::a_level_reads_the_imports_of_its_file_once_and_only_when_it_is_there` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_internal_annotations.rs::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
 
 pub mod actuals;
@@ -60,9 +62,9 @@ pub use decl_queries::{
     inner_method_type_param_owner, is_friend_archive, is_importable_from, is_importable_from_in,
     is_internal_proprietary, later_copy_supertypes, locate_class_path, method_type_param_owner,
     method_type_param_owner_in_view, own_view_dependence, package_declares_types, package_exists,
-    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_facade,
-    source_facade_name, source_facade_parts, source_method_type_param_owner, type_decl,
-    type_decl_from, type_decl_in, visible_types, workspace_type_index,
+    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_alias_type_param_owner,
+    source_facade, source_facade_name, source_facade_parts, source_method_type_param_owner,
+    type_decl, type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
 pub use declaration_resolver::{
     DeclarationResolver, DirectSupertypes, KotlinDecl, KotlinDefPort, SourceDeclarationsPort,

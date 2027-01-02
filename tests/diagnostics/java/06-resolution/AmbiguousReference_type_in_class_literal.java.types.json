@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"000e1de3bfbcdc59",
+"source_hash":"5b95a47af12cce95",
 "files":["AmbiguousReference_type_in_class_literal.java"],
 "records":[
 ["9:16-20","e",":error"],

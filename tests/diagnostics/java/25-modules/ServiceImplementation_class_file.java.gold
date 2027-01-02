@@ -1,0 +1,50 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=3237de48494395bc compiler.err.service.implementation.not.in.right.module@23:5 compiler.err.service.implementation.not.in.right.module@25:5 compiler.err.service.implementation.doesnt.have.a.no.args.constructor@25:35 compiler.err.service.implementation.not.in.right.module@28:5 compiler.err.service.implementation.no.args.constructor.not.public@28:31 compiler.err.service.implementation.not.in.right.module@31:5 compiler.err.service.implementation.is.inner@31:48 compiler.err.service.implementation.not.in.right.module@34:5 compiler.err.service.implementation.provider.return.must.be.subtype.of.service.interface@34:51
+// ===== file: modulepath/lib/module-info.java =====
+module lib { exports lp; }
+// ===== file: modulepath/lib/lp/Good.java =====
+package lp; public class Good implements Runnable { public void run() {} }
+// ===== file: modulepath/lib/lp/Args.java =====
+package lp; public class Args implements AutoCloseable {
+    public Args(int x) {}
+    public void close() {}
+}
+// ===== file: modulepath/lib/lp/Own.java =====
+package lp; public class Own implements Cloneable { private Own() {} }
+// ===== file: modulepath/lib/lp/Outer.java =====
+package lp; public class Outer {
+    public class Inner implements java.io.Serializable {}
+}
+// ===== file: modulepath/lib/lp/Factory.java =====
+package lp; public class Factory { public static Object provider() { return null; } }
+// ===== file: m/module-info.java =====
+// A class file is held to the rules a source class is.
+module m {
+    requires lib;
+    provides Runnable with lp.Good;
+    //~^ J25029 class-file-implementation
+    provides AutoCloseable with lp.Args;
+    //~^ J25029 class-file-implementation
+    //~^^ J25030 class-file-constructors-all-take-parameters
+    provides Cloneable with lp.Own;
+    //~^ J25029 class-file-implementation
+    //~^^ J25031 class-file-private-constructor
+    provides java.io.Serializable with lp.Outer.Inner;
+    //~^ J25029 class-file-implementation
+    //~^^ J25032 class-file-inner-class
+    provides java.util.concurrent.Callable with lp.Factory;
+    //~^ J25029 class-file-implementation
+    //~^^ J25039 class-file-provider-returns-unrelated-type
+}
+
+## Diagnostics
+  (count: 9)
+J25029    ServiceImplementationNotInModule     Implementation 'lp.Good' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  23:5..23:13   "provides"
+J25029    ServiceImplementationNotInModule     Implementation 'lp.Args' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  25:5..25:13   "provides"
+J25030    ServiceImplementationWithoutNoArgsConstructor  Implementation 'lp.Args' has no constructor without parameters, which the service loader calls. Declare one, or a public static 'provider()' method.  25:33..25:40  "lp.Args"
+J25029    ServiceImplementationNotInModule     Implementation 'lp.Own' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  28:5..28:13   "provides"
+J25031    ServiceImplementationConstructorNotPublic  The constructor without parameters of implementation 'lp.Own' isn't public, so the service loader can't call it. Make it public.  28:29..28:35  "lp.Own"
+J25029    ServiceImplementationNotInModule     Implementation 'lp.Outer.Inner' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  31:5..31:13   "provides"
+J25032    ServiceImplementationIsInner         Implementation 'lp.Outer.Inner' is an inner class, which needs an enclosing instance the service loader can't supply. Make it a static member or top-level class.  31:40..31:54  "lp.Outer.Inner"
+J25029    ServiceImplementationNotInModule     Implementation 'lp.Factory' isn't declared in this module, and a module can provide only its own types. Provide a type of this module.  34:5..34:13   "provides"
+J25039    ProviderMethodReturnNotService       The 'provider()' method of 'lp.Factory' returns a type that isn't a subtype of service 'java.util.concurrent.Callable'. Return the service type or a subtype of it.  34:49..34:59  "lp.Factory"

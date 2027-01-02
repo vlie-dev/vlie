@@ -11,8 +11,5 @@
 [0,"5:16-42","x",":long"],
 [1,"7:16-20","e",":bottom?"],
 [1,"7:16-20","x","sun.nio.ch.DirectBuffer"]
-],
-"known_differences":[
-[0,"5:16-19","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
 ]
 }

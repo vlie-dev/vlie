@@ -19,6 +19,7 @@ vlie-inference-nullability-kotlin = { path = "../vlie-inference-nullability-kotl
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-core = { path = "../../base/vlie-core" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }

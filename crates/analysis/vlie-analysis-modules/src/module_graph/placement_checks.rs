@@ -179,10 +179,7 @@ pub fn path_under_dir(path: &str, dir: &std::path::Path) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Where the project model places `file` in the module system.
-pub(super) fn placement(db: &dyn Db, file: SourceFile) -> Option<vlie_salsa::ModulePlacement> {
-    db.module_placements()?.placement_of(db, file.file_id(db))
-}
+pub(super) use vlie_jpms::placement;
 
 /// Whether a descriptor `file` on a module source path declares module
 /// `name` that another directory of the module source path, one javac reads

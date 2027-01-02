@@ -277,6 +277,25 @@ pub enum DeclOrigin {
         class_origin: Box<DeclOrigin>,
         member_index: u32,
     },
+    /// The type parameters declared by a Kotlin typealias, at its own
+    /// item-tree location. A top-level alias uses member index zero.
+    TypeAliasTypeParams {
+        file: FileId,
+        top_level: u32,
+        nesting: Box<[u32]>,
+        member_index: u32,
+    },
+    /// The type parameters of a Kotlin function declared inside a body.
+    /// The body address follows the same scheme as a local class; the
+    /// binding index identifies the function literal's declaration.
+    LocalFunctionTypeParams {
+        file: FileId,
+        top_level: Option<u32>,
+        nesting: Box<[u32]>,
+        owner: BodyOwner,
+        inner: Box<[InnerStep]>,
+        binding: u32,
+    },
     /// The schema a Kotlin compiler plugin constructs at a source expression.
     /// Its producing call and ordered column names determine member identity;
     /// the element types are arguments of the schema type.

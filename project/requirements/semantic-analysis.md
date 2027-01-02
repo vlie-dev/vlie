@@ -250,7 +250,8 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
+- tests:
+  [tests/crates/vlie-analysis-hir-context-tests/tests/it/hir_context_api.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
 
 An analysis MUST NOT mutate a model it reads.
@@ -467,8 +468,8 @@ A parallel analysis API MUST NOT require its database type to be `Sync`.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs]
+  tests/crates/vlie-analysis-tests/tests/it/driver_shared_pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs]
 
 When any unit in a batch is cancelled, the analysis driver MUST abandon
 the whole batch and return a cancellation error to its caller.
@@ -561,8 +562,9 @@ supertypes on the next query., high)
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-compilation/src/class_files.rs,
-  tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_findings.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/compiled_class_diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When the effective configuration disables every diagnostic kind an
@@ -1841,19 +1843,19 @@ large generated parser file does not dominate a project's analysis time.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests:
-  [tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs,
-  tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
   tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
+  tests/crates/vlie-analysis-tests/tests/it/declaration_rendering.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_descriptors.rs,
   tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
-  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_descriptors.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.
@@ -1898,12 +1900,12 @@ report identical diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
-  tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
+- tests: [tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or

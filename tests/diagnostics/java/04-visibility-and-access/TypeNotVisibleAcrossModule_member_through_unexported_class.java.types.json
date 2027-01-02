@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"82f7b47ceda4ab5a",
+"source_hash":"64fff7c8af7ef222",
 "files":["apib/api2/Api.java","impl/impl/Impl.java"],
 "records":[
 [0,"5:16-20","e",":bottom?"],
@@ -9,9 +9,12 @@
 [1,"5:9-26","e","api2.internal.Hidden"],
 [1,"5:9-26","s","f(;;api2.internal.Hidden)"],
 [1,"5:9-32","e",":void"],
-[1,"5:9-32","s","f(;;:void)"]
-],
-"known_differences":[
-[1,"5:9-13","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+[1,"5:9-32","s","f(;;:void)"],
+[1,"7:13-19","d","api2.internal.Hidden"],
+[1,"7:22-39","e","api2.internal.Hidden"],
+[1,"7:22-39","s","f(;;api2.internal.Hidden)"],
+[1,"8:9-15","e","api2.internal.Hidden"],
+[1,"8:9-21","e",":void"],
+[1,"8:9-21","s","f(;;:void)"]
 ]
 }

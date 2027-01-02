@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -19,10 +19,9 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
   `K07001`–`K07003`.
 - `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`): `K07004`.
 - `vlie-inference-member-attribution` (`call.rs`),
-  `vlie-inference-bodies` (`expr.rs`): `K07005`.
-  (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
-  `K07005` only in comments to document that `K13012` defers abstract
-  `super` calls to it.)
+  `vlie-inference-bodies` (`expr.rs`): `K07005`. The abstract selected
+  member can also have omitted default arguments, which `K13012` reports
+  independently.
 
 ## Scope
 
@@ -49,7 +48,8 @@ reserved cards.
 - `K07005` is a model by-product of `vlie-inference-bodies`'s selected
   member access walk (`walk/call.rs`, `walk/expr.rs`), which selects
   `K07005` for Kotlin or `J07005` for Java based on the source file's
-  language. `K13012` defers abstract `super` calls entirely to `K07005`.
+  language. The compiler reports both `K07005` and `K13012` when an
+  abstract member is called with an omitted default argument.
 - Following `SPC-1500`'s sound-subset policy, each check prefers
   under-reporting over false positives on compiling Kotlin code and
   skips on uncertainty: a labeled `this@`, an enclosing lambda whose
@@ -163,14 +163,21 @@ Every descriptor in this theme has severity `Error` and carries
 - A name is skipped when anything the body can reach has it: a local or
   a parameter, a member of the class or its supertypes, a member of an
   implicit receiver as in `with(outer) { name }`, a companion object's
-  member of any enclosing class, or a declaration of the file's package
-  or imports. It is also skipped when the outer class is an object,
-  inside a companion object, when a nearer supertype cannot resolve in
-  an incomplete workspace, when an implicit receiver isn't a class type,
-  and in a lambda passed to a call that resolves to nothing. The check
-  shares the inference result, unresolved lambda scopes and enclosing
-  receivers across uses in one body. `ImplicitReceivers::at` adds the
-  receivers of the lambdas around each use.
+  member of any enclosing class, a declaration of the file's package or
+  imports, or a classifier in scope. An object or a class answers a name
+  read or written, and a class with a constructor, or an object or
+  companion object with an `invoke`, answers a call. A name is also
+  skipped when the outer class is an object, inside a companion object,
+  when a nearer supertype cannot resolve in an incomplete workspace,
+  when an implicit receiver isn't a class type, and in a lambda passed
+  to a call or anonymous-object constructor that resolves to nothing. An
+  extension or lambda receiver whose type nothing declares can have the
+  name in an incomplete workspace, which skips it, and adds no binding
+  in a complete one. The check shares the inference result and the
+  unresolved lambda scopes across uses in one body. The
+  `receivers_around_body` query holds the receivers outside the body's
+  lambdas (`SPC-0120`), and `ImplicitReceivers::at` adds those of the
+  lambdas around each use.
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis
@@ -259,6 +266,7 @@ The receiver rules have the following fixture coverage (`REQ-9433`).
 | `K07004` | -                                             | gate      | The receiver rule does not depend on a language level.                                                                |
 | `K07004` | `available-binding`                           | near-miss | A local, parameter, receiver, package member, companion or object binds the name.                                     |
 | `K07004` | `binary-inherited-member`                     | binary    | The enclosing type inherits an instance method from a JDK class.                                                      |
+| `K07004` | `classifier-binding`                          | near-miss | A nested, inherited, outer or file-level class or object in scope has the name.                                       |
 | `K07004` | `companion-binding`                           | near-miss | An outer companion member supplies an accessible declaration.                                                         |
 | `K07004` | `companion-constant`                          | near-miss | A nested class can read an outer companion constant.                                                                  |
 | `K07004` | `constructor-parameter-scope`                 | fires     | An outer property is inaccessible outside the nested constructor parameter scope.                                     |
@@ -277,6 +285,7 @@ The receiver rules have the following fixture coverage (`REQ-9433`).
 | `K07004` | `syntax-recovery`                             | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                                           |
 | `K07004` | `unresolved-name`                             | unknown   | A bare name that resolves to no declaration cannot establish an inaccessible outer member.                            |
 | `K07004` | `unresolved-nearer-supertype`                 | fires     | An unresolved written supertype in a complete workspace contributes no binding.                                       |
+| `K07004` | `unresolved-receiver`                         | fires     | An extension receiver of an unresolved type in a complete workspace contributes no binding.                           |
 | `K07005` | -                                             | gate      | The receiver rule does not depend on a language level.                                                                |
 | `K07005` | `abstract-property-read`                      | fires     | A super property read reaches an abstract inherited or interface property.                                            |
 | `K07005` | `abstract-property-write`                     | fires     | A super property assignment reaches an abstract setter.                                                               |

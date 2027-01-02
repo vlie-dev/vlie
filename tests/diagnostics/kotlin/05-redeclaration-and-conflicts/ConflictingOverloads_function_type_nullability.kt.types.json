@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"59b4f32d927f9834",
+"files":["ConflictingOverloads_function_type_nullability.kt"],
+"records":[
+["3:5-11","d","kotlin.Unit!"],
+["3:27-29","e","kotlin.Unit!"],
+["4:5-11","d","kotlin.Unit!"],
+["4:29-31","e","kotlin.Unit!"],
+["6:5-10","d","kotlin.Unit!"],
+["6:28-30","e","kotlin.Unit!"],
+["8:5-10","d","kotlin.Unit!"],
+["8:28-30","e","kotlin.Unit!"]
+]
+}

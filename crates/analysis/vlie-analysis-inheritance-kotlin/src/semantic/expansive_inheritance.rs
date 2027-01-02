@@ -59,7 +59,8 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
         .collect()
 }
 
-/// Push the written children of a type application onto a worklist.
+/// Push the written children of a type application onto a worklist. A Kotlin
+/// type is written as one of these; an array is the class `Array`.
 fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
     match ty {
         TypeRef::Named {
@@ -70,9 +71,9 @@ fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
             pending.extend(type_args.iter());
             pending.extend(qualifier_args.iter().flat_map(|args| args.iter()));
         }
-        TypeRef::Annotated { inner: element, .. }
-        | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element, .. } => pending.push(element),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+            pending.push(inner);
+        }
         TypeRef::Function {
             context,
             receiver,
@@ -84,29 +85,20 @@ fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
             pending.extend(context.iter().chain(params.iter()));
             pending.push(ret);
         }
-        TypeRef::Intersection(parts) => pending.extend(parts.iter()),
         TypeRef::Wildcard {
             bound: Some((_, bound)),
         } => pending.push(bound),
-        TypeRef::Wildcard { bound: None }
-        | TypeRef::TypeVariable { .. }
-        | TypeRef::Primitive(_)
-        | TypeRef::Error => {}
+        _ => {}
     }
 }
 
 /// Whether a type is a reference to the class's own type parameter.
 fn is_param(ty: &TypeRef, name: &str) -> bool {
-    match ty.unannotated() {
-        TypeRef::Named {
-            qualifier,
-            name: n,
-            type_args,
-            ..
-        } => qualifier.is_empty() && type_args.is_empty() && n.as_str() == name,
-        TypeRef::TypeVariable { name: n, .. } => n.as_str() == name,
-        _ => false,
-    }
+    matches!(
+        ty.unannotated(),
+        TypeRef::Named { qualifier, name: written, type_args, .. }
+            if qualifier.is_empty() && type_args.is_empty() && written.as_str() == name
+    )
 }
 
 /// Whether `arg` wraps the parameter in an additional type application.

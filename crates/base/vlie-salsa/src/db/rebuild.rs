@@ -204,6 +204,9 @@ impl VlieDatabase {
             None,
             self.rename_options(),
             self.extract_local_options(),
+            self.handles()
+                .map(|handles| handles.archive_source(self).clone())
+                .unwrap_or_default(),
         )
         .durability(Durability::HIGH)
         .new(db);

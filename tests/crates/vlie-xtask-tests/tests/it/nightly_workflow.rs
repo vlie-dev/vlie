@@ -200,7 +200,10 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
         .join("\n");
     for (package, case) in [
         ("vlie-runtime-tests", "filesystem_handle_contract::"),
-        ("vlie-analysis-tests", "configuration_diagnostics::"),
+        (
+            "vlie-analysis-compilation-tests",
+            "configuration_diagnostics::",
+        ),
         ("vlied-tests", "output_path_spellings::"),
         ("vlie-ide-tests", "transaction_target_spellings::"),
         ("vlie-lsp-tests", "handler_file_ops::"),

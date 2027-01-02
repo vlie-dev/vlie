@@ -126,6 +126,46 @@ mod cases {
     }
 
     #[test]
+    fn module_names_and_directive_operands_are_never_value_expressions() {
+        let root = workspace_root().unwrap();
+        let pins = vlie_oracle::jdk::pins(&root).unwrap();
+        let java = find_java(None).unwrap();
+        let version = java_version(&java).unwrap_or_default();
+        if !pins.javac.pins(&version) {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("module-info.java");
+        let text = "module m { requires missing.module; exports missing.pack; \
+            opens other.pack to unknown.module; uses missing.Service; \
+            provides missing.Service with missing.Provider; }";
+        fs::write(&source, text).unwrap();
+        let rows = capture_javac_types(
+            &java,
+            &root.join(HELPER),
+            &["-proc:none".into()],
+            std::slice::from_ref(&source),
+        )
+        .unwrap();
+        assert!(
+            rows.is_empty(),
+            "the rejected module has no value expressions: {rows:?}"
+        );
+
+        // A module annotation may have its own written value expressions.
+        let text = "@SuppressWarnings(\"module\") module m { }";
+        fs::write(&source, text).unwrap();
+        let rows =
+            capture_javac_types(&java, &root.join(HELPER), &["-proc:none".into()], &[source])
+                .unwrap();
+        assert!(
+            rows.iter()
+                .any(|row| &text[row.start..row.end] == "\"module\"")
+        );
+    }
+
+    #[test]
     fn attributed_javac_types_include_generic_calls_and_rejected_sources() {
         use vlie_fixtures::inferred_types::{SemanticShape, TypeRole};
 

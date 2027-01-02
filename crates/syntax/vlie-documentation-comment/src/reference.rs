@@ -6,7 +6,9 @@
 //! member's parameter types, each read by Vlie's own Java grammar, as javac
 //! reads each part with its Java parser.
 
+use rowan::TextSize;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_syntax::parser::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_lexing::lexer::java::token_stream;
@@ -225,8 +227,8 @@ fn check_member(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
 }
 
 /// One type, as the parser of types reads it from `text`: where its first
-/// token past the type stands, the type's annotations and its first syntax
-/// error, each a character index into `text`.
+/// token past the type stands, the type's annotated part that javac reports
+/// and its first syntax error, each a character index into `text`.
 struct ReadType {
     rest: Vec<(SyntaxKind, usize)>,
     annotation: Option<usize>,
@@ -239,43 +241,40 @@ fn read_type(text: &str) -> ReadType {
     // Every offset is into the same text. Index character starts once
     // instead of repeatedly counting the prefix for each remaining token.
     let char_starts: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
-    let char_at = |byte: usize| char_starts.partition_point(|start| *start < byte);
+    let char_at = |at: TextSize| char_starts.partition_point(|start| *start < usize::from(at));
+    // Annotations with no type after them stand where the type does.
+    let is_annotation = |n: &SyntaxNode| n.kind() == SyntaxKind::ANNOTATION;
     let ty = root.children().next();
-    let type_end = ty.as_ref().map_or(0, |t| usize::from(t.text_range().end()));
-    let mut rest: Vec<(SyntaxKind, usize)> = root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !t.kind().is_trivia() && usize::from(t.text_range().start()) >= type_end)
-        .filter(|t| {
-            ty.as_ref()
-                .is_none_or(|ty| !t.parent_ancestors().any(|a| &a == ty))
-        })
-        .map(|t| (t.kind(), char_at(usize::from(t.text_range().start()))))
-        .collect();
-    // javac reads a `[` after a type as the start of its dimensions, and
-    // reports the missing `]` after it.
-    let mut unclosed_dimension = None;
-    if let Some(&(SyntaxKind::L_BRACKET, at)) = rest.first() {
-        unclosed_dimension = Some(at + 1);
-        rest.remove(0);
+    let bare = ty.as_ref().is_some_and(is_annotation);
+    let type_end = if bare {
+        root.children().take_while(is_annotation).last()
+    } else {
+        ty.clone()
     }
+    .map_or(TextSize::new(0), |last| last.text_range().end());
+    let mut rest: Vec<(SyntaxKind, usize)> = significant_tokens(&root)
+        .filter(|t| t.text_range().start() >= type_end)
+        .map(|t| (t.kind(), char_at(t.text_range().start())))
+        .collect();
+    let open_dimension = if bare {
+        None
+    } else {
+        take_open_dimension(&mut rest)
+    };
+    let annotated_array = open_dimension.as_ref().is_some_and(|open| open.annotated);
     let annotation = ty.as_ref().and_then(|ty| {
-        ty.descendants()
-            .find(|n| n.kind() == SyntaxKind::ANNOTATION)
-            .map(|a| {
-                let start = a
-                    .descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| !t.kind().is_trivia())
-                    .map_or(a.text_range().start(), |t| t.text_range().start());
-                char_at(usize::from(start))
-            })
+        let part = if annotated_array {
+            type_start(ty)
+        } else {
+            annotated_part(ty)
+        };
+        part.map(char_at)
     });
     let error = parse
         .errors
         .first()
-        .map(|e| char_at(usize::from(e.range.start())))
-        .or(unclosed_dimension);
+        .map(|e| char_at(e.range.start()))
+        .or(open_dimension.map(|open| open.missing));
     ReadType {
         rest,
         annotation,
@@ -283,8 +282,98 @@ fn read_type(text: &str) -> ReadType {
     }
 }
 
-/// A type: anything past it is unexpected, then a syntax error in it is an
-/// error.
+fn significant_tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
+    node.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !t.kind().is_trivia())
+}
+
+/// The start of an array dimension after a type.
+struct OpenDimension {
+    /// Where javac misses the rest of it: after the `[`, or at the
+    /// annotations no `[` follows.
+    missing: usize,
+    /// Whether an annotated dimension that is whole stands behind it.
+    annotated: bool,
+}
+
+/// Takes the start of an array dimension, `[` or annotations, off the
+/// tokens after a type, with the dimensions javac goes on to read after it.
+fn take_open_dimension(rest: &mut Vec<(SyntaxKind, usize)>) -> Option<OpenDimension> {
+    let kind = |i: usize| rest.get(i).map(|(kind, _)| *kind);
+    let mut taken = 0;
+    let mut missing = None;
+    let mut annotated = false;
+    loop {
+        let annotations = taken;
+        while kind(taken) == Some(SyntaxKind::AT) {
+            taken += 1;
+            while matches!(kind(taken), Some(SyntaxKind::IDENT))
+                && kind(taken + 1) == Some(SyntaxKind::DOT)
+            {
+                taken += 2;
+            }
+            taken += usize::from(kind(taken) == Some(SyntaxKind::IDENT));
+        }
+        let has_annotation = taken > annotations;
+        if kind(taken) != Some(SyntaxKind::L_BRACKET) {
+            if has_annotation {
+                missing.get_or_insert(rest[annotations].1);
+            }
+            break;
+        }
+        taken += 1;
+        if kind(taken) == Some(SyntaxKind::R_BRACKET) {
+            taken += 1;
+            annotated |= has_annotation;
+        } else {
+            missing.get_or_insert(rest[taken - 1].1 + 1);
+        }
+    }
+    let missing = missing?;
+    rest.drain(..taken);
+    Some(OpenDimension { missing, annotated })
+}
+
+/// Where the first token of `ty` stands.
+fn type_start(ty: &SyntaxNode) -> Option<TextSize> {
+    Some(significant_tokens(ty).next()?.text_range().start())
+}
+
+/// Where the annotated part of the type `ty` starts that javac reports: the
+/// last one in the order of the text, one inside another left out. An
+/// annotation on a part of a qualified name annotates the name up to there,
+/// and one on a dimension the whole array, which needs a `]` to be one.
+fn annotated_part(ty: &SyntaxNode) -> Option<TextSize> {
+    let start = || type_start(ty);
+    let annotated = |n: &SyntaxNode| n.children().any(|c| c.kind() == SyntaxKind::ANNOTATION);
+    let annotated_array = |n: &SyntaxNode| {
+        n.kind() == SyntaxKind::DIMENSIONS
+            && annotated(n)
+            && significant_tokens(n).any(|t| t.kind() == SyntaxKind::R_BRACKET)
+    };
+    match ty.kind() {
+        SyntaxKind::ANNOTATION => start(),
+        SyntaxKind::CLASS_TYPE => {
+            let mut last = None;
+            for part in ty.children() {
+                match part.kind() {
+                    SyntaxKind::ANNOTATION => last = start(),
+                    SyntaxKind::TYPE_ARG_LIST => last = annotated_part(&part).or(last),
+                    _ => {}
+                }
+            }
+            last
+        }
+        // One that the dimensions hold is no part of its own.
+        SyntaxKind::DIMENSIONS => None,
+        _ if annotated(ty) || ty.children().any(|c| annotated_array(&c)) => start(),
+        _ => ty.children().filter_map(|c| annotated_part(&c)).last(),
+    }
+}
+
+/// A type: anything past it is unexpected, then it can't be annotated, then
+/// a syntax error in it is an error.
 fn check_type(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
     let written = text(sig, start, end);
     if written.trim().is_empty() {
@@ -293,6 +382,12 @@ fn check_type(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
     let read = read_type(&written);
     if let Some((_, at)) = read.rest.first() {
         return Err((DiagnosticKind::DocRefUnexpectedInput, (start + at) as isize));
+    }
+    if let Some(at) = read.annotation {
+        return Err((
+            DiagnosticKind::DocRefAnnotationsNotAllowed,
+            (start + at) as isize,
+        ));
     }
     if let Some(at) = read.error {
         return Err((DiagnosticKind::DocRefSyntaxError, (start + at) as isize));
@@ -345,13 +440,15 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
             return Err((DiagnosticKind::DocRefUnexpectedInput, (at + pos) as isize));
         }
     }
-    for (at, read) in &reads {
-        if let Some(pos) = read.annotation {
-            return Err((
-                DiagnosticKind::DocRefAnnotationsNotAllowed,
-                (start + at + pos) as isize,
-            ));
-        }
+    let annotated = reads
+        .iter()
+        .rev()
+        .find_map(|(at, read)| Some(at + read.annotation?));
+    if let Some(at) = annotated {
+        return Err((
+            DiagnosticKind::DocRefAnnotationsNotAllowed,
+            (start + at) as isize,
+        ));
     }
     for (at, read) in &reads {
         if let Some(pos) = read.error {

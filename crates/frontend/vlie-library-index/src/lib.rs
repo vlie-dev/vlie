@@ -8,6 +8,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Supplied archive bytes and directories obey the index, stub, reference, module and service contracts of disk archives. | port contract or isolated crate boundary | REQ-3108 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::archive_source_holds_the_same_zip_and_directory_contracts_as_disk` |
+//! | Changing source availability invalidates warmed archive queries at unchanged keys and preserves unrelated queries and rebuilt snapshots. | incremental recomputation | REQ-9422 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::archive_source_snapshots_backdate_unchanged_paths_and_survive_rebuild` |
+//! | The archive service reader preserves descriptor order and handles absent services and archives. | port contract or isolated crate boundary | REQ-6952 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::archive_service_reader_contract_holds_for_mock_and_indexed_adapter` |
 //! | Source-set keys retain the actual archive index and distinguish equal but separate indexes. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::source_set_keys_keep_their_archive_index_alive_and_distinct` |
 //! | Generated files use their individual digests. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::generated_class_hash_skips_directory_snapshot_and_caches_the_stub` |
 //! | Stale directory probes share verification without cache admission. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::stale_directory_reads_verify_one_tree_without_publishing` |
@@ -60,6 +63,7 @@ pub mod library_symbols;
 pub mod prefetch;
 mod proprietary;
 pub mod queries;
+mod service_reader;
 /// Stub memo component.
 pub mod stub_memo;
 /// Symbol cache component.
@@ -88,8 +92,9 @@ pub use queries::{
     ClassLocation, IndexBuilds, MergedClassIndex, archive_service_providers, classpath_class_index,
     classpath_class_references, classpath_jar_indexes, has_kotlin_metadata, index_builds,
     jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
-    jar_services, jar_symbol_index, jdk_has_class_at, jdk_release_view, lookup_class_stub,
-    service_providers, set_memo_capacity,
+    jar_services, jar_symbol_index, jdk_has_class_at, jdk_has_class_at_in, jdk_release_view,
+    lookup_class_stub, service_providers, set_memo_capacity,
 };
+pub use service_reader::{ArchiveServiceReader, IndexedArchiveServiceReader};
 pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 pub use timing::stub_decode_elapsed;

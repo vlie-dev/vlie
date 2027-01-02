@@ -7,7 +7,7 @@ use std::time::Duration;
 use vlie_analysis::driver::unit::run_unit;
 use vlie_analysis::driver::{
     CostKey, DriverError, DriverEvent, Jobs, Schedule, UnitReport, diagnostics_for,
-    diagnostics_for_costed, fan_out, order_by_cost, pool, resume_with,
+    diagnostics_for_costed, fan_out, order_by_cost, resume_with,
 };
 use vlie_salsa::SourceFile;
 use vlie_salsa::TestDb;
@@ -227,17 +227,33 @@ fn analysis_workers_never_exceed_jobs() {
 /// context of the batch's caller, which decides whose log its events go to.
 #[test]
 fn analysis_workers_work_in_the_context_of_their_batch() {
+    use std::sync::Barrier;
     use vlie_runtime::context::{self, Context};
 
-    let here = || context::current()?.get::<u32>().map(|value| *value);
+    const WORKERS: usize = 4;
+    let db = TestDb::new();
+    let seen_by_each_worker = || {
+        // Every item waits for the others, so each worker runs one.
+        let all_in = Arc::new(Barrier::new(WORKERS));
+        let mut seen = Vec::new();
+        fan_out(
+            db.db(),
+            Jobs::pool(WORKERS),
+            &[(); WORKERS],
+            move |_, ()| {
+                all_in.wait();
+                let context = context::current();
+                Ok(context.and_then(|context| context.get::<u32>().map(|value| *value)))
+            },
+            |_, value| seen.push(value),
+        )
+        .unwrap();
+        seen
+    };
     let entered = Context::new(Arc::new(7_u32)).enter();
-    let pool = pool::analysis_pool(4).unwrap();
+    assert_eq!(seen_by_each_worker(), [Some(7); WORKERS]);
     drop(entered);
-    assert_eq!(pool.broadcast(|_| here()), [Some(7); 4]);
-    assert_eq!(
-        pool::analysis_pool(2).unwrap().broadcast(|_| here()),
-        [None; 2]
-    );
+    assert_eq!(seen_by_each_worker(), [None; WORKERS]);
 }
 
 /// A costed batch reports what an uncosted one does and records every body
@@ -245,7 +261,8 @@ fn analysis_workers_work_in_the_context_of_their_batch() {
 /// those costs by content and orders by them.
 #[test]
 fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
-    use super::driver_test_support::MemoryCosts;
+    use vlie_analysis::driver::CostLedger;
+    use vlie_test_mocks::MemoryCostLedger;
 
     let sources = [
         "class A { void f() { undefined(); } int g() { return 1; } }",
@@ -262,35 +279,34 @@ fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
     let plain = diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
     assert!(plain.iter().any(|r| !r.diagnostics.is_empty()));
 
-    let ledger = MemoryCosts::default();
+    let ledger = MemoryCostLedger::new();
     for jobs in [Jobs::Serial, Jobs::pool(2)] {
         let (db, units) = files(&sources);
         let costed = diagnostics_for_costed(db.db(), &units, jobs, &ledger).unwrap();
         assert_eq!(render(&costed), render(&plain));
     }
-    {
-        let recorded = ledger.0.lock();
-        let count = |want: fn(&CostKey) -> bool| recorded.keys().filter(|k| want(k)).count();
-        assert_eq!(
-            count(|key| matches!(key, CostKey::File(_))),
-            3,
-            "every file is recorded, a body-less one too"
-        );
-        assert!(
-            count(|key| matches!(key, CostKey::Body(_))) >= 3,
-            "every body with source text is recorded"
-        );
-    }
+    let file_keys = sources.map(|text| CostKey::File(vlie_core::ContentHash::of(text)));
+    assert!(ledger.recall(&file_keys).iter().all(Option::is_some));
+    let plan = vlie_analysis::driver::longest_first::plan::Plan::estimate(
+        db.db(),
+        &units,
+        |unit| vlie_analysis::driver::longest_first::plan::file_bodies(db.db(), unit),
+        None,
+    )
+    .unwrap();
+    let body_keys: Vec<_> = plan.bodies().iter().filter_map(|body| body.key).collect();
+    assert!(
+        body_keys.len() >= 3,
+        "every body with source text has a key"
+    );
+    assert!(ledger.recall(&body_keys).iter().all(Option::is_some));
 
     // Pin the recorded file costs, then order a fresh database's files by
     // them: the content names the cost, not the database that measured it.
     let (fresh, fresh_units) = files(&sources);
     let file = |at: usize| CostKey::File(vlie_core::ContentHash::of(sources[at]));
     for (at, micros) in [(0, 10), (1, 900), (2, 50)] {
-        ledger
-            .0
-            .lock()
-            .insert(file(at), Duration::from_micros(micros));
+        ledger.record(&[(file(at), Duration::from_micros(micros))]);
     }
     assert_eq!(order_by_cost(fresh.db(), &fresh_units, &ledger), [1, 2, 0]);
     let again = diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();

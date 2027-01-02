@@ -50,6 +50,14 @@ pub(super) struct ForState {
     pub(super) declaration_initializer: bool,
 }
 
+/// Where an expression that must be a statement expression starts, and the
+/// kind of its first token.
+#[derive(Clone, Copy)]
+pub(super) struct StatementExprStart {
+    pub(super) start: u32,
+    pub(super) first: SyntaxKind,
+}
+
 /// Continuation state for a `try` statement.
 pub(super) struct TryState {
     pub(super) m: Marker,
@@ -66,8 +74,7 @@ pub(super) struct LocalVarState {
 pub(super) struct ExprStmtState {
     pub(super) m: Marker,
     pub(super) kind: SyntaxKind,
-    pub(super) start: u32,
-    pub(super) first: SyntaxKind,
+    pub(super) expr: StatementExprStart,
 }
 
 /// One step of the Java parser worklist.
@@ -277,13 +284,19 @@ pub(super) enum JavaTask {
     /// After for-each iterable expression.
     ForEachAfterIterable { m: Marker },
     /// Traditional `for` init expression list loop.
-    ForInitExprLoop(Box<ForState>),
+    ForInitExprLoop {
+        state: Box<ForState>,
+        operand: StatementExprStart,
+    },
     /// Traditional `for` after `;` before condition.
     ForCond(Box<ForState>),
     /// Traditional `for` after condition expression.
     ForAfterCond(Box<ForState>),
     /// Traditional `for` update expression list loop.
-    ForUpdateLoop { state: Box<ForState>, first: bool },
+    ForUpdateLoop {
+        state: Box<ForState>,
+        operand: StatementExprStart,
+    },
     /// Parse `switch (expr) { ... }` statement.
     SwitchStmt,
     /// After `switch` statement selector.

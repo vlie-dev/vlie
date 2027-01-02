@@ -1,0 +1,27 @@
+## Source
+//! tests: K18002 delegate-property-type
+//! options: -Xreport-all-warnings
+//! at: K09018@10:60 K09018@11:60 K09018@15:60 K09018@16:60
+//! verdict: kotlinc 2.5.0 reject h=68d0fffa7d221206 REDUNDANT_PROJECTION@10:60 REDUNDANT_PROJECTION@11:60 INAPPLICABLE_OPERATOR_MODIFIER@15:5 REDUNDANT_PROJECTION@15:60 INAPPLICABLE_OPERATOR_MODIFIER@16:5 REDUNDANT_PROJECTION@16:60
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+import kotlin.reflect.KProperty
+
+class Value {
+    operator fun getValue(owner: Any?, property: KProperty<out Any?>): Int = 1
+    operator fun setValue(owner: Any?, property: KProperty<out Any?>, value: Int) {}
+}
+
+class Narrow {
+    operator fun getValue(owner: Any?, property: KProperty<out Any>): Int = 1 //~ K18002 delegate-property-type
+    operator fun setValue(owner: Any?, property: KProperty<out Int?>, value: Int) {} //~ K18002 delegate-property-type
+}
+
+## Diagnostics
+  (count: 6)
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'V' is already declared 'out'. Remove the projection.  10:60..10:68  "out Any?"
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'V' is already declared 'out'. Remove the projection.  11:60..11:68  "out Any?"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  15:5..15:13   "operator"
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'V' is already declared 'out'. Remove the projection.  15:60..15:67  "out Any"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  16:5..16:13   "operator"
+K09018    KRedundantProjection                 Projection 'out' is redundant: type parameter 'V' is already declared 'out'. Remove the projection.  16:60..16:68  "out Int?"

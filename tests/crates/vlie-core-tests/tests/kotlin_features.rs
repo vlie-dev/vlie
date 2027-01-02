@@ -70,6 +70,33 @@ fn the_intrinsic_const_evaluation_flag_opts_in() {
     assert!(features.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4));
 }
 
+/// The feature has no opt-in flag, so its version or its name turns it on.
+#[test]
+fn a_reified_catch_parameter_comes_with_its_version_or_its_name() {
+    let feature = "AllowReifiedTypeInCatchClause";
+    let enabled =
+        |args: &[&str], version| KotlinFeatures::from_compiler_args(args).enabled(feature, version);
+    let sides = [KotlinVersion::V2_3, KotlinVersion::V2_4];
+    for (args, expected) in [
+        (&[][..], [false, true]),
+        (&["-progressive"], [false, true]),
+        (
+            &["-XXLanguage:+AllowReifiedTypeInCatchClause"],
+            [true, true],
+        ),
+        (
+            &["-XXLanguage:-AllowReifiedTypeInCatchClause"],
+            [false, false],
+        ),
+    ] {
+        assert_eq!(
+            sides.map(|version| enabled(args, version)),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
 /// `-Wextra` is the whole argument, as kotlinc reads it.
 #[test]
 fn wextra_is_read_from_the_arguments() {

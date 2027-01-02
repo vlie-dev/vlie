@@ -656,6 +656,21 @@ fn cost_ledger_contract_holds_for_mock_and_store_costs() {
     let mock = MemoryCostLedger::new();
     assert_cost_ledger_contract(&mock);
     assert_eq!(mock.len(), 2);
+    let file = CostKey::File(ContentHash::of("A.java"));
+    let body = CostKey::Body(ContentHash::of("m()"));
+    assert_eq!(mock.take_recalled_batches(), vec![vec![file, body]; 3]);
+    assert_eq!(
+        mock.take_recorded_batches(),
+        vec![
+            vec![(file, Duration::from_millis(12))],
+            vec![
+                (file, Duration::from_millis(34)),
+                (body, Duration::from_millis(5))
+            ],
+        ]
+    );
+    assert!(mock.take_recalled_batches().is_empty());
+    assert!(mock.take_recorded_batches().is_empty());
 
     // Real LMDB StoreCosts adapter satisfies the identical CostLedger contract.
     let dir = tempfile::tempdir().unwrap();
@@ -722,6 +737,296 @@ fn library_source_reader_contract_holds_for_mock_and_zip_adapter() {
         &jar_path,
         &dir.path().join("missing.jar"),
         &ZipLibrarySourceReader,
+    );
+}
+
+#[test]
+fn archive_service_reader_contract_holds_for_mock_and_indexed_adapter() {
+    use vlie_library_index::{ArchiveServiceReader, IndexedArchiveServiceReader};
+    use vlie_salsa::{JarEntry, TestDb};
+    use vlie_test_mocks::MemoryArchiveServiceReader;
+
+    const SERVICE: &str = "demo.Service";
+    const OTHER: &str = "demo.Other";
+    const PROVIDERS: &str = " demo.Second # leading provider\ndemo.First\n\ndemo.Second\n";
+
+    let assert_contract =
+        |reader: &dyn ArchiveServiceReader, present: &JarEntry, missing: &JarEntry| {
+            let db = TestDb::new();
+            assert_eq!(
+                reader.providers(db.db(), present, SERVICE),
+                vec![
+                    smol_str::SmolStr::new("demo.Second"),
+                    smol_str::SmolStr::new("demo.First")
+                ],
+            );
+            assert_eq!(
+                reader.providers(db.db(), present, OTHER),
+                vec![smol_str::SmolStr::new("demo.Unrelated")]
+            );
+            assert!(
+                reader
+                    .providers(db.db(), present, "demo.Missing")
+                    .is_empty()
+            );
+            assert!(reader.providers(db.db(), missing, SERVICE).is_empty());
+        };
+
+    let present = JarEntry::new("/virtual/providers.jar".into(), [1; 16]);
+    let missing = JarEntry::new("/virtual/missing.jar".into(), [2; 16]);
+    let mut memory = MemoryArchiveServiceReader::default();
+    memory.insert(&present, SERVICE, PROVIDERS);
+    memory.insert(&present, OTHER, "demo.Unrelated\n");
+    assert_contract(&memory, &present, &missing);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("providers.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (service, providers) in [(SERVICE, PROVIDERS), (OTHER, "demo.Unrelated\n")] {
+        zip.start_file(
+            format!("META-INF/services/{service}"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(providers.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+    let present = JarEntry::new(path, hash);
+    let missing = JarEntry::new(dir.path().join("missing.jar"), [0; 16]);
+    assert_contract(&IndexedArchiveServiceReader, &present, &missing);
+}
+
+#[test]
+fn archive_source_holds_the_same_zip_and_directory_contracts_as_disk() {
+    use vlie_library_index::{
+        jar_class_index, jar_class_references, jar_module, jar_services, lookup_class_stub,
+    };
+    use vlie_salsa::{InternedPath, JarEntry, VlieDatabase};
+    use vlie_test_mocks::MemoryArchiveSource;
+
+    const BYTES: &[u8] =
+        include_bytes!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-callables.jar");
+    let dir = tempfile::tempdir().unwrap();
+    let disk_path = dir.path().join("callables.jar");
+    std::fs::write(&disk_path, BYTES).unwrap();
+    let disk = VlieDatabase::new();
+    let real_jar = JarEntry::new(
+        disk_path.clone(),
+        *vlie_runtime::hash_archive(&disk_path).unwrap().as_bytes(),
+    );
+    let mut source = MemoryArchiveSource::new();
+    let mocked_jar = source.zip("/virtual/callables.jar", BYTES);
+    assert_eq!(mocked_jar.hash, real_jar.hash);
+    let mut memory = VlieDatabase::new();
+    source.install(&mut memory);
+
+    let entries = |db: &VlieDatabase, jar: &JarEntry| {
+        let index = jar_class_index(db, jar.jar_id(db));
+        let mut names: Vec<_> = index
+            .iter()
+            .map(|(name, entry)| (name.clone(), entry.path().to_owned()))
+            .collect();
+        names.sort();
+        names
+    };
+    let class = entries(&disk, &real_jar)
+        .into_iter()
+        .find(|(_, path)| path.ends_with(".class") && path != "module-info.class")
+        .expect("fixture class");
+    let stub = |db: &VlieDatabase, jar: &JarEntry| {
+        let path = InternedPath::new(db, smol_str::SmolStr::new(&class.1));
+        lookup_class_stub(db, jar.jar_id(db), path)
+    };
+    assert_eq!(entries(&disk, &real_jar), entries(&memory, &mocked_jar));
+    let real_stub = stub(&disk, &real_jar).expect("valid Kotlin class");
+    assert!(!real_stub.parse_failed());
+    assert_eq!(
+        stub(&memory, &mocked_jar).as_deref(),
+        Some(real_stub.as_ref())
+    );
+    assert_eq!(
+        jar_module(&disk, real_jar.jar_id(&disk)),
+        jar_module(&memory, mocked_jar.jar_id(&memory))
+    );
+    assert_eq!(
+        jar_class_references(&disk, real_jar.jar_id(&disk)),
+        jar_class_references(&memory, mocked_jar.jar_id(&memory))
+    );
+    assert!(
+        jar_class_index(&memory, real_jar.jar_id(&memory)).is_empty(),
+        "the supplied source must not fall back to an existing disk archive or its memo"
+    );
+    assert!(stub(&memory, &real_jar).is_none());
+
+    let mut zip = zip::ZipArchive::new(Cursor::new(BYTES)).unwrap();
+    let mut class_bytes = Vec::new();
+    zip.by_name(&class.1)
+        .unwrap()
+        .read_to_end(&mut class_bytes)
+        .unwrap();
+    let real_dir = dir.path().join("classes");
+    let providers = "META-INF/services/demo.Service".to_owned();
+    let files = [
+        (class.1.clone(), class_bytes),
+        (providers, b"demo.Provider\n".to_vec()),
+    ];
+    for (name, bytes) in &files {
+        let path = real_dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let real_directory = JarEntry::new(
+        real_dir.clone(),
+        *vlie_runtime::hash_classpath_entry(&real_dir)
+            .unwrap()
+            .as_bytes(),
+    );
+    let mocked_directory = source.directory("/virtual/classes", files);
+    assert_eq!(real_directory.hash, mocked_directory.hash);
+    source.install(&mut memory);
+    assert_eq!(
+        entries(&disk, &real_directory),
+        entries(&memory, &mocked_directory)
+    );
+    assert_eq!(
+        stub(&disk, &real_directory),
+        stub(&memory, &mocked_directory)
+    );
+    assert_eq!(
+        jar_services(&disk, real_directory.jar_id(&disk)),
+        jar_services(&memory, mocked_directory.jar_id(&memory))
+    );
+    assert_eq!(
+        jar_services(&memory, mocked_directory.jar_id(&memory))["demo.Service"],
+        ["demo.Provider"]
+    );
+}
+
+#[test]
+fn archive_source_snapshots_backdate_unchanged_paths_and_survive_rebuild() {
+    use vlie_library_index::{
+        jar_class_index, jar_class_references, jar_module, jar_services,
+        jdk_module_descriptors_for_archive, lookup_class_stub,
+    };
+    use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, VlieDatabase};
+    use vlie_test_mocks::MemoryArchiveSource;
+
+    const BYTES: &[u8] =
+        include_bytes!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-callables.jar");
+    const MODULE: &[u8] = include_bytes!(
+        "../../../vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
+    );
+    const CLASS: &[u8] = include_bytes!(
+        "../../../vlie-binary-library-tests/tests/fixtures/modules/classes-only/api/Api.class"
+    );
+    let logs = Arc::new(Mutex::new(None));
+    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut source = MemoryArchiveSource::new();
+    let unrelated = source.zip("/virtual/callables.jar", BYTES);
+    let entry = source.directory(
+        "/virtual/api",
+        [
+            ("module-info.class".to_owned(), MODULE.to_vec()),
+            ("api/Api.class".to_owned(), CLASS.to_vec()),
+            (
+                "META-INF/services/demo.Service".to_owned(),
+                b"demo.Provider\n".to_vec(),
+            ),
+        ],
+    );
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file(
+        "B/api/module-info.sig",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(MODULE).unwrap();
+    let ct = source.zip(
+        "/virtual/jdk/lib/ct.sym",
+        zip.finish().unwrap().into_inner(),
+    );
+    let ct = JarEntry::at_release(ct.path, ct.hash, 11);
+    source.install(&mut db);
+    let classpath = ClasspathInput::new(
+        &db,
+        Arc::from([entry.clone(), unrelated.clone(), ct.clone()]),
+    );
+    db.set_classpath(classpath);
+
+    let stub = |db: &VlieDatabase| {
+        lookup_class_stub(
+            db,
+            entry.jar_id(db),
+            InternedPath::new(db, smol_str::SmolStr::new_static("api/Api.class")),
+        )
+    };
+    let original = jar_class_index(&db, entry.jar_id(&db));
+    let original_stub = stub(&db).expect("decoded class");
+    let original_module = jar_module(&db, entry.jar_id(&db)).expect("decoded module");
+    let original_services = jar_services(&db, entry.jar_id(&db));
+    let original_refs = jar_class_references(&db, entry.jar_id(&db));
+    let original_descriptors = jdk_module_descriptors_for_archive(&db, ct.jar_id(&db));
+    let unrelated_index = jar_class_index(&db, unrelated.jar_id(&db));
+    let unrelated_refs = jar_class_references(&db, unrelated.jar_id(&db));
+    assert!(!original.is_empty());
+    assert_eq!(original_module.name, "api");
+    assert_eq!(original_services["demo.Service"], ["demo.Provider"]);
+    assert_eq!(original_descriptors[0].name, "api");
+
+    // The builder's edit retains the classpath input and every JarId.
+    // The active database and its rebuilt copy still see the old snapshot.
+    let mut unavailable = source.clone();
+    unavailable.remove(&entry.path);
+    unavailable.remove(&ct.path);
+    let rebuilt = db.rebuild_into(VlieDatabase::new());
+    assert_eq!(stub(&rebuilt).as_deref(), Some(original_stub.as_ref()));
+    unavailable.install(&mut db);
+
+    *logs.lock() = Some(Vec::new());
+    assert!(Arc::ptr_eq(
+        &unrelated_index,
+        &jar_class_index(&db, unrelated.jar_id(&db))
+    ));
+    assert!(Arc::ptr_eq(
+        &unrelated_refs,
+        &jar_class_references(&db, unrelated.jar_id(&db))
+    ));
+    let events = logs.lock().take().unwrap().join("\n");
+    assert!(!events.contains("jar_class_index_view("), "{events}");
+    assert!(!events.contains("jar_class_references("), "{events}");
+
+    *logs.lock() = Some(Vec::new());
+    assert!(jar_class_index(&db, entry.jar_id(&db)).is_empty());
+    assert!(stub(&db).is_none());
+    assert!(jar_module(&db, entry.jar_id(&db)).is_none());
+    assert!(jar_services(&db, entry.jar_id(&db)).is_empty());
+    assert_ne!(original_refs, jar_class_references(&db, entry.jar_id(&db)));
+    assert!(jdk_module_descriptors_for_archive(&db, ct.jar_id(&db)).is_empty());
+    let events = logs.lock().take().unwrap().join("\n");
+    for query in [
+        "jar_class_index_view(",
+        "lookup_class_stub(",
+        "jar_module(",
+        "jar_services(",
+        "jar_class_references(",
+        "jdk_module_descriptors_for_archive(",
+    ] {
+        assert!(events.contains(query), "{query}: {events}");
+    }
+    assert_eq!(stub(&rebuilt).as_deref(), Some(original_stub.as_ref()));
+
+    source.install(&mut db);
+    assert_eq!(stub(&db).as_deref(), Some(original_stub.as_ref()));
+    assert_eq!(
+        jar_module(&db, entry.jar_id(&db)).as_deref(),
+        Some(original_module.as_ref())
+    );
+    assert_eq!(jar_services(&db, entry.jar_id(&db)), original_services);
+    assert_eq!(jar_class_references(&db, entry.jar_id(&db)), original_refs);
+    assert_eq!(
+        jdk_module_descriptors_for_archive(&db, ct.jar_id(&db)),
+        original_descriptors
     );
 }
 

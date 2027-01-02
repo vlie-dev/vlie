@@ -378,6 +378,18 @@ pub fn class_type<'db>(
     Type::new(db, kind, nullability)
 }
 
+/// Whether the class named in a written type in `file` is known to be
+/// inaccessible through JPMS. The declaration's identity is still available
+/// to name resolution and diagnostics; type attribution uses an error type.
+pub fn written_class_inaccessible<'db>(
+    db: &'db dyn Db,
+    file: vlie_salsa::FileId,
+    class: vlie_salsa::TypeId<'db>,
+) -> bool {
+    db.lookup_file(file)
+        .is_some_and(|source| vlie_jpms::class_module_access(db, source, class).inaccessible())
+}
+
 const MAX_TYPE_REF_DEPTH: usize = 512;
 
 #[derive(Clone, Copy)]
@@ -386,6 +398,7 @@ struct AliasExpansionGuard {
     remaining_depth: usize,
     type_depth: usize,
     alias_expanded: bool,
+    check_module_access: bool,
 }
 
 impl AliasExpansionGuard {
@@ -395,6 +408,7 @@ impl AliasExpansionGuard {
             remaining_depth: vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH,
             type_depth: 0,
             alias_expanded: false,
+            check_module_access: true,
         }
     }
 }
@@ -509,6 +523,11 @@ fn resolve_type_ref_impl_bounded<'db>(
                 vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref);
             match type_id {
                 Some(tid) => {
+                    if guard.get().check_module_access
+                        && written_class_inaccessible(db, file_import_map.file, tid)
+                    {
+                        return Type::new_error(db);
+                    }
                     let resolve_arg =
                         |a: &TypeRef| resolve_type_arg_bounded(db, file_import_map, a, guard);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
@@ -614,6 +633,46 @@ pub fn resolve_type_ref_with_owner<'db>(
 ) -> Type<'db> {
     let guard = std::cell::Cell::new(AliasExpansionGuard::new());
     resolve_type_ref_with_owner_bounded(db, file_import_map, type_ref, owner, &guard)
+}
+
+/// Read a member type using its declaration's imports. An external source
+/// member or a class-file member has a compiled signature in the reader;
+/// names in it retain their identities even when the reader cannot name them.
+pub fn resolve_type_ref_with_owner_for_reader<'db>(
+    db: &'db dyn Db,
+    imports: &FileImportMap<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    owner: Option<vlie_salsa::TypeId<'db>>,
+    reader: vlie_salsa::FileId,
+) -> Type<'db> {
+    let guard = std::cell::Cell::new(AliasExpansionGuard {
+        check_module_access: member_is_written_in_reader(db, imports, owner, reader),
+        ..AliasExpansionGuard::new()
+    });
+    resolve_type_ref_with_owner_bounded(db, imports, type_ref, owner, &guard)
+}
+
+fn member_is_written_in_reader<'db>(
+    db: &'db dyn Db,
+    imports: &FileImportMap<'db>,
+    owner: Option<vlie_salsa::TypeId<'db>>,
+    reader: vlie_salsa::FileId,
+) -> bool {
+    if imports.language != vlie_core::Language::Java {
+        return false;
+    }
+    let Some(
+        vlie_salsa::DeclOrigin::Source(file)
+        | vlie_salsa::DeclOrigin::Local { file, .. }
+        | vlie_salsa::DeclOrigin::Anonymous { file, .. },
+    ) = owner.map(|owner| owner.origin(db))
+    else {
+        return false;
+    };
+    let (Some(reader), Some(declaration)) = (db.lookup_file(reader), db.lookup_file(file)) else {
+        return false;
+    };
+    vlie_jpms::same_type_module(db, reader, declaration)
 }
 
 fn resolve_type_ref_with_owner_bounded<'db>(
@@ -739,6 +798,11 @@ fn resolve_type_ref_with_owner_bounded<'db>(
                 });
             match type_id {
                 Some(tid) => {
+                    if guard.get().check_module_access
+                        && written_class_inaccessible(db, file_import_map.file, tid)
+                    {
+                        return Type::new_error(db);
+                    }
                     let resolve_arg = |a: &TypeRef| {
                         resolve_type_arg_with_owner_bounded(db, file_import_map, a, owner, guard)
                     };
@@ -884,6 +948,9 @@ pub type LocalTypeLookup<'a, 'db> = Option<&'a dyn Fn(&str) -> Option<BodyTypeNa
 /// reads (`class Loc extends Out<B> {}` inside `<B> void m()`).
 #[derive(Copy, Clone, Debug)]
 pub enum BodyTypeName<'db> {
+    /// A lexical declaration was found, but recovery could not identify it.
+    /// Its name still shadows declarations in outer scopes.
+    Unresolved,
     /// A local class.
     Class(vlie_salsa::TypeId<'db>),
     /// A type variable: the `index`-th type parameter of `owner`.
@@ -1088,6 +1155,55 @@ pub fn resolve_type_ref_with_optional_type_params_scoped<'db>(
     )
 }
 
+/// Read a generic method's signature in its declaration scope, with module
+/// access enforced only for declarations written in the reader's own module.
+pub fn resolve_type_ref_with_type_params_for_reader<'db>(
+    db: &'db dyn Db,
+    imports: &FileImportMap<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    type_param_names: &[(&str, u16)],
+    owner: vlie_salsa::TypeId<'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+    reader: vlie_salsa::FileId,
+) -> Type<'db> {
+    let declaring_class = enclosing.map(|(_, class)| class).or(Some(owner));
+    let view = view_of_import_map(db, imports);
+    let body_class = declaring_class.filter(|class| {
+        matches!(
+            class.origin_ref(db),
+            vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. }
+        )
+    });
+    let lookup = |name: &str| {
+        crate::supertypes::body_class_signature_name(
+            db,
+            view,
+            imports,
+            body_class?,
+            crate::supertypes::SignatureScope::Members,
+            name,
+        )
+        .map(crate::supertypes::SignatureTypeName::body_type_name)
+    };
+    let local_lookup: LocalTypeLookup<'_, 'db> = body_class.map(|_| &lookup as _);
+    let alias_guard = std::cell::Cell::new(AliasExpansionGuard {
+        check_module_access: member_is_written_in_reader(db, imports, declaring_class, reader),
+        ..AliasExpansionGuard::new()
+    });
+    resolve_signature_type_ref(
+        db,
+        SignatureTypeScope {
+            view,
+            imports: Some(imports),
+            local_lookup,
+            alias_guard: &alias_guard,
+        },
+        type_ref,
+        Some((type_param_names, owner)),
+        enclosing,
+    )
+}
+
 /// Resolve a class-file signature in the reading class view. Its class names
 /// are qualified and do not depend on a source file's imports.
 pub fn resolve_classfile_type_ref<'db>(
@@ -1228,8 +1344,12 @@ fn resolve_signature_type_ref<'db>(
                 }
                 // The declaring method's or inner class's type variable shadows
                 // the enclosing class's of the same name (JLS 6.4.1).
-                if let Some(BodyTypeName::TypeVariable { owner, index }) = body_name {
-                    return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
+                match body_name {
+                    Some(BodyTypeName::TypeVariable { owner, index }) => {
+                        return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
+                    }
+                    Some(BodyTypeName::Unresolved) => return Type::new_error(db),
+                    _ => {}
                 }
                 if let Some((enclosing_names, enclosing_owner)) = enclosing
                     && let Some((_, index)) =
@@ -1244,6 +1364,9 @@ fn resolve_signature_type_ref<'db>(
                         *nullable,
                     );
                 }
+            }
+            if matches!(body_name, Some(BodyTypeName::Unresolved)) {
+                return Type::new_error(db);
             }
             // A nested type of the enclosing class (`OfEntries` referenced
             // bare from a method inside `Maps.OfEntries<K, V, M>`, JLS
@@ -1301,6 +1424,14 @@ fn resolve_signature_type_ref<'db>(
                     guard_leave_alias(scope.alias_guard);
                     return resolved;
                 }
+                if let Some(head) = qualifier.first()
+                    && matches!(
+                        local_lookup.and_then(|f| f(head.as_str())),
+                        Some(BodyTypeName::Unresolved)
+                    )
+                {
+                    return Type::new_error(db);
+                }
                 let qualified_local = (!qualifier.is_empty())
                     .then(|| {
                         let head = qualifier.first()?;
@@ -1311,7 +1442,7 @@ fn resolve_signature_type_ref<'db>(
                                 start,
                                 qualifier[1..].iter().chain([name]),
                             ),
-                            BodyTypeName::TypeVariable { .. } => None,
+                            BodyTypeName::TypeVariable { .. } | BodyTypeName::Unresolved => None,
                         }
                     })
                     .flatten();
@@ -1344,6 +1475,13 @@ fn resolve_signature_type_ref<'db>(
             };
             match type_id {
                 Some(tid) => {
+                    if scope.alias_guard.get().check_module_access
+                        && scope.imports.is_some_and(|imports| {
+                            written_class_inaccessible(db, imports.file, tid)
+                        })
+                    {
+                        return Type::new_error(db);
+                    }
                     let resolve_arg = |a: &TypeRef| resolve_signature_type_arg(a, &resolve);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
                     let outer = enclosing_type_of_ref(db, view, tid, type_ref, lexical, &resolve);
@@ -1398,10 +1536,12 @@ fn resolve_signature_type_ref<'db>(
                     *nullable,
                 );
             }
-            if let Some(BodyTypeName::TypeVariable { owner, index }) =
-                local_lookup.and_then(|f| f(name.as_str()))
-            {
-                return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
+            match local_lookup.and_then(|f| f(name.as_str())) {
+                Some(BodyTypeName::TypeVariable { owner, index }) => {
+                    return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
+                }
+                Some(BodyTypeName::Unresolved) => return Type::new_error(db),
+                _ => {}
             }
             if let Some((names, enclosing_owner)) = enclosing
                 && let Some((_, index)) = names.iter().find(|(n, _)| *n == name.as_str())

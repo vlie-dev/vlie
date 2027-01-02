@@ -1517,7 +1517,8 @@ to their respective languages.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/extensions.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
@@ -1802,7 +1803,8 @@ generate accurate members and facts.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/33-compilation/ExtensionError_lombok_flag_usage.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/extension_reports.rs,
+  tests/diagnostics/java/33-compilation/ExtensionError_lombok_flag_usage.java,
   tests/diagnostics/java/33-compilation/ExtensionError_lombok_lazy_requires_private_final.java]
 
 When a processor plugin reports an error on a Java class, Vlie MUST
@@ -1822,8 +1824,10 @@ offending declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_call_super_and_with.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/extension_reports.rs,
+  tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_call_super_and_with.java,
   tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_flag_usage_everywhere.java,
+  tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_prefix_mismatch_of_one_variable.java,
   tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_jacksonized_version.java]
 
 When a processor plugin reports a warning on a Java class, Vlie MUST
@@ -1843,7 +1847,8 @@ at the relevant declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/33-compilation/ExtensionError_lombok_flag_usage.java,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/extension_reports.rs,
+  tests/diagnostics/java/33-compilation/ExtensionError_lombok_flag_usage.java,
   tests/diagnostics/java/33-compilation/ExtensionError_lombok_lazy_requires_private_final.java,
   tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_call_super_and_with.java]
 
@@ -2316,7 +2321,8 @@ extension cannot starve the analysis of other files.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/extensions.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,

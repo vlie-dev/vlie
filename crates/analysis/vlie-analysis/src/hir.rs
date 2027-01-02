@@ -4,7 +4,7 @@
 //! HIR analysis entry point wiring Java and Kotlin HIR checks into the
 //! memoized [`hir_diagnostics`] Salsa query.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
@@ -25,7 +25,20 @@ pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck
 pub fn builtin_hir_file_checks(language: Language) -> &'static [&'static dyn HirFileCheck] {
     match language {
         Language::Java => vlie_analysis_hir_java::java_file_checks(),
-        Language::Kotlin | Language::KotlinScript => vlie_analysis_hir_kotlin::hir::file_checks(),
+        Language::Kotlin | Language::KotlinScript => {
+            static KOTLIN: OnceLock<Vec<&'static dyn HirFileCheck>> = OnceLock::new();
+            KOTLIN.get_or_init(|| {
+                vlie_analysis_hir_kotlin::hir::file_checks()
+                    .iter()
+                    .copied()
+                    .chain(
+                        vlie_analysis_inheritance_kotlin::hir::file_checks()
+                            .iter()
+                            .copied(),
+                    )
+                    .collect()
+            })
+        }
         _ => &[],
     }
 }

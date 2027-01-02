@@ -21,8 +21,9 @@
 //! `AbstractProcessor`'s `getSupported*` methods, the answer is its class's
 //! `@SupportedSourceVersion`, `@SupportedAnnotationTypes` and
 //! `@SupportedOptions`, which the stub reader keeps; for one that overrides
-//! a method, only running it tells, and the build's capture answers. Each answer this module gives is recorded as decided, so the
-//! capture's entry for the same processor and key gives way to it.
+//! a method, only running it tells, and the build's capture answers. Each
+//! answer this module gives is recorded as decided, so the capture's entry
+//! for the same processor and key gives way to it.
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -589,7 +590,12 @@ impl<'db> Loader<'db> {
     /// reads them.
     pub(crate) fn providers(&self, db: &dyn Db, service: &str) -> Vec<SmolStr> {
         match &self.processor_path {
-            Some(archives) => archive_providers(db, archives, service),
+            Some(archives) => archive_providers(
+                db,
+                archives,
+                service,
+                &vlie_library_index::IndexedArchiveServiceReader,
+            ),
             None => class_path_providers(db, self.view, service),
         }
     }
@@ -620,6 +626,23 @@ impl<'db> Loader<'db> {
 /// archives the compilation `view` names reads list, in its search order,
 /// as `ServiceLoader` reads its class path.
 pub fn class_path_providers(db: &dyn Db, view: ClassViewKey<'_>, service: &str) -> Vec<SmolStr> {
+    class_path_providers_with(
+        db,
+        view,
+        service,
+        &vlie_library_index::IndexedArchiveServiceReader,
+    )
+}
+
+/// The class-path providers through an explicit archive service reader.
+/// Compilation membership and archive ordering use the same Salsa queries
+/// regardless of how the selected archives' service files are read.
+pub fn class_path_providers_with(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    service: &str,
+    reader: &dyn vlie_library_index::ArchiveServiceReader,
+) -> Vec<SmolStr> {
     let Some(classpath) = db.classpath() else {
         return Vec::new();
     };
@@ -627,7 +650,7 @@ pub fn class_path_providers(db: &dyn Db, view: ClassViewKey<'_>, service: &str) 
     let archives = vlie_declaration_index::archives_in(db, view)
         .into_iter()
         .filter_map(|index| jars.get(index as usize));
-    archive_providers(db, archives, service)
+    archive_providers(db, archives, service, reader)
 }
 
 /// The providers of `service` that `archives` list, in order. A provider
@@ -637,11 +660,12 @@ fn archive_providers<'a>(
     db: &dyn Db,
     archives: impl IntoIterator<Item = &'a vlie_salsa::JarEntry>,
     service: &str,
+    reader: &dyn vlie_library_index::ArchiveServiceReader,
 ) -> Vec<SmolStr> {
     let mut seen = FxHashSet::default();
     archives
         .into_iter()
-        .flat_map(|entry| vlie_library_index::service_providers(db, entry.jar_id(db), service))
+        .flat_map(|entry| reader.providers(db, entry, service))
         .filter(|provider| seen.insert(provider.clone()))
         .collect()
 }

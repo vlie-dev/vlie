@@ -863,7 +863,8 @@ pub struct BodyInferenceWithFacts<'db> {
 /// Grounded invocation and varargs shape recorded for a call expression.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LoweringInvocation<'db> {
-    /// The selected method or constructor definition.
+    /// The selected method or constructor definition, or the class itself
+    /// for an implicit default constructor without a member index.
     pub member: DefId<'db>,
     /// Whether the invocation uses JLS 15.12.3 signature polymorphism.
     pub polymorphic_signature: bool,
@@ -999,6 +1000,9 @@ pub struct BodyLoweringFacts<'db> {
     /// Grounded signatures of intrinsic operations or contextual functional
     /// descriptors without a declaration selection.
     pub intrinsic_signatures: SparseMap<ExprId<'db>, Type<'db>>,
+    /// Types of ignored Kotlin destructuring positions, keyed by their
+    /// synthetic receiver reads. They are declarations, not invocations.
+    pub ignored_component_types: SparseMap<ExprId<'db>, Type<'db>>,
     /// Solved type arguments per generic call expression.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
     /// Assignment conversion target type per expression.
@@ -1026,6 +1030,7 @@ impl<'db> BodyLoweringFacts<'db> {
         Self {
             invocations: SparseMap::empty(),
             intrinsic_signatures: SparseMap::empty(),
+            ignored_component_types: SparseMap::empty(),
             method_type_args: SparseMap::empty(),
             assignment_targets: SparseMap::empty(),
             argument_targets: Box::new([]),

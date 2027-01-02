@@ -83,3 +83,59 @@ pub fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
     }
     component
 }
+
+/// Mark vertices whose outgoing edges must be removed to break cycles,
+/// considering vertices in input order. Removing a vertex's outgoing
+/// edges can break cycles of vertices considered later.
+/// This is the order Kotlin uses to clear cyclic type-parameter bounds.
+///
+/// # Panics
+/// Every edge must name an existing vertex of the input graph.
+pub fn break_cycles_in_order(bounds: Vec<Vec<usize>>) -> Vec<bool> {
+    let mut unbounded = vec![false; bounds.len()];
+    let mut pending = vec![((0..bounds.len()).collect::<Vec<_>>(), bounds)];
+    while let Some((original, edges)) = pending.pop() {
+        // Clearing edges cannot create a cycle in another component.
+        // Revisit only the component affected by a removal.
+        let components = strongly_connected_components(&edges);
+        let mut members = vec![Vec::new(); edges.len()];
+        for (index, &component) in components.iter().enumerate() {
+            members[component].push(index);
+        }
+        let mut positions = vec![0; edges.len()];
+        for group in members {
+            let Some((&first, rest)) = group.split_first() else {
+                continue;
+            };
+            if rest.is_empty() && !edges[first].contains(&first) {
+                continue;
+            }
+            // Members retain declaration order. Clear the first vertex
+            // before considering any remaining cycles of this component.
+            unbounded[original[first]] = true;
+            if rest.is_empty() {
+                continue;
+            }
+            for (position, &member) in rest.iter().enumerate() {
+                positions[member] = position;
+            }
+            let remaining = rest
+                .iter()
+                .map(|&member| {
+                    edges[member]
+                        .iter()
+                        .filter_map(|&target| {
+                            (target != first && components[target] == components[first])
+                                .then_some(positions[target])
+                        })
+                        .collect()
+                })
+                .collect();
+            pending.push((
+                rest.iter().map(|&member| original[member]).collect(),
+                remaining,
+            ));
+        }
+    }
+    unbounded
+}

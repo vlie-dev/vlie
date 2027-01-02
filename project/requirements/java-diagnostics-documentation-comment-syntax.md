@@ -356,13 +356,24 @@ consecutive `///` lines into one `JAVADOC_LINE` comment and its
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference.java,
+  [tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_body_classes.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_declarations.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_members.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_scopes.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_targets.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_import.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_off_by_default_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_static.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_static_inner_class.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_static_inner_class_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_static_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_supertype.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_type_arguments.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_type_arguments_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_type_variable.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_anonymous.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_anonymous_negative.java,
@@ -372,6 +383,10 @@ consecutive `///` lines into one `JAVADOC_LINE` comment and its
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_module_scope_release_25.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_array.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_array_release_25.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_body_class.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_body_class_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_bounds.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_bounds_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown_definitions.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_all_but_reference_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_narrower_access_negative.java]
@@ -547,10 +562,15 @@ it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule.java,
+  [tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_scopes.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_not_required.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_within_limit_modules_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_required_through_another_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_outside_limit_modules.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_nowarn_negative.java]
 
 When the module written in a documentation reference doesn't exist, the

@@ -172,6 +172,9 @@ pub struct InferenceExtras<'db> {
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
     /// Overload candidates of calls without a uniquely selected overload.
     pub call_candidates: SparseMap<ExprId<'db>, Box<[DefId<'db>]>>,
+    /// Selected Kotlin super calls to a default-bearing declaration whose
+    /// argument mapping leaves a parameter unfilled.
+    pub super_calls_omitting_arguments: SparseSet<ExprId<'db>>,
     /// Method reference expression resolutions.
     pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The constructor a Java creation or explicit constructor invocation,
@@ -300,6 +303,9 @@ pub struct InferenceExtras<'db> {
     /// converted to a functional interface, whose own type, the interface,
     /// doesn't say it as a function type does.
     pub converted_lambda_params: SparseMap<ExprId<'db>, Type<'db>>,
+    /// Paths that resolve to an implicit Kotlin lambda parameter `it`,
+    /// which has no written HIR binding.
+    pub implicit_it_reads: SparseSet<ExprId<'db>>,
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
@@ -385,6 +391,7 @@ impl<'db> InferenceExtras<'db> {
             && self.dispatch_receiver_types.is_empty()
             && self.method_type_args.is_empty()
             && self.call_candidates.is_empty()
+            && self.super_calls_omitting_arguments.is_empty()
             && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
             && self.delegated_constructors.is_empty()
@@ -420,6 +427,7 @@ impl<'db> InferenceExtras<'db> {
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
             && self.converted_lambda_params.is_empty()
+            && self.implicit_it_reads.is_empty()
             && self.class_facts.is_empty()
             && self.class_aliases.is_empty()
             && self.class_implicit_params.is_empty()
@@ -539,6 +547,14 @@ impl<'db> InferenceResult<'db> {
             .as_deref()
             .and_then(|extras| extras.call_candidates.get(expr))
             .map_or(&[], Box::as_ref)
+    }
+
+    /// Whether a selected super call omits an argument of a declaration
+    /// with default values.
+    pub fn super_call_omits_arguments(&self, expr: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.super_calls_omitting_arguments.contains(expr))
     }
 
     /// Returns the resolved target of method reference `expr`, if any.
@@ -855,6 +871,15 @@ impl<'db> InferenceResult<'db> {
         extras.converted_lambda_params.get(lambda).copied()
     }
 
+    /// Whether this path reads the implicit parameter of a Kotlin lambda.
+    /// This is the selected resolution, including within a nested class,
+    /// distinct from an ordinary local or member named `it`.
+    pub fn reads_implicit_it(&self, expr: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.implicit_it_reads.contains(expr))
+    }
+
     /// Returns the functions the Kotlin expression `expr` calls by convention
     /// without taking its type from them (see
     /// [`InferenceExtras::operator_resolutions`]).
@@ -917,6 +942,43 @@ impl<'db> InferenceResult<'db> {
                 .get(scope)
                 .map(|entry| (entry.ty, entry.label.as_deref()))
         })
+    }
+
+    /// Lambda body scopes whose receiving call failed to resolve, so its
+    /// expected function type and possible receiver are not established.
+    pub fn unresolved_call_lambda_scopes(
+        &self,
+        body: &crate::BodyWithSourceMap<'db>,
+    ) -> rustc_hash::FxHashSet<ScopeIdx<'db>> {
+        use crate::Expr;
+        let mut scopes = rustc_hash::FxHashSet::default();
+        for (call, expr) in body.body.exprs.iter() {
+            let (Expr::Call { args, .. }
+            | Expr::New { args, .. }
+            | Expr::NewAnonymous { args, .. }) = expr
+            else {
+                continue;
+            };
+            if self.call_resolutions.get(call).is_some()
+                || self.constructor_resolution(call).is_some()
+                || self.delegated_constructor(call).is_some()
+                || self.value_callee(call).is_some()
+            {
+                continue;
+            }
+            for &arg in args {
+                if let Expr::Lambda { body: inner, .. } = body.body.exprs[arg]
+                    && let Some(scope) = body
+                        .scopes
+                        .expr_scopes
+                        .get(&inner)
+                        .and_then(|&scope| body.scopes.lambda_scopes(scope).next())
+                {
+                    scopes.insert(scope);
+                }
+            }
+        }
+        scopes
     }
 }
 

@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d493d4fd850f8765",
+"files":["InapplicableOperatorModifier_delegate_property_argument_identity.kt"],
+"records":[
+["12:81-82","e","kotlin.Int!"],
+["12:81-82","x","kotlin.Int!"],
+["13:95-96","e","kotlin.Int!"],
+["13:95-96","x","kotlin.Int!"]
+]
+}

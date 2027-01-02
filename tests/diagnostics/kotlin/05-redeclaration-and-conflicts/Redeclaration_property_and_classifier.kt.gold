@@ -1,0 +1,27 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=31ce618d45c94c23 REDECLARATION@3:5 REDECLARATION@5:7 REDECLARATION@9:9 REDECLARATION@11:12
+//! tests: K05001 property-and-classifier
+val Top = 1
+ // ^^^ K05001
+class Top
+   // ^^^ K05001
+
+class Owner {
+    val Nested = 1
+     // ^^^^^^ K05001
+    object Nested
+        // ^^^^^^ K05001
+
+    val Int.Extension get() = 1
+    class Extension
+
+    fun Function(x: Int) {}
+    class Function
+}
+
+## Diagnostics
+  (count: 4)
+K05001    KRedeclaration                       Conflicting declarations: 'Top' is declared more than once in this scope. Rename or remove one declaration.  3:5..3:8      "Top"
+K05001    KRedeclaration                       Conflicting declarations: 'Top' is declared more than once in this scope. Rename or remove one declaration.  5:7..5:10     "Top"
+K05001    KRedeclaration                       Conflicting declarations: 'Nested' is declared more than once in this scope. Rename or remove one declaration.  9:9..9:15     "Nested"
+K05001    KRedeclaration                       Conflicting declarations: 'Nested' is declared more than once in this scope. Rename or remove one declaration.  11:12..11:18  "Nested"

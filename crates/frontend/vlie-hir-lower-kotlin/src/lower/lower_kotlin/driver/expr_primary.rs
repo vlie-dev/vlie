@@ -154,7 +154,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
                         Expr::Literal(Literal {
                             kind: LiteralKind::String(value),
                         }),
-                        None,
+                        Some(CstPtr::new(
+                            t.text_range(),
+                            SyntaxKind::STRING_TEMPLATE_PART,
+                        )),
                     );
                     state.parts.push(lit);
                 }

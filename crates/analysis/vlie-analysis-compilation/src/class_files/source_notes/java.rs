@@ -14,16 +14,14 @@ pub(super) struct Java;
 
 impl AnnotationSyntax for Java {
     fn annotation_name(&self, node: &SyntaxNode) -> Vec<SmolStr> {
+        // `@p.Outer.Name` is one `NAME_REF` for each of its names.
         node.children()
-            .find(|c| c.kind() == SyntaxKind::NAME_REF)
-            .map(|name| {
-                name.descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(t.text()))
-                    .collect()
-            })
-            .unwrap_or_default()
+            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+            .flat_map(|name| name.descendants_with_tokens())
+            .filter_map(|e| e.into_token())
+            .filter(|t| t.kind() == SyntaxKind::IDENT)
+            .map(|t| SmolStr::new(t.text()))
+            .collect()
     }
 
     fn elements(&self, node: &SyntaxNode) -> Vec<SyntaxNode> {

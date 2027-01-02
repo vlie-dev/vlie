@@ -285,8 +285,8 @@ impl<'p> Delivery<'p> {
         report: UnitReport,
         deliver: &mut impl FnMut(usize, &UnitReport),
     ) {
-        if let Some((&first, rest)) = self.slots[slot].indices.split_first() {
-            for &index in rest {
+        if let Some((&first, repeated)) = self.slots[slot].indices.split_first() {
+            for &index in repeated {
                 self.ready[index] = Some(report.clone());
             }
             self.ready[first] = Some(report);

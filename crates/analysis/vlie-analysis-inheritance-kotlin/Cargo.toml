@@ -11,11 +11,10 @@ description = "Kotlin construction, inheritance cycles, expansive inheritance, o
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-analysis-hir-context = { path = "../vlie-analysis-hir-context" }
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
@@ -24,8 +23,11 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+rowan = "0.17"
 smol_str = { workspace = true }
 vlie-analysis-declarations-kotlin = { path = "../vlie-analysis-declarations-kotlin" }

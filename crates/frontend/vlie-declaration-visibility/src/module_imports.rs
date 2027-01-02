@@ -391,7 +391,12 @@ fn archive_module_entry_named<'db>(
         .filter(|entry| {
             !entry.jdk_platform
                 && !vlie_binary_archives::is_ct_sym_path(&entry.path)
-                && (entry.path.extension().is_some_and(|e| e == "jar") || entry.path.is_dir())
+                && (entry.path.extension().is_some_and(|e| e == "jar")
+                    || match db.archive_content(&entry.path) {
+                        vlie_salsa::ArchiveContent::FileSystem => entry.path.is_dir(),
+                        vlie_salsa::ArchiveContent::Directory(_) => true,
+                        _ => false,
+                    })
         })
         .filter_map(|entry| {
             let jar_id = entry.jar_id(db);

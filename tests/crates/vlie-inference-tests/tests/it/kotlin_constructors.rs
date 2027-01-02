@@ -4,6 +4,145 @@
 use vlie_hir_queries::{DefKind, Expr};
 use vlie_salsa::TestDb;
 
+/// A written name in a constructor's delegation expression or its lambda.
+fn delegation_path<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+    name: &str,
+) -> (
+    vlie_hir_queries::FunctionLoc<'db>,
+    vlie_hir_queries::ExprId<'db>,
+) {
+    let paths: Vec<_> = vlie_hir_queries::file_functions(db, file)
+        .into_iter()
+        .filter_map(|func| {
+            let body = vlie_hir_queries::function_body(db, func);
+            if body.body.constructor_delegations.is_empty() {
+                return None;
+            }
+            body.body.exprs.iter().find_map(|(id, expr)| {
+                matches!(expr, Expr::Path(path) if path.segments.len() == 1 && path.segments[0] == name)
+                    .then_some((func, id))
+            })
+        })
+        .collect();
+    assert_eq!(paths.len(), 1, "one delegation path for `{name}`");
+    paths[0]
+}
+
+#[test]
+fn kotlin_inherited_uninitialized_member_does_not_shadow_an_available_value() {
+    let (mut db, file) = TestDb::single_kotlin(
+        "package p\nval x = 2\nopen class Base(v: Int) { val x = \"unavailable\" }\nclass Sub : Base(x)",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let (func, expr) = delegation_path(db, file, "x");
+    let result = vlie_inference_bodies::inference(db, func);
+    let Some(DefKind::Property(member)) = result.path_resolutions.get(expr).map(|id| id.kind)
+    else {
+        panic!("expected a property resolution");
+    };
+    assert_eq!(
+        Some(member.owner),
+        vlie_declaration_index::source_facade(db, file)
+    );
+    assert!(
+        result
+            .expr_types
+            .get(expr)
+            .unwrap()
+            .is_bare(db, vlie_salsa::WellKnownType::KotlinInt)
+    );
+}
+
+#[test]
+fn kotlin_delegation_lambda_write_uses_the_available_setter() {
+    let (mut db, file) = TestDb::single_kotlin(
+        "package p\n@get:SinceKotlin(\"2.1\") var target = 0\nopen class Base(f: () -> Unit) { var target = \"unavailable\" }\nclass Sub : Base({ target = 1 })",
+    );
+    db.seal_workspace();
+    let versions = vlie_core::TargetVersions {
+        kotlin: vlie_core::KotlinVersion::V2_0,
+        ..Default::default()
+    };
+    let versions = vlie_salsa::LanguageVersions::new(db.db(), Default::default(), versions);
+    db.db_mut().set_language_versions(versions);
+    let db = db.db();
+    let (func, expr) = delegation_path(db, file, "target");
+    let result = vlie_inference_bodies::inference(db, func);
+    let Some(DefKind::Property(member)) = result.path_resolutions.get(expr).map(|id| id.kind)
+    else {
+        panic!("expected an available setter");
+    };
+    assert_eq!(
+        Some(member.owner),
+        vlie_declaration_index::source_facade(db, file)
+    );
+}
+
+#[test]
+fn kotlin_delegation_lambda_can_read_an_inherited_member_on_its_own_receiver() {
+    let (mut db, file) = TestDb::single_kotlin(
+        "package p\nopen class Base(f: Base.() -> Int) { val value = 1 }\nclass Sub : Base({ value })",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let (func, expr) = delegation_path(db, file, "value");
+    let result = vlie_inference_bodies::inference(db, func);
+    let Some(DefKind::Property(member)) = result.path_resolutions.get(expr).map(|id| id.kind)
+    else {
+        panic!("expected the receiver member");
+    };
+    assert_eq!(
+        member
+            .owner
+            .fqn(db)
+            .class_path
+            .last()
+            .map(|name| name.as_str()),
+        Some("Base")
+    );
+}
+
+#[test]
+fn kotlin_implicit_it_read_records_selected_resolution_over_same_named_member() {
+    let (mut db, file) = TestDb::single_kotlin(
+        "open class Base(f: (Int) -> Int)\nclass A : Base({ it }) { val it = 1 }\nfun explicit(): Int { val it = 2; return it }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let (func, expr) = delegation_path(db, file, "it");
+    let result = vlie_inference_bodies::inference(db, func);
+    assert!(result.reads_implicit_it(expr));
+    assert!(result.path_resolutions.get(expr).is_none());
+
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    let explicit = vlie_hir_queries::file_functions(db, file)
+        .into_iter()
+        .find(|func| {
+            func.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "explicit")
+        })
+        .unwrap();
+    let body = vlie_hir_queries::function_body(db, explicit);
+    let result = vlie_inference_bodies::inference(db, explicit);
+    let expr = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| {
+            matches!(expr, Expr::Path(path) if path.segments.len() == 1 && path.segments[0] == "it")
+                .then_some(id)
+        })
+        .unwrap();
+    assert!(!result.reads_implicit_it(expr));
+    assert!(matches!(
+        result.path_resolutions.get(expr).map(|id| id.kind),
+        Some(DefKind::Local { .. })
+    ));
+}
+
 #[test]
 fn qualified_binary_classifiers_and_implicit_receivers() {
     use std::{path::Path, sync::Arc};

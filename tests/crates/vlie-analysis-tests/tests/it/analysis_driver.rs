@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use vlie_analysis::{
     DriverError, Jobs, Schedule, UnitReport, diagnostics_for, diagnostics_for_costed,
-    diagnostics_for_streaming, diagnostics_resuming, forcing_totals,
+    diagnostics_for_streaming_at, diagnostics_resuming, forcing_totals,
 };
 use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 use vlie_test_mocks::MemoryCostLedger as MemoryCosts;
@@ -267,13 +267,20 @@ fn streaming_follows_priority_on_the_caller_and_returns_input_order() {
     for jobs in [Jobs::Serial, Jobs::pool(2), Jobs::pool(4)] {
         let mut seen = Vec::new();
         let caller = std::thread::current().id();
-        let reports =
-            diagnostics_for_streaming(db.db(), &units, &schedule, jobs, |index, report| {
+        let level = AvailabilityLevel::FullSemantic;
+        let reports = diagnostics_for_streaming_at(
+            db.db(),
+            &units,
+            &schedule,
+            jobs,
+            level,
+            |index, report| {
                 assert_eq!(std::thread::current().id(), caller);
                 assert!(report.unit == units[index]);
                 seen.push(index);
-            })
-            .unwrap();
+            },
+        )
+        .unwrap();
         assert_eq!(seen, [2, 1, 0, 3]);
         assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
     }
@@ -441,10 +448,17 @@ fn a_costed_batch_warms_the_shared_queries_before_it_measures_a_body() {
 
 fn delivered_order(db: &TestDb, units: &[SourceFile], schedule: &Schedule) -> Vec<usize> {
     let mut delivered = Vec::new();
-    diagnostics_for_streaming(db.db(), units, schedule, Jobs::Serial, |index, report| {
-        assert!(report.unit == units[index]);
-        delivered.push(index);
-    })
+    diagnostics_for_streaming_at(
+        db.db(),
+        units,
+        schedule,
+        Jobs::Serial,
+        AvailabilityLevel::FullSemantic,
+        |index, report| {
+            assert!(report.unit == units[index]);
+            delivered.push(index);
+        },
+    )
     .unwrap();
     delivered
 }

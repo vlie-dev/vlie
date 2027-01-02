@@ -598,6 +598,46 @@ fn metadata_supertypes<'db>(
     )
 }
 
+/// Whether a class, rather than an interface, settles the type arguments that
+/// the members of `owner` take in `class`.
+///
+/// `owner` is a supertype of `class`. Its type arguments can depend on those
+/// of the types between the two. The one nearest to `class` that gives an
+/// argument, such as `class A : I<String>`, settles them, and kotlinc then
+/// takes the members of `owner` for that class's own when it looks for
+/// inherited members that conflict. Nothing settles them for an owner without
+/// type parameters.
+pub fn class_settles_arguments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    let mut seen = FxHashSet::from_iter([class]);
+    let mut pending = vec![class];
+    while let Some(from) = pending.pop() {
+        for supertype in vlie_type_hierarchy::supertypes::direct_supertypes(db, view, from) {
+            let own = declared_type(db, view, supertype);
+            let closure = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, own);
+            let Some(read) = std::iter::once(own)
+                .chain(closure.iter().copied())
+                .find(|&ty| class_of(db, ty) == Some(owner))
+            else {
+                continue;
+            };
+            if read.has_type_param(db) {
+                let kind = vlie_declaration_index::type_decl_in(db, view, from).kind(db);
+                if !kind.is_interface_like() {
+                    return true;
+                }
+            } else if seen.insert(supertype) {
+                pending.push(supertype);
+            }
+        }
+    }
+    false
+}
+
 /// Whether `class` reaches itself through its supertypes.
 fn is_cyclic<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
     let mut seen = FxHashSet::default();

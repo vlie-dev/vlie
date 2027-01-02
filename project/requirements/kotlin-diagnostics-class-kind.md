@@ -87,7 +87,9 @@ DataClassInvalidParameter at that parameter.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_overload.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/fun_interface_members.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_overload.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_override.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_distinct_inherited_primitive_and_wrapper.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_abstract_overload.kt,
@@ -238,14 +240,16 @@ FunInterfaceAbstractMethodWithDefaultValue at that parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ClassInSupertypeForEnum_abstract_class.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/supertype_list.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ClassInSupertypeForEnum_abstract_class.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ClassInSupertypeForEnum_open_class.kt]
 
-When a Kotlin enum class lists a supertype that resolves to an open,
-abstract, or sealed class, the semantic analysis MUST report K14018
+When a Kotlin enum class lists a supertype that resolves to a class or
+object, the semantic analysis MUST report K14018
 ClassInSupertypeForEnum.
 
 ## REQ-6269
@@ -349,7 +353,8 @@ properties MUST be accepted.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainment_two_class_cycle.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/value_class_recursion.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainment_two_class_cycle.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainment_self_cycle.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassRecursiveContainmentCycleIsFlagged.kt]
 
@@ -362,16 +367,18 @@ ValueClassRecursiveContainment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassIllegalSupertype_open_class.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/supertype_list.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassIllegalSupertype_open_class.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassIllegalSupertype_abstract_class.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassExtendsOpenClassIsFlagged.kt]
 
-When a Kotlin value or inline class lists a supertype that resolves to
-an open, abstract, or sealed class, the semantic analysis MUST report
-K14026 ValueClassIllegalSupertype.
+When a Kotlin value or inline class lists a supertype that resolves to a
+class or object, the semantic analysis MUST report K14026
+ValueClassIllegalSupertype.
 
 ## REQ-6277
 
@@ -398,7 +405,9 @@ analysis MUST report K14027 EnumEntryConstructorArityMismatch.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentPackage_other_package.kt]
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/sealed_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentPackage_other_package.kt]
 
 When a direct subtype of a source-declared Kotlin sealed class or
 interface, or of a Kotlin one from a class file, is in a different
@@ -412,7 +421,10 @@ SealedInheritorInDifferentPackage.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_class.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/sealed_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_class.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_namesake.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_object.kt]
 
 When a Kotlin class or object declared inside a block or lambda extends
@@ -479,19 +491,23 @@ answers MUST report it too.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance/class_kind.rs,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/data_class_members.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_other_type.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_return_type.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_package_private.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt]
 
-When a Kotlin data class inherits a copy or componentN member it does
-not redeclare, and that member is final and has the signature of the
-generated one, the semantic analysis MUST report K14033
+When a Kotlin data class inherits a copy or componentN member of the
+signature of the generated one that it does not redeclare, and that
+member is final or its return type is not a supertype of the generated
+member's, the semantic analysis MUST report K14033
 DataClassInheritedMemberConflict. A written overload with a different
 signature MUST NOT suppress the inherited conflict.
 
@@ -499,14 +515,18 @@ signature MUST NOT suppress the inherited conflict.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/data_class_members.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_interface_copy.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_return_type.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_open_class_copy.kt]
 
-When a Kotlin data class inherits an overridable copy function whose
+When a Kotlin data class inherits a copy function, final or not, whose
 signature is that of the generated one, the semantic analysis MUST
 report K14034 DataClassCopyOverrideDefaultValues. A written overload
 with a different signature MUST NOT suppress the inherited conflict.
@@ -535,7 +555,9 @@ MUST report K14035 ObjectOrInterfaceInstantiated.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentModule_other_module.kt]
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/library_supertypes.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/sealed_supertypes.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentModule_other_module.kt]
 
 When a direct subtype of a Kotlin sealed class or interface and the
 sealed type both have known module identities that differ, or a source

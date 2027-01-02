@@ -30,5 +30,7 @@ vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-type-hierarchy = { path = "../../infer/vlie-type-hierarchy" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 rowan = "0.17"
 smol_str = { workspace = true }

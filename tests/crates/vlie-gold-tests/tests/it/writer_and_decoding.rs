@@ -241,6 +241,39 @@ fn decode_fixture_and_read_fixture_cover_utf8_bom_last_encoding_and_errors() {
 }
 
 #[test]
+fn module_options_use_the_explicit_module_source_root() {
+    let source = "\
+//! test-modules: :b
+//! module-options: :a --module-source-path lib=one/lib
+//! expect: none
+// ===== file: one/lib/module-info.java =====
+// MODULE: :a ->
+module lib {}
+// ===== file: app/module-info.java =====
+// MODULE: :b -> :a
+module app { requires lib; }
+";
+    let writer = GoldWriter::try_new(source, "ModuleRoots.java", Language::Java)
+        .expect("valid module-specific source path");
+    let db = writer.test_db().db();
+    let placements = vlie_salsa::Db::module_placements(db).expect("module placements");
+    assert_eq!(
+        placements.placement_of(db, writer.source_file(0).file_id(db)),
+        Some(vlie_salsa::ModulePlacement::SourcePath {
+            name: "lib".into(),
+            root: "one/lib".into(),
+        })
+    );
+    assert_eq!(
+        placements.placement_of(db, writer.source_file(1).file_id(db)),
+        Some(vlie_salsa::ModulePlacement::SourcePath {
+            name: "app".into(),
+            root: "app".into(),
+        })
+    );
+}
+
+#[test]
 fn module_options_output_dir_preserves_compilations_and_overrides_default() {
     let source = "\
 //! options: -d out/default

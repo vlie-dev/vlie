@@ -5,7 +5,7 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_hir_queries::{DefKind, Expr, ExprId, SparseMap};
+use vlie_hir_queries::{DefId, DefKind, Expr, ExprId, SparseMap};
 use vlie_inference_context::context::{ground, member_def_id, substitute_owner_type_params};
 use vlie_inference_context::state::{
     BodyLoweringFacts, Coercion, CoercionKind, LoweringFactsInput, LoweringInvocation,
@@ -170,24 +170,13 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
         if !seen_inv_exprs.insert(call_expr) {
             continue;
         }
-        let member = if fact.is_constructor {
-            member_def_id(
-                db,
-                file,
-                members,
-                fact.member.0,
-                fact.member.1,
-                DefKind::Constructor,
-            )
-        } else {
-            member_def_id(
-                db,
-                file,
-                members,
-                fact.member.0,
-                fact.member.1,
-                DefKind::Function,
-            )
+        let (owner, index) = fact.member;
+        let member = match index {
+            Some(index) if fact.is_constructor => {
+                member_def_id(db, file, members, owner, index, DefKind::Constructor)
+            }
+            Some(index) => member_def_id(db, file, members, owner, index, DefKind::Function),
+            None => DefId::new(DefKind::Type(owner)),
         };
         let solved_for_call = method_type_args.get(call_expr);
         let vararg_element = fact.vararg_element.map(|ty| {
@@ -512,6 +501,7 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
     BodyLoweringFacts {
         invocations,
         intrinsic_signatures,
+        ignored_component_types: SparseMap::empty(),
         method_type_args: method_type_args.clone(),
         assignment_targets,
         argument_targets: argument_targets.into_boxed_slice(),

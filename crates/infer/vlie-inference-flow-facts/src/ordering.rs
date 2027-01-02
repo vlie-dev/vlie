@@ -104,8 +104,10 @@ fn cmp_decl_origin(a: &vlie_salsa::DeclOrigin, b: &vlie_salsa::DeclOrigin) -> st
         DeclOrigin::MethodTypeParams { .. } => 4,
         DeclOrigin::BytecodeMethodTypeParams { .. } => 5,
         DeclOrigin::InnerMethodTypeParams { .. } => 6,
-        DeclOrigin::Schema { .. } => 7,
-        DeclOrigin::Error => 8,
+        DeclOrigin::TypeAliasTypeParams { .. } => 7,
+        DeclOrigin::LocalFunctionTypeParams { .. } => 8,
+        DeclOrigin::Schema { .. } => 9,
+        DeclOrigin::Error => 10,
     };
     tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
         (DeclOrigin::Source(f1), DeclOrigin::Source(f2)) => f1.index().cmp(&f2.index()),
@@ -203,6 +205,50 @@ fn cmp_decl_origin(a: &vlie_salsa::DeclOrigin, b: &vlie_salsa::DeclOrigin) -> st
                 member_index: m2,
             },
         ) => cmp_decl_origin(o1, o2).then_with(|| m1.cmp(m2)),
+        (
+            DeclOrigin::TypeAliasTypeParams {
+                file: f1,
+                top_level: t1,
+                nesting: n1,
+                member_index: m1,
+            },
+            DeclOrigin::TypeAliasTypeParams {
+                file: f2,
+                top_level: t2,
+                nesting: n2,
+                member_index: m2,
+            },
+        ) => f1
+            .index()
+            .cmp(&f2.index())
+            .then_with(|| t1.cmp(t2))
+            .then_with(|| n1.as_ref().cmp(n2.as_ref()))
+            .then_with(|| m1.cmp(m2)),
+        (
+            DeclOrigin::LocalFunctionTypeParams {
+                file: f1,
+                top_level: t1,
+                nesting: n1,
+                owner: o1,
+                inner: i1,
+                binding: b1,
+            },
+            DeclOrigin::LocalFunctionTypeParams {
+                file: f2,
+                top_level: t2,
+                nesting: n2,
+                owner: o2,
+                inner: i2,
+                binding: b2,
+            },
+        ) => f1
+            .index()
+            .cmp(&f2.index())
+            .then_with(|| t1.cmp(t2))
+            .then_with(|| n1.as_ref().cmp(n2.as_ref()))
+            .then_with(|| cmp_body_owner(*o1, *o2))
+            .then_with(|| cmp_inner_steps(i1, i2))
+            .then_with(|| b1.cmp(b2)),
         (
             DeclOrigin::Schema {
                 location: l1,

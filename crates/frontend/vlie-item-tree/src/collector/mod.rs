@@ -12,10 +12,10 @@ pub(crate) mod types;
 
 pub use java::class::synthesize_enum_members;
 pub use java::{fill_implicit_permits, implied_permits};
+pub use kotlin::annot::is_kotlin_array_factory_name;
+pub(crate) use kotlin::annot::kt_annotation_entries as kotlin_annotation_entries;
 pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
-pub(crate) use kotlin::annot::{
-    kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,
-};
+pub use kotlin::annot::use_site_target as kotlin_use_site_target;
 pub use types::primitive_from_name;
 pub use types::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,

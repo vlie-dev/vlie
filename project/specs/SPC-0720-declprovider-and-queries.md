@@ -128,10 +128,10 @@ Notes on specific methods:
   `script_property_api_availability`, and `type_alias_api_availability`
   in
   `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs`)
-  return a
-  `KotlinApiAvailability { property, getter, setter, hidden_since }`
-  whose bounds are three-part
-  `SinceKotlinVersion { major, minor, patch }` values checked against a
+  return a `KotlinApiAvailability` with the bounds `property`, `getter`,
+  and `setter` and the hiding versions `hidden_since`,
+  `getter_hidden_since`, and `setter_hidden_since`. All are three-part
+  `SinceKotlinVersion { major, minor, patch }` values, checked against a
   `KotlinApiUseSite` (`Read`, `Write`, or `Reference`).
   Declaration-level bounds restrict all use sites, `@get:SinceKotlin`
   restricts `Read` only, and `@set:SinceKotlin` restricts `Write` only.
@@ -232,20 +232,28 @@ Notes on specific methods:
   excludes extension receivers.
 - Callable availability uses `KotlinApiAvailability::hidden_since`,
   which holds the first API version that hides a source or binary
-  callable for every use site:
-  `@Deprecated(level = DeprecationLevel.HIDDEN)` hides it at every
-  version, and with `@DeprecatedSinceKotlin` it is hidden starting at
-  `hiddenSince`, while the warning and error stages remain candidates.
-  Classifier shadowing checks `@Deprecated(HIDDEN)` and
-  `@DeprecatedSinceKotlin` on classes and type aliases via
-  `class_gives_way` and `type_alias_gives_way`. An annotation written in
-  source counts when its name resolves to the `kotlin` package's class
-  through the file's imports, so an alias import counts and a class of
-  the same name that the file sees first doesn't. Package, member, and
-  extension lookup apply the same predicate before overload selection
-  using the reader's API version, which defaults to the language version
-  (`SPC-0180`). The declaration and its JVM member identity retain their
-  annotation facts independently of the caller's version.
+  callable: `@Deprecated(level = DeprecationLevel.HIDDEN)` hides it at
+  every version, and with `@DeprecatedSinceKotlin` it is hidden starting
+  at `hiddenSince`, while the warning and error stages remain
+  candidates. `hidden_since` applies to a reference,
+  `getter_hidden_since` to a read, and `setter_hidden_since` to a write.
+  For a property each comes from the nearest deprecation alone: the one
+  on the accessor, then the one with the `get` or `set` target, then the
+  one with the `property` target, then the one without a target or with
+  `all`. The level in source is the enum entry its argument names
+  through the imports of the file, which are read only for an annotation
+  that states one. An entry import can rename a bare entry reference; a
+  qualified reference resolves its written qualifier. Classifier
+  shadowing checks `@Deprecated(HIDDEN)` and `@DeprecatedSinceKotlin` on
+  classes and type aliases via `class_gives_way` and
+  `type_alias_gives_way`. An annotation written in source counts when
+  its name resolves to the `kotlin` package's class through the file's
+  imports, so an alias import counts and a class of the same name that
+  the file sees first doesn't. Package, member, and extension lookup
+  apply the same predicate before overload selection using the reader's
+  API version, which defaults to the language version (`SPC-0180`). The
+  declaration and its JVM member identity retain their annotation facts
+  independently of the caller's version.
 - `DirectSupertypes::complete` holds when every written supertype
   resolves. An implicit superclass doesn't account for an unresolved
   interface. For a class file the superclass and the interface list are
@@ -325,21 +333,25 @@ ASCII digit prefix `_`. Plain Kotlin `class` declarations (not `open`,
 `abstract`, or non-`final` `override`) carry `Modifiers::FINAL`, and
 `final override` properties keep `Modifiers::FINAL`. Top-level `private`
 classes (not top-level `private` functions or properties) project to
-package-private JVM visibility. Parameters of resolved value classes,
-including nested, imported and library classes, project to their
-underlying JVM types in unboxed positions. A source representation
-resolves in its declaring file. A type parameter erases to its first
-bound or Object. A `kotlin.Result` parameter alone unboxes without
-triggering name mangling, so `resumeWith` keeps its name. A member
-returning `Result` or taking another value class uses the complete
-descriptor, including `Result`, for its suffix. The Kotlin ABI suffix
-uses the first five MD5 digest bytes of the Kotlin signature encoded in
-URL-safe Base64 without padding. Methods and property accessors use the
-signature before erasure, including the receiver, context parameters and
-any setter value. `@JvmOverloads` recomputes value-class ABI hashes per
-generated overload. An internal member's module suffix follows the
-value-class hash; an empty Kotlin module name produces no `$` suffix. An
-explicit `@JvmName` fixes the name without either suffix. `@Throws` and
+package-private JVM visibility. A sealed class, enum, object or
+companion object without a declared constructor has a private
+parameterless constructor in the Java projection. An enum's synthetic
+name and ordinal are excluded from the Java source parameter list.
+Parameters of resolved value classes, including nested, imported and
+library classes, project to their underlying JVM types in unboxed
+positions. A source representation resolves in its declaring file. A
+type parameter erases to its first bound or Object. A `kotlin.Result`
+parameter alone unboxes without triggering name mangling, so
+`resumeWith` keeps its name. A member returning `Result` or taking
+another value class uses the complete descriptor, including `Result`,
+for its suffix. The Kotlin ABI suffix uses the first five MD5 digest
+bytes of the Kotlin signature encoded in URL-safe Base64 without
+padding. Methods and property accessors use the signature before
+erasure, including the receiver, context parameters and any setter
+value. `@JvmOverloads` recomputes value-class ABI hashes per generated
+overload. An internal member's module suffix follows the value-class
+hash; an empty Kotlin module name produces no `$` suffix. An explicit
+`@JvmName` fixes the name without either suffix. `@Throws` and
 `@JvmSynthetic` apply to constructors and property accessors as well as
 functions. Companion `lateinit var` fields lift onto the enclosing class
 as static fields. `@JvmRecord` primary constructor components use the
@@ -386,16 +398,16 @@ exceptions.
 
 ### Provider implementations
 
-| Provider                       | Backing data                                                                                                                                                                                                                                      | `DeclOrigin`                                |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                                                                         | `DeclOrigin::Source(FileId)`                |
-| `BytecodeTypeDecl`             | `ClassStub` (`vlie-binary-declarations`) + `ClassCopy` + optional `CompilationId`                                                                                                                                                                 | `DeclOrigin::Bytecode` (`REQ-8667`)         |
-| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                                                                    | `DeclOrigin::Source(FileId)`                |
-| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, `kotlin.Unit`'s Java-visible `INSTANCE` field, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package) |
-| `MethodTypeParamsDecl`         | Source function, method, constructor, and generic property `TypeParam`s in `source_declarations`                                                                                                                                                  | `DeclOrigin::MethodTypeParams`              |
-| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                                                                                                                                                       | `DeclOrigin::BytecodeMethodTypeParams`      |
-| `SchemaDecl`                   | Ordered compiler-plugin schema column declarations and body-relative call address                                                                                                                                                                 | `DeclOrigin::Schema`                        |
-| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                                                                                                                                                          | `DeclOrigin::Error` (and unhandled origins) |
+| Provider                       | Backing data                                                                                                                                                                                                                                      | `DeclOrigin`                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                                                                         | `DeclOrigin::Source(FileId)`                                      |
+| `BytecodeTypeDecl`             | `ClassStub` (`vlie-binary-declarations`) + `ClassCopy` + optional `CompilationId`                                                                                                                                                                 | `DeclOrigin::Bytecode` (`REQ-8667`)                               |
+| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                                                                    | `DeclOrigin::Source(FileId)`                                      |
+| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, `kotlin.Unit`'s Java-visible `INSTANCE` field, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package)                       |
+| `MethodTypeParamsDecl`         | Source function, method, constructor, generic property, and type alias `TypeParam`s in `source_declarations`                                                                                                                                      | `DeclOrigin::MethodTypeParams`, `DeclOrigin::TypeAliasTypeParams` |
+| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                                                                                                                                                       | `DeclOrigin::BytecodeMethodTypeParams`                            |
+| `SchemaDecl`                   | Ordered compiler-plugin schema column declarations and body-relative call address                                                                                                                                                                 | `DeclOrigin::Schema`                                              |
+| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                                                                                                                                                          | `DeclOrigin::Error` (and unhandled origins)                       |
 
 Notes on specific providers:
 
@@ -833,7 +845,8 @@ Because `vlie-declaration-index` sits below `vlie-hir-queries` and
 `vlie-name-resolution` in the crate DAG (`ItemTree` never descends into
 function bodies, and `DeclProvider` has no `FileImportMap`), `type_decl`
 returns `ErrorDecl` for `DeclOrigin::Local`, `DeclOrigin::Anonymous`,
-and `DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir-queries`)
+`DeclOrigin::InnerMethodTypeParams`, and
+`DeclOrigin::LocalFunctionTypeParams`. Lowering (`vlie-hir-queries`)
 records `LocalClassInfo` and `AnonymousClassInfo` on `Body` using
 unresolved `TypeRef`s—never storing resolved `Type<'db>` values across
 Salsa query boundaries (`REQ-3015`). Direct supertype and inherited
@@ -890,7 +903,10 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   collector's `KtClassDecl` name extraction, and relying on synthesized
   members being appended after declared ones).
   `inner_method_type_params` reads declared `TypeParam`s for inner
-  methods, constructors, and generic properties.
+  methods, constructors, and generic properties. Generic local Kotlin
+  functions use their declaring body's binding address for
+  `LocalFunctionTypeParams`. The bound reader resolves their declared
+  types with the enclosing body and class signature scopes.
 - **Type parameters and supertype substitution (`REQ-3011`, `REQ-3016`,
   `REQ-3017`):** `LocalClassInfo::type_params` stores full
   `Box<[TypeParam]>` (not bare names) so declared bounds are available
@@ -1023,11 +1039,11 @@ item-tree declarations (SPC-0500).
 ## Failure paths
 
 - Any `TypeId` with an unhandled `DeclOrigin` (including `Local`,
-  `Anonymous`, `InnerMethodTypeParams`), a missing `FileId`, a missing
-  class path, a missing classpath stub, or a stub carrying
-  `UnreadableClass::ParseFailed` resolves to `TypeDecl::error(0)`
-  (`ErrorDecl`). The classpath index retains its binary identity for
-  class-load diagnostics.
+  `Anonymous`, `InnerMethodTypeParams`, `LocalFunctionTypeParams`), a
+  missing `FileId`, a missing class path, a missing classpath stub, or a
+  stub carrying `UnreadableClass::ParseFailed` resolves to
+  `TypeDecl::error(0)` (`ErrorDecl`). The classpath index retains its
+  binary identity for class-load diagnostics.
 - Override checking (`vlie-analysis/src/semantic/java/inheritance.rs`,
   `vlie-inference-bodies/src/abstract_members.rs`), field access
   (`vlie-inference-bodies/src/walk/resolve.rs`), deprecation, name

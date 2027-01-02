@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"bc46d9daf3a5ad7b",
+"source_hash":"62e63324a36aad63",
 "files":["UnresolvedTypeRef.java"],
 "records":[
 ["2:39-53","e",":error"],

@@ -7,6 +7,7 @@
 
 mod declarations;
 mod invocation;
+mod named_class;
 
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
@@ -27,6 +28,7 @@ use self::declarations::{
     local_header_start, safe_varargs, sole_declarator,
 };
 use self::invocation::{record_invocation, record_type_arguments};
+use self::named_class::record_named_classes;
 
 /// The Java sites of `body`, read from `root`, the syntax tree of its file.
 pub fn record<'db>(
@@ -46,6 +48,19 @@ pub fn record<'db>(
         }
     }
     for (id, expr) in body.exprs.iter() {
+        if matches!(
+            expr,
+            Expr::New { .. }
+                | Expr::NewAnonymous { .. }
+                | Expr::ArrayNew { .. }
+                | Expr::Cast { .. }
+                | Expr::TypeCheck { .. }
+                | Expr::ClassLiteral(_)
+                | Expr::MethodRef { receiver: None, .. }
+        ) && let Some(written) = node(id)
+        {
+            record_named_classes(&mut sites, root, id, &written);
+        }
         match expr {
             Expr::Path(_) => {
                 let name = source_map.expr_diagnostic_range_at(body, id, body_base);

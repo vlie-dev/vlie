@@ -652,9 +652,16 @@ fn expand_kotlin_slots<'db>(
     if !ordered_plain {
         let declaration_params = ctx.record_lowering_facts.then(|| {
             let mut types = signature.params.clone();
-            if vararg_is_element && let Some(index) = params.iter().position(|p| p.is_vararg) {
+            // A native Kotlin vararg has its Kotlin array type in the
+            // declaration signature even when its bytecode parameter is
+            // carried by a JVM array. Java varargs retain their platform
+            // array type.
+            if (vararg_is_element || !candidate_is_java(ctx, &signature.name))
+                && let Some(index) = params.iter().position(|p| p.is_vararg)
+                && let Some(element) = vararg_element
+            {
                 types[index] =
-                    vlie_type_views::kotlin_view::vararg_parameter(ctx.db, ctx.view, types[index]);
+                    vlie_type_views::kotlin_view::vararg_parameter(ctx.db, ctx.view, element);
             }
             types.into_boxed_slice()
         });

@@ -2,7 +2,7 @@
 id: SPC-1750
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 ---
 
@@ -10,14 +10,14 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 
 ## Status
 
-| Metric            | Value                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| Theme             | `24` (`initialization-and-construction`, compiler rule)                                                         |
-| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                                     |
-| Reserved codes    | `0`                                                                                                             |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                |
-| Gold fixtures     | `32` fixtures in the theme directory                                                                            |
-| Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-inheritance-kotlin` (`semantic/construction.rs`) |
+| Metric            | Value                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `24` (`initialization-and-construction`, compiler rule)                                                                                |
+| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                                                            |
+| Reserved codes    | `0`                                                                                                                                    |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                       |
+| Gold fixtures     | `38` fixtures in the theme directory                                                                                                   |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-inheritance-kotlin` (`semantic/construction.rs`, `hir/construction.rs`) |
 
 ## Scope
 
@@ -33,19 +33,14 @@ superclass constructor runs. Five error codes (`K24001` through
 - `K24001`, `K24003`, and `K24004` run in syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`),
   deciding from CST structure alone.
-- `K24002` and `K24005` run in semantic analysis
+- `K24002` runs in semantic analysis
   (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs`)
-  as structural CST-level graph and name walks over `KT_CLASS_DECL`. A
-  constructor delegation graph over one class and name references in
-  super-call argument lists are decidable structurally without full
-  overload resolution or a constructor super-call CFG. Dropping
-  ambiguous-arity edges (`K24002`) and restricting `K24005` to
-  super-call arguments trade under-reporting for zero false positives.
-  Either structural walk holds only while it keeps zero false positives
-  on valid Kotlin code without argument types or constructor
-  initialization flow; checks that require argument types or constructor
-  initialization flow belong on typed HIR analysis rather than CST
-  walks.
+  as a structural CST-level graph over the declarations. An edge is
+  dropped when more than one constructor has the matching arity.
+  `K24005` runs in HIR analysis
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/hir/construction.rs`).
+  It reads lexical bindings and resolved receivers at the source sites
+  in super-call arguments.
 - Cross-stage single ownership: when two stages can detect the same
   Kotlin condition, one canonical check (normally the earlier structural
   syntax-analysis check) owns the diagnostic and later stages stay
@@ -75,7 +70,7 @@ lint category, and `Counterpart::Kotlinc` in
 | `K24002` | `KCyclicConstructorDelegation`                   | Error | none | `kotlinc["CYCLIC_CONSTRUCTOR_DELEGATION_CALL"]`                | semantic analysis |
 | `K24003` | `KDelegationSuperCallInEnumConstructor`          | Error | none | `kotlinc["DELEGATION_SUPER_CALL_IN_ENUM_CONSTRUCTOR"]`         | syntax analysis   |
 | `K24004` | `KSupertypeInitializedWithoutPrimaryConstructor` | Error | none | `kotlinc["SUPERTYPE_INITIALIZED_WITHOUT_PRIMARY_CONSTRUCTOR"]` | syntax analysis   |
-| `K24005` | `KInstanceAccessBeforeSuperCall`                 | Error | none | `kotlinc["INSTANCE_ACCESS_BEFORE_SUPER_CALL"]`                 | semantic analysis |
+| `K24005` | `KInstanceAccessBeforeSuperCall`                 | Error | none | `kotlinc["INSTANCE_ACCESS_BEFORE_SUPER_CALL"]`                 | HIR analysis      |
 
 ### K24001 InitBlockInInvalidContext
 
@@ -155,23 +150,49 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### K24005 InstanceAccessBeforeSuperCall
 
-- **Trigger**: `KotlinInstanceAccessBeforeSuperCallCheck` collects a
-  `KT_CLASS_DECL`'s own instance member names (primary-constructor
-  `val`/`var` properties and direct `KT_CLASS_BODY` properties and
-  functions, excluding companion-object and nested-class members) and
-  walks two argument lists: the class header's supertype-initializer
-  `KT_VALUE_ARG_LIST` (when the class has an explicit or implicit
-  primary constructor) and each secondary constructor's `super(...)`
-  `KT_VALUE_ARG_LIST` (`this(...)` delegations are not scanned). It
-  flags each bare `KT_NAME_EXPR` or explicit `this.name` (`KT_DOT_EXPR`
-  with `KT_THIS_EXPR` receiver) matching a collected member name that is
-  not shadowed by the constructor's own parameters or by local bindings
-  introduced inside the argument subtree (`KT_BLOCK` `val`/`var` and
-  destructuring declarations, `KT_LAMBDA_EXPR` explicit parameters,
-  destructuring, or implicit `it`, and `KT_FOR_STMT` loop variables).
+- **Trigger**: `KotlinInstanceAccessBeforeSuperCallCheck` visits
+  `KT_CLASS_DECL`, `KT_OBJECT_DECL` and `KT_OBJECT_LITERAL`, collects
+  the names of its own instance members (primary-constructor `val`/`var`
+  properties and direct `KT_CLASS_BODY` properties and functions,
+  excluding the members of companion objects and nested classes) and
+  walks the `KT_VALUE_ARG_LIST`s that are evaluated before the
+  superclass constructor runs: those of the supertype initializers in
+  the header, and those of each secondary constructor's `super(...)` and
+  `this(...)`. It flags a name that reads a collected member there.
   (REQ-6755)
-- **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs`);
+- **Names**: A bare `KT_NAME_EXPR` and a `name` after `this` or
+  `this@Class` are read. A bare name is silent when a parameter of the
+  constructor or a local binding of the argument (a `val`/`var`,
+  destructuring, function or loop variable, each within its scope) has
+  it, and when a declaration around the class, a companion object in
+  reach, that of a superclass included, a static member of a Java
+  superclass, an import or a declaration of the package could be what it
+  names. A call to a resolved local-class constructor is also silent.
+- **`this`**: A `this` without a label is silent where it denotes
+  another instance: a companion object of the class or of a superclass,
+  the instance around an inner class, an object or a literal, or the
+  receiver of an extension function or lambda around the declaration.
+  `this@Class` always denotes the declaration of that name.
+- **Object literals in an argument**: A bare name inside the literal is
+  flagged unless the literal declares it or a supertype of the literal
+  has it. `equals`, `hashCode` and `toString` belong to the literal. A
+  supertype that doesn't resolve silences the name. The identity of the
+  initializing class is looked up at its declaration site, including
+  body-local classes and anonymous objects, independently of the body
+  containing the read.
+- **Lambdas and local declarations in an argument**: The resolved
+  binding and function literal's receiver determine the referenced
+  instance. A receiverless lambda can read the class's unfinished
+  instance. A resolved implicit `it` parameter is a lexical binding; a
+  lambda with zero parameters or more than one has no implicit parameter
+  of its own. A local declaration that enters scope after the class or
+  belongs to a sibling scope cannot hide its instance member. A lambda
+  passed to an unresolved call or anonymous-object constructor has no
+  established receiver. The unresolved lambda scopes are shared across
+  candidate reads in a body and its captured scopes. An explicit
+  `this@Class` is flagged.
+- **Stage and range**: HIR analysis
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/hir/construction.rs`);
   anchored on the offending `KT_NAME_EXPR` or `KT_NAME_REF`.
 - **Message template**:
   `"Cannot access '{0}' before the instance is initialized (before the super constructor call). Reorder so the super call runs first."`
@@ -221,15 +242,25 @@ inapplicable.
 | `K24004` | `implicit-primary`              | `near-miss` | Absence of constructors leaves an implicit primary constructor.                                                                                                                   |
 | `K24004` | `report-once`                   | `recovery`  | The supertype initializer reports once and the secondary constructor stays parsed.                                                                                                |
 | `K24004` | `supertype-initializer`         | `fires`     | Supertype initialization with arguments is invalid without a primary constructor.                                                                                                 |
-| `K24005` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
+| `K24005` | -                               | `binary`    | The accessed member is in the source declaration; a library supertype can only silence the rule.                                                                                  |
 | `K24005` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
-| `K24005` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24005` | -                               | `unknown`   | An unresolved supertype or receiving call can leave a binding unknown.                                                                                                            |
 | `K24005` | `after-super`                   | `near-miss` | Instance member access after superclass initialization is valid.                                                                                                                  |
 | `K24005` | `companion-member`              | `near-miss` | A companion object member is available to a superclass initializer because it is not an instance member.                                                                          |
 | `K24005` | `destructuring-shadow`          | `near-miss` | A destructured local shadows a member inside the super arguments.                                                                                                                 |
 | `K24005` | `explicit-this`                 | `fires`     | An explicit this-qualified property is read before super.                                                                                                                         |
+| `K24005` | `other-this`                    | `near-miss` | An unlabeled this denotes an outer instance or a companion object.                                                                                                                |
+| `K24005` | `object-header`                 | `fires`     | The header of an object reads an instance property in supertype arguments.                                                                                                        |
+| `K24005` | `object-literal-inherited`      | `near-miss` | An object literal in the arguments reads a member that it inherits.                                                                                                               |
+| `K24005` | `object-literal-supertype`      | `fires`     | An object literal in the arguments reads a member that none of its supertypes has.                                                                                                |
+| `K24005` | `object-outer-name`             | `near-miss` | An object header reads a name that the object does not declare.                                                                                                                   |
 | `K24005` | `header-member`                 | `fires`     | The class header accesses an instance property in supertype arguments.                                                                                                            |
 | `K24005` | `lambda-shadow`                 | `near-miss` | A lambda parameter shadows a member inside the super arguments.                                                                                                                   |
+| `K24005` | `receiverless-lambda`           | `fires`     | A lambda without a receiver reads the instance before its superclass call.                                                                                                        |
+| `K24005` | `lexical-binding`               | `fires`     | Later and unrelated local declarations do not hide an unavailable instance member.                                                                                                |
+| `K24005` | `implicit-parameter-binding`    | `fires`     | Implicit `it` in a one-parameter lambda binds its parameter, while a receiverless zero-parameter lambda reads the member.                                                         |
+| `K24005` | `local-constructor-binding`     | `near-miss` | A local class constructor answers a same-named instance function in delegation arguments.                                                                                         |
+| `K24005` | `local-object-identity`         | `fires`     | A nested object literal in a local class header reads the initializing class, while its own member or a captured binding remains available.                                       |
 | `K24005` | `local-shadow`                  | `near-miss` | A local declaration shadows a member in the super arguments.                                                                                                                      |
 | `K24005` | `loop-and-implicit-it-shadow`   | `near-miss` | A loop parameter and implicit lambda parameter shadow members inside supertype arguments.                                                                                         |
 | `K24005` | `primary-parameter`             | `near-miss` | A primary constructor parameter is available in the class header.                                                                                                                 |

@@ -142,9 +142,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "EXPRESSION",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "EXPRESSION",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -165,9 +170,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "SOURCE",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationRetention",
+                                        ),
+                                        Name(
+                                            "SOURCE",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,

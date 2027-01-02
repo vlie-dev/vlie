@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-0723,
@@ -127,9 +127,10 @@ flowchart LR
   labels. They use `report_compilations` for compilation reports. An
   explicit diagnostic configuration overrides the one the database has
   for a file. With no override, `report_view` selects the database's. A
-  compilation report has the level its finding carries. Workspace
-  diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to
-  deliver results in schedule order (`SPC-0130`).
+  compilation report has the level its finding carries. Document
+  diagnostic pulls use `vlie_analysis::diagnostics_for_streaming_at` to
+  deliver results in schedule order, and workspace pulls use
+  `vlie_analysis::diagnostics_resuming` (`SPC-0130`).
   `vlie_ide_code_actions::code_actions::code_actions` receives
   already-computed diagnostics from the caller rather than running
   analysis itself. The driver selects the diagnostics available at the

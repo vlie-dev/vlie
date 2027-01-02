@@ -74,7 +74,7 @@ impl std::error::Error for DriverError {}
 
 pub mod costs;
 pub mod longest_first;
-pub mod pool;
+mod pool;
 pub mod schedule;
 pub mod unit;
 
@@ -104,7 +104,8 @@ pub fn diagnostics_for<D>(
 where
     D: Db + Clone + Send + 'static,
 {
-    diagnostics_for_streaming(db, units, schedule, jobs, |_, _| {})
+    let level = AvailabilityLevel::FullSemantic;
+    diagnostics_for_streaming_at(db, units, schedule, jobs, level, |_, _| {})
 }
 
 /// [`diagnostics_for`] under [`Schedule::LongestFirst`], ordered by the costs
@@ -146,37 +147,14 @@ where
 }
 
 /// Deliver each report on the calling thread in schedule order, then return
-/// all reports in input order. The callback receives the original input index.
+/// all reports in input order. The callback receives the original input
+/// index. The stages run that `level` makes available, which for an editor is
+/// its current startup level.
 ///
 /// # Errors
 ///
 /// Returns [`DriverError::Cancelled`] if a unit is cancelled. A consumer may
 /// already have seen a prefix of the superseded revision.
-pub fn diagnostics_for_streaming<D>(
-    db: &D,
-    units: &[SourceFile],
-    schedule: &Schedule,
-    jobs: Jobs,
-    on_report: impl FnMut(usize, &UnitReport),
-) -> BatchResult
-where
-    D: Db + Clone + Send + 'static,
-{
-    diagnostics_for_streaming_at(
-        db,
-        units,
-        schedule,
-        jobs,
-        AvailabilityLevel::FullSemantic,
-        on_report,
-    )
-}
-
-/// Stream the diagnostics the editor can compute at its current startup level.
-///
-/// # Errors
-///
-/// Returns a cancellation error when a unit is cancelled.
 pub fn diagnostics_for_streaming_at<D>(
     db: &D,
     units: &[SourceFile],

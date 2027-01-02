@@ -57,7 +57,7 @@ impl<'db> DocReferenceTargets<'db> {
 
 /// The reference `item` of a comment that starts at `start` holds, with its
 /// range in the file.
-pub fn reference_of<'a>(
+pub(in crate::documentation) fn reference_of<'a>(
     item: &DocItem<'a>,
     start: TextSize,
 ) -> Option<(&'a DocReference, TextRange)> {

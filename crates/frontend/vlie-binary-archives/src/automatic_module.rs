@@ -71,7 +71,15 @@ pub fn identified_jar_module(
 pub fn exploded_module(path: &Path) -> Option<JarModule> {
     let file = vlie_runtime::filesystem::open_read(&path.join("module-info.class")).ok()?;
     let bytes = read_entry(file, MAX_ENTRY_BYTES).ok()?;
-    module_descriptor_from_class_bytes(&bytes).map(explicit_module)
+    exploded_module_from_bytes(&bytes)
+}
+
+/// Decode the descriptor of an exploded module supplied as class bytes.
+pub fn exploded_module_from_bytes(bytes: &[u8]) -> Option<JarModule> {
+    if bytes.len() > MAX_ENTRY_BYTES as usize {
+        return None;
+    }
+    module_descriptor_from_class_bytes(bytes).map(explicit_module)
 }
 
 fn explicit_module(descriptor: ModuleDescriptor) -> JarModule {

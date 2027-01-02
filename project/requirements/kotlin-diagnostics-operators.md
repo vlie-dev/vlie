@@ -30,7 +30,9 @@ plugin calls in place of `=`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_binary_parameter_count.kt,
+  [tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/operator_modifier.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_binary_parameter_count.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_delegate_property_argument_identity.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_step_with_parameter.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OperatorParameterTokens.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/OperatorReturnTypeShape.kt,

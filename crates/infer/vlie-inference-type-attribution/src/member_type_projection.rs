@@ -1808,6 +1808,24 @@ pub fn qualifier_prefix_package<'db>(
     }
 }
 
+/// A package prefix whose name resolution has established the namespace,
+/// as opposed to a selection that merely has the syntax of a qualifier.
+pub fn resolved_package<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<String> {
+    let vlie_name_resolution::ResolvedName::Package(package) =
+        ctx.in_progress.path_resolutions.get(expr)?
+    else {
+        return None;
+    };
+    Some(
+        package
+            .segments()
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>()
+            .join("."),
+    )
+}
+
 /// Whether the dotted chain that `receiver`, spelling `package`, starts has a
 /// segment after the one selected from it, which makes the qualifier walk
 /// resolve that selection.

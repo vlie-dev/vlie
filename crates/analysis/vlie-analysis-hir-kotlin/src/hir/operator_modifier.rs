@@ -16,10 +16,10 @@ use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::FunctionLoc;
 use vlie_inference_bodies::SubtypeChecker;
-use vlie_item_tree::TypeRef;
+use vlie_item_tree::{TypeRef, WildcardBound};
 use vlie_name_resolution::ConventionName;
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{TypeId, WellKnownType};
+use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
@@ -211,6 +211,22 @@ impl<'a, 'db> Declaration<'a, 'db> {
             .unwrap_or(false)
     }
 
+    /// Whether the class body around the function is that of an enum entry or
+    /// an object expression, whose class has no name.
+    fn class_is_unnamed(&self) -> bool {
+        self.node
+            .ancestors()
+            .skip(1)
+            .find(|a| a.kind() == SyntaxKind::KT_CLASS_BODY)
+            .and_then(|body| body.parent())
+            .is_some_and(|owner| {
+                matches!(
+                    owner.kind(),
+                    SyntaxKind::KT_ENUM_ENTRY | SyntaxKind::KT_OBJECT_LITERAL
+                )
+            })
+    }
+
     fn is_member_or_extension(&self) -> bool {
         self.receiver_type_node().is_some() || self.is_member()
     }
@@ -266,14 +282,16 @@ impl<'a, 'db> Declaration<'a, 'db> {
                     return false;
                 };
                 let fqn = base.fqn(db);
-                match (fqn.package.as_str(), fqn.class_path.last()) {
-                    ("kotlin.reflect", Some(name)) => match name.as_str() {
-                        "KProperty" | "KCallable" => takes_star(&self.type_ref(&node)),
+                match (fqn.package.as_str(), fqn.class_path.as_ref()) {
+                    ("kotlin.reflect", [name]) => match name.as_str() {
+                        "KProperty" | "KCallable" => {
+                            takes_star(self.cx, &node, &self.type_ref(&node))
+                        }
                         "KAnnotatedElement" => true,
                         _ => false,
                     },
-                    ("kotlin", Some(name)) => name.as_str() == "Any",
-                    ("java.lang", Some(name)) => name.as_str() == "Object",
+                    ("kotlin", [name]) => name.as_str() == "Any",
+                    ("java.lang", [name]) => name.as_str() == "Object",
                     _ => false,
                 }
             }
@@ -297,21 +315,11 @@ impl<'a, 'db> Declaration<'a, 'db> {
         if class.is_some_and(|c| has_modifier(&c, "value")) {
             return true;
         }
-        // Until language version 2.5 kotlinc only warns in an enum entry or
-        // an object expression.
-        let anonymous = self
-            .node
-            .ancestors()
-            .skip(1)
-            .find(|a| a.kind() == SyntaxKind::KT_CLASS_BODY)
-            .and_then(|body| body.parent())
-            .is_some_and(|owner| {
-                matches!(
-                    owner.kind(),
-                    SyntaxKind::KT_ENUM_ENTRY | SyntaxKind::KT_OBJECT_LITERAL
-                )
-            });
-        if anonymous && !self.feature("ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects") {
+        // Until language version 2.5 kotlinc only warns in a class without a
+        // name.
+        if self.class_is_unnamed()
+            && !self.feature("ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects")
+        {
             return true;
         }
         let [param] = &self.params[..] else {
@@ -340,11 +348,12 @@ impl<'a, 'db> Declaration<'a, 'db> {
     /// one of the two types isn't known.
     fn returns_receiver_subtype(&self) -> bool {
         let db = self.cx.db();
+        let result = self.result();
         let receiver = match self.receiver_type_node() {
             Some(node) => self.written(&node),
+            None if self.class_is_unnamed() => return self.can_return_unnamed(&result),
             None => self.dispatch_receiver(),
         };
-        let result = self.result();
         match (&receiver, &result) {
             (Read::Unknown | Read::Function, _) | (_, Read::Unknown | Read::Function) => true,
             (
@@ -369,13 +378,35 @@ impl<'a, 'db> Declaration<'a, 'db> {
         }
     }
 
-    /// The class whose member the function is, unknown for one a body
-    /// declares.
+    /// Whether `result` may be a subtype of the class without a name around
+    /// the function. No written type but `Nothing` is, and an inferred one is
+    /// when it comes from `this`, which in an enum entry has the type of the
+    /// enum class.
+    fn can_return_unnamed(&self, result: &Read<'db>) -> bool {
+        let db = self.cx.db();
+        let Read::Class { ty, nullable } = result else {
+            return true;
+        };
+        if *nullable || ty.is_nothing(db) {
+            return !nullable;
+        }
+        let TypeKind::Applied { base, .. } = ty.kind(db) else {
+            return false;
+        };
+        self.result_type_node().is_none()
+            && (matches!(base.origin(db), DeclOrigin::Anonymous { .. })
+                || self.cx.class_at(&self.cx.import_map(), self.node) == Some(*base))
+    }
+
+    /// The class whose member the function is, unknown for one a body or an
+    /// object expression declares.
     fn dispatch_receiver(&self) -> Read<'db> {
-        let local = self
-            .node
-            .ancestors()
-            .any(|a| a.kind() == SyntaxKind::KT_BLOCK);
+        let local = self.node.ancestors().any(|a| {
+            matches!(
+                a.kind(),
+                SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR | SyntaxKind::KT_OBJECT_LITERAL
+            )
+        });
         match self.cx.class_at(&self.cx.import_map(), self.node) {
             Some(class) if !local => Read::Class {
                 ty: self.class_type(class),
@@ -397,16 +428,19 @@ impl<'a, 'db> Declaration<'a, 'db> {
         )
     }
 
+    /// The return type the function writes after its parameters.
+    fn result_type_node(&self) -> Option<SyntaxNode> {
+        self.node
+            .children()
+            .skip_while(|child| child.kind() != SyntaxKind::KT_PARAM_LIST)
+            .find(|child| is_type_node(child.kind()))
+    }
+
     /// The declared or inferred return type.
     fn result(&self) -> Read<'db> {
         let db = self.cx.db();
-        let mut after_params = false;
-        for child in self.node.children() {
-            if child.kind() == SyntaxKind::KT_PARAM_LIST {
-                after_params = true;
-            } else if after_params && is_type_node(child.kind()) {
-                return self.written(&child);
-            }
+        if let Some(node) = self.result_type_node() {
+            return self.written(&node);
         }
         let expression_body = self
             .node
@@ -485,17 +519,43 @@ impl<'a, 'db> Declaration<'a, 'db> {
 }
 
 /// Whether `KProperty<*>` passes for `type_ref`, a `KProperty` or a
-/// `KCallable`: every argument takes any value.
-fn takes_star(type_ref: &TypeRef) -> bool {
+/// `KCallable`: every argument takes any value, as `*`, `Any?` and
+/// `out Any?` do.
+fn takes_star(cx: &SemanticContext<'_>, node: &SyntaxNode, type_ref: &TypeRef) -> bool {
     let TypeRef::Named { type_args, .. } = type_ref.unannotated() else {
         return false;
     };
+    let is_any = |ty: &TypeRef| {
+        let db = cx.db();
+        if !cx
+            .resolve_type_ref_at(node, ty)
+            .is_some_and(|class| class.is(db, WellKnownType::KotlinAny))
+        {
+            return false;
+        }
+        let nullable = |ty: &TypeRef| {
+            matches!(ty.unannotated(), TypeRef::Named { nullable, .. }
+                if *nullable == Nullability::Nullable)
+        };
+        if nullable(ty) {
+            return true;
+        }
+        let file = cx.file().file_id(db);
+        let enclosing = cx
+            .class_at(&cx.import_map(), node)
+            .map_or_else(Vec::new, |class| {
+                vlie_declarations_kotlin::class_and_enclosing(db, class)
+            });
+        vlie_declarations_kotlin::type_alias_in_scope(db, file, &enclosing, ty)
+            .and_then(|alias| vlie_declarations_kotlin::expand_type_alias_loc(db, file, alias, ty))
+            .is_some_and(|expanded| nullable(&expanded))
+    };
     type_args.iter().all(|arg| match arg.unannotated() {
         TypeRef::Wildcard { bound: None } => true,
-        TypeRef::Named { name, nullable, .. } => {
-            name.as_str() == "Any" && *nullable == Nullability::Nullable
-        }
-        _ => false,
+        TypeRef::Wildcard {
+            bound: Some((WildcardBound::Extends, bound)),
+        } => is_any(bound),
+        other => is_any(other),
     })
 }
 

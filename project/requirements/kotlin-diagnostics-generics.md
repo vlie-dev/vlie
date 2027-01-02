@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-generics
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Kotlin Diagnostics Generics requirements
@@ -27,10 +27,11 @@ ReifiedWithoutInline.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_annotation_before_variance.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_argument_counts.rs,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_annotation_before_variance.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_second_name.kt,
   tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_missing_argument.kt,
@@ -49,16 +50,19 @@ arguments different from the base's declared type parameters, the
 semantic analysis MUST report K09002 WrongNumberOfTypeArguments when
 those arguments are permitted. An outer class's forbidden arguments
 before a non-`inner` nested class are diagnosed by K09003 alone for the
-arity condition.
+arity condition. A qualified type that has more than one wrong list of
+type arguments MUST be reported once for K09002 and K09003 together, at
+the last of those lists.
 
 ## REQ-6003
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_unknown-head.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_argument_counts.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_unknown-head.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_outer-class-type-arguments.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_type-parameter-head.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsNotAllowed_generic-head.kt,
@@ -71,7 +75,10 @@ arity condition.
 When Kotlin type arguments are written on a type parameter, the semantic
 analysis MUST report K09003 TypeArgumentsNotAllowed. It MUST also report
 type arguments of an outer class written before a nested class that
-isn't `inner`.
+isn't `inner`, whether or not the outer class has type parameters. A
+qualified type that has more than one wrong list of type arguments MUST
+be reported once for K09002 and K09003 together, at the last of those
+lists.
 
 ## REQ-6004
 
@@ -108,15 +115,20 @@ LocalVariableWithTypeParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_argument_bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_binary-bound.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_callable_parameter_bounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_class-bound.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_function-type-argument.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_in-where-clause.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_nullable-argument.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_on-second-arg.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_recovery.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_resolved-types.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongNumberOfTypeArguments_unknown-head.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderTypesSkipNestedNamesakes.kt]
 
@@ -131,7 +143,8 @@ K09006 UpperBoundViolated.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_binary-variance.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/projections.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_binary-variance.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_in-param-out-use.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_out-param-in-use.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflict_recovery.kt,
@@ -149,8 +162,10 @@ analysis MUST report K09007 ProjectionConflict.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_binary-bounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_object-and-enum-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_two-class-bounds-among-multiple-type-params.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ConflictingUpperBounds_two-class-bounds-on-class-type-param.kt,
@@ -168,8 +183,11 @@ ConflictingUpperBounds.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/generics/bounds.rs,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/kotlin_bound_graph.rs,
+  tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_bounds.rs,
+  tests/crates/vlie-type-tests/tests/it/type_graph.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_cycle-through-second-sibling.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_recovery.kt,
@@ -187,7 +205,8 @@ MUST NOT cause the same diagnostic on a parameter outside the cycle.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintIsNotATypeParameter_name-in-constraint-mixed-matched-and-unmatched.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintIsNotATypeParameter_name-in-constraint-mixed-matched-and-unmatched.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintIsNotATypeParameter_name-in-constraint-not-a-type-parameter-on-class.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintIsNotATypeParameter_name-in-constraint-not-a-type-parameter-on-function.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintIsNotATypeParameter_recovery.kt]
@@ -203,10 +222,12 @@ report K09010 NameInConstraintIsNotATypeParameter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_bounded-by-type-parameter-with-additional-interface-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_class-bounded-by-type-parameter-with-additional-bound.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_rest-of-cycle.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBounds_recovery.kt]
 
 When a Kotlin type parameter bounded by a sibling type parameter
@@ -220,7 +241,8 @@ BoundedByTypeParameterWithAdditionalBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericExtensionBounds.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_bounds.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericExtensionBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_among-multiple-bounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_on-class.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionType_on-function.kt,
@@ -237,11 +259,13 @@ UpperBoundIsExtensionFunctionType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_uses.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class-on-property.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class-via-import.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_nullable-type-argument-to-k-class.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_recovery.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_written-forms.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeParameterInKClassSignature_unknown-head.kt]
 
 When the single type argument of a written kotlin.reflect.KClass type is
@@ -252,17 +276,24 @@ NullableTypeParameterInKClassSignature.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_nested-try.kt,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_uses.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_nested-try.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_on-class-method.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_on-function.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_reified-since-2-4.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_reified-feature-on.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_reified-feature-off.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_reified-below-2-4.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClause_recovery.kt]
 
 When a Kotlin catch clause's exception type is a type parameter of an
 enclosing class or function, the semantic analysis MUST report K09014
-TypeParameterInCatchClause.
+TypeParameterInCatchClause. A `reified` type parameter MUST NOT be
+reported when the language feature `AllowReifiedTypeInCatchClause` is
+on, as it is by default from Kotlin 2.4.
 
 ## REQ-6015
 
@@ -271,7 +302,8 @@ TypeParameterInCatchClause.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
+  [tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/type_parameter_uses.rs,
+  tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_own-type-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-property-receiver-is-outer-type-param.kt,
@@ -324,7 +356,8 @@ reported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedDirectSelfSupertypeReportsCycleOnly.kt,
+  [tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/expansive_inheritance.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedDirectSelfSupertypeReportsCycleOnly.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericInheritance.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_doubled-self-reference-via-interface.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ExpansiveInheritance_doubled-self-reference-via-superclass.kt,

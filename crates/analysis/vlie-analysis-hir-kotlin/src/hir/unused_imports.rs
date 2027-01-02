@@ -13,7 +13,7 @@
 
 use std::cell::OnceCell;
 
-use rowan::TextRange;
+use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
@@ -101,13 +101,13 @@ impl HirFileCheck for UnusedImports {
 }
 
 /// One `import a.b.name` or `import a.b.name as key`.
-pub struct NamedImport {
+struct NamedImport {
     /// The dotted path as written.
-    pub path: SmolStr,
+    path: SmolStr,
     /// The name it brings into the file: the alias, else the last segment.
-    pub key: SmolStr,
+    key: SmolStr,
     /// The directive's significant range.
-    pub range: TextRange,
+    range: TextRange,
 }
 
 /// The named imports of the file; an on-demand import brings names no check
@@ -146,6 +146,13 @@ fn ident_of(node: &SyntaxNode) -> Option<SmolStr> {
         .filter_map(|e| e.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| SmolStr::new(identifier_name(t.text())))
+}
+
+/// Whether the declaration `node` is named `_`, which declares nothing.
+fn is_underscore(node: &SyntaxNode) -> bool {
+    node.children()
+        .find(|c| c.kind() == SyntaxKind::KT_NAME)
+        .is_some_and(|name| name.text().to_string().trim() == "_")
 }
 
 /// What the file writes outside its import and package directives.
@@ -222,12 +229,11 @@ fn may_use<'a, 'db: 'a>(
         return true;
     };
     if token.kind() == SyntaxKind::STRING_REF {
-        return !bodies().denotes_another(
-            cx,
-            &[(token.text_range(), token.kind())],
-            import,
-            targets,
-        );
+        // A body holds the name without the `$` that introduces it.
+        let name = token.text().trim_start_matches('$');
+        let end = token.text_range().end();
+        let place = TextRange::new(end - TextSize::of(name), end);
+        return !bodies().denotes_another(cx, &[(place, token.kind())], import, targets);
     }
     let node = match parent.kind() {
         SyntaxKind::KT_INFIX_EXPR => parent,
@@ -372,10 +378,15 @@ impl<'db> Bodies<'db> {
                 *typed
                     .entry((ptr.file_range(body_base), ptr.kind()))
                     .or_default() |= has_type(db, &infer, expr);
-                uses.resolved
+                let resolved = uses
+                    .resolved
                     .entry((ptr.file_range(body_base), ptr.kind()))
-                    .or_default()
-                    .extend(resolutions(&infer, expr));
+                    .or_default();
+                resolved.extend(resolutions(&infer, expr));
+                // `a?.b` resolves its member on the access it guards.
+                if let Expr::SafeCall { call, .. } = &body.body.exprs[expr] {
+                    resolved.extend(resolutions(&infer, *call));
+                }
             }
             for site in body.source_map.convention_sites() {
                 let resolved = infer.call_resolutions.get(site.expr).is_some()
@@ -465,7 +476,10 @@ impl<'db> Bodies<'db> {
                 SyntaxKind::KT_PROPERTY_DELEGATE if !has_site(&node) => self
                     .undecided
                     .extend(["getValue", "setValue", "provideDelegate"].map(SmolStr::new_static)),
-                SyntaxKind::KT_DESTRUCTURING_COMPONENT if !has_site(&node) => {
+                // An entry named `_` calls no component.
+                SyntaxKind::KT_DESTRUCTURING_COMPONENT
+                    if !has_site(&node) && !is_underscore(&node) =>
+                {
                     // The component's position names the function it calls.
                     let position = node
                         .parent()
@@ -553,7 +567,7 @@ fn resolutions<'db>(
 }
 
 /// Whether the member `index` of `owner` is one `import` brings in.
-pub fn is_imported<'db>(
+fn is_imported<'db>(
     cx: &SemanticContext<'db>,
     owner: TypeId<'db>,
     index: u32,

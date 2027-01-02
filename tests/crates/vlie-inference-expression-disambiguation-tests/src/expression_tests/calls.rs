@@ -355,11 +355,11 @@ fn package_qualified_lookup_rejects_extensions_private_functions_and_shadowed_pa
         "fun use(){ p.make(); p.A(); p.thing }\nfun shadow(p: Any) { p.make(); p.A(); p.thing }",
     );
     db.seal_workspace();
-    let plain = context(&db, file, 0);
-    let shadowed = context(&db, file, 1);
+    let mut plain = context(&db, file, 0);
+    let mut shadowed = context(&db, file, 1);
     let declared_a =
         vlie_declaration_index::resolve_type_id(plain.db, "p", "A").expect("class in package");
-    for (ctx, visible) in [(&plain, true), (&shadowed, false)] {
+    for (ctx, visible) in [(&mut plain, true), (&mut shadowed, false)] {
         let call = expression(
             ctx,
             |e| matches!(e, Expr::Call { method_name, .. } if method_name == "make"),
@@ -408,9 +408,28 @@ fn package_qualified_lookup_rejects_extensions_private_functions_and_shadowed_pa
         let Expr::FieldAccess { receiver, .. } = ctx.bwsm.body.exprs[field] else {
             panic!("qualified property")
         };
-        let property = path_and_field_attribution::package_qualified_property::<InferenceWalk>(
+        // The property reader consumes the namespace fact from attribution,
+        // never the spelling of a path that a value might shadow.
+        assert!(
+            path_and_field_attribution::package_qualified_property(
+                ctx,
+                receiver,
+                "thing",
+                vlie_declaration_index::KotlinApiUseSite::Read,
+            )
+            .is_none()
+        );
+        path_and_field_attribution::infer_path::<InferenceWalk>(ctx, receiver, &["p".into()]);
+        assert_eq!(
+            matches!(
+                ctx.in_progress.path_resolutions.get(receiver),
+                Some(ResolvedName::Package(package))
+                    if package.segments().iter().map(|name| name.as_str()).eq(["p"])
+            ),
+            visible
+        );
+        let property = path_and_field_attribution::package_qualified_property(
             ctx,
-            field,
             receiver,
             "thing",
             vlie_declaration_index::KotlinApiUseSite::Read,

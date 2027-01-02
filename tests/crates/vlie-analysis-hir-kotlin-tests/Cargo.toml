@@ -1,0 +1,26 @@
+[package]
+name = "vlie-analysis-hir-kotlin-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Kotlin opt-in, literal, operator, receiver, tested type, and import check tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+rowan = "0.17"
+salsa = "0.28"
+vlie-analysis-hir-context = { path = "../../../crates/analysis/vlie-analysis-hir-context" }
+vlie-analysis-hir-kotlin = { path = "../../../crates/analysis/vlie-analysis-hir-kotlin" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["archives"] }
+vlie-test-support = { path = "../vlie-test-support" }
+zip = { workspace = true }

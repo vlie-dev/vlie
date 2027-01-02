@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2000,
@@ -623,11 +623,14 @@ emits to bytecode (REQ-9914). Two layers cooperate:
    class, an enum, an object or an annotation class, unless the primary
    constructor is private or the class already has a parameterless one.
    An `internal` constructor is public. A sealed class is abstract and
-   its constructors are private, a parameterless one where it declares
-   none. An `actual` class's primary constructor has the parameter
-   defaults its `expect` class writes. Java call resolution
-   (`vlie_inference_bodies::walk::candidate::Candidate`) reads every
-   candidate uniformly through `declarations_in` and `type_decl_in`.
+   its constructors are private. A sealed class or an enum that declares
+   no constructor, an object and a companion object have a private
+   parameterless one, which only the JVM view has: Kotlin finds no
+   constructor of an object. An `actual` class's primary constructor has
+   the parameter defaults its `expect` class writes. Java call
+   resolution (`vlie_inference_bodies::walk::candidate::Candidate`)
+   reads every candidate uniformly through `declarations_in` and
+   `type_decl_in`.
 2. **`vlie_inference_bodies::java_view::kotlin_type_for_java`**:
    Converts Kotlin-inferred types (such as expression-bodied function
    return types from `inferred_member_return_type`) into JVM types when

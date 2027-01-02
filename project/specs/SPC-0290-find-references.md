@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1334,
@@ -251,11 +251,14 @@ current archive or a fresh semantic query.
   KDoc links and Javadoc references by their declared-view symbol and
   range. Resolution uses the scope of the documented declaration, as
   document-link navigation does (`SPC-0282`); Javadoc references come
-  from the file's `doc_reference_targets` table (`SPC-1828`). The index
-  exposes code uses through `of` and `iter`, documentation uses through
-  `documentation_of` and `documentation`, and both kinds of symbol
-  through `mentions` and `symbols`. Editor reference search and the
-  persisted usage projection use the code references.
+  from the file's `doc_reference_targets` table (`SPC-1828`). A KDoc
+  link with a parameter list, such as `[f(String)]`, is recorded for the
+  overload that the same rule picks, and one that fits none for no
+  symbol. The index exposes code uses through `of` and `iter`,
+  documentation uses through `documentation_of` and `documentation`, and
+  both kinds of symbol through `mentions` and `symbols`. Editor
+  reference search and the persisted usage projection use the code
+  references.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`

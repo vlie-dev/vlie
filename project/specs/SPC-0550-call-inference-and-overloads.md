@@ -1185,12 +1185,16 @@ instantiation and joint solving read the same signature:
   `Foo<Integer>::valueOf`). The reference site records qualifier
   arguments separately from explicit arguments after `::` (REQ-2313).
   The qualifier type retains enclosing class arguments, and an exact
-  unbound reference uses the qualifier type as its receiver parameter. A
-  bare generic inner class qualifier takes its class arguments from the
-  SAM receiver when that receiver is parameterized. When the instance
-  member is reached through a raw type, its parameter and return types
-  are erased to their declared bounds, including the method's own type
-  parameters (JLS 4.8, 15.13.1).
+  unbound reference uses the qualifier type as its receiver parameter.
+  Constructor and method signatures are read in the declaring class's
+  scope, including the body-local scope of local and anonymous classes.
+  A constructor reference substitutes enclosing instance arguments in
+  its formals and bounds and carries that instance type on the class it
+  creates. A bare generic inner class qualifier takes its class
+  arguments from the SAM receiver when that receiver is parameterized.
+  When the instance member is reached through a raw type, its parameter
+  and return types are erased to their declared bounds, including the
+  method's own type parameters (JLS 4.8, 15.13.1).
 - **Exactness and ambiguity**: `exact_method` and `exact_constructor`
   implement JLS §15.13.1 exactness; `overload::search_is_ambiguous`
   detects ambiguous compile-time declarations; inexact method references

@@ -38,6 +38,8 @@ pub enum JarBytes {
     File(BufReader<File>),
     /// A ZIP whose directory reads are verified against the identity stream.
     Verified(BufReader<VerifiedFile>),
+    /// An immutable archive supplied as bytes.
+    Memory(Cursor<std::sync::Arc<[u8]>>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
 }
@@ -47,6 +49,7 @@ impl Read for JarBytes {
         match self {
             JarBytes::File(r) => r.read(buf),
             JarBytes::Verified(r) => r.read(buf),
+            JarBytes::Memory(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
         }
     }
@@ -57,6 +60,7 @@ impl Seek for JarBytes {
         match self {
             JarBytes::File(r) => r.seek(pos),
             JarBytes::Verified(r) => r.seek(pos),
+            JarBytes::Memory(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
         }
     }
@@ -91,6 +95,24 @@ pub fn open_archive_identified(
 ) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
     tracing::trace!(target: "vlie_binary_archives::open", path = %path.display(), "Opening identified archive");
     open_archive_impl(File::open(path)?, true)
+}
+
+/// Open an archive whose immutable bytes were supplied directly. The same
+/// ZIP parser and legacy Unicode-field repair as the file adapter are used.
+pub fn open_archive_bytes(
+    bytes: &std::sync::Arc<[u8]>,
+) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    match ZipArchive::new(JarBytes::Memory(Cursor::new(std::sync::Arc::clone(bytes)))) {
+        Ok(archive) => Ok(archive),
+        Err(error @ zip::result::ZipError::InvalidArchive(_)) if bytes.len() <= 256 << 20 => {
+            let mut repaired = bytes.to_vec();
+            if !retag_unicode_extra_fields(&mut repaired, |_| {}) {
+                return Err(error.into());
+            }
+            Ok(ZipArchive::new(JarBytes::Repaired(Cursor::new(repaired)))?)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Read the archive and, when requested, identify the very bytes read by
@@ -453,11 +475,16 @@ pub struct JarReader<R> {
 
 impl<R: Read + Seek> JarReader<R> {
     pub fn from_reader(reader: R) -> Result<Self, JarReadError> {
-        let archive = ZipArchive::new(reader)?;
-        Ok(JarReader {
+        Ok(Self::from_archive(ZipArchive::new(reader)?))
+    }
+
+    /// Read entries from an already opened archive, including any repair
+    /// applied by the archive adapter.
+    pub fn from_archive(archive: ZipArchive<R>) -> Self {
+        JarReader {
             archive,
             metadata: MetadataBudget::default(),
-        })
+        }
     }
 
     pub fn read_class_bytes(&mut self, class_path: &str) -> Result<Vec<u8>, JarReadError> {

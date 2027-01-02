@@ -328,8 +328,7 @@ impl<'db> Reader<'_, 'db> {
     /// told.
     fn is_constant(&self, target: &JavaDocTarget<'db>) -> Option<bool> {
         match target {
-            // Neither an anonymous class's field nor what can't be told.
-            JavaDocTarget::Unknown | JavaDocTarget::Local { .. } => None,
+            JavaDocTarget::Unknown => None,
             JavaDocTarget::Member {
                 owner,
                 index,

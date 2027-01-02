@@ -1,0 +1,44 @@
+## Source
+//! tests: J01073 for-operand
+//! verdict: javac 27.0.1.1 reject h=bd3144c45c6ebbb9 compiler.err.not.stmt@7:16 compiler.err.not.stmt@9:14 compiler.err.not.stmt@11:22 compiler.err.not.stmt@13:14 compiler.err.not.stmt@18:25 compiler.err.not.stmt@20:28 compiler.err.not.stmt@20:32 compiler.err.not.stmt@23:23 compiler.err.not.stmt@25:23
+// Each operand of a `for`'s initialization and update is a statement
+// expression, as an expression statement is (JLS 14.14.1).
+class ForOperands {
+    void initialization(int x, int[] a) {
+        for (x + 1; ; ) { break; }
+//           ^ J01073
+        for (x; ; ) { break; }
+//           ^ J01073
+        for (x = 1, a[0], x++; ; ) { break; }
+//                  ^ J01073
+        for ((x = 1); ; ) { break; }
+//           ^ J01073
+    }
+
+    void update(int x, int[] a) {
+        for (; x < 9; x + 1) {}
+//                    ^ J01073
+        for (; x < 9; x++, -x, 2) {}
+//                         ^ J01073
+//                             ^ J01073
+        for (; x < 9; (x++)) {}
+//                    ^ J01073
+        for (; x < 9; new int[1]) {}
+//                    ^ J01073
+    }
+}
+
+## Diagnostics
+  (count: 9)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  7:14..7:19    "x + 1"
+          reported  7:16
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  9:14..9:15    "x"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  11:21..11:25  "a[0]"
+          reported  11:22
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  13:14..13:21  "(x = 1)"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  18:23..18:28  "x + 1"
+          reported  18:25
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  20:28..20:30  "-x"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  20:32..20:33  "2"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  23:23..23:28  "(x++)"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  25:23..25:33  "new int[1]"

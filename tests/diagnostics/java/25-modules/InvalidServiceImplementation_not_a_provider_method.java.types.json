@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4e55363d8bb423d1",
+"files":["m/q/Args.java","m/q/Factory.java","m/q/Hidden.java","m/q/Instance.java"],
+"records":[
+[0,"1:75-79","e",":bottom?"],
+[0,"1:75-79","x","p.S"],
+[1,"3:43-47","e",":bottom?"],
+[1,"3:43-47","x","p.S"],
+[2,"1:65-69","e",":bottom?"],
+[2,"1:65-69","x","p.S"],
+[3,"1:67-71","e",":bottom?"],
+[3,"1:67-71","x","p.S"]
+]
+}

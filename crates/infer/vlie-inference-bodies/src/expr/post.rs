@@ -819,6 +819,7 @@ pub fn post_expr<'db>(
                     );
                 }
             }
+            vlie_inference_member_attribution::member_access_and_type_resolution::report_unresolved_type_ref(ctx, expr_id, element_type);
             let ty = array_creation_type(
                 ctx,
                 element_type,
@@ -2058,6 +2059,16 @@ fn maybe_emit_assign_platform_coercion<'db>(
 // ── Literals ─────────────────────────────────────────────────────────────
 
 fn infer_literal<'db>(ctx: &InferenceContext<'db>, kind: &LiteralKind) -> InferTy<'db> {
+    // Java assignment and return attribution keeps the error of a written
+    // target type, even for an otherwise independently typed literal. An
+    // unknown target is a different context, leaving the literal's type
+    // available for recovery.
+    if vlie_inference_context::utils::is_java(ctx)
+        && matches!(ctx.expected(), Expected::Type(InferTy::Resolved(target))
+            if matches!(target.kind(ctx.db), TypeKind::Error))
+    {
+        return ctx.error_ty();
+    }
     match kind {
         LiteralKind::Unit => InferTy::Resolved(ctx.unit_type()),
         LiteralKind::Bool(_) => InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),

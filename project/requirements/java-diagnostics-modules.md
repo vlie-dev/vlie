@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-modules
-revised: 2026-12-19
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Modules requirements
@@ -10,17 +10,28 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_requires.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_observability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_observability.rs,
+  tests/diagnostics/java/25-modules/ModuleNotFound.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_module_path_outside_limit_modules.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_module_path_within_limit_modules_negative.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_name_two_build_modules_declare_negative.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_name_unrelated_build_modules_declare.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_outside_limit_modules.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_without_jdk_negative.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_within_limit_modules_negative.java,
   tests/diagnostics/java/25-modules/PlatformModulesOutsideRelease.java,
   tests/diagnostics/java/25-modules/PlatformModulesRecognized_ok.java]
 
-When a `requires` directive names a module absent from the module path,
-the semantic analysis MUST report J25001 ModuleNotFound.
+When a `requires` directive names a module absent from the module path
+or hidden by `--limit-modules`, the semantic analysis MUST report J25001
+ModuleNotFound.
 
 ## REQ-5201
 
@@ -28,10 +39,13 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_requires.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_descriptors.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_descriptors.rs,
+  tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
-  tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
-  tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
+  tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java]
 
 When a `requires` directive names a module whose own `requires`,
 followed through every module's main descriptors, or its test
@@ -45,13 +59,17 @@ a module off the cycle.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateRequires.java,
-  tests/diagnostics/java/25-modules/DuplicateRequires_003.java]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs,
+  tests/diagnostics/java/25-modules/DuplicateRequires.java,
+  tests/diagnostics/java/25-modules/DuplicateRequires_003.java,
+  tests/diagnostics/java/25-modules/DuplicateRequires_unknown_module_negative.java]
 
-When a module declaration names the same module in two `requires`
-directives, the semantic analysis MUST report J25003 DuplicateRequires.
+When a module declaration names the same module, one that exists, in two
+`requires` directives, the semantic analysis MUST report J25003
+DuplicateRequires.
 
 ## REQ-5203
 
@@ -59,7 +77,9 @@ directives, the semantic analysis MUST report J25003 DuplicateRequires.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ConflictingExports.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs,
+  tests/diagnostics/java/25-modules/ConflictingExports.java,
   tests/diagnostics/java/25-modules/ConflictingExports_003.java]
 
 When a package appears in two `exports` directives of one module, or two
@@ -72,7 +92,9 @@ semantic analysis MUST report J25004 ConflictingExports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ConflictingOpens.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs,
+  tests/diagnostics/java/25-modules/ConflictingOpens.java,
   tests/diagnostics/java/25-modules/ConflictingOpens_003.java]
 
 When a package appears in two `opens` directives of one module, or two
@@ -86,7 +108,8 @@ MUST report J25005 ConflictingOpens.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
   tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath_identical_descriptors.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
@@ -106,7 +129,8 @@ name from a directory.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/PackageClashFromRequires.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_requires.rs,
+  tests/diagnostics/java/25-modules/PackageClashFromRequires.java,
   tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_add_exports.java,
   tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_jdk.java,
   tests/diagnostics/java/25-modules/PackageClashFromRequires_visible_module_path.java,
@@ -131,42 +155,61 @@ reader's separate finding remains J33023 (REQ-6926).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateUses.java]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_repetitions.rs,
+  tests/diagnostics/java/25-modules/DuplicateUses.java,
+  tests/diagnostics/java/25-modules/DuplicateUses_no_service_negative.java,
+  tests/diagnostics/java/25-modules/DuplicateUses_other_spelling.java]
 
 When two `uses` directives of one module name the same service, the
-semantic analysis MUST report J25008 DuplicateUses.
+semantic analysis MUST report J25008 DuplicateUses, because javac 25
+reports `compiler.err.duplicate.uses` at the second. The service is the
+class the directives name, however each writes it; a name of no class,
+of a class the module can't access or of an enum is that error alone at
+each place.
 
 ## REQ-5208
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/RepeatedProvidesForService.java]
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_repetitions.rs,
+  tests/diagnostics/java/25-modules/RepeatedProvidesForService.java,
+  tests/diagnostics/java/25-modules/RepeatedProvidesForService_other_spelling.java,
+  tests/diagnostics/java/25-modules/RepeatedProvidesForService_unresolved_negative.java]
 
-When two `provides` directives target one service, or one implementation
-is listed twice in a `with` clause, the semantic analysis MUST report
-J25009 RepeatedProvidesForService.
+When two `provides` directives target one service and the earlier one
+names a class for it, the semantic analysis MUST report J25009
+RepeatedProvidesForService, because javac 25 reports
+`compiler.err.repeated.provides.for.service` at the second. One
+implementation listed twice in a `with` clause is J25025
+DuplicateServiceImplementation (REQ-5424).
 
 ## REQ-5209
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/InvalidServiceImplementation.java,
-  tests/diagnostics/java/25-modules/InvalidServiceImplementation_002.java]
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/InvalidServiceImplementation.java,
+  tests/diagnostics/java/25-modules/InvalidServiceImplementation_002.java,
+  tests/diagnostics/java/25-modules/InvalidServiceImplementation_not_a_provider_method.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_kotlin_classes.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_unresolved_service.java]
 
 When a `provides... with` implementation that declares no public static
 `provider()` method is abstract, an interface or not a subtype of the
 service, the semantic analysis MUST report J25010
-InvalidServiceImplementation at the directive, because javac 25 reports
-`compiler.err.service.implementation.is.abstract` or
+InvalidServiceImplementation at the implementation's name, because javac
+25 reports `compiler.err.service.implementation.is.abstract` or
 `compiler.err.service.implementation.must.be.subtype.of.service.interface`
 there (JLS 7.7.4).
 
@@ -176,7 +219,9 @@ there (JLS 7.7.4).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ImportModuleNotFound.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_imports.rs,
+  tests/diagnostics/java/25-modules/ImportModuleNotFound.java,
   tests/diagnostics/java/25-modules/ImportModuleNotFound_002.java,
   tests/diagnostics/java/25-modules/ImportModuleNotFound_003.java,
   tests/diagnostics/java/25-modules/ImportModuleNotFound_platform_without_jdk_negative.java]
@@ -192,7 +237,10 @@ semantic analysis MUST report J25011 ImportModuleNotFound.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/ImportModuleDoesNotRead.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_imports.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_observability.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_observability.rs,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotRead.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_002.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_003.java]
 
@@ -210,7 +258,8 @@ declaration in a file of the unnamed module.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/PackageDeclarationInModuleInfo.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_declarations.rs,
+  tests/diagnostics/java/25-modules/PackageDeclarationInModuleInfo.java,
   tests/diagnostics/java/25-modules/PackageDeclarationInModuleInfo_negative.java]
 
 When a compilation unit named `module-info.java` contains a `package`
@@ -225,7 +274,8 @@ reports `compiler.err.no.pkg.in.module-info.java` there (JLS 7.7).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule.java]
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/25-modules/UnnamedPackageInNamedModule.java]
 
 The module-graph stage MUST report J25014 UnnamedPackageInNamedModule at
 the first type declaration when a compilation unit with no `package`
@@ -242,7 +292,9 @@ descriptor in single-module mode.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/DuplicateModule.java]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_declarations.rs,
+  tests/diagnostics/java/25-modules/DuplicateModule.java]
 
 When one compilation unit contains two `module` declarations, the
 semantic analysis MUST report J25015 DuplicateModule.
@@ -255,7 +307,8 @@ semantic analysis MUST report J25015 DuplicateModule.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject_object_outside_java_base.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject_object_outside_java_base.java,
   tests/diagnostics/java/25-modules/PackageInOtherModule.java,
   tests/diagnostics/java/25-modules/PackageInOtherModule_002.java,
   tests/diagnostics/java/25-modules/PackageInOtherModule_missing_requires_negative.java,
@@ -284,6 +337,8 @@ missing descriptor cannot establish a package conflict.
 - revised: 2026-11-13
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When a component of a module declaration's name ends in a digit, the
 semantic analysis MUST report the warning J25017
@@ -299,6 +354,8 @@ javac 25 reports `compiler.warn.poor.choice.for.module.name` there (JLS
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When an `opens` directive of a module whose source files are attributed
 to it, or whose descriptor sits in its directory on a module source
@@ -315,6 +372,11 @@ there (JLS 7.7.2).
 - revised: 2026-11-13
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_access.rs,
+  tests/diagnostics/java/25-modules/ProvidedServiceNotExportedOrUsed_nested_package_negative.java,
+  tests/diagnostics/java/25-modules/ProvidedServiceNotExportedOrUsed_other_spelling_negative.java]
 
 When a module provides a service whose package is one of the module's
 own and the module neither exports that package nor uses the service,
@@ -328,9 +390,13 @@ because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api.rs,
+  tests/diagnostics/java/25-modules/ExportedApiType_annotated_type_syntax.java,
+  tests/diagnostics/java/25-modules/ExportedApiType_kotlin_types.java]
 
 When a compilation unit of a named module, in a package its own module
 descriptor exports unconditionally (with no `to` clause), declares a
@@ -354,17 +420,24 @@ in javac's lint category `exports` (off by default), matching javac 25's
 - a type argument, wildcard bound, or array element type nested within
   any of those types;
 - a class literal in an annotation element's `default` value; or
-- a `@Documented` annotation on the declaration.
+- a `@Documented` annotation on the declaration, or inside its signature
+  on a type, a type parameter, an array dimension, a wildcard or the
+  receiver.
 
 ## REQ-5223
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_nested_type_arguments.java]
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/exported_api_origins.rs,
+  tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_nested_type_arguments.java,
+  tests/diagnostics/java/25-modules/ExportedApiType_annotated_type_syntax.java,
+  tests/diagnostics/java/25-modules/ExportedApiType_kotlin_types.java,
+  tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_kotlin_documented_alias.java]
 
 When a compilation unit of a named module, in a package its own module
 descriptor exports unconditionally (with no `to` clause), declares a
@@ -388,15 +461,21 @@ javac's lint category `exports` (off by default), matching javac 25's
 - a type argument, wildcard bound, or array element type nested within
   any of those types;
 - a class literal in an annotation element's `default` value; or
-- a `@Documented` annotation on the declaration.
+- a `@Documented` annotation on the declaration, or inside its signature
+  on a type, a type parameter, an array dimension, a wildcard or the
+  receiver.
 
 ## REQ-5224
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/exported_api_origins.rs,
+  tests/diagnostics/java/25-modules/ExportedApiType_annotated_type_syntax.java]
 
 When a compilation unit of a named module, in a package its own module
 descriptor exports unconditionally (with no `to` clause), declares a
@@ -421,15 +500,20 @@ under `-Xlint:exports`:
 - a type argument, wildcard bound, or array element type nested within
   any of those types;
 - a class literal in an annotation element's `default` value; or
-- a `@Documented` annotation on the declaration.
+- a `@Documented` annotation on the declaration, or inside its signature
+  on a type, a type parameter, an array dimension, a wildcard or the
+  receiver.
 
 ## REQ-5225
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api_origins.rs,
+  tests/diagnostics/java/25-modules/ExportedApiType_annotated_type_syntax.java]
 
 When a compilation unit of a named module, in a package its own module
 descriptor exports unconditionally (with no `to` clause), declares a
@@ -457,7 +541,9 @@ in javac's lint category `exports` (off by default), matching javac 25's
 - a type argument, wildcard bound, or array element type nested within
   any of those types;
 - a class literal in an annotation element's `default` value; or
-- a `@Documented` annotation on the declaration.
+- a `@Documented` annotation on the declaration, or inside its signature
+  on a type, a type parameter, an array dimension, a wildcard or the
+  receiver.
 
 ## REQ-5423
 
@@ -466,6 +552,8 @@ in javac's lint category `exports` (off by default), matching javac 25's
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs]
 
 When an `exports... to` or `opens... to` directive names one module
 twice, the semantic analysis MUST report J25024 DuplicateQualifiedTarget
@@ -477,14 +565,19 @@ at the repetition, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_repetitions.rs,
+  tests/diagnostics/java/25-modules/DuplicateServiceImplementation_second_directive.java,
+  tests/diagnostics/java/25-modules/DuplicateServiceImplementation_with_a_fault_negative.java]
 
-When a `provides... with` directive names one implementation twice, the
-semantic analysis MUST report J25025 DuplicateServiceImplementation at
-the repetition, because javac 25 reports
-`compiler.err.duplicate.provides` there (JLS 7.7.4).
+When a `provides... with` directive names one implementation twice, or
+one that an earlier directive of the same service names, and the class
+breaks no other rule, the semantic analysis MUST report J25025
+DuplicateServiceImplementation at the repetition, because javac 25
+reports `compiler.err.duplicate.provides` there (JLS 7.7.4).
 
 ## REQ-5425
 
@@ -493,6 +586,8 @@ the repetition, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs]
 
 When an `open` module declares an `opens` directive, the semantic
 analysis MUST report J25026 OpensInOpenModule at the directive, because
@@ -503,15 +598,19 @@ javac 25 reports `compiler.err.no.opens.unless.strong` there (JLS
 
 - class: functional
 - status: approved
-- revised: 2026-11-17
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/directive_rules.rs,
+  tests/diagnostics/java/25-modules/ModifierOnRequiresJavaBase_java_9_negative.java,
+  tests/diagnostics/java/25-modules/ModifierOnRequiresJavaBase_repeated_negative.java]
 
-When a `requires java.base` directive carries `static`, the semantic
-analysis MUST report J25027 ModifierOnRequiresJavaBase at the directive,
-because javac 25 reports `compiler.err.mod.not.allowed.here` there;
-`transitive` on it is allowed from Java 24 and below that is J27014's
-(JLS 7.7.1).
+When the first `requires java.base` directive of a module carries
+`static` at Java 10 or later, the semantic analysis MUST report J25027
+ModifierOnRequiresJavaBase at the directive, because javac 25 reports
+`compiler.err.mod.not.allowed.here` there; `transitive` on it is allowed
+from Java 24 and below that is J27014's (JLS 7.7.1).
 
 ## REQ-5427
 
@@ -520,6 +619,8 @@ because javac 25 reports `compiler.err.mod.not.allowed.here` there;
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs]
 
 When a `uses` directive names an enum, the semantic analysis MUST report
 J25028 ServiceIsEnum at the service name, because javac 25 reports
@@ -529,28 +630,39 @@ J25028 ServiceIsEnum at the service name, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/ServiceImplementation_class_file.java]
 
-When a `provides... with` implementation resolves to a type that no
-source file of the providing module declares, such as a JDK class, the
-semantic analysis MUST report J25029 ServiceImplementationNotInModule at
-the directive, because javac 25 reports
-`compiler.err.service.implementation.not.in.right.module` there (JLS
-7.7.4).
+When a `provides... with` implementation resolves to a type the module
+can access that no source file of the module declares, such as a JDK
+class, the semantic analysis MUST report J25029
+ServiceImplementationNotInModule at the directive, because javac 25
+reports `compiler.err.service.implementation.not.in.right.module` there
+(JLS 7.7.4).
 
 ## REQ-5429
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/ServiceImplementation_class_file.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_default_constructors.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_kotlin_classes.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_unresolved_service.java]
 
 When a public, concrete, top-level or static `provides... with`
-implementation of the providing module declares constructors, none
-without parameters, and no public static `provider()` method, the
+implementation, a source class or a class file, has no constructor
+without parameters and no public static `provider()` method, the
 semantic analysis MUST report J25030
 ServiceImplementationWithoutNoArgsConstructor at the implementation's
 name, because javac 25 reports
@@ -561,14 +673,20 @@ there (JLS 7.7.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/ServiceImplementation_class_file.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_default_constructors.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_kotlin_classes.java]
 
 When a public, concrete, top-level or static `provides... with`
-implementation of the providing module declares a constructor without
-parameters that isn't public, and no public static `provider()` method,
-the semantic analysis MUST report J25031
+implementation, a source class or a class file, has a constructor
+without parameters that isn't public, as an enum's own is, and no public
+static `provider()` method, the semantic analysis MUST report J25031
 ServiceImplementationConstructorNotPublic at the implementation's name,
 because javac 25 reports
 `compiler.err.service.implementation.no.args.constructor.not.public`
@@ -578,12 +696,17 @@ there (JLS 7.7.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/ServiceImplementation_class_file.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_kotlin_classes.java]
 
-When a concrete `provides... with` implementation of the providing
-module is an inner class and declares no public static `provider()`
+When a concrete `provides... with` implementation, a source class or a
+class file, is an inner class and declares no public static `provider()`
 method, the semantic analysis MUST report J25032
 ServiceImplementationIsInner at the implementation's name, because javac
 25 reports `compiler.err.service.implementation.is.inner` there (JLS
@@ -597,7 +720,8 @@ ServiceImplementationIsInner at the implementation's name, because javac
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/ModifierOnModuleDeclaration_other_file.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_declarations.rs,
+  tests/diagnostics/java/25-modules/ModifierOnModuleDeclaration_other_file.java,
   tests/diagnostics/java/25-modules/ModuleDeclarationOutsideModuleInfo.java,
   tests/layers/cst/java/ModuleInfoMisplaced.java,
   tests/layers/cst/java/unit_misplaced_module_declaration.java,
@@ -616,6 +740,8 @@ only `compiler.err.module.decl.sb.in.module-info.java` there (JLS 7.7).
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When an `exports... to` or `opens... to` directive names a target module
 that neither the compilation, the JDK nor a classpath JAR holds, the
@@ -631,6 +757,8 @@ category `module`, on by default, because javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When an `exports` directive names a package that no compilation unit of
 the module declares, the module-graph stage MUST report J25035
@@ -648,7 +776,8 @@ holds every source of the module.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
   tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
 
 When two `module-info.java` files placed in directories of one
@@ -665,6 +794,8 @@ in that order (JLS 7.7).
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs]
 
 When a `module-info.java` placed in a module's directory on a module
 source path lies below that directory instead of in it, the module-graph
@@ -679,6 +810,8 @@ keyword, and not J25006, because javac 25 reports only
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs]
 
 When one compilation that no module source path places holds two module
 declarations, the module-graph stage MUST report J25038 TooManyModules
@@ -692,13 +825,21 @@ then says the two share a compilation.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/provided_class_files.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/25-modules/ProviderMethodReturnNotService_kotlin_jvm_result.java,
+  tests/diagnostics/java/25-modules/ProviderMethodReturnNotService_other_types.java,
+  tests/diagnostics/java/25-modules/ProviderMethodReturnNotService_transitive_and_nested.java,
+  tests/diagnostics/java/25-modules/ServiceImplementation_class_file.java]
 
-When a `provides S with Impl` names a source class whose public static
-`provider()` method without parameters returns a resolved type that
-isn't `S` or a subtype of it, the module-graph stage MUST report J25039
+When a `provides S with Impl` names a class, in source or a class file,
+whose public static `provider()` method without parameters returns
+`void`, a primitive type or a resolved type that isn't `S` or a subtype
+of it, the module-graph stage MUST report J25039
 ProviderMethodReturnNotService at the implementation's name, because
 javac 25 reports
 `compiler.err.service.implementation.provider.return.must.be.subtype.of.service.interface`
@@ -711,7 +852,8 @@ there (JLS 7.7.4).
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/RequiresDeprecatedModule.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule.java,
   tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
   tests/diagnostics/java/25-modules/RequiresDeprecatedModule_negative.java,
   tests/diagnostics/java/25-modules/RequiresDeprecatedModule_test_descriptor_negative.java]
@@ -735,8 +877,9 @@ under `-Xlint:deprecation` for both source declarations and compiled
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs,
   tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval.java,
   tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_jdk_module.java,
   tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java,
   tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_test_descriptor_negative.java]
@@ -760,6 +903,8 @@ symbols as deprecated for removal (including JDK modules such as
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When a `requires` without `transitive` names an automatic module, a
 classpath JAR with no `module-info.class` and no module of the
@@ -775,6 +920,8 @@ category `requires-automatic`, off by default, because javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/descriptor_warnings.rs]
 
 When a `requires transitive` names an automatic module, the module-graph
 stage MUST report the warning J25043 RequiresTransitiveAutomaticModule
@@ -791,11 +938,12 @@ there.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/ModuleInfoWithoutModule.java,
-  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_package_only.java,
-  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_single_module_negative.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule.java,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type.java,
-  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
+  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java,
+  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_package_only.java,
+  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_single_module_negative.java]
 
 When a `module-info.java` that the project model places in a module's
 directory on a module source path declares no module, the module
@@ -815,7 +963,8 @@ single module.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_imports.rs,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_added_negative.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_incubator_negative.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_module_path_without_jdk.java]
@@ -839,7 +988,8 @@ from those roots, lack `M`.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_importer_outside_module_directory.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_importer_outside_module_directory.java,
   tests/diagnostics/java/25-modules/NotInModuleOnModuleSourcePath.java,
   tests/diagnostics/java/25-modules/NotInModuleOnModuleSourcePath_single_module_negative.java]
 
@@ -861,7 +1011,8 @@ holds and whose package belongs to no unnamed-module class.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/25-modules/ExportedApiTypeNotExported.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api_origins.rs,
+  tests/diagnostics/java/25-modules/ExportedApiTypeNotExported.java,
   tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_002.java,
   tests/diagnostics/java/25-modules/ExportedApiTypeNotExported_003.java]
 
@@ -897,18 +1048,20 @@ location holds.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_own_source_path.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_sibling_source_path_negative.java,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/module_layouts.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_placement.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_source_paths.rs,
   tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
-  tests/crates/vlie-analysis-tests/tests/it/module_source_paths.rs,
-  tests/crates/vlie-analysis-tests/tests/it/module_placement.rs]
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_own_source_path.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_sibling_source_path_negative.java]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a
@@ -935,7 +1088,9 @@ from that one.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-5222]
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/exported_api.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/25-modules/ExportedApiTypeNotAccessible_generic_record_overload.java]
 
 When an exported record in a package exported without a `to` clause by a

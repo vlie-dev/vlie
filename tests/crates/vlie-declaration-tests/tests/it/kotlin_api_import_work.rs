@@ -97,6 +97,41 @@ fn import_list_is_scanned_exactly_once_for_many_annotations_and_zero_for_qualifi
     assert_eq!(import_visits(), 0);
 }
 
+/// The entry of a level is looked up when a `@Deprecated` has one, in the
+/// imports its name has already read or in a single scan of them.
+#[test]
+fn a_level_reads_the_imports_of_its_file_once_and_only_when_it_is_there() {
+    for (annotations, scans) in [
+        ("@kotlin.Deprecated(\"\")", 0),
+        ("@kotlin.Suppress(\"\")", 0),
+        ("@kotlin.Deprecated(\"\", level = Gone)", 1),
+        ("@Deprecated(\"\", level = Gone)", 1),
+        (
+            "@get:Deprecated(\"\", level = Gone) @set:Deprecated(\"\", level = Gone)",
+            1,
+        ),
+    ] {
+        let text = format!(
+            "import dep.a.A\nimport dep.b.*\nimport kotlin.DeprecationLevel.HIDDEN as Gone
+{annotations} var value: Int = 1\n"
+        );
+        let (mut fixture, source) = TestDb::single_kotlin(&text);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let Some(Item::Property(prop)) = item_tree(db, source).items.first() else {
+            panic!("the property of {text}");
+        };
+        reset_import_visits();
+        source_property_api_availability(
+            db,
+            source.file_id(db),
+            &prop.annotations,
+            &prop.accessors,
+        );
+        assert_eq!(import_visits(), 3 * scans, "{annotations}");
+    }
+}
+
 #[test]
 fn first_import_wins_and_star_import_shadowing_respects_single_scan() {
     let mut fixture = TestDb::new();

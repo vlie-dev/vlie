@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"6de11743e3f5ae2d",
+"files":["InapplicableOperatorModifier_delegate_out_any_property.kt"],
+"records":[
+["10:78-79","e","kotlin.Int!"],
+["10:78-79","x","kotlin.Int!"],
+["11:18-26","d","kotlin.Unit!"],
+["11:83-85","e","kotlin.Unit!"],
+["15:77-78","e","kotlin.Int!"],
+["15:77-78","x","kotlin.Int!"],
+["16:18-26","d","kotlin.Unit!"],
+["16:83-85","e","kotlin.Unit!"]
+]
+}

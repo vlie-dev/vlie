@@ -1266,8 +1266,64 @@ pub fn path_candidates<'db>(
     path_candidates_for_use(ctx, scope, name, false)
 }
 
-/// Path candidates for use.
-pub fn path_candidates_for_use<'db>(
+/// A member of the instance under construction is unavailable in delegation
+/// arguments, unless another lexical receiver can supply that member.
+pub fn unavailable_initializing_member<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    use vlie_inference_receiver_lookup::receiver_scope::{
+        class_with_members_of, implicit_receivers, initializing_receiver,
+    };
+    use vlie_inference_type_attribution::member_type_projection::is_instance_member;
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *candidate
+    else {
+        return false;
+    };
+    ctx.fim().language.is_kotlin()
+        && initializing_receiver(ctx, expr).is_some()
+        && is_instance_member(ctx, owner, member_index)
+        && class_with_members_of(
+            ctx,
+            vlie_inference_context::utils::enclosing_class_type_with_identity_args(ctx),
+            owner,
+        )
+        .is_some()
+        && !implicit_receivers(ctx, expr)
+            .into_iter()
+            .any(|receiver| class_with_members_of(ctx, receiver, owner).is_some())
+}
+
+/// Resolve the declarations a path can use at its expression, including a
+/// write target whose declared type is needed before typing an assignment.
+/// Preserve an unavailable instance declaration only as a recovery binding.
+pub fn path_candidates_at<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let scope = path_scope(ctx, expr);
+    let write = ctx.fim().language.is_kotlin() && ctx.is_assignment_target(expr);
+    let candidates = path_candidates_for_use(ctx, scope, name, write);
+    if candidates
+        .first()
+        .is_some_and(|candidate| unavailable_initializing_member(ctx, expr, candidate))
+    {
+        let available = matching_kotlin_path_candidates(ctx, scope, name, write, &|candidate| {
+            !unavailable_initializing_member(ctx, expr, candidate)
+        });
+        if !available.is_empty() {
+            return available;
+        }
+    }
+    candidates
+}
+
+fn path_candidates_for_use<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
@@ -1295,18 +1351,7 @@ pub fn path_candidates_for_use<'db>(
         {
             return candidates;
         }
-        return vlie_name_resolution::resolve_matching_kotlin_variable_in_body(
-            ctx.db,
-            &UseSite {
-                imports: ctx.fim(),
-                func: ctx.func,
-                body: &ctx.bwsm,
-                scope,
-            },
-            name,
-            &ctx.resolution_facts(),
-            &|candidate| is_read_candidate(ctx, candidate) && kotlin_path_visible(ctx, candidate),
-        );
+        return matching_kotlin_path_candidates(ctx, scope, name, write, &|_| true);
     }
     vlie_type_hierarchy::qualified_anonymous::resolve_name_in_body(
         ctx.db,
@@ -1317,6 +1362,37 @@ pub fn path_candidates_for_use<'db>(
         name,
         Namespace::Value,
         &ctx.resolution_facts(),
+    )
+}
+
+/// Select a Kotlin path's declaration with an additional receiver-scope
+/// predicate, retaining the ordinary read/write and visibility rules.
+/// A read-only property is still a declaration a write can name: the
+/// assignment check reports whether it is mutable. The resolver applies
+/// getter or setter API availability according to `write`.
+fn matching_kotlin_path_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    write: bool,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    vlie_name_resolution::resolve_matching_kotlin_variable_in_body(
+        ctx.db,
+        &UseSite {
+            imports: ctx.fim(),
+            func: ctx.func,
+            body: &ctx.bwsm,
+            scope,
+        },
+        name,
+        write,
+        &ctx.resolution_facts(),
+        &|candidate| {
+            accepts(candidate)
+                && is_read_candidate(ctx, candidate)
+                && kotlin_path_visible(ctx, candidate)
+        },
     )
 }
 
@@ -1622,7 +1698,7 @@ pub fn report_inaccessible_type<'db>(
 
 /// Reports the type `type_ref` names, written at `site` in the expression
 /// `expr_id`, when nothing declares it.
-pub fn report_unresolved_type_name<'db>(
+fn report_unresolved_type_name<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     type_ref: &vlie_item_tree::TypeRef,
@@ -1701,7 +1777,8 @@ pub fn report_unresolved_type_name<'db>(
             dots: &[],
         };
         let diagnostic = vlie_source_index::unresolved_type_name(ctx.db, ctx.fim(), written, false);
-        ctx.in_progress.diagnostics.extend(diagnostic);
+        let located = diagnostic.map(|diagnostic| reported_at_site(diagnostic, site));
+        ctx.in_progress.diagnostics.extend(located);
         return;
     }
     let full_name = qualifier
@@ -1728,23 +1805,33 @@ pub fn report_unresolved_type_name<'db>(
             [SmolStr::new(full_name)],
         ),
     };
-    // javac's tree for a qualified name stands at the `.` before its last
-    // name.
-    ctx.in_progress.diagnostics.push(match site {
-        Some(site) if site.offset_in_body() != range.start() => {
+    ctx.in_progress
+        .diagnostics
+        .push(reported_at_site(diagnostic, site));
+}
+
+/// `diagnostic`, which covers `site`, at javac's position there.
+fn reported_at_site(
+    diagnostic: vlie_diagnostics::Diagnostic,
+    site: Option<vlie_hir_queries::JavacSite>,
+) -> vlie_diagnostics::Diagnostic {
+    match site {
+        Some(site) if site.offset_in_body() != diagnostic.range.start() => {
             diagnostic.with_reported_at(site.offset_in_body())
         }
         _ => diagnostic,
-    });
+    }
 }
 
-/// J06007: report a `Named` type reference (in a cast, `new`, or `instanceof`
-/// position) that resolves to no source **or classpath** type and is not an
-/// in-scope type parameter. Sound now that the JDK is on the classpath — stdlib
-/// types resolve, so a name that still resolves nowhere is genuinely unknown
-/// rather than an unloaded standard-library type. Java-only. Emitted at a
-/// creation's class type, where javac reports it, and at the enclosing
-/// expression of any other type, whose HIR reference carries no finer span.
+/// J06007: report the class a type reference written in an expression names
+/// (in a cast, `instanceof`, class literal, creation or constructor
+/// reference) when it resolves to no source **or classpath** type and is not
+/// an in-scope type parameter. An array names its elements' class. Sound now
+/// that the JDK is on the classpath — stdlib types resolve, so a name that
+/// still resolves nowhere is genuinely unknown rather than an unloaded
+/// standard-library type. Java-only. Emitted at the class type as written,
+/// where javac reports it, and at the expression for the qualifier of a
+/// `Q.this`, which has no site of its own.
 pub fn report_unresolved_type_ref<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -1754,24 +1841,15 @@ pub fn report_unresolved_type_ref<'db>(
         return;
     }
     // Each component of a cast's intersection is a type of its own.
-    if let vlie_item_tree::TypeRef::Intersection(parts) = type_ref.unannotated() {
-        let sites = ctx
-            .java_sites()
-            .intersection_cast(&expr_id)
-            .map(|site| site.components().to_vec());
-        for (part, site) in parts.iter().zip(sites.iter().flatten()) {
-            report_unresolved_type_name(ctx, expr_id, part, Some(*site));
-        }
-        return;
+    let written = match type_ref.unannotated() {
+        vlie_item_tree::TypeRef::Intersection(parts) => parts.as_ref(),
+        _ => std::slice::from_ref(type_ref),
+    };
+    for (index, ty) in written.iter().enumerate() {
+        let site = ctx.java_sites().named_classes(&expr_id).get(index);
+        let site = site.copied().flatten();
+        report_unresolved_type_name(ctx, expr_id, ty.innermost_element(), site);
     }
-    // A creation's class type is where javac reports the type it names; a
-    // cast's or a pattern's type has no site of its own, so it is reported
-    // at its expression.
-    let site = ctx
-        .java_sites()
-        .creation(&expr_id)
-        .and_then(|creation| creation.class_type);
-    report_unresolved_type_name(ctx, expr_id, type_ref, site);
 }
 
 /// The right operand of a Kotlin equality that context-sensitive resolution
@@ -2077,10 +2155,18 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
         // resolution below; a classifier ID alone loses the type arguments.
         match body_scope_type_name(ctx, name.as_str(), at) {
             Some(vlie_inference_context::context::BodyTypeName::Class(tid)) => {
+                if vlie_type_hierarchy::type_resolve::written_class_inaccessible(
+                    ctx.db, ctx.file, tid,
+                ) {
+                    return Type::new_error(ctx.db);
+                }
                 return bare_class_type_in_body(ctx, tid, *nullable);
             }
             Some(vlie_inference_context::context::BodyTypeName::TypeVariable { owner, index }) => {
                 return Type::new(ctx.db, TypeKind::TypeParam { owner, index }, *nullable);
+            }
+            Some(vlie_inference_context::context::BodyTypeName::Unresolved) => {
+                return Type::new_error(ctx.db);
             }
             None => {}
         }
@@ -2109,6 +2195,9 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
                 nested_type_in(ctx.db, ctx.view, owner, segment)
             })
     {
+        if vlie_type_hierarchy::type_resolve::written_class_inaccessible(ctx.db, ctx.file, tid) {
+            return Type::new_error(ctx.db);
+        }
         // The qualifier gives an inner member class its enclosing type, as a
         // local class that inherits it from a generic superclass does.
         let outer = vlie_inference_context::context::enclosing_type_of_ref(

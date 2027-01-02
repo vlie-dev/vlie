@@ -330,33 +330,33 @@ impl<'a, 'db> LeakCheck<'a, 'db> {
         vlie_analysis_semantic_context::semantic::declared_erasure(&self.semantic, declaration)
     }
 
-    /// The bounds of the type parameters `node` declares.
+    /// The annotations and the bounds of the type parameters `node` declares.
     fn type_params(&mut self, node: &SyntaxNode) {
-        let bounds: Vec<SyntaxNode> = node
+        let params: Vec<SyntaxNode> = node
             .children()
             .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-            .flat_map(|param| param.children())
-            .filter(|c| c.kind() == SyntaxKind::TYPE_BOUND)
             .collect();
-        for bound in &bounds {
-            self.types_in(bound, false);
+        for param in &params {
+            self.annotations(param);
+            for bound in param
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::TYPE_BOUND)
+            {
+                self.types_in(&bound, false);
+            }
         }
     }
 
-    /// A method's or constructor's parameters, its receiver parameter left
-    /// out.
+    /// A method's or constructor's parameters, its receiver parameter
+    /// included, whose type can be annotated too.
     fn params(&mut self, member: &SyntaxNode) {
         let params: Vec<SyntaxNode> = member
             .children()
             .filter(|c| c.kind() == SyntaxKind::PARAM_LIST)
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::PARAM)
-            .filter(|p| {
-                !p.children_with_tokens()
-                    .any(|t| t.kind() == SyntaxKind::THIS_KW)
-            })
             .collect();
         for param in &params {
             self.annotations(param);
@@ -463,7 +463,8 @@ impl<'a, 'db> LeakCheck<'a, 'db> {
     }
 
     /// Whether annotation interface `type_id` is meta-annotated
-    /// `@java.lang.annotation.Documented`.
+    /// `@java.lang.annotation.Documented`, as the class file of a Kotlin one
+    /// with `@MustBeDocumented` is.
     fn documented(&self, type_id: TypeId<'db>) -> bool {
         let decl = vlie_declaration_index::type_decl(self.db, type_id);
         if decl.kind(self.db) != DeclKind::AnnotationDecl {
@@ -477,17 +478,16 @@ impl<'a, 'db> LeakCheck<'a, 'db> {
         };
         let import_map = vlie_name_resolution::import_map::file_import_map(self.db, source);
         decl.annotations(self.db).iter().any(|annotation| {
-            if annotation.name.as_str() != "Documented" {
-                return false;
-            }
             let type_ref = TypeRef::named(
                 annotation.qualifier.clone().unwrap_or_default(),
                 annotation.name.clone(),
             );
             vlie_name_resolution::resolve_type_ref_to_id(self.db, &import_map, &type_ref)
                 .is_some_and(|id| {
-                    id.fqn(self.db)
-                        .is_annotation(WellKnownAnnotation::Documented)
+                    let fqn = id.fqn(self.db);
+                    fqn.is_annotation(WellKnownAnnotation::Documented)
+                        || fqn.package == "kotlin.annotation"
+                            && fqn.class_path.iter().eq(["MustBeDocumented"])
                 })
         })
     }
@@ -508,7 +508,7 @@ impl<'a, 'db> LeakCheck<'a, 'db> {
                 };
                 if owner == self.module {
                     let module = self.graph.modules[self.module].name.clone();
-                    if !accessible(db, type_id, &fqn) {
+                    if !accessible(db, self.import_map.file, type_id, &fqn) {
                         if !direct {
                             self.report(
                                 DiagnosticKind::ExportedApiTypeNotAccessible,
@@ -782,8 +782,14 @@ fn jar_module_at(db: &dyn Db, jar_index: u32) -> Option<Arc<vlie_binary_archives
 }
 
 /// Whether a type declared in source, and each type enclosing it, is
-/// `public` or `protected`, or a member of an interface.
-fn accessible<'db>(db: &'db dyn Db, type_id: TypeId<'db>, fqn: &FqName) -> bool {
+/// `public` or `protected`, or a member of an interface, as the Java file
+/// `from` reads them.
+fn accessible<'db>(
+    db: &'db dyn Db,
+    from: vlie_core::FileId,
+    type_id: TypeId<'db>,
+    fqn: &FqName,
+) -> bool {
     let origin = type_id.origin(db);
     let mut interface_member = false;
     for depth in 1..=fqn.class_path.len() {
@@ -792,7 +798,7 @@ fn accessible<'db>(db: &'db dyn Db, type_id: TypeId<'db>, fqn: &FqName) -> bool 
             origin.clone(),
             FqName::new(fqn.package.clone(), fqn.class_path[..depth].into()),
         );
-        let decl = vlie_declaration_index::type_decl(db, level);
+        let decl = vlie_declaration_index::type_decl_from(db, from, level);
         let open = match decl.visibility(db) {
             Visibility::Public | Visibility::Protected => true,
             Visibility::PackagePrivate => interface_member,

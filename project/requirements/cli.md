@@ -1568,9 +1568,7 @@ level with `--verbose`.
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-vfs-tests/tests/scanner_trace.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
-  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
-  tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs]
 
 Tracing spans carrying file, function, and query fields SHOULD cover
 each major analysis stage (project detection, workspace bootstrap, VFS

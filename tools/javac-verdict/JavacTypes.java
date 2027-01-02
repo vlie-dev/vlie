@@ -24,8 +24,10 @@ import javax.lang.model.type.WildcardType;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.DirectiveTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.ModuleTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -214,7 +216,9 @@ final class JavacTypes {
                     || parent instanceof JCTree.JCInstanceOf test && test.pattern == child
                     || parent instanceof JCTree.JCTypeApply || parent instanceof JCTree.JCTypeParameter
                     || parent instanceof JCTree.JCWildcard || parent instanceof JCTree.JCImport
-                    || parent instanceof JCTree.JCPackageDecl) return true;
+                    || parent instanceof JCTree.JCPackageDecl
+                    || parent instanceof ModuleTree module && module.getName() == child
+                    || parent instanceof DirectiveTree) return true;
                 if (!(parent instanceof ExpressionTree)) return false;
                 child = parent;
             }

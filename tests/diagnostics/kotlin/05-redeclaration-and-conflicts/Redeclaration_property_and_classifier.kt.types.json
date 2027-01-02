@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0233ea95931032b7",
+"files":["Redeclaration_property_and_classifier.kt"],
+"records":[
+["3:5-8","d","kotlin.Int!"],
+["3:11-12","e","kotlin.Int!"],
+["9:9-15","d","kotlin.Int!"],
+["9:18-19","e","kotlin.Int!"],
+["14:13-22","d","kotlin.Int!"],
+["14:31-32","e","kotlin.Int!"],
+["17:9-17","d","kotlin.Unit!"],
+["17:26-28","e","kotlin.Unit!"]
+]
+}

@@ -137,7 +137,8 @@ no Kotlin language-feature overrides, and an unknown Kotlin compiler):
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
   (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
   `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (2.5),
-  `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation` (2.5),
+  `ExplicitBackingFields` (2.4), `AllowReifiedTypeInCatchClause` (2.4),
+  `IntrinsicConstEvaluation` (2.5),
   `UnstableSmartcastOnDelegatedProperties` (2.3, a bug fix),
   `NameBasedDestructuring` (2.5), and the experimental
   `LocalTypeAliases`, `CollectionLiterals`, `ContractSyntaxV2` and

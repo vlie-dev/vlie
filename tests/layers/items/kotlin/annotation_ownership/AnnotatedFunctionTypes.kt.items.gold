@@ -54,9 +54,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "VALUE_PARAMETER",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "VALUE_PARAMETER",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -103,9 +108,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "TYPE",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "TYPE",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -352,9 +362,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "TYPEALIAS",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "TYPEALIAS",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -366,9 +381,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "FUNCTION",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "FUNCTION",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,

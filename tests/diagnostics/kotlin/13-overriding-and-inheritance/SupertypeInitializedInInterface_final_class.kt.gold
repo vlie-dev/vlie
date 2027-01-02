@@ -1,0 +1,14 @@
+## Source
+//! tests: K13002 final-class
+//! tests: K13016 initialized-in-interface
+//! verdict: kotlinc 2.5.0 reject h=d518943c57502bac FINAL_SUPERTYPE@6:21 INTERFACE_WITH_SUPERCLASS@6:21 SUPERTYPE_INITIALIZED_IN_INTERFACE@6:21
+class Final
+
+interface Derived : Final()
+//~^ K13002 final-class
+//~^^ K13016 initialized-in-interface
+
+## Diagnostics
+  (count: 2)
+K13002    KSupertypeInitializedInInterface     'Final' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.  6:21..6:26    "Final"
+K13016    KFinalSupertype                      'Final' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  6:21..6:26    "Final"

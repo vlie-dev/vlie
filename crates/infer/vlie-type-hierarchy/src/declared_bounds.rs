@@ -105,6 +105,12 @@ pub fn declared_bounds_as_written<'db>(
             top_level,
             nesting,
             member_index,
+        }
+        | DeclOrigin::TypeAliasTypeParams {
+            file,
+            top_level,
+            nesting,
+            member_index,
         } => {
             let loc = vlie_declaration_types::ItemLoc { top_level, nesting };
             method_type_param_bound_types(db, owner, file, &loc, member_index, index)
@@ -119,6 +125,7 @@ pub fn declared_bounds_as_written<'db>(
         DeclOrigin::InnerMethodTypeParams { .. } => {
             inner_method_type_param_bound_types(db, owner, index)
         }
+        DeclOrigin::LocalFunctionTypeParams { .. } => local_function_bound_types(db, owner, index),
         _ => None,
     }?;
     for bound in &mut bounds {
@@ -174,6 +181,8 @@ fn declaring_file(origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {
     match origin {
         DeclOrigin::Source(file)
         | DeclOrigin::MethodTypeParams { file, .. }
+        | DeclOrigin::TypeAliasTypeParams { file, .. }
+        | DeclOrigin::LocalFunctionTypeParams { file, .. }
         | DeclOrigin::Local { file, .. }
         | DeclOrigin::Anonymous { file, .. } => Some(*file),
         DeclOrigin::InnerMethodTypeParams { class_origin, .. } => declaring_file(class_origin),
@@ -385,6 +394,154 @@ pub fn function_type_params<'db>(
     Some((type_params.clone(), owner))
 }
 
+/// Resolves a local function's declared bounds in its actual body scope,
+/// including type variables of lexically enclosing functions.
+fn local_function_bound_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    use crate::type_resolve::BodyTypeName;
+
+    let (func, binding, params) = vlie_hir_queries::local_function_type_params(db, owner)?;
+    let tp = params.get(usize::from(index))?;
+    let names: Vec<_> = params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|i| (tp.name.as_str(), i)))
+        .collect();
+    let file = func.file(db);
+    let sf = db.lookup_file(file)?;
+    let fim = vlie_name_resolution::file_import_map(db, sf);
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, file);
+    let body = vlie_hir_queries::function_body(db, func);
+    let site = body.source_map.binding_source(binding)?.as_ref()?;
+    let enclosing = vlie_hir_queries::inner_class_type_id(db, func).or_else(|| {
+        let loc = func.item_loc(db)?;
+        vlie_declaration_index::navigate_class_item(source_declarations(db, sf), loc)?;
+        crate::supertypes::enclosing_class_tid(db, file, loc.top_level, &loc.nesting)
+    });
+    let frames = body_parameter_frames(db, func, site);
+    let lookup = |name: &str| {
+        let scoped = crate::supertypes::body_scope_name(
+            db,
+            view,
+            func,
+            &body.body,
+            vlie_declaration_index::TypeParameterScope::for_file(db, file),
+            name,
+            Some(site.start_in_body()),
+        );
+        if let Some(BodyTypeName::Class(class)) = scoped
+            && vlie_hir_queries::declaring_body(db, class).is_some_and(|(body, _)| body == func)
+        {
+            return scoped;
+        }
+        frame_parameter(&frames, name)
+            .or_else(|| {
+                crate::supertypes::body_class_lexical_name(
+                    db,
+                    view,
+                    &fim,
+                    enclosing?,
+                    crate::supertypes::SignatureScope::Members,
+                    name,
+                )
+                .map(crate::supertypes::SignatureTypeName::body_type_name)
+            })
+            .or(scoped)
+    };
+    Some(
+        tp.bounds
+            .iter()
+            .map(|bound| {
+                crate::type_resolve::resolve_type_ref_with_type_params_scoped(
+                    db,
+                    &fim,
+                    bound,
+                    &names,
+                    owner,
+                    enclosing.map(|class| (&[][..], class)),
+                    Some(&lookup),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn body_parameter_frames<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+    site: &vlie_hir_queries::CstPtr,
+) -> Vec<(TypeId<'db>, Box<[vlie_item_tree::TypeParam]>)> {
+    let mut frames = vlie_hir_queries::local_function_type_param_frames(db, func, site);
+    if let Some((params, owner)) = function_type_params(db, func) {
+        frames.push((owner, params));
+    }
+    frames
+}
+
+fn frame_parameter<'db>(
+    frames: &[(TypeId<'db>, Box<[vlie_item_tree::TypeParam]>)],
+    name: &str,
+) -> Option<crate::type_resolve::BodyTypeName<'db>> {
+    frames.iter().find_map(|(owner, params)| {
+        let index = u16::try_from(
+            params
+                .iter()
+                .position(|param| param.name.as_str() == name)?,
+        )
+        .ok()?;
+        Some(crate::type_resolve::BodyTypeName::TypeVariable {
+            owner: *owner,
+            index,
+        })
+    })
+}
+
+/// The type variable of the body immediately enclosing a class. A local
+/// function's type variables enter scope between the class and its outer
+/// function, before the enclosing indexed or inner method's variables.
+pub(super) fn declaring_body_parameter<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    name: &str,
+) -> Option<crate::supertypes::SignatureTypeName<'db>> {
+    let (func, index) = vlie_hir_queries::declaring_body(db, class)?;
+    let body = vlie_hir_queries::function_body(db, func);
+    let site = match class.origin_ref(db) {
+        DeclOrigin::Local { .. } => Some(
+            &body
+                .body
+                .local_classes
+                .get(index as usize)?
+                .declaration_site,
+        ),
+        DeclOrigin::Anonymous { .. } => body
+            .body
+            .anonymous_classes
+            .get(index as usize)?
+            .declaration_site
+            .as_ref(),
+        _ => return None,
+    };
+    let frames = if let Some(site) = site {
+        body_parameter_frames(db, func, site)
+    } else {
+        function_type_params(db, func)
+            .into_iter()
+            .map(|(params, owner)| (owner, params))
+            .collect()
+    };
+    match frame_parameter(&frames, name)? {
+        crate::type_resolve::BodyTypeName::TypeVariable { owner, index } => {
+            Some(crate::supertypes::SignatureTypeName::TypeVariable { owner, index })
+        }
+        crate::type_resolve::BodyTypeName::Class(_)
+        | crate::type_resolve::BodyTypeName::Unresolved => None,
+    }
+}
+
 /// Resolve a local class's declared bounds in its header scope, including
 /// the declaring body's lexical class and captured method type parameters.
 fn local_class_type_param_bound_types<'db>(
@@ -489,11 +646,14 @@ fn method_type_param_bound_types<'db>(
     let tree = source_declarations(db, sf);
     let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
         && let Some(item) = tree.items.get(loc.top_level as usize)
-        && matches!(item, Item::Function(_) | Item::Property(_))
-    {
+        && matches!(
+            item,
+            Item::Function(_) | Item::Property(_) | Item::TypeAlias(_)
+        ) {
         let type_params = match item {
             Item::Function(f) => &f.type_params,
             Item::Property(p) => &p.type_params,
+            Item::TypeAlias(alias) => &alias.type_params,
             _ => return None,
         };
         (type_params, None, Vec::new())
@@ -503,6 +663,7 @@ fn method_type_param_bound_types<'db>(
             Some(MemberItem::Method(m)) => &m.type_params,
             Some(MemberItem::Constructor(c)) => &c.type_params,
             Some(MemberItem::Property(p)) => &p.type_params,
+            Some(MemberItem::TypeAlias(alias)) => &alias.type_params,
             _ => return None,
         };
         let class = TypeId::new(
@@ -558,7 +719,9 @@ fn method_type_param_bound_types<'db>(
 fn is_body_declared_owner(db: &dyn Db, owner: TypeId<'_>) -> bool {
     matches!(
         owner.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::InnerMethodTypeParams { .. }
+        DeclOrigin::Local { .. }
+            | DeclOrigin::InnerMethodTypeParams { .. }
+            | DeclOrigin::LocalFunctionTypeParams { .. }
     )
 }
 

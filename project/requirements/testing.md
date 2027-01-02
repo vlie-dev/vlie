@@ -72,7 +72,9 @@ write.
 - revised: 2026-12-20
 - verification: judgement
 - verifier: person
-- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/library_symbol_cache_contract.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 A change to the stored layout of either a class stub or an archive index
@@ -686,7 +688,21 @@ fast in isolation.
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_closure.rs,
+  tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/cyclic_nodes.rs,
+  tests/crates/vlie-analysis-declarations-kotlin-tests/tests/it/written_forms.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/javadoc_members.rs,
+  tests/crates/vlie-analysis-documentation-tests/tests/it/kdoc_parameters.rs,
+  tests/crates/vlie-analysis-hir-context-tests/tests/it/check_dispatch.rs,
+  tests/crates/vlie-analysis-hir-context-tests/tests/it/context_facts.rs,
+  tests/crates/vlie-analysis-hir-context-tests/tests/it/hir_context_api.rs,
+  tests/crates/vlie-analysis-hir-kotlin-tests/tests/it/outer_receivers.rs,
+  tests/crates/vlie-analysis-inheritance-kotlin-tests/tests/it/constructor_delegation.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_query_reuse.rs,
+  tests/crates/vlie-analysis-tests/tests/incremental_property/generated.rs,
+  tests/crates/vlie-analysis-tests/tests/it/declaration_rendering.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_batch_rules.rs,
+  tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
   tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-format-document-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
@@ -694,6 +710,7 @@ fast in isolation.
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-gold-tests/tests/it/writer_and_decoding.rs,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
@@ -728,6 +745,7 @@ fast in isolation.
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_query_reuse.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
@@ -740,6 +758,7 @@ fast in isolation.
   tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-xtask-core-tests/tests/filesystem_helpers.rs,
   tests/crates/vlie-xtask-core-tests/tests/it/main.rs,
   tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs,
@@ -785,6 +804,16 @@ helpers.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-analysis-compilation-tests/tests/it/captured_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_annotations.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/class_file_closure.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/configuration_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/module_option_diagnostics.rs,
+  tests/crates/vlie-analysis-compilation-tests/tests/it/option_groups.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_query_reuse.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_query_reuse.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs]
 
 Every change that adds or widens a memoized query MUST ship with a test
 that mutates a Salsa input and asserts which queries recompute.
@@ -814,6 +843,7 @@ over-invalidation.
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_lowering_facts.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 

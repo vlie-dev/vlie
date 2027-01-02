@@ -5,18 +5,20 @@
 //! `@WasExperimental`, hidden `API_VERSION` metadata requirements, and the
 //! hidden level of `@Deprecated` and `@DeprecatedSinceKotlin`).
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_binary_declarations::kotlin_model::{
-    KotlinAnnotation, KotlinAnnotationValue, KotlinProperty,
+    KotlinAccessor, KotlinAnnotation, KotlinAnnotationValue, KotlinProperty,
 };
 use vlie_core::{FileId, KotlinVersion};
 use vlie_salsa::Db;
 
 use crate::decl_queries::{ClassViewKey, ScopedTypeIndex, type_decl_in};
 use vlie_item_tree::item_tree::{
-    Annotation, AnnotationArgument, ImportItem, Item, Name, PropertyAccessor,
+    Annotation, AnnotationArgument, FileHeader, ImportItem, Item, Name, PropertyAccessor,
 };
 use vlie_item_tree::queries::{file_header, item_tree};
 
@@ -115,6 +117,12 @@ pub struct KotlinApiAvailability {
     /// First Kotlin API version that hides the declaration: `hiddenSince` of
     /// `@DeprecatedSinceKotlin`, or 0.0 for `@Deprecated(level = HIDDEN)`.
     pub hidden_since: Option<SinceKotlinVersion>,
+    /// `hidden_since` for the code that reads the declaration, which the
+    /// getter of a property can have of its own.
+    pub getter_hidden_since: Option<SinceKotlinVersion>,
+    /// `hidden_since` for the code that assigns the declaration, which the
+    /// setter of a property can have of its own.
+    pub setter_hidden_since: Option<SinceKotlinVersion>,
 }
 
 impl KotlinApiAvailability {
@@ -124,6 +132,8 @@ impl KotlinApiAvailability {
         getter: None,
         setter: None,
         hidden_since: None,
+        getter_hidden_since: None,
+        setter_hidden_since: None,
     };
 
     /// Available from the API version `property` on, if any.
@@ -134,17 +144,31 @@ impl KotlinApiAvailability {
         }
     }
 
+    /// This availability with every use hidden from the API version
+    /// `hidden_since` on, if any.
+    const fn hidden_from(self, hidden_since: Option<SinceKotlinVersion>) -> Self {
+        Self {
+            hidden_since,
+            getter_hidden_since: hidden_since,
+            setter_hidden_since: hidden_since,
+            ..self
+        }
+    }
+
     /// Combine two availability records, keeping the stricter bound on each
     /// slot.
     pub fn merge(self, other: Self) -> Self {
+        let earlier = |a: Option<SinceKotlinVersion>, b: Option<SinceKotlinVersion>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         Self {
             property: self.property.max(other.property),
             getter: self.getter.max(other.getter),
             setter: self.setter.max(other.setter),
-            hidden_since: match (self.hidden_since, other.hidden_since) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            },
+            hidden_since: earlier(self.hidden_since, other.hidden_since),
+            getter_hidden_since: earlier(self.getter_hidden_since, other.getter_hidden_since),
+            setter_hidden_since: earlier(self.setter_hidden_since, other.setter_hidden_since),
         }
     }
 
@@ -152,17 +176,14 @@ impl KotlinApiAvailability {
     pub fn available_at(self, api_version: KotlinVersion, use_site: KotlinApiUseSite) -> bool {
         let fits =
             |bound: Option<SinceKotlinVersion>| bound.is_none_or(|b| b.available_at(api_version));
-        if self
-            .hidden_since
-            .is_some_and(|since| since.available_at(api_version))
-        {
-            return false;
-        }
-        match use_site {
-            KotlinApiUseSite::Read => fits(self.property) && fits(self.getter),
-            KotlinApiUseSite::Write => fits(self.property) && fits(self.setter),
-            KotlinApiUseSite::Reference => fits(self.property),
-        }
+        let (accessor, hidden_since) = match use_site {
+            KotlinApiUseSite::Read => (self.getter, self.getter_hidden_since),
+            KotlinApiUseSite::Write => (self.setter, self.setter_hidden_since),
+            KotlinApiUseSite::Reference => (None, self.hidden_since),
+        };
+        fits(self.property)
+            && fits(accessor)
+            && !hidden_since.is_some_and(|since| since.available_at(api_version))
     }
 }
 
@@ -177,9 +198,7 @@ pub fn source_classifier_api_availability(
         return KotlinApiAvailability::ALWAYS;
     }
     let mut resolver = SourceAnnotationResolver::new(db, file);
-    KotlinApiAvailability::since(
-        resolver.since_for(annotations, |target| matches!(target, None | Some("all"))),
-    )
+    KotlinApiAvailability::since(resolver.since_for(annotations, is_whole_declaration))
 }
 
 /// API availability of a non-property Kotlin callable `file` declares, from
@@ -193,11 +212,11 @@ pub fn source_api_availability(
         return KotlinApiAvailability::ALWAYS;
     }
     let mut resolver = SourceAnnotationResolver::new(db, file);
-    KotlinApiAvailability {
-        property: resolver.since_for(annotations, |target| matches!(target, None | Some("all"))),
-        hidden_since: resolver.hidden_since(annotations),
-        ..KotlinApiAvailability::ALWAYS
-    }
+    KotlinApiAvailability::since(resolver.since_for(annotations, is_whole_declaration)).hidden_from(
+        resolver
+            .deprecation(annotations, is_whole_declaration)
+            .hidden_since(),
+    )
 }
 
 /// API availability of a Kotlin property `file` declares, from its
@@ -225,11 +244,28 @@ pub fn source_property_api_availability(
         .iter()
         .find(|a| a.setter)
         .and_then(|a| resolver.since_for(&a.annotations, |target| target.is_none()));
+    let whole = resolver.deprecation(annotations, is_whole_declaration);
+    let declared = resolver
+        .deprecation(annotations, |target| target == Some("property"))
+        .or(|| whole);
+    let mut accessor_hidden_since = |setter: bool| {
+        let site = if setter { "set" } else { "get" };
+        let own: &[Annotation] = accessors
+            .iter()
+            .find(|accessor| accessor.setter == setter)
+            .map_or(&[], |accessor| &accessor.annotations);
+        let own = resolver.deprecation(own, |target| target.is_none());
+        own.or(|| resolver.deprecation(annotations, |target| target == Some(site)))
+            .or(|| declared)
+            .hidden_since()
+    };
     KotlinApiAvailability {
         property,
         getter: getter_use_site.max(getter_accessor),
         setter: setter_use_site.max(setter_accessor),
-        hidden_since: resolver.hidden_since(annotations),
+        hidden_since: declared.hidden_since(),
+        getter_hidden_since: accessor_hidden_since(false),
+        setter_hidden_since: accessor_hidden_since(true),
     }
 }
 
@@ -250,10 +286,8 @@ pub fn binary_api_availability(
     annotations: &[KotlinAnnotation],
     hidden_api_since: Option<(u8, u8, u16)>,
 ) -> KotlinApiAvailability {
-    KotlinApiAvailability {
-        hidden_since: binary_hidden_since(annotations),
-        ..binary_classifier_api_availability(annotations, hidden_api_since)
-    }
+    binary_classifier_api_availability(annotations, hidden_api_since)
+        .hidden_from(binary_hidden_since(annotations))
 }
 
 /// API availability of a binary Kotlin property from its annotations,
@@ -272,11 +306,22 @@ pub(super) fn binary_property_api_availability(property: &KotlinProperty) -> Kot
         .setter
         .as_ref()
         .and_then(|setter| binary_since_from(&setter.annotations));
+    let declared = binary_deprecation(&property.annotations);
+    let accessor_hidden_since = |accessor: Option<&KotlinAccessor>| {
+        accessor
+            .map_or(Deprecation::None, |own| {
+                binary_deprecation(&own.annotations)
+            })
+            .or(|| declared)
+            .hidden_since()
+    };
     KotlinApiAvailability {
         property: prop_bound,
         getter,
         setter,
-        hidden_since: binary_hidden_since(&property.annotations),
+        hidden_since: declared.hidden_since(),
+        getter_hidden_since: accessor_hidden_since(property.getter.as_ref()),
+        setter_hidden_since: accessor_hidden_since(property.setter.as_ref()),
     }
 }
 
@@ -346,11 +391,7 @@ pub fn gives_way(
     declared: KotlinApiAvailability,
     hidden_since: Option<SinceKotlinVersion>,
 ) -> bool {
-    !KotlinApiAvailability {
-        hidden_since,
-        ..declared
-    }
-    .available_at(
+    !declared.hidden_from(hidden_since).available_at(
         vlie_salsa::kotlin_api_version(db, from),
         KotlinApiUseSite::Read,
     )
@@ -373,16 +414,10 @@ pub fn import_visits() -> usize {
     IMPORT_VISITS.with(std::cell::Cell::get)
 }
 
-enum NamedImport {
-    /// `import kotlin.<target>` or `import kotlin.<target> as <alias>`.
-    KotlinStd(Name),
-    /// Any other explicit named import shadowing the simple name.
-    Other,
-}
-
 struct LoadedHeader {
-    /// First explicit named import bound to each simple name.
-    named_imports: FxHashMap<Name, NamedImport>,
+    header: Arc<FileHeader>,
+    /// The index of the first explicit named import bound to each simple name.
+    named_imports: FxHashMap<Name, usize>,
     /// Non-`kotlin` star-imported packages, deduplicated in source order.
     star_packages: SmallVec<[SmolStr; 4]>,
     package: String,
@@ -407,20 +442,15 @@ fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
     // Import existence itself reads availability; use the raw header and
     // type index here, so resolving an annotation never re-enters it.
     let header = file_header(db, source);
-    let mut named_imports: FxHashMap<Name, NamedImport> = FxHashMap::default();
+    let mut named_imports: FxHashMap<Name, usize> = FxHashMap::default();
     let mut star_packages: SmallVec<[SmolStr; 4]> = SmallVec::new();
-    for import in header.imports.iter() {
+    for (index, import) in header.imports.iter().enumerate() {
         #[cfg(feature = "test-utils")]
         IMPORT_VISITS.with(|c| c.set(c.get() + 1));
         match import {
             ImportItem::Named { path, alias } => {
                 if let Some(bound) = alias.as_ref().or_else(|| path.last()) {
-                    let target = if path.len() == 2 && is_kotlin_package(&path[..1]) {
-                        NamedImport::KotlinStd(path[1].clone())
-                    } else {
-                        NamedImport::Other
-                    };
-                    named_imports.entry(bound.clone()).or_insert(target);
+                    named_imports.entry(bound.clone()).or_insert(index);
                 }
             }
             ImportItem::Star { path } if !is_kotlin_package(path) => {
@@ -449,10 +479,21 @@ fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
         })
         .unwrap_or_default();
     Some(LoadedHeader {
+        header,
         named_imports,
         star_packages,
         package,
     })
+}
+
+impl LoadedHeader {
+    /// The path of the explicit named import that binds `name`.
+    fn named_import(&self, name: &Name) -> Option<&[Name]> {
+        match self.header.imports.get(*self.named_imports.get(name)?)? {
+            ImportItem::Named { path, .. } => Some(path),
+            _ => None,
+        }
+    }
 }
 
 impl<'db> SourceAnnotationResolver<'db> {
@@ -466,11 +507,11 @@ impl<'db> SourceAnnotationResolver<'db> {
         }
     }
 
-    fn ensure_loaded(&mut self) -> bool {
-        if self.loaded.is_none() {
-            self.loaded = Some(load_header(self.db, self.file));
-        }
-        self.loaded.as_ref().is_some_and(Option::is_some)
+    fn header(&mut self) -> Option<&LoadedHeader> {
+        let (db, file) = (self.db, self.file);
+        self.loaded
+            .get_or_insert_with(|| load_header(db, file))
+            .as_ref()
     }
 
     /// Whether `annotation`, written in the Kotlin source `file`, names the
@@ -479,14 +520,13 @@ impl<'db> SourceAnnotationResolver<'db> {
         if let Some(qualifier) = &annotation.qualifier {
             return annotation.name.as_str() == class && is_kotlin_package(qualifier);
         }
-        if !self.ensure_loaded() {
-            return false;
-        }
+        self.header();
         let Some(loaded) = self.loaded.as_ref().and_then(Option::as_ref) else {
             return false;
         };
-        if let Some(import) = loaded.named_imports.get(&annotation.name) {
-            return matches!(import, NamedImport::KotlinStd(target) if target.as_str() == class);
+        if let Some(path) = loaded.named_import(&annotation.name) {
+            return matches!(path, [package @ .., target]
+                if is_kotlin_package(package) && target.as_str() == class);
         }
         if annotation.name.as_str() != class {
             return false;
@@ -549,17 +589,18 @@ impl<'db> SourceAnnotationResolver<'db> {
         best
     }
 
-    /// The first API version that hides a source callable deprecated at the
-    /// hidden level. `@DeprecatedSinceKotlin` replaces the level `@Deprecated`
+    /// The deprecation that the annotations at a use site `matches_target`
+    /// accepts give. `@DeprecatedSinceKotlin` replaces the level `@Deprecated`
     /// states.
-    fn hidden_since(&mut self, annotations: &[Annotation]) -> Option<SinceKotlinVersion> {
+    fn deprecation(
+        &mut self,
+        annotations: &[Annotation],
+        matches_target: impl Fn(Option<&str>) -> bool,
+    ) -> Deprecation {
         let mut deprecated = None;
         let mut versioned = None;
         for ann in annotations {
-            if !matches!(
-                ann.use_site.as_ref().map(Name::as_str),
-                None | Some("property" | "all")
-            ) {
+            if !matches_target(ann.use_site.as_ref().map(Name::as_str)) {
                 continue;
             }
             if deprecated.is_none() && self.is_kotlin_std_annotation(ann, "Deprecated") {
@@ -570,27 +611,70 @@ impl<'db> SourceAnnotationResolver<'db> {
                 versioned = Some(ann);
             }
         }
-        let deprecated = deprecated?;
-        if let Some(versioned) = versioned {
-            return SinceKotlinVersion::parse(
-                argument(versioned, "hiddenSince", 2)?
-                    .string_value
-                    .as_deref()?,
-            );
+        let Some(deprecated) = deprecated else {
+            return Deprecation::None;
+        };
+        let hidden_since = match versioned {
+            Some(versioned) => argument(versioned, "hiddenSince", 2)
+                .and_then(|version| version.string_value.as_deref())
+                .and_then(SinceKotlinVersion::parse),
+            None => argument(deprecated, "level", 2)
+                .and_then(|level| level.enum_constant.as_deref())
+                .is_some_and(|entry| self.is_hidden_level(entry))
+                .then_some(SinceKotlinVersion::new(0, 0, 0)),
+        };
+        hidden_since.map_or(Deprecation::Visible, Deprecation::HiddenSince)
+    }
+
+    /// An import can rename a bare entry but never the final segment of a
+    /// qualified enum reference. kotlinc also takes a `HIDDEN` entry of
+    /// another enum as hidden, even though its type is erroneous.
+    fn is_hidden_level(&mut self, path: &[Name]) -> bool {
+        match path {
+            [entry] => {
+                self.header()
+                    .and_then(|header| header.named_import(entry))
+                    .and_then(|path| path.last())
+                    .unwrap_or(entry)
+                    .as_str()
+                    == "HIDDEN"
+            }
+            [.., entry] => entry.as_str() == "HIDDEN",
+            [] => false,
         }
-        (argument(deprecated, "level", 2)?
-            .enum_constant
-            .as_ref()?
-            .as_str()
-            == "HIDDEN")
-            .then_some(SinceKotlinVersion::new(0, 0, 0))
     }
 }
 
-/// The first API version that hides a source callable deprecated at the
-/// hidden level. `@DeprecatedSinceKotlin` replaces the level `@Deprecated`
-/// states.
-/// The version at which a source declaration becomes hidden, if any.
+/// The deprecation of a source declaration at one use site.
+#[derive(Copy, Clone)]
+enum Deprecation {
+    None,
+    Visible,
+    HiddenSince(SinceKotlinVersion),
+}
+
+impl Deprecation {
+    fn hidden_since(self) -> Option<SinceKotlinVersion> {
+        match self {
+            Self::HiddenSince(since) => Some(since),
+            Self::None | Self::Visible => None,
+        }
+    }
+
+    /// This deprecation, or `wider` where there is none: kotlinc reads the one
+    /// of the nearest use site alone.
+    fn or(self, wider: impl FnOnce() -> Self) -> Self {
+        match self {
+            Self::None => wider(),
+            nearest => nearest,
+        }
+    }
+}
+
+/// The first API version at which the source declaration with `annotations`
+/// gives its name up to another one, if any. A declaration is hidden as a
+/// whole by an annotation with no use site or `@all:`: `@property:` and the
+/// accessors' sites hide a property from the code that uses it only.
 pub fn source_hidden_since(
     db: &dyn Db,
     file: FileId,
@@ -599,7 +683,14 @@ pub fn source_hidden_since(
     if annotations.is_empty() {
         return None;
     }
-    SourceAnnotationResolver::new(db, file).hidden_since(annotations)
+    SourceAnnotationResolver::new(db, file)
+        .deprecation(annotations, is_whole_declaration)
+        .hidden_since()
+}
+
+/// Whether the use site `target` of an annotation is the whole declaration.
+fn is_whole_declaration(target: Option<&str>) -> bool {
+    matches!(target, None | Some("all"))
 }
 
 /// The argument of `annotation` for its parameter `name`, the one at
@@ -621,40 +712,39 @@ fn argument<'a>(
         })
 }
 
-/// The first API version that hides a binary callable deprecated at the
-/// hidden level.
-/// The version at which a bytecode declaration becomes hidden, if any.
+/// The first API version at which the class-file declaration with
+/// `annotations` is hidden, if any.
 pub fn binary_hidden_since(annotations: &[KotlinAnnotation]) -> Option<SinceKotlinVersion> {
-    let argument = |class: &str, name: &str| {
-        let annotation = annotations.iter().find(|ann| ann.class == class)?;
-        annotation
-            .arguments
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value)
+    binary_deprecation(annotations).hidden_since()
+}
+
+fn binary_deprecation(annotations: &[KotlinAnnotation]) -> Deprecation {
+    let annotation = |class: &str| annotations.iter().find(|ann| ann.class == class);
+    let Some(deprecated) = annotation("kotlin.Deprecated") else {
+        return Deprecation::None;
     };
-    if !annotations
-        .iter()
-        .any(|ann| ann.class == "kotlin.Deprecated")
-    {
-        return None;
-    }
-    if annotations
-        .iter()
-        .any(|ann| ann.class == "kotlin.DeprecatedSinceKotlin")
-    {
-        let KotlinAnnotationValue::String(version) =
-            argument("kotlin.DeprecatedSinceKotlin", "hiddenSince")?
-        else {
-            return None;
-        };
-        return SinceKotlinVersion::parse(version);
-    }
-    matches!(
-        argument("kotlin.Deprecated", "level")?,
-        KotlinAnnotationValue::Enum { entry, .. } if entry == "HIDDEN"
-    )
-    .then_some(SinceKotlinVersion::new(0, 0, 0))
+    let hidden_since = match annotation("kotlin.DeprecatedSinceKotlin") {
+        Some(versioned) => match binary_argument(versioned, "hiddenSince") {
+            Some(KotlinAnnotationValue::String(version)) => SinceKotlinVersion::parse(version),
+            _ => None,
+        },
+        None => matches!(
+            binary_argument(deprecated, "level"),
+            Some(KotlinAnnotationValue::Enum { entry, .. }) if entry == "HIDDEN"
+        )
+        .then_some(SinceKotlinVersion::new(0, 0, 0)),
+    };
+    hidden_since.map_or(Deprecation::Visible, Deprecation::HiddenSince)
+}
+
+fn binary_argument<'a>(
+    annotation: &'a KotlinAnnotation,
+    name: &str,
+) -> Option<&'a KotlinAnnotationValue> {
+    let mut arguments = annotation.arguments.iter();
+    arguments
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
 }
 
 fn binary_since_from(annotations: &[KotlinAnnotation]) -> Option<SinceKotlinVersion> {

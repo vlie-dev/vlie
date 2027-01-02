@@ -5,7 +5,6 @@
 //! under `-Wextra`: a `: Unit` return type that a function has anyway, and a
 //! setter parameter type that the property already fixes.
 
-use smol_str::SmolStr;
 use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_item_tree::Name;
@@ -147,12 +146,7 @@ impl SemanticVisitor for RedundantSetterParameterVisitor {
         let Some(ty) = param.children().find(|c| is_type_node(c.kind())) else {
             return;
         };
-        let name = param
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .map_or_else(SmolStr::default, |n| {
-                SmolStr::new(n.text().to_string().trim())
-            });
+        let name = super::receivers::decl_name(&param).unwrap_or_default();
         out.push(Diagnostic::with_args(kind, ty.text_range(), [name]));
     }
 }

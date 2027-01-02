@@ -207,28 +207,59 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   `vlie_analysis::documentation::java`, from the documented
   declaration's scope with its imports and type parameters. The
   qualifier names a type, else a package, else a module, else, for one
-  identifier alone, a member of the innermost class. A member is
-  searched in that class, its superclass and interfaces (an interface
-  searches no member of `Object`) and, only without a qualifier, the
-  classes around it; a name equal to the class's names a constructor,
-  the default one included. A reference with no parameter list matches
-  any overload or a field; with one, parameter types match by erasure,
-  or as supertypes of the written types where the parameter is no type
-  variable, and a type that doesn't resolve matches any.
+  identifier alone, a member of the innermost class. Without a
+  qualifier, a field is searched in that class, the classes around it
+  and then its supertypes, and a method in that class, its supertypes
+  and then the classes around it. A qualified reference leaves the
+  classes around out. An interface searches no member of `Object`. A
+  name equal to the innermost class's, or to the qualifier's, names a
+  constructor, the default one included; an interface and an anonymous
+  class have none.
+- **Parameter lists:** A reference with no parameter list names the
+  field of its name or the first method, unless the method's class is
+  below the field's, and the last constructor. With one, parameter types
+  match by erasure in any class searched, else as supertypes of the
+  written types where the parameter is no type variable, and the
+  overload declared last is the one named. A type variable matches
+  itself and its erasure. A written type that doesn't resolve matches
+  any parameter type; an array of one matches only arrays of `Object`.
+- **Type arguments:** A written type with type arguments has as many of
+  them as the class they follow declares parameters, on each part of a
+  qualified name, and each is a wildcard or a type that resolves and
+  isn't primitive. Otherwise the type doesn't resolve: as a qualifier it
+  names nothing, and as a parameter type a wrong number of arguments
+  matches any parameter type and an argument that doesn't resolve
+  matches none.
 - **Type variables:** A member of a type variable is searched in the
   class of each of its bounds, and a bound that is itself a type
   variable stands for that variable's bounds, read where it is declared.
-  The variable erases to the first class of the chain. Bounds that run
-  in a cycle name no class.
+  The constructors of its class are members of a variable with one
+  bound; a variable with several has none. The variable erases to the
+  first class of the chain. Bounds that run in a cycle name no class.
+- **Static declarations:** A static member or a static type hides the
+  type variables of the classes around it, and a static type those of a
+  method around it too. Both hide the inner classes of a generic class
+  around them, unless a qualifier names that class. A hidden name
+  doesn't resolve, whatever class further out has it.
+- **Unnamed package:** A qualifier without type arguments that nothing
+  in scope has names the class of the unnamed package with that full
+  name. A parameter type doesn't.
+- **Fragments:** `Type##fragment` names the type, and `##fragment` alone
+  the innermost class around the comment, or its package or module in a
+  package or module comment. A primitive type has no fragment.
 - **Module-qualified references:** After `module/`, only a fully
   qualified type or package name resolves, of a package that module
   declares or reads through an export. A module of the JDK counts as
   found whether or not the compilation requires it.
-- **Anonymous classes:** A reference without a qualifier in a comment of
-  an anonymous class's member first searches the members the body
-  declares, matched by name and parameter types as above, then the class
-  or interface the body extends, and `Object`. A local variable, a
-  parameter and a local class are no members.
+- **Classes in a body:** A local class, an anonymous class and the
+  classes nested in either are searched as any other class is, with the
+  members the compiler adds: the default constructor, the `values` and
+  `valueOf` of an enum and the fields, accessors and canonical
+  constructor of a record. Their names are in scope where the body
+  declares them, as are the member types they inherit. The comment of a
+  declaration in a body is read where the declaration stands, so its own
+  type parameters, and for a class its own members, aren't in scope. A
+  local variable and a parameter are no members.
 - **Markdown links:** `[ref]`, `[ref][]` and `[text][ref]` are
   references where the comment defines no link for the label. A link
   definition is a line that opens a paragraph, or follows another
@@ -387,10 +418,16 @@ Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
 
 ### J28012 DocRefAnnotationsNotAllowed
 
-A reference whose parameter types carry an annotation fires at the
-annotation (REQ-5340). Level: Error. Stage: CST validator
-(`vlie-syntax-check-java`). Lint: `-Xdoclint`. javac ref:
-`compiler.err.dc.ref.annotations.not.allowed`. Message:
+A reference fires where a type of it carries an annotation, be it the
+type before `#`, a parameter type or a type argument of one (REQ-5340).
+It fires once, at the last annotated part of the reference: at the
+annotation, or at the start of the qualified name or the array that one
+inside it annotates. Text that belongs to no reference comes before it,
+and it comes before a syntax error in the type. An annotation after a
+type that no array dimension follows is a syntax error (`J28014`).
+Level: Error. Stage: CST validator (`vlie-syntax-check-java`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.ref.annotations.not.allowed`.
+Message:
 `"A reference's parameter types can't carry annotations. Remove the annotation."`
 
 ### J28013 DocRefBadParens
@@ -596,11 +633,13 @@ ref: `compiler.err.dc.service.not.found`. Message:
 
 ### J28033 DocRefInMissingModule
 
-A reference in `{@link}` or `@see` form whose module doesn't exist fires
-at the reference in place of J28023 (REQ-9660). Level: Warning. Stage:
-semantic validator (`vlie-analysis-documentation-java`). Lint:
-`-Xdoclint`. javac ref: `compiler.warn.dc.ref.in.missing.module`.
-Message:
+A reference in `{@link}` or `@see` form whose module doesn't exist, or
+which the file's compilation doesn't resolve (`module_resolved`,
+SPC-0630), fires at the reference in place of J28023 (REQ-9660). A
+dotted name with no `/` names a module under the same condition, and is
+J28023 otherwise. Level: Warning. Stage: semantic validator
+(`vlie-analysis-documentation-java`). Lint: `-Xdoclint`. javac ref:
+`compiler.warn.dc.ref.in.missing.module`. Message:
 `"The module '{0}' of this reference can't be found. Fix the module name, or add the module to the build."`
 
 ### Conditions
@@ -634,9 +673,12 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28011` | `spec-without-url`                        | `@spec` alone                                                                                                                                                       |
 | `J28011` | `spec-with-url-and-title`                 | near miss: `@spec` with a URL and a title                                                                                                                           |
 | `J28012` | `annotated-parameter-type`                | `{@link Object#equals(@Deprecated Object)}`                                                                                                                         |
+| `J28012` | `annotated-type`                          | `{@link @Deprecated String}`, the type before `#`, type arguments and a type with a syntax error                                                                    |
+| `J28012` | `type-without-annotation`                 | near miss: types without one, and an annotation in the text of a link, in `{@code}` and after a `@see` reference                                                    |
 | `J28013` | `text-after-parameter-list`               | `@see #run((int))` and `@see #run(int)x`                                                                                                                            |
 | `J28013` | `parameter-list-ends-reference`           | near miss: references that end at their `)`                                                                                                                         |
 | `J28014` | `malformed-parameter-type`                | `@see #run(int [)`                                                                                                                                                  |
+| `J28014` | `annotation-without-dimension`            | `{@link String@Deprecated}` and `{@link String@Deprecated[}`                                                                                                        |
 | `J28014` | `well-formed-parameter-types`             | near miss: `List#add(int, Object)`, `#run(int...)` and a parameter with a name                                                                                      |
 | `J28015` | `text-after-member-name`                  | `@see String#isEmpty%`                                                                                                                                              |
 | `J28015` | `member-in-type-only-reference`           | `@throws RuntimeException#run`                                                                                                                                      |
@@ -682,8 +724,18 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28023` | `import-does-not-resolve`                 | an import of a missing package, with no reference reported                                                                                                          |
 | `J28023` | `supertype-does-not-resolve`              | an inherited member of a missing superclass, not reported                                                                                                           |
 | `J28023` | `member-of-type-variable`                 | a member that no class of a chain of bounds has; near miss: the members they have                                                                                   |
+| `J28023` | `constructor-of-several-bounds`           | the constructor of a class that is one of several bounds                                                                                                            |
+| `J28023` | `constructor-of-one-bound`                | near miss: the constructor of the only bound, and the members of several                                                                                            |
+| `J28023` | `type-variable-in-static-declaration`     | the type variable of a class in its static field, method and class and in a member interface                                                                        |
+| `J28023` | `type-variable-in-instance-declaration`   | near miss: in its instance members and inner class, and the own type variable of a static method and class                                                          |
+| `J28023` | `inner-class-in-static-declaration`       | an inner class of a generic class, and a member of it, in a static field, method and class of that class                                                            |
+| `J28023` | `reachable-inner-class`                   | near miss: an inner class of a plain class in a static declaration, and one of a generic class named through that class                                             |
+| `J28023` | `wrong-type-arguments`                    | too few and too many type arguments, one that is missing, and a member through such a type                                                                          |
+| `J28023` | `type-arguments-fit`                      | near miss: a qualified type and a parameter type with each part's arguments, raw types and wildcards                                                                |
 | `J28023` | `member-of-anonymous-class`               | an overload, a local and a parameter of an anonymous class that are no members                                                                                      |
 | `J28023` | `anonymous-class-member-resolves`         | near miss: its fields, overloads, generic and variable-arity methods, `Object` and the enclosing class's member                                                     |
+| `J28023` | `comment-in-body`                         | in an anonymous class, a class's own member and type parameter in its comment, and a member missing inside it                                                       |
+| `J28023` | `comment-in-body-resolves`                | near miss: `##fragment`, the members around a class of the body, its own, its constructor and inherited member types                                                |
 | `J28023` | `name-not-visible-in-module`              | a package the module doesn't read and a simple name after `module/`                                                                                                 |
 | `J28023` | `name-visible-in-module`                  | near miss: fully qualified names of packages the module reads, and an exported package of another module of the workspace                                           |
 | `J28023` | `module-type-in-scope`                    | a simple name after `module/` of a type another module holds or no import names; near miss: one the module holds                                                    |
@@ -701,6 +753,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28023` | `markdown-reference-link`                 | `[Missing]`, `[text][Gone]` and `@see` in a `///` comment                                                                                                           |
 | `J28023` | `markdown-link-not-a-reference`           | near miss: resolving links, inline and defined links, code and escaped brackets                                                                                     |
 | `J28023` | `off-by-default`                          | near miss: a broken link with no `-Xdoclint`                                                                                                                        |
+| `J28023` | `module-alone-not-resolved`               | the name of a JDK module the module doesn't require, with no `/`                                                                                                    |
+| `J28023` | `module-alone-resolved`                   | near miss: the name of a module that a required module requires, with no `/`                                                                                        |
 | `J28024` | `param-names-no-parameter`                | a type parameter, a value parameter and a record component that don't exist                                                                                         |
 | `J28024` | `parameter-documented`                    | near miss: each parameter, type parameter and component named                                                                                                       |
 | `J28025` | `checked-exception-not-declared`          | an exception with no clause, one wider than the clause and `@exception` on a constructor                                                                            |
@@ -724,6 +778,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28032` | `service-found`                           | near miss: `java.lang.Runnable`                                                                                                                                     |
 | `J28033` | `module-not-found`                        | `no.mod/java.lang.Object`                                                                                                                                           |
 | `J28033` | `module-found`                            | near miss: `java.base/java.lang.Object` and `java.base/`                                                                                                            |
+| `J28033` | `module-not-resolved`                     | `java.sql/` and `java.sql/java.sql.Connection` in a module that doesn't require `java.sql`                                                                          |
+| `J28033` | `module-resolved-and-not-read`            | near miss: `java.naming/` in a module that requires `java.management.rmi`, which requires it without `transitive`                                                   |
+| `J28033` | `module-outside-limit-modules`            | `java.sql/` in the unnamed module with `--limit-modules java.logging`                                                                                               |
+| `J28033` | `module-within-limit-modules`             | near miss: `java.logging/` and `java.sql/` with `--limit-modules java.sql`                                                                                          |
 
 Conditions of the `reference` group not shown by a row above:
 

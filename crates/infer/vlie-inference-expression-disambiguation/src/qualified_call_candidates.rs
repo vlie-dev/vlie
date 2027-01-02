@@ -610,6 +610,24 @@ pub fn record_kotlin_invocation_facts<'db>(
     if !ctx.record_lowering_facts {
         return;
     }
+    let vararg_elem = substituted_vararg_elem.or_else(|| candidate_vararg_element(ctx, candidate));
+    record_kotlin_invocation_signature(ctx, expr_id, candidate, params, vararg_elem);
+    record_kotlin_argument_facts(ctx, expr_id, candidate, args, params, vararg_elem);
+}
+
+/// Retain the callable's signature independently of whether its argument
+/// mapping succeeded. A rejected call to a unique declaration has that
+/// declaration's signature without committing argument conversions.
+pub fn record_kotlin_invocation_signature<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &vlie_inference_context::state::Candidate<'db>,
+    params: &[Type<'db>],
+    vararg_elem: Option<Type<'db>>,
+) {
+    if !ctx.record_lowering_facts {
+        return;
+    }
     let member = match candidate.name {
         ResolvedName::Member {
             owner,
@@ -618,21 +636,21 @@ pub fn record_kotlin_invocation_facts<'db>(
         | ResolvedName::Extension {
             receiver: owner,
             member_index,
-        } => Some((owner, member_index)),
+        } => Some((owner, Some(member_index))),
         ResolvedName::TopLevelFn { file, item_index } => ctx
             .db
             .lookup_file(file)
             .and_then(|sf| vlie_declaration_index::source_facade(ctx.db, sf))
-            .map(|facade| (facade, item_index)),
-        ResolvedName::Type(owner) => Some((owner, 0)),
+            .map(|facade| (facade, Some(item_index))),
+        ResolvedName::Type(owner) => Some((owner, None)),
         _ => None,
     };
     let is_constructor = candidate.method_name == vlie_item_tree::CONSTRUCTOR_NAME
         || matches!(candidate.name, ResolvedName::Type(_));
-    let vararg_elem = substituted_vararg_elem.or_else(|| candidate_vararg_element(ctx, candidate));
     if let Some(member) = member {
-        let suspend = ctx
-            .method_modifiers(member.0, member.1)
+        let suspend = member
+            .1
+            .and_then(|index| ctx.method_modifiers(member.0, index))
             .is_some_and(|modifiers| modifiers.contains(vlie_item_tree::Modifiers::SUSPEND));
         ctx.kotlin_invocations.insert(
             expr_id,
@@ -651,7 +669,6 @@ pub fn record_kotlin_invocation_facts<'db>(
             },
         );
     }
-    record_kotlin_argument_facts(ctx, expr_id, candidate, args, params, vararg_elem);
 }
 
 /// The call's own arguments that are lambda literals whose declared

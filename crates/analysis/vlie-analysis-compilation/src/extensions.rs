@@ -16,7 +16,8 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_extension_declarations::extensions::ClassFact;
-use vlie_item_tree::DeclarationNodeTable;
+use vlie_item_tree::decl_syntax::{annotation_nodes, parameter_nodes};
+use vlie_item_tree::{DeclarationNodeTable, FileAstId};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -52,6 +53,23 @@ fn name_range(node: &SyntaxNode) -> rowan::TextRange {
         .find(|c| c.kind() == SyntaxKind::NAME)
         .or_else(|| node.descendants().find(|c| c.kind() == SyntaxKind::NAME))
         .map_or_else(|| node.text_range(), |name| name.text_range())
+}
+
+/// The range of the name of the field `id`, one of those the declaration
+/// `node` declares: `int a, b;` takes an ID for each variable, in order.
+fn field_name_range(
+    node: &SyntaxNode,
+    id: FileAstId,
+    declarations: &DeclarationNodeTable,
+) -> rowan::TextRange {
+    let before = (0..id.0)
+        .rev()
+        .take_while(|&earlier| declarations.get(FileAstId(earlier)) == Some(node))
+        .count();
+    node.children()
+        .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+        .nth(before)
+        .map_or_else(|| name_range(node), |declarator| name_range(&declarator))
 }
 
 impl SemanticVisitor for ExtensionFailedVisitor {
@@ -116,27 +134,39 @@ impl SemanticVisitor for ExtensionFailedVisitor {
             ));
         }
         for report in reports {
-            let Some(node) = declarations.get(report.at) else {
+            let Some(declaration) = declarations.get(report.at) else {
                 continue;
             };
+            let component = report.component.and_then(|index| {
+                parameter_nodes(declaration, Language::Java)
+                    .into_iter()
+                    .nth(index as usize)
+            });
+            let node = component.as_ref().unwrap_or(declaration);
             let kind = if report.error {
                 DiagnosticKind::ExtensionError
             } else {
                 DiagnosticKind::ExtensionWarning
             };
             // A processor reports at the annotation that asked for the
-            // feature when the plugin names one, else on a field at its name
-            // and on another declaration where its modifiers start, as
-            // javac's `proc.messager` positions show.
-            let annotation = report
-                .annotation
-                .and_then(|index| annotations_of(node).nth(index as usize));
+            // feature when the plugin names one, else on a field or a record
+            // component at its name, as javac places a processor's message.
+            // On another declaration the report is at its modifiers, where
+            // the annotation that asked stands.
+            let annotation = report.annotation.and_then(|index| {
+                annotation_nodes(node, Language::Java)
+                    .into_iter()
+                    .nth(index as usize)
+            });
             let range = match annotation {
                 Some(a) => a.text_range(),
-                None if node.kind() == SyntaxKind::FIELD_DECL => name_range(node),
+                None if node.kind() == SyntaxKind::FIELD_DECL => {
+                    field_name_range(node, report.at, &declarations)
+                }
+                None if component.is_some() => name_range(node),
                 None => node
                     .children()
-                    .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
+                    .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST && !c.text_range().is_empty())
                     .map_or_else(|| name_range(node), |m| m.text_range()),
             };
             out.push(Diagnostic::with_args(
@@ -154,7 +184,7 @@ impl SemanticVisitor for ExtensionFailedVisitor {
 /// A plugin's request to report each use of a name in one class's bodies
 /// (ADR-0688, REQ-1490).
 struct Use<'a> {
-    class: vlie_item_tree::FileAstId,
+    class: FileAstId,
     extension: &'a SmolStr,
     name: &'a SmolStr,
     message: &'a str,

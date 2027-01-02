@@ -25,7 +25,7 @@ pub use self::facades::classpath_facades;
 pub use self::facades::{classpath_package_member, classpath_package_members, source_facade_parts};
 pub use self::method_owners::{
     inner_method_type_param_owner, method_type_param_owner, method_type_param_owner_in_view,
-    source_method_type_param_owner,
+    source_alias_type_param_owner, source_method_type_param_owner,
 };
 pub use self::nested_types::{
     NestedLookup, class_item_for_fqn, companion_type_id, companion_type_id_in,
@@ -499,6 +499,8 @@ pub fn declaring_language<'db>(
         DeclOrigin::MethodTypeParams { .. }
         | DeclOrigin::BytecodeMethodTypeParams { .. }
         | DeclOrigin::InnerMethodTypeParams { .. }
+        | DeclOrigin::TypeAliasTypeParams { .. }
+        | DeclOrigin::LocalFunctionTypeParams { .. }
         | DeclOrigin::Error => None,
     }
 }
@@ -752,6 +754,12 @@ pub fn type_decl<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Arc<TypeDecl> {
     // A function's own type parameters: their declaration is the function in
     // its file's item tree (`MethodTypeParamsDecl`).
     if let DeclOrigin::MethodTypeParams {
+        file,
+        top_level,
+        ref nesting,
+        member_index,
+    }
+    | DeclOrigin::TypeAliasTypeParams {
         file,
         top_level,
         ref nesting,

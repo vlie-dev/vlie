@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-visibility-access
-revised: 2026-12-20
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Visibility Access requirements
@@ -15,7 +15,8 @@ revised: 2026-12-20
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_002.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_kotlin_object_constructor.java]
 
 When a field access or method call resolves to a source member that is
 `private` and declared in a different file, or package-private and
@@ -121,13 +122,16 @@ MUST report K06013.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_access.rs,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_of_a_member_type.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_service_name.java,
+  tests/diagnostics/java/04-visibility-and-access/ServiceImplementationNotPublic_other_module_negative.java]
 
 When a bare or imported type reference, or a non-leading qualifier
 segment of a dotted name (such as `Hidden` in `a.Hidden.field`),
@@ -145,7 +149,11 @@ package, MUST report J04006 at that class, because javac reads an import
 from outside every class (`compiler.err.report.access`, JLS 6.6.1, 7.5).
 An on-demand import from a package-private top-level class of another
 package MUST report J03002 PackageDoesNotExist instead, as javac reads
-the class's name as a package.
+the class's name as a package. A module declaration stands in no package
+and no class, so a service its `uses` or `provides` names, and an
+implementation of another module, MUST report J04006 at the name when
+the class or one around it isn't public, because javac 25 reports the
+same errors there (JLS 7.7.3, 7.7.4).
 
 ## REQ-4306
 
@@ -179,15 +187,21 @@ there under `-Xlint:auxiliaryclass` (JLS 7.6).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-modules-tests/tests/it/service_access.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/service_providers.rs,
+  tests/diagnostics/java/04-visibility-and-access/ServiceImplementationNotPublic_member_class.java,
+  tests/diagnostics/java/04-visibility-and-access/ServiceImplementationNotPublic_other_module_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/ServiceImplementationNotPublic_provider_method.java]
 
-When a concrete, top-level or static `provides... with` implementation
-of the providing module isn't public and declares no public static
-`provider()` method, the module graph MUST report J04008
-ServiceImplementationNotPublic at the implementation's name, because
-javac 25 reports `compiler.err.not.def.public` there (JLS 7.7.4).
+When a `provides... with` implementation of the providing module isn't
+public, whether or not it declares a public static `provider()` method,
+the module graph MUST report J04008 ServiceImplementationNotPublic at
+the implementation's name, because javac 25 reports
+`compiler.err.not.def.public` there (JLS 7.7.4).
 
 ## REQ-5461
 
@@ -196,8 +210,10 @@ javac 25 reports `compiler.err.not.def.public` there (JLS 7.7.4).
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed.java,
+- tests: [tests/crates/vlie-jpms-tests/tests/it/module_resolution.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_visibility.rs,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_added_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_required_by_added_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
@@ -255,13 +271,18 @@ exports the package to some named module and
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/member_access.rs,
+  tests/crates/vlie-analysis-modules-tests/tests/it/module_visibility.rs,
+  tests/crates/vlie-jpms-tests/tests/it/module_visibility.rs,
+  tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule.java,
   tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule_jdk_module.java,
   tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule_read_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule_value_declared_here_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/MemberOfUnreadModule_value_of_a_read_module.java,
   tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unread_jdk_class_named_by_class_path_signature.java]
 
 When a method call or field access, in a method, constructor, or
@@ -283,7 +304,10 @@ produces the expression: javac reads a class-path class's signature in
 the unnamed module, never finds a class there that the unnamed module
 can't see, and reports `compiler.err.cant.access` at the call instead,
 so J04011 MUST NOT be reported there and J04012 SignatureClassNotFound
-is reported in its place (REQ-9902).
+is reported in its place (REQ-9902). A value declared in the code's own
+module with a class the module can't see has javac's erroneous type,
+reported where the declaration names the class, so a member reached
+through it MUST NOT report J04011 or J04002.
 
 ## REQ-6033
 
@@ -387,13 +411,15 @@ use of it.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/member_access.rs,
+  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unexported_jdk_class_named_by_class_path_signature.java,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_002.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_003.java,
-  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_member_through_module_path_class_from_unnamed.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_member_in_field_initializer.java,
-  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unexported_jdk_class_named_by_class_path_signature.java,
-  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_member_through_a_local_of_module_path_class_from_unnamed.java]
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_external_signature_creation_and_reference.java,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_member_through_a_local_of_module_path_class_from_unnamed.java,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_member_through_module_path_class_from_unnamed.java]
 
 When a method call or field access, in a method, constructor, or
 initializer body, a field initializer, or an annotation value, goes
@@ -421,13 +447,14 @@ place (REQ-9902).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unread_jdk_class_named_by_class_path_signature.java,
-  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unexported_jdk_class_named_by_class_path_signature.java,
+  [tests/crates/vlie-analysis-modules-tests/tests/it/member_access.rs,
+  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_class_named_by_two_signatures_reported_once.java,
   tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_class_path_signature_class_exported_negative.java,
   tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_class_path_signature_through_a_local.java,
-  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_field_read_of_class_path_signature.java,
   tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_field_read_checked_against_its_context.java,
-  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_class_named_by_two_signatures_reported_once.java]
+  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_field_read_of_class_path_signature.java,
+  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unexported_jdk_class_named_by_class_path_signature.java,
+  tests/diagnostics/java/04-visibility-and-access/SignatureClassNotFound_unread_jdk_class_named_by_class_path_signature.java]
 
 When code of the unnamed module at Java 9 or later calls a method or
 reads a field that a class file of the class path declares, or a source

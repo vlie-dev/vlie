@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6201,
@@ -32,7 +32,7 @@ states:
   `13-overriding-and-inheritance/`.
 - **Emitting crate:** `vlie-analysis`
   (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`
-  and the `inheritance/` modules).
+  and the semantic `inheritance/` modules, plus `hir/super_calls.rs`).
 
 ## Scope
 
@@ -49,9 +49,16 @@ are implemented.
   ranges.
 - `K13002` and `K13013`–`K13018` depend only on supertype resolution and
   the resolved declaration's kind and modifiers. `K13001`,
-  `K13003`–`K13012` read the override table. They follow the cross-theme
-  Kotlin sound-subset policy (`SPC-1500`), preferring under-reporting
-  over false positives on valid Kotlin code.
+  `K13003`–`K13011` read the override table. `K13012` runs in HIR
+  analysis and reads the selected call's resolved argument mapping. They
+  follow the cross-theme Kotlin sound-subset policy (`SPC-1500`),
+  preferring under-reporting over false positives on valid Kotlin code.
+- The supertype-list rules are independent: each entry reports every
+  rule it breaks, in any kind of class, interface or object, also beside
+  `K14018`, `K14026`, `K16001`, `K16002` and `K16005`. Only a type
+  parameter (`K13015`) and an entry that doesn't resolve end the rules
+  for an entry, and an unresolved entry still reports what its syntax
+  shows (`K13002`, `K13013`, `K16002`, `K16005`).
 - `K13003`–`K13010` check named classes, interfaces and object
   declarations, including companion objects. Local classes, object
   literals and enum entry bodies are outside their scope.
@@ -165,7 +172,7 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
 | `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
-| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/super_calls.rs`)    |
+| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`hir/super_calls.rs`)                     |
 | `K13019` | `KPrimaryConstructorDelegationCallExpected` | Error    | `kotlinc["PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"]`                                                                                                                            | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/super_calls.rs`)    |
 
 ### K13001 CyclicInheritance
@@ -210,7 +217,9 @@ Every descriptor in theme `13` has severity `Error`.
 - **Trigger**: A type parameter in scope is named as a supertype
   (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`) (`REQ-6202`). A member class
   that isn't `inner`, and a member object, have no type parameter of an
-  enclosing declaration in scope.
+  enclosing declaration in scope. The name of a local class nearer than
+  the type parameter is that class. The nullable form `T?` is a type
+  parameter too.
 - **Message template**:
   `"'{0}' is a type parameter, so it cannot be a supertype. Extend or implement a class or interface instead."`
 - **Counterpart**: `kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"]` in
@@ -219,11 +228,11 @@ Every descriptor in theme `13` has severity `Error`.
 ### K13016 FinalSupertype
 
 - **Trigger**: A `final` class is named as a superclass
-  (`FINAL_SUPERTYPE`) (`REQ-6202`). Enum classes, annotation classes and
-  records are final. The class kind and modality are read from the
-  declaration resolved in the enclosing lexical scope, including
-  classifiers declared by a companion and visible from its containing
-  class. Sealed interfaces remain valid supertypes.
+  (`FINAL_SUPERTYPE`) (`REQ-6202`), of an interface too. Enum classes,
+  annotation classes and records are final. The class kind and modality
+  are read from the declaration resolved in the enclosing lexical scope,
+  including classifiers declared by a companion and visible from its
+  containing class. Sealed interfaces remain valid supertypes.
 - **Message template**:
   `"'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class."`
 - **Counterpart**: `kotlinc["FINAL_SUPERTYPE"]` in `kind.rs`.
@@ -231,7 +240,10 @@ Every descriptor in theme `13` has severity `Error`.
 ### K13017 ManyClassesInSupertypeList
 
 - **Trigger**: A supertype list names a second class
-  (`MANY_CLASSES_IN_SUPERTYPE_LIST`) (`REQ-6202`).
+  (`MANY_CLASSES_IN_SUPERTYPE_LIST`) (`REQ-6202`). Everything but an
+  interface counts: a final class, an object, and a class in the list of
+  an interface, an enum class or a value class. `Any` counts when it is
+  written and doesn't when a type alias names it.
 - **Message template**:
   `"'{0}' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces."`
 - **Counterpart**: `kotlinc["MANY_CLASSES_IN_SUPERTYPE_LIST"]` in
@@ -292,15 +304,29 @@ Every descriptor in theme `13` has severity `Error`.
 ### K13006 InheritedMemberConflict
 
 - **Trigger:** A class, interface or object inherits, for one signature
-  it does not declare, an implementation from its superclass and another
-  from an interface; or, with no superclass member, several interface
-  members of which at least one is implemented. A member that another
-  inherited member overrides does not count. A single delegate
-  implements its own signatures. Other inherited signatures remain
-  subject to the same checks. Two delegates supplying the same signature
-  require an explicit override. The check needs a complete table and
-  reports one conflict, preferring a conflict between delegates.
-  (REQ-6206)
+  it does not declare, two implementations, from its superclass and an
+  interface or from two interfaces; or an implementation of one
+  interface beside an abstract member of another. A member that another
+  inherited member overrides does not count. The check needs a complete
+  table and reports one conflict, preferring a conflict between
+  delegates. (REQ-6206)
+- **Superclass:** An implementation of the superclass settles the
+  abstract members of interfaces. An abstract superclass member beside
+  one interface implementation is `K13005`. Beside two implementations
+  it is a conflict in a concrete class, and is left to the subclasses of
+  an abstract or sealed one.
+- **Type arguments:** An interface with type parameters whose type
+  arguments a class gives, such as `class A : I<String>`, contributes
+  its members as that class's own. An implementation among them settles
+  the abstract members of other interfaces, and an abstract one is
+  settled by any implementation. `class_settles_arguments` looks for the
+  type nearest to the class that settles the type arguments of the
+  member's owner. An interface that gives them changes nothing.
+- **Delegates:** A single delegate implements its own signatures. Other
+  inherited signatures remain subject to the same checks. Two delegates
+  supplying the same signature require an explicit override.
+- **Exempt:** An enum class, whose entries settle the member, an
+  annotation class and an `expect` class.
 - **Message:**
   `"Class '{0}' inherits conflicting members named '{1}' from unrelated supertypes. Override '{1}' to disambiguate."`
 - **Compiler reference:**
@@ -368,27 +394,33 @@ Every descriptor in theme `13` has severity `Error`.
 
 ### K13012 SuperCallWithDefaultParameters
 
-- **Trigger**: A `super.member(...)` call omits arguments that only have
-  a value through a default parameter
-  (`SUPER_CALL_WITH_DEFAULT_PARAMETERS`) (`REQ-6212`). The candidates
-  are the functions of that name in the override table of the type
-  `super` names. The check needs one parameter count that takes the
-  call's arguments by leaving defaults out, and no function that takes
-  exactly that many; an incomplete table or a `vararg` silences it. The
-  type `super` names in an unqualified call is the one candidate
-  supertype `K07003` selects (`SPC-1580`), including the anonymous
-  object's own supertypes when its body is the innermost receiver scope.
-  A labeled access selects its named enclosing classifier; an access in
-  a supertype list uses the enclosing receiver scope. With none or
-  several candidates, nothing is reported here. Trailing lambdas fill
-  the last parameters; a named argument can fill any parameter, so a
-  call that uses one is reported when it leaves no more parameters out
-  than have defaults. Candidates are grouped by parameter count. A
-  compiler that excludes inherited defaults uses a single index of the
-  inherited members still exposed by the table's slots.
+- **Trigger**: A `super.member(...)` call resolves to a method that has
+  a default value and leaves out an argument
+  (`SUPER_CALL_WITH_DEFAULT_PARAMETERS`) (`REQ-6212`). The HIR check
+  reads the argument omission fact recorded by Kotlin receiver call
+  selection. It reports at the written name of the call.
+- **Target**: The type `super` names in an unqualified call is the one
+  candidate supertype `K07003` selects (`SPC-1580`), including the
+  anonymous object's own supertypes when its body is the innermost
+  receiver scope. A labeled access selects its named enclosing
+  classifier; an access in a supertype list uses the enclosing receiver
+  scope. With none or several candidates, nothing is reported here.
+- **Arguments**: The same Kotlin argument mapper used by overload
+  applicability identifies the filled parameters (SPC-0550). Named
+  arguments fill their actual parameter, trailing lambdas fill the last
+  parameter, and a `vararg` that gets no value counts as omitted.
+- **Overloads**: Selection chooses the applicable declaration using the
+  types and mapping of the arguments. One unambiguous recovery
+  declaration can also report beside a missing required argument.
+  Ambiguous calls and incomplete receiver hierarchies produce no finding
+  from this check. A same-arity overload with incompatible parameter
+  types cannot exclude an omission in the selected overload. There is no
+  additional grouping or comparison of the overloads by HIR analysis. An
+  abstract member call with omitted arguments reports beside K07005.
 - **Compiler release**: a default that the called function inherits
   counts for a compiler from 2.1.20 on, and one it declares itself for
-  every one (SPC-0180).
+  every one (SPC-0180). The declared parameters or effective inherited
+  parameters of the selected declaration supply the default facts.
 - **Message template**:
   `"The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly."`
 - **Counterpart**: `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]` in
@@ -423,6 +455,7 @@ The conditions of each rule (`REQ-9433`).
 | `K13001` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
 | `K13001` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13002` | `class-initialized`                                | fires     | a constructor call in an interface's supertype list                                                                                |
+| `K13002` | `final-class`                                      | fires     | a constructor call to a final class, reported as final as well                                                                     |
 | `K13002` | `class-supertype-call`                             | near-miss | a class that calls its superclass constructor                                                                                      |
 | `K13002` | `unresolved-supertype`                             | unknown   | an unresolved type that is initialized                                                                                             |
 | `K13002` | -                                                  | gate      | no language version changes the result                                                                                             |
@@ -431,6 +464,8 @@ The conditions of each rule (`REQ-9433`).
 | `K13002` | -                                                  | gate      | no supported language version changes the result                                                                                   |
 | `K13013` | `written-type`                                     | fires     | a nullable interface                                                                                                               |
 | `K13013` | `constructor-call`                                 | fires     | a nullable superclass with a constructor call                                                                                      |
+| `K13013` | `open-class`                                       | fires     | a nullable open class without a constructor call                                                                                   |
+| `K13013` | `final-class`                                      | fires     | a nullable final class, reported as final as well                                                                                  |
 | `K13013` | `nullable-type-argument`                           | near-miss | a nullable type argument                                                                                                           |
 | `K13013` | `unresolved-supertype`                             | unknown   | a nullable unresolved type                                                                                                         |
 | `K13013` | -                                                  | gate      | no language version changes the result                                                                                             |
@@ -445,7 +480,9 @@ The conditions of each rule (`REQ-9433`).
 | `K13014` | `binary`                                           | binary    | objects of the standard library                                                                                                    |
 | `K13014` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
 | `K13015` | `type-parameter`                                   | fires     | the type parameter of a class and of an interface                                                                                  |
+| `K13015` | `local-class-declared-later`                       | fires     | a type parameter whose local namesake is declared after the use                                                                    |
 | `K13015` | `type-argument`                                    | near-miss | a type parameter as a type argument                                                                                                |
+| `K13015` | `local-class`                                      | near-miss | a local class that hides the type parameter of its name                                                                            |
 | `K13015` | `outer-name-in-nested-class`                       | near-miss | a nested class and a companion object name a type an outer parameter shares                                                        |
 | `K13015` | `unresolved-supertype`                             | unknown   | an unresolved supertype of a generic class                                                                                         |
 | `K13015` | -                                                  | gate      | no language version changes the result                                                                                             |
@@ -455,6 +492,8 @@ The conditions of each rule (`REQ-9433`).
 | `K13016` | `final-class`                                      | fires     | a class that is not `open`                                                                                                         |
 | `K13016` | `enum-class`                                       | fires     | an enum class                                                                                                                      |
 | `K13016` | `annotation-class`                                 | fires     | an annotation class                                                                                                                |
+| `K13016` | `nullable`                                         | fires     | a nullable final class                                                                                                             |
+| `K13016` | `initialized-in-interface`                         | fires     | a final class that an interface initializes                                                                                        |
 | `K13016` | `java-class`                                       | fires     | a `final` Java source class                                                                                                        |
 | `K13016` | `supertype-beside-nested-namesake`                 | fires     | an enum class that shares its name with an interface in the class body                                                             |
 | `K13016` | `open-java-class`                                  | near-miss | open Java classes                                                                                                                  |
@@ -464,8 +503,11 @@ The conditions of each rule (`REQ-9433`).
 | `K13016` | `recovery`                                         | recovery  | one report, with the later declarations still checked                                                                              |
 | `K13016` | `supertype-beside-nested-namesake`                 | fires     | a supertype in a header sharing its name with a nested declaration                                                                 |
 | `K13017` | `second-class`                                     | fires     | two open classes                                                                                                                   |
+| `K13017` | `alias-of-any`                                     | fires     | `Any` after a class, and not an alias of it                                                                                        |
 | `K13017` | `final-second-class`                               | fires     | a final second class, reported as final as well                                                                                    |
+| `K13017` | `object`                                           | fires     | a class after an object                                                                                                            |
 | `K13017` | `one-class-and-interfaces`                         | near-miss | one class beside interfaces                                                                                                        |
+| `K13017` | `object-and-interface`                             | near-miss | an object beside an interface                                                                                                      |
 | `K13017` | `unresolved-supertype`                             | unknown   | a class beside an unresolved supertype                                                                                             |
 | `K13017` | -                                                  | gate      | no language version changes the result                                                                                             |
 | `K13017` | `binary`                                           | binary    | a JDK class as the second class                                                                                                    |
@@ -547,8 +589,13 @@ The conditions of each rule (`REQ-9433`).
 | `K13006` | `two-interfaces`                                   | fires     | an abstract and a default member of two interfaces                                                                                 |
 | `K13006` | `two-implementations`                              | fires     | an abstract property beside one implementation                                                                                     |
 | `K13006` | `two-defaults`                                     | fires     | two implemented members of two interfaces                                                                                          |
+| `K13006` | `abstract-superclass-member`                       | fires     | two implementations beside an abstract superclass member                                                                           |
+| `K13006` | `interface-gives-type-argument`                    | fires     | an interface that gives type arguments to an abstract and a default member                                                         |
 | `K13006` | `near-miss`                                        | near-miss | a class that overrides the member of both supertypes                                                                               |
 | `K13006` | `resolved-by-override`                             | near-miss | an `override` that settles two interfaces                                                                                          |
+| `K13006` | `enum-class`                                       | near-miss | an enum class with two implementations                                                                                             |
+| `K13006` | `left-to-subclass`                                 | near-miss | an abstract class with two implementations beside an abstract superclass member                                                    |
+| `K13006` | `class-gives-type-argument`                        | near-miss | a class that gives type arguments to an abstract and a default member                                                              |
 | `K13006` | `shared-base`                                      | near-miss | one member reached by two paths                                                                                                    |
 | `K13006` | `java-shared-default-through-abstract-superclass`  | near-miss | Kotlin subclasses of nested Java abstract classes inherit one implementation of the common interface default.                      |
 | `K13006` | `type-parameter-bounds`                            | near-miss | two overloads of one interface that differ in their bounds                                                                         |
@@ -607,14 +654,22 @@ The conditions of each rule (`REQ-9433`).
 | `K13012` | `past-inherited-abstract`                          | fires     | a default behind a superclass that only inherits the member as abstract                                                            |
 | `K13012` | `trailing-lambda`                                  | fires     | a default left out before a trailing lambda                                                                                        |
 | `K13012` | `named-omitted-default`                            | fires     | a named argument that still leaves a defaulted parameter out                                                                       |
+| `K13012` | `overloads-with-defaults`                          | fires     | two overloads of different parameter counts that both take the call with defaults                                                  |
+| `K13012` | `missing-argument`                                 | fires     | a required argument left out of a method that has a default                                                                        |
+| `K13012` | `empty-vararg`                                     | fires     | a `vararg` that gets no value beside a parameter with a default                                                                    |
 | `K13012` | `near-miss`                                        | near-miss | a `super` call that passes every argument                                                                                          |
 | `K13012` | `trailing-lambda-fills-last`                       | near-miss | a trailing lambda that fills the last parameter                                                                                    |
 | `K13012` | `named-arguments`                                  | near-miss | every argument passed by name                                                                                                      |
 | `K13012` | `ambiguous-supertype`                              | near-miss | two candidate supertypes, which `K07003` reports                                                                                   |
-| `K13012` | `exact-arity-overload`                             | near-miss | an overload that takes exactly the arguments given                                                                                 |
+| `K13012` | `exact-arity-overload`                             | near-miss | an applicable overload that takes exactly the arguments given                                                                      |
+| `K13012` | `selected-overload`                                | fires     | an incompatible same-arity overload cannot hide the selected method's omitted default                                              |
+| `K13012` | `overload-of-argument-type`                        | near-miss | an overload that only the type of the argument selects                                                                             |
+| `K13012` | `missing-argument-without-default`                 | near-miss | a required argument left out of a method without a default                                                                         |
+| `K13012` | `vararg-without-default`                           | near-miss | an empty `vararg` of a method without a default                                                                                    |
+| `K13012` | `filled-vararg`                                    | near-miss | a `vararg` that gets a value                                                                                                       |
 | `K13012` | `unresolved-supertype`                             | unknown   | an unresolved supertype                                                                                                            |
 | `K13012` | -                                                  | gate      | Compiler 2.1.20 includes defaults inherited from overridden functions.                                                             |
-| `K13012` | `binary`                                           | binary    | `Random.nextBytes`, chosen among its overloads by argument count                                                                   |
+| `K13012` | `binary`                                           | binary    | `Random.nextBytes`, selected among its overloads                                                                                   |
 | `K13012` | `recovery`                                         | recovery  | one report, with the later members still read                                                                                      |
 | `K13012` | `own-default`                                      | fires     | a default the called function declares, for a compiler before 2.1.20                                                               |
 | `K13019` | `no-delegation`                                    | fires     | a secondary constructor with no delegation call                                                                                    |

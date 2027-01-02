@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"ea801c3ce2e0f586",
+"files":["ConflictingUpperBounds_object-and-enum-bound.kt"],
+"records":[
+["4:19-22","d","Kind!"]
+]
+}

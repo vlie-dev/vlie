@@ -5,11 +5,13 @@
 //! file source maps translating the bodies' local offsets. No type printer
 //! or displayed diagnostic participates in the comparison.
 
+mod java_annotations;
+
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_core::type_record::{
-    SemanticArgument, SemanticShape, SemanticType, TypeCoordinates, TypeNullability, TypeRecord,
-    TypeRole, TypeSourceRange, TypeVariance,
+    SemanticArgument, SemanticShape, SemanticType, TypeCoordinates, TypeNullability, TypePosition,
+    TypeRecord, TypeRole, TypeSourceRange, TypeVariance,
 };
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::{
@@ -25,6 +27,9 @@ use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 /// syntax node or inference handle outlives the database read.
 pub fn collect_file(db: &dyn Db, source: SourceFile, file: String, text: &str) -> Vec<TypeRecord> {
     let mut functions = vlie_hir_queries::file_functions(db, source);
+    if source.language(db) == Language::KotlinScript {
+        functions.push(FunctionLoc::script(db, source.file_id(db)));
+    }
     functions.extend(vlie_hir_queries::file_field_initializers(db, source));
     functions.extend(vlie_hir_queries::file_annotation_bodies(db, source));
     let mut records = Vec::new();
@@ -55,6 +60,12 @@ pub fn collect_file(db: &dyn Db, source: SourceFile, file: String, text: &str) -
         db.unwind_if_revision_cancelled();
         collector.collect_body(function, &mut records);
     }
+    if source.language(db).is_kotlin() {
+        collector.collect_annotation_types(&mut records);
+    } else if source.language(db) == Language::Java {
+        collector.collect_java_annotation_types(&mut records);
+        collector.project_java_erroneous_statements(&mut records);
+    }
     records.sort();
     records.dedup();
     records
@@ -72,6 +83,136 @@ struct Collector<'a, 'db> {
 }
 
 impl<'db> Collector<'_, 'db> {
+    /// Javac represents an invalid statement expression as one erroneous
+    /// tree. Vlie retains its children for editor recovery and attribution,
+    /// but those child observations have no counterpart in javac's tree.
+    fn project_java_erroneous_statements(&self, out: &mut Vec<TypeRecord>) {
+        let parse = vlie_parse_queries::queries::full_cst(self.db, self.source);
+        let mut errors = Vec::new();
+        for error in parse
+            .errors
+            .iter()
+            .filter(|error| error.kind == vlie_diagnostics::DiagnosticKind::JNotAStatement)
+        {
+            self.push(
+                &mut errors,
+                error.range,
+                TypeRole::Expression,
+                SemanticType::new(SemanticShape::Error, TypeNullability::NotNull),
+            );
+        }
+        if errors.is_empty() {
+            return;
+        }
+        errors.sort_by_key(|record| (record.range.start, std::cmp::Reverse(record.range.end)));
+        let mut ranges: Vec<(TypePosition, TypePosition)> = Vec::new();
+        for record in &errors {
+            let range = &record.range;
+            if let Some((_, end)) = ranges.last_mut()
+                && range.start <= *end
+            {
+                *end = (*end).max(range.end);
+            } else {
+                ranges.push((range.start, range.end));
+            }
+        }
+        out.retain(|record| {
+            let at = ranges.partition_point(|(start, _)| *start <= record.range.start);
+            !at.checked_sub(1)
+                .is_some_and(|index| record.range.end <= ranges[index].1)
+        });
+        out.extend(errors);
+    }
+
+    /// Kotlin's annotation application has a type even if it supplies no
+    /// arguments. The argument expressions are attributed by their bodies;
+    /// the application itself names a class in its declaration scope.
+    fn collect_annotation_types(&self, out: &mut Vec<TypeRecord>) {
+        use vlie_declaration_index::declaration_resolver::class_named;
+        use vlie_declaration_index::{ClassWalkEvent, TypeScope, compute_fqn, walk_class};
+        use vlie_item_tree::{DeclarationNodeTable, Item, TypeRef, kotlin_annotation_entry};
+
+        let db = self.db;
+        let file = self.source.file_id(db);
+        let root = vlie_parse_queries::queries::full_cst(db, self.source).cst();
+        let tree = vlie_item_tree::queries::item_tree(db, self.source);
+        let nodes = DeclarationNodeTable::new(&root, self.language);
+        let mut classes = rustc_hash::FxHashMap::default();
+        for (index, item) in tree.items.iter().enumerate() {
+            let Item::Class(class) = item else { continue };
+            for event in walk_class(class, vlie_hir_queries::ItemLoc::top_level(index as u32)) {
+                let ClassWalkEvent::EnterClass(class, loc) = event else {
+                    continue;
+                };
+                let Some(node) = nodes.get(class.ast_id) else {
+                    continue;
+                };
+                let fqn = compute_fqn(file, tree, &loc);
+                classes.insert(
+                    node.text_range(),
+                    vlie_salsa::TypeId::new(db, DeclOrigin::Source(file), fqn),
+                );
+            }
+        }
+        for entry in root
+            .descendants()
+            .filter(|node| node.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
+        {
+            let Some(annotation) = kotlin_annotation_entry(&entry) else {
+                continue;
+            };
+            let Some(group) = entry.parent() else {
+                continue;
+            };
+            // A property header's accessor-targeted annotations are attached
+            // to FIR's generated accessor rather than a real annotation
+            // expression. Their argument expressions keep their source.
+            if vlie_item_tree::collector::kotlin_use_site_target(&group)
+                .is_some_and(|target| matches!(target.as_str(), "get" | "set"))
+            {
+                continue;
+            }
+            // A class's modifier annotations are read outside the class;
+            // names written in its body or in its members see that class.
+            let enclosing: Option<Vec<_>> = entry
+                .ancestors()
+                .filter(|node| node.kind() == SyntaxKind::KT_CLASS_BODY)
+                .map(|body| classes.get(&body.parent()?.text_range()).copied())
+                .collect();
+            let Some(enclosing) = enclosing else { continue };
+            let reference =
+                TypeRef::named(annotation.qualifier.unwrap_or_default(), annotation.name);
+            let Some(class) =
+                class_named(db, TypeScope::in_classes(db, file, &enclosing), &reference)
+            else {
+                continue;
+            };
+            if vlie_declaration_index::type_decl_in(db, self.view, class).kind(db)
+                != vlie_declaration_types::DeclKind::AnnotationDecl
+            {
+                continue;
+            }
+            let range = if group
+                .children_with_tokens()
+                .any(|token| token.kind() == SyntaxKind::L_BRACKET)
+            {
+                entry.text_range()
+            } else {
+                group.text_range()
+            };
+            let ty = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: class,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            self.push(out, range, TypeRole::Expression, self.semantic(ty, &[]));
+        }
+    }
+
     fn collect_body(&self, function: FunctionLoc<'db>, out: &mut Vec<TypeRecord>) {
         let db = self.db;
         let bwsm = vlie_hir_queries::function_body(db, function);
@@ -82,6 +223,11 @@ impl<'db> Collector<'_, 'db> {
             vlie_inference_context::walk_query_hooks::body_inference_with_facts(db, function);
         let result = &inferred.result;
         let facts = &inferred.facts;
+        let default_values: rustc_hash::FxHashSet<_> = body
+            .param_defaults
+            .iter()
+            .map(|&(_, expression)| expression)
+            .collect();
         let local_functions: rustc_hash::FxHashSet<_> = body
             .stmts
             .iter()
@@ -124,9 +270,45 @@ impl<'db> Collector<'_, 'db> {
         let mut folded_concats = rustc_hash::FxHashSet::default();
         let mut folded_operands = rustc_hash::FxHashSet::default();
         let mut signed_integer_literals = rustc_hash::FxHashSet::default();
+        let mut annotation_arrays = rustc_hash::FxHashSet::default();
+        let mut annotation_elements = rustc_hash::FxHashSet::default();
         for (expr, node) in body.exprs.iter() {
             if self.language.is_kotlin() {
+                if matches!(
+                    function.owner(db),
+                    vlie_hir_queries::BodyOwner::Annotations(_)
+                ) && let Expr::Call {
+                    args, method_name, ..
+                } = node
+                    && vlie_item_tree::collector::is_kotlin_array_factory_name(method_name)
+                    && let Some(invocation) = facts.invocation(expr)
+                    && let DefKind::Function(member) = invocation.member.kind
+                    && member.owner.fqn(db).package.as_str() == "kotlin"
+                {
+                    // FIR represents these calls in annotation values as
+                    // array literals, without callable or argument-target
+                    // observations. The written array and elements remain.
+                    annotation_arrays.insert(expr);
+                    annotation_elements.extend(args.iter().copied());
+                }
                 match node {
+                    Expr::StringConcat(parts)
+                        if parts.iter().all(|part| {
+                            matches!(
+                                body.exprs[*part],
+                                Expr::Literal(vlie_hir_queries::Literal {
+                                    kind: LiteralKind::String(_),
+                                })
+                            ) && source
+                                .expr_source(*part)
+                                .and_then(Option::as_ref)
+                                .is_none_or(|ptr| ptr.kind() == SyntaxKind::STRING_TEMPLATE_PART)
+                        }) =>
+                    {
+                        // FIR represents a string without interpolation as one constant.
+                        synthetic_values.extend(parts.iter().copied());
+                        string_parts.insert(expr);
+                    }
                     Expr::StringConcat(_)
                     | Expr::Literal(vlie_hir_queries::Literal {
                         kind: LiteralKind::String(_),
@@ -224,6 +406,23 @@ impl<'db> Collector<'_, 'db> {
                 continue;
             };
             let node = &body.exprs[expr];
+            if function.owner(db) == vlie_hir_queries::BodyOwner::Script
+                && body.body_expr == Some(expr)
+                && matches!(node, Expr::Block { .. })
+            {
+                // The script's synthetic container is not a written block.
+                continue;
+            }
+            // A plain Java enum constant lowers to an implicit creation.
+            // Javac has no written value range for that creation when the
+            // constant supplies neither arguments nor a class body, even
+            // with an explicit empty argument list.
+            if self.language == Language::Java
+                && matches!(node, Expr::New { args, .. } if args.is_empty())
+                && matches!(ptr.kind(), SyntaxKind::NAME | SyntaxKind::ARG_LIST)
+            {
+                continue;
+            }
             // Lowered artificial expressions have no source. Java statement
             // blocks and loop/jump statements are not expressions in javac.
             if self.language == Language::Java
@@ -264,6 +463,13 @@ impl<'db> Collector<'_, 'db> {
             {
                 continue;
             }
+            if self.language.is_kotlin()
+                && ptr.kind() == SyntaxKind::KT_OBJECT_LITERAL
+                && matches!(node, Expr::Block { .. })
+            {
+                // The initializer block for an anonymous object is synthetic.
+                continue;
+            }
             // A type or package qualifying a selection has no value type.
             if self.language == Language::Java
                 && matches!(
@@ -287,6 +493,57 @@ impl<'db> Collector<'_, 'db> {
                 continue;
             }
             let written_range = ptr.file_range(base);
+            if self.language.is_kotlin()
+                && ptr.kind() == SyntaxKind::KT_OBJECT_LITERAL
+                && matches!(node, Expr::NewAnonymous { .. })
+            {
+                // The object expression owns the lowered creation. FIR also
+                // gives the written superclass constructor delegation a Unit value.
+                let root = vlie_parse_queries::queries::full_cst(db, self.source).cst();
+                if let Some(object) = ptr.node_in_file(&root, base)
+                    && let Some(delegation) = object
+                        .children()
+                        .find(|child| child.kind() == SyntaxKind::KT_SUPER_TYPE_LIST)
+                        .and_then(|list| {
+                            list.children().find(|specifier| {
+                                specifier.kind() == SyntaxKind::KT_DELEGATION_SPECIFIER
+                                    && specifier
+                                        .children()
+                                        .any(|child| child.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+                            })
+                        })
+                {
+                    let unit = vlie_type_views::kotlin_view::unit_type(db, self.view);
+                    self.push(
+                        out,
+                        delegation.text_range(),
+                        TypeRole::Expression,
+                        self.semantic(unit, &[]),
+                    );
+                }
+            }
+            // A bare Kotlin enum entry has a declaration type. Its
+            // constructor delegation is synthetic and has no written
+            // expression spanning the entry name.
+            if self.language.is_kotlin()
+                && ptr.kind() == SyntaxKind::KT_ENUM_ENTRY
+                && body.delegated_class(expr).is_some()
+            {
+                let root = vlie_parse_queries::queries::full_cst(db, self.source).cst();
+                if let Some(entry) = ptr.node_in_file(&root, base)
+                    && let Some(name) = entry.children_with_tokens().find(|child| {
+                        matches!(child.kind(), SyntaxKind::KT_NAME | SyntaxKind::IDENT)
+                    })
+                {
+                    self.push(
+                        out,
+                        name.text_range(),
+                        TypeRole::Declaration,
+                        self.semantic(ty, &[]),
+                    );
+                }
+                continue;
+            }
             let range = if self.language.is_kotlin() {
                 self.update_operator_range(written_range, node)
                     .unwrap_or(written_range)
@@ -316,27 +573,39 @@ impl<'db> Collector<'_, 'db> {
                 || suppressed_assignment
                 || self.language.is_kotlin() && matches!(node, Expr::Spread(_));
             let signature = self.invocation_signature(result, facts, body, expr, ty);
-            let expression_type =
-                if self.language.is_kotlin() && body.delegated_class(expr).is_some() {
-                    // This call initializes the instance under construction.
-                    // FIR's delegated constructor call has a Unit value;
-                    // the resolved constructor still retains its own type.
-                    vlie_type_views::kotlin_view::unit_type(db, self.view)
-                } else if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
-                    self.reflective_callable(facts, expr, ty)
-                } else if self.language.is_kotlin()
-                    && matches!(node, Expr::CompoundAssign { .. })
-                    && result.compound_assign_operator(expr) == Some(CompoundAssignOperator::Assign)
-                {
-                    // This statement invokes the assignment convention;
-                    // the target's type is the receiver, not its result.
-                    facts
-                        .invocation(expr)
-                        .and_then(|call| call.signature_result)
-                        .unwrap_or_else(|| vlie_type_views::kotlin_view::unit_type(db, self.view))
-                } else {
-                    ty
-                };
+            let expression_type = if self.language == Language::Java
+                && ty.has_error(db)
+                && matches!(
+                    node,
+                    Expr::ClassLiteral(_)
+                        | Expr::Cast {
+                            target_type: vlie_item_tree::TypeRef::Intersection(_),
+                            ..
+                        }
+                ) {
+                // A partially resolved class literal or cast is useful for editor
+                // recovery. Javac attributes the complete erroneous expression as Error.
+                Type::new(db, TypeKind::Error, Nullability::NotNull)
+            } else if self.language.is_kotlin() && body.delegated_class(expr).is_some() {
+                // This call initializes the instance under construction.
+                // FIR's delegated constructor call has a Unit value;
+                // the resolved constructor still retains its own type.
+                vlie_type_views::kotlin_view::unit_type(db, self.view)
+            } else if self.language.is_kotlin() && matches!(node, Expr::MethodRef { .. }) {
+                self.reflective_callable(facts, expr, ty)
+            } else if self.language.is_kotlin()
+                && matches!(node, Expr::CompoundAssign { .. })
+                && result.compound_assign_operator(expr) == Some(CompoundAssignOperator::Assign)
+            {
+                // This statement invokes the assignment convention;
+                // the target's type is the receiver, not its result.
+                facts
+                    .invocation(expr)
+                    .and_then(|call| call.signature_result)
+                    .unwrap_or_else(|| vlie_type_views::kotlin_view::unit_type(db, self.view))
+            } else {
+                ty
+            };
             let coerced_body = unit_bodies.contains(&expr);
             if !suppressed_value && (!coerced_body || !matches!(node, Expr::Block { .. })) {
                 let observed = if range != written_range {
@@ -355,6 +624,47 @@ impl<'db> Collector<'_, 'db> {
                 };
                 self.push(out, range, TypeRole::Expression, observed.clone());
                 if self.language == Language::Java {
+                    if let Expr::Call {
+                        receiver: Some(receiver),
+                        ..
+                    } = node
+                        && matches!(ty.kind(db), TypeKind::Error)
+                        && result
+                            .expr_types
+                            .get(*receiver)
+                            .is_some_and(|receiver| matches!(receiver.kind(db), TypeKind::Error))
+                        && let Some(name) = source.member_name_at(&expr, base)
+                    {
+                        // Javac attributes the failed member select separately from
+                        // the invocation. HIR stores both within the call expression.
+                        self.push(
+                            out,
+                            TextRange::new(range.start(), name.end()),
+                            TypeRole::Expression,
+                            observed.clone(),
+                        );
+                    }
+                    let erroneous_type_qualifier = matches!(node, Expr::ClassLiteral(_))
+                        && ty.has_error(db)
+                        || matches!(node, Expr::MethodRef { receiver: None, type_ref: Some(_), method_name, .. } if method_name == "new")
+                            && result
+                                .type_ref_resolution(
+                                    &vlie_hir_queries::TypeRefSource::ConstructorReference { expr },
+                                )
+                                .is_some_and(|ty| matches!(ty.kind(db), TypeKind::Error));
+                    if erroneous_type_qualifier {
+                        let root = vlie_parse_queries::queries::full_cst(db, self.source).cst();
+                        if let Some(syntax) = ptr.node_in_file(&root, base)
+                            && let Some(qualifier) = syntax.children().next()
+                        {
+                            self.push(
+                                out,
+                                qualifier.text_range(),
+                                TypeRole::Expression,
+                                SemanticType::new(SemanticShape::Error, TypeNullability::NotNull),
+                            );
+                        }
+                    }
                     for wrapper in
                         self.java_parentheses(range, source.parenthesized_range_at(&expr, base))
                     {
@@ -393,7 +703,11 @@ impl<'db> Collector<'_, 'db> {
             {
                 types.extend(solved.args.iter().map(|&t| self.semantic(t, &[])));
             }
-            if !types.is_empty() && !suppressed_assignment && !folded_concat {
+            if !types.is_empty()
+                && !suppressed_assignment
+                && !folded_concat
+                && !annotation_arrays.contains(&expr)
+            {
                 self.push(
                     out,
                     range,
@@ -415,7 +729,12 @@ impl<'db> Collector<'_, 'db> {
             } else {
                 range
             };
+            // A parameter's default is inferred against its declaration's
+            // type. FIR records the default expression itself without a
+            // contextual expected-type observation at that root.
             if !function_block
+                && !annotation_elements.contains(&expr)
+                && !(self.language.is_kotlin() && default_values.contains(&expr))
                 && let Some(expected) = facts
                     .assignment_target(expr)
                     .or_else(|| facts.functional_target(expr))
@@ -434,7 +753,7 @@ impl<'db> Collector<'_, 'db> {
                 .iter()
                 .take_while(|(id, _)| *id == expr)
             {
-                if folded_operand {
+                if folded_operand || annotation_elements.contains(&expr) {
                     continue;
                 }
                 self.push(
@@ -446,6 +765,7 @@ impl<'db> Collector<'_, 'db> {
             }
             if !suppressed_assignment
                 && !folded_concat
+                && !annotation_arrays.contains(&expr)
                 && let Some(signature) = signature
             {
                 self.push(out, range, TypeRole::Signature, signature);
@@ -552,6 +872,67 @@ impl<'db> Collector<'_, 'db> {
             }
         }
         if self.language.is_kotlin() {
+            for site in source.ignored_component_sites() {
+                if let Some(&ty) = facts.ignored_component_types.get(site.receiver) {
+                    self.push(
+                        out,
+                        site.file_range(base),
+                        TypeRole::Declaration,
+                        self.semantic(ty, &[]),
+                    );
+                }
+            }
+            // FIR attaches the generated subject read and the type-test
+            // expression to each written `when` type condition. HIR stores
+            // that condition as a pattern rather than an expression.
+            for (_, node) in body.exprs.iter() {
+                let Expr::Match {
+                    scrutinee, arms, ..
+                } = node
+                else {
+                    continue;
+                };
+                let Some(subject_type) = result.expr_types.get(*scrutinee) else {
+                    continue;
+                };
+                let mut pending: Vec<_> = arms.iter().map(|arm| arm.pat).collect();
+                while let Some(pattern) = pending.pop() {
+                    match &body.pats[pattern] {
+                        Pat::Or(patterns) => pending.extend(patterns.iter().copied()),
+                        Pat::TypeTest { .. } => {
+                            let Some(Some(ptr)) = source.pat_source(pattern) else {
+                                continue;
+                            };
+                            let range = ptr.file_range(base);
+                            self.push(
+                                out,
+                                range,
+                                TypeRole::Expression,
+                                self.semantic(subject_type, &[]),
+                            );
+                            if result
+                                .type_ref_resolution(&vlie_hir_queries::TypeRefSource::Pattern {
+                                    pat: pattern,
+                                })
+                                .is_some_and(|ty| !ty.has_error(db))
+                            {
+                                let boolean = Type::new(
+                                    db,
+                                    TypeKind::Primitive(vlie_type_model::PrimitiveType::Boolean),
+                                    Nullability::NotNull,
+                                );
+                                self.push(
+                                    out,
+                                    range,
+                                    TypeRole::Expression,
+                                    self.semantic(boolean, &[]),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
             self.property(out, function);
             for value in vlie_hir_queries::class_init_property_values(db, function) {
                 self.property(out, value);
@@ -818,11 +1199,31 @@ impl<'db> Collector<'_, 'db> {
             {
                 let direct =
                     vlie_type_hierarchy::supertypes::direct_supertypes(db, self.view, *base);
+                let implicit_any = kotlin
+                    && vlie_hir_queries::declaring_body(db, *base).is_some_and(
+                        |(function, index)| {
+                            let body = vlie_hir_queries::function_body(db, function);
+                            body.body
+                                .anonymous_classes
+                                .get(index as usize)
+                                .is_some_and(|info| {
+                                    let written = usize::from(!matches!(
+                                        info.base_type,
+                                        vlie_item_tree::TypeRef::Error
+                                    )) + info.other_supertypes.len();
+                                    written != 0 && direct.len() > written
+                                })
+                        },
+                    );
                 let types = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, self.view, ty)
                     .iter()
                     .copied()
                     .filter(|super_ty| {
-                        matches!(super_ty.kind(db), TypeKind::Applied { base, .. } if direct.contains(base))
+                        matches!(super_ty.kind(db), TypeKind::Applied { base, .. } if direct.contains(base)
+                            && !(implicit_any && {
+                                let name = base.fqn(db).display();
+                                vlie_metadata_kotlin::kotlin_mapped_name(&name).unwrap_or(&name) == "kotlin.Any"
+                            }))
                     })
                     .map(|t| self.semantic_bounded(t, captures, next_depth))
                     .collect();
@@ -994,9 +1395,12 @@ impl<'db> Collector<'_, 'db> {
             return Some(self.semantic(ty, &[]));
         }
         let invocation = facts.invocation(expr)?;
-        let (DefKind::Function(member) | DefKind::Constructor(member)) = invocation.member.kind
-        else {
-            return None;
+        let member = match invocation.member.kind {
+            DefKind::Function(member) | DefKind::Constructor(member) => Some(member),
+            // An implicit Kotlin default constructor has the class identity,
+            // with its empty parameter list retained by call attribution.
+            DefKind::Type(_) if self.language.is_kotlin() => None,
+            _ => return None,
         };
         let return_type = if self.language == Language::Java
             && matches!(invocation.member.kind, DefKind::Constructor(_))
@@ -1019,6 +1423,7 @@ impl<'db> Collector<'_, 'db> {
                 TypeNullability::Unknown,
             ));
         }
+        let member = member?;
         let db = self.db;
         let params = vlie_type_relations::member_parameters::member_parameters_in_view(
             db,

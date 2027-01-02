@@ -130,7 +130,7 @@ pub fn file_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         if content_hash != position.text_hash {
             continue;
         }
-        let Some(offset) = byte_offset(text, position) else {
+        let Some(offset) = byte_offset(text, position, &entry.producer) else {
             continue;
         };
         let Some(range) = token_at(text, offset) else {
@@ -205,17 +205,22 @@ fn token_at(text: &str, offset: usize) -> Option<rowan::TextRange> {
 }
 
 /// The byte offset of a producer's position in `text`: its UTF-16 index
-/// where it gives one, else its one-based line and column.
-fn byte_offset(text: &str, position: &vlie_salsa::ExternalPosition) -> Option<usize> {
+/// where it gives one, else its one-based line and column. An index within a
+/// surrogate pair is at the character the pair encodes.
+fn byte_offset(
+    text: &str,
+    position: &vlie_salsa::ExternalPosition,
+    producer: &Producer,
+) -> Option<usize> {
     if let Some(units) = position.offset_utf16 {
-        let mut seen = 0u32;
+        let mut next = 0;
         for (at, c) in text.char_indices() {
-            if seen >= units {
+            next += c.len_utf16();
+            if (units as usize) < next {
                 return Some(at);
             }
-            seen = seen.saturating_add(c.len_utf16() as u32);
         }
-        return (seen >= units).then_some(text.len());
+        return (next == units as usize).then_some(text.len());
     }
     let line_start = if position.line <= 1 {
         0
@@ -227,9 +232,20 @@ fn byte_offset(text: &str, position: &vlie_salsa::ExternalPosition) -> Option<us
     let rest = &text[line_start..];
     let line = rest.split('\n').next().unwrap_or(rest);
     let line = line.strip_suffix('\r').unwrap_or(line);
-    let column = line
-        .char_indices()
-        .nth(position.column.saturating_sub(1) as usize)
-        .map_or(line.len(), |(at, _)| at);
-    Some(line_start + column)
+    // Both compilers count UTF-16 code units. javac's
+    // `DiagnosticSource.getColumnNumber` takes a tab to the next multiple of
+    // 8, and kotlinc's `PsiDiagnosticUtils.offsetToLineAndColumn` gives the
+    // distance from the start of the line.
+    let widens_tabs = matches!(producer, Producer::BuildJavac { .. });
+    let mut column = 1;
+    for (at, c) in line.char_indices() {
+        if position.column <= column {
+            return Some(line_start + at);
+        }
+        column += match c {
+            '\t' if widens_tabs => 8 - (column - 1) % 8,
+            _ => c.len_utf16() as u32,
+        };
+    }
+    Some(line_start + line.len())
 }

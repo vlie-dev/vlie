@@ -1,0 +1,34 @@
+## Source
+//! tests: J28023 type-variable-in-static-declaration
+//! options: -Xdoclint:reference
+//! verdict: javac 27.0.1.1 reject h=ba46711b191e3e33 compiler.err.dc.ref.not.found@6:16 compiler.err.dc.ref.not.found@10:16 compiler.err.dc.ref.not.found@14:16 compiler.err.dc.ref.not.found@17:20 compiler.err.dc.ref.not.found@22:16
+/** Holds. */
+class UnresolvedDocReferenceStatic<T> {
+    /** {@link T} */
+    //~^ J28023 type-variable-in-static-declaration
+    static int field;
+
+    /** {@link T} {@link M} */
+    //~^ J28023 type-variable-in-static-declaration
+    static <M> void method() {}
+
+    /** {@link T} */
+    //~^ J28023 type-variable-in-static-declaration
+    static class Nested {
+        /** {@link T} */
+        //~^ J28023 type-variable-in-static-declaration
+        int field;
+    }
+
+    /** {@link T} */
+    //~^ J28023 type-variable-in-static-declaration
+    interface Face {}
+}
+
+## Diagnostics
+  (count: 5)
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  6:16..6:17    "T"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  10:16..10:17  "T"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  14:16..14:17  "T"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  17:20..17:21  "T"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  22:16..22:17  "T"

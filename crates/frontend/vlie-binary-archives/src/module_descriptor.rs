@@ -82,10 +82,23 @@ fn read_jimage_descriptors_with_hash(image_path: &Path, hash: [u8; 16]) -> Decod
 }
 
 fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> DecodedDescriptors {
-    let Some(letter) = crate::jar::ct_sym_release_letter(release) else {
+    if crate::jar::ct_sym_release_letter(release).is_none() {
+        return DecodedDescriptors::default();
+    }
+    let Ok((archive, identity)) = crate::jar::open_archive_identified(ct_sym) else {
         return DecodedDescriptors::default();
     };
-    let Ok((mut archive, identity)) = crate::jar::open_archive_identified(ct_sym) else {
+    ct_sym_descriptors_from(archive, identity, release)
+}
+
+/// Decode the module descriptors of an opened signature archive using the
+/// requested release and the identity of the original archive bytes.
+pub fn ct_sym_descriptors_from<R: std::io::Read + std::io::Seek>(
+    mut archive: zip::ZipArchive<R>,
+    identity: Option<ContentHash>,
+    release: u16,
+) -> DecodedDescriptors {
+    let Some(letter) = crate::jar::ct_sym_release_letter(release) else {
         return DecodedDescriptors::default();
     };
     let mut decoded = DecodedDescriptors {

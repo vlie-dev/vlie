@@ -7,14 +7,16 @@ use super::*;
 
 // ── K14025 KValueClassRecursiveContainment ──────────────────────────────────
 
-/// The primary constructor of `item`, if it has exactly one parameter — the
-/// shape a value class's primary constructor must have, structurally enforced
-/// by `K14010 ValueClassInvalidParameters`. When present, the primary
-/// constructor is always the first member the collector emits (see
-/// `collect_class` in `crates/frontend/vlie-item-tree/src/collector/kotlin/decl.rs`).
+/// The type of the one parameter that the primary constructor of a value class
+/// has (K14010). The collector lists a primary constructor first.
 fn value_class_param_type(item: &ClassItem) -> Option<&TypeRef> {
     match item.members.first()? {
-        MemberItem::Constructor(ctor) if ctor.params.len() == 1 => Some(&ctor.params[0].type_ref),
+        MemberItem::Constructor(ctor) if ctor.modifiers.contains(Modifiers::PRIMARY) => {
+            match &ctor.params[..] {
+                [only] => Some(&only.type_ref),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -22,19 +24,11 @@ fn value_class_param_type(item: &ClassItem) -> Option<&TypeRef> {
 /// K14025 — a `value`/inline class whose primary-constructor parameter type
 /// leads, through a chain of value classes, to itself or into a cycle.
 ///
-/// A BFS-style walk over parameter types (rather than supertypes, as
-/// `KotlinCyclicInheritanceCheck` walks over supertypes): starting from the
-/// value class's single primary-constructor parameter type, resolve it; if it
-/// is itself a source value class, read *that* class's parameter type and
-/// repeat, re-resolving each step against the declaring file's own import map
-/// (a chain can span files). The walk bails (emits nothing) the instant any
-/// step's type does not resolve to a source declaration, is not itself a
-/// value class with exactly one structurally-valid primary-constructor
-/// parameter, or is opaque/classpath — sound-by-bailing, exactly like the
-/// cyclic-inheritance check. A visited-`TypeId` set and node budget guarantee
-/// termination; a chain that passes through a **non**-value-class type
-/// (a plain class or interface) also bails, since only a chain of value
-/// classes can recur.
+/// The walk starts at the value class and follows the type of the one
+/// parameter of each class it reaches, resolved where that class is declared,
+/// as a chain can span files. It ends without a report at a type that doesn't
+/// resolve, at one that isn't a value class of one parameter and at one from a
+/// class file. It passes no class twice, so it always ends.
 pub struct KotlinValueClassRecursiveContainmentCheck;
 
 impl SemanticCheck for KotlinValueClassRecursiveContainmentCheck {
@@ -68,34 +62,22 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
         let Some(start) = declared_class(cx, node) else {
             return;
         };
-        if !cx.type_decl(start).modifiers(cx.db()).is_value_class() {
-            return;
-        }
 
         let mut visited = FxHashSet::from_iter([start]);
         let mut current = start;
-        let mut budget = MAX_SUPERTYPE_NODES;
         loop {
-            if budget == 0 {
-                return;
-            }
-            budget -= 1;
-
-            let Some(item) = class_item_of(cx, current) else {
-                return;
-            };
-            if !item.modifiers.is_value_class() {
-                return;
-            }
-            let Some(param_type) = value_class_param_type(item) else {
-                return;
-            };
-            let Some(next) = vlie_name_resolution::resolve_type_ref_in_class_in(
-                cx.db(),
-                cx.view(),
-                current,
-                param_type,
-            ) else {
+            let Some(next) = class_item_of(cx, current)
+                .filter(|item| item.modifiers.is_value_class())
+                .and_then(value_class_param_type)
+                .and_then(|param| {
+                    vlie_name_resolution::resolve_type_ref_in_class_in(
+                        cx.db(),
+                        cx.view(),
+                        current,
+                        param,
+                    )
+                })
+            else {
                 return;
             };
 
@@ -193,9 +175,7 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
         let Some(this_item) = class_item_of(cx, tid) else {
             return;
         };
-        if this_item.kind != vlie_item_tree::ClassKind::Interface
-            || !this_item.modifiers.contains(Modifiers::FUN)
-        {
+        if !this_item.modifiers.contains(Modifiers::FUN) {
             return;
         }
         // Standalone `fun interface` declarations (no supertypes) are handled
@@ -223,15 +203,9 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
             .and_then(|table| sam_abstract_count(&table))
             .is_some_and(|count| count != 1)
         {
-            let range = name_node
-                .children_with_tokens()
-                .filter_map(|e| e.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| t.text_range())
-                .unwrap_or_else(|| name_node.text_range());
             out.push(Diagnostic::new(
                 DiagnosticKind::KFunInterfaceInvalidMembers,
-                range,
+                name_node.text_range(),
             ));
         }
     }
@@ -239,29 +213,12 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
 
 // ── K14029 KSealedSupertypeInLocalClass ─────────────────────────────────────
 
-/// Whether `node` sits inside an executable scope — a statement block or a
-/// lambda body — rather than at the top level or a class/object/interface
-/// body. Mirrors `is_in_executable_scope` in
-/// `crates/vlie-parse-queries/src/analysis/kotlin/class_object.rs` (the syntax-check
-/// arm's structural local-scope signal), ported here because this check also
-/// needs resolution to confirm the supertype is `sealed`.
-fn is_in_executable_scope(node: &SyntaxNode) -> bool {
-    node.ancestors().any(|anc| {
-        matches!(
-            anc.kind(),
-            SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR
-        )
-    })
-}
-
-/// K14029 — a local class or object (declared inside an executable scope)
-/// extends a `sealed` class or interface. Sealed hierarchies must be closed at
-/// compile time within known files, which a local subclass defeats.
+/// K14029 — a local class, a local object or an anonymous object extends a
+/// `sealed` class or interface. Sealed hierarchies must be closed at compile
+/// time within known files, which a local subclass defeats. A class that
+/// extends several is reported at the first, as kotlinc does.
 ///
-/// A hybrid check: `is_in_executable_scope` is the structural local-scope
-/// signal, combined with a resolution step confirming the supertype is
-/// actually `sealed` (`Modifiers::SEALED` on the resolved declaration). An
-/// unresolved supertype suppresses the check for that edge.
+/// An unresolved supertype suppresses the check for that edge.
 pub struct KotlinSealedSupertypeInLocalClassCheck;
 
 impl SemanticCheck for KotlinSealedSupertypeInLocalClassCheck {
@@ -282,11 +239,15 @@ struct KotlinSealedSupertypeInLocalClassVisitor;
 
 impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_CLASS_DECL, SyntaxKind::KT_OBJECT_DECL]
+        &[
+            SyntaxKind::KT_CLASS_DECL,
+            SyntaxKind::KT_OBJECT_DECL,
+            SyntaxKind::KT_OBJECT_LITERAL,
+        ]
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        if !is_in_executable_scope(node) {
+        if !is_local(node) {
             return;
         }
         let Some(list) = node
@@ -295,8 +256,10 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
         else {
             return;
         };
-        let Some(local_name) = owner_name(node) else {
-            return;
+        let local_name = if node.kind() == SyntaxKind::KT_OBJECT_LITERAL {
+            SmolStr::new_static("object")
+        } else {
+            owner_name(node).unwrap_or_default()
         };
         for spec in list
             .children()
@@ -320,18 +283,43 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
             if !decl.modifiers(cx.db()).contains(Modifiers::SEALED) {
                 continue;
             }
-            let sealed_name =
-                last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KSealedSupertypeInLocalClass,
                 ty.text_range(),
-                [sealed_name, local_name.clone()],
+                [supertype_name(&ty, &type_ref), local_name],
             ));
+            return;
         }
     }
 }
 
 // ── K14033/K14034 DataClassError (inherited-member facets, G6) ──────────────
+
+/// The inherited members that each generated member of a class overrides,
+/// without those that a member the class writes itself overrides.
+///
+/// `members` gives every declared member once, whether the compiler generates
+/// it, and the inherited members it overrides. Nothing else is read, so the
+/// work doesn't grow with what the class inherits. A generated member that is
+/// left with nothing to override isn't in the result.
+pub fn generated_overrides<M, E: IntoIterator<Item = usize>>(
+    members: impl IntoIterator<Item = (M, bool, E)>,
+) -> Vec<(M, Vec<usize>)> {
+    let mut written = FxHashSet::default();
+    let mut generated = Vec::new();
+    for (member, is_generated, overridden) in members {
+        if is_generated {
+            generated.push((member, overridden.into_iter().collect::<Vec<_>>()));
+        } else {
+            written.extend(overridden);
+        }
+    }
+    for (_, overridden) in &mut generated {
+        overridden.retain(|inherited| !written.contains(inherited));
+    }
+    generated.retain(|(_, overridden)| !overridden.is_empty());
+    generated
+}
 
 /// K14033 and K14034 check the data class's generated methods against
 /// the inherited declarations that they override. The collector supplies
@@ -340,14 +328,13 @@ impl SemanticVisitor for KotlinSealedSupertypeInLocalClassVisitor {
 ///
 /// - A member with another signature (parameter count or types, or type
 ///   parameters) is an overload and is left alone. One with the generated
-///   signature that is `final` cannot be overridden, so `K14033` fires.
-/// - For `copy` specifically, when the inherited member's signature matches
-///   *and* it is overridable: the synthesized `copy` would then be a legal
-///   override by shape, but every one of its `N` parameters always carries a
-///   default value (each maps to a primary-constructor property), and Kotlin
-///   never allows an overriding function to declare default parameter
-///   values — so `K14034` fires instead. `componentI` never carries
-///   parameters, so this second facet cannot arise for it.
+///   signature conflicts (`K14033`) when it is `final`, or when its return
+///   type isn't a supertype of the generated member's: that of the property
+///   for a `componentN`, and the class for `copy`. A final member is named
+///   before one of another type, whatever order the supertypes have.
+/// - Every parameter of the generated `copy` has a default value, which an
+///   override can't give, so `copy` also breaks `K14034` over any inherited
+///   member of its signature. `componentN` has no parameters.
 ///
 /// Compiler ref: FIR `DATA_CLASS_OVERRIDE_CONFLICT` (`K14033`),
 /// `DATA_CLASS_OVERRIDE_DEFAULT_VALUES` (`K14034`).
@@ -400,50 +387,43 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
         // Override edges already account for visibility, substitution,
         // Java platform types and the generated parameter list. A written
         // overload only takes precedence on the same inherited edge.
-        let mut written = FxHashSet::default();
-        let mut generated = Vec::new();
-        for (member, edges) in table.declared.iter().zip(&table.overrides) {
-            let Some(&first) = edges.overridden.first() else {
-                continue;
-            };
-            let Some(item) = this_item.members.get(member.index as usize) else {
-                continue;
-            };
-            if item.is_generated() {
-                generated.push((member, first));
-            } else {
-                written.extend(edges.overridden.iter().copied());
-            }
-        }
-        for (member, index) in generated {
-            if written.contains(&index) {
-                continue;
-            }
-            #[cfg(feature = "test-utils")]
-            INHERITED_VISITS.set(INHERITED_VISITS.get() + 1);
-            let inherited = &table.inherited[index];
-            if inherited.is_final {
+        let members = table
+            .declared
+            .iter()
+            .zip(&table.overrides)
+            .filter_map(|(member, edges)| {
+                let item = this_item.members.get(member.index as usize)?;
+                Some((
+                    member,
+                    item.is_generated(),
+                    edges.overridden.iter().copied(),
+                ))
+            });
+        let mut comparer = Comparer::new(cx.db(), cx.view(), tid);
+        for (member, overridden) in generated_overrides(members) {
+            let mut inherited = overridden.iter().map(|&index| &table.inherited[index]);
+            let first = inherited.clone().next();
+            let conflict = inherited
+                .clone()
+                .find(|above| above.is_final)
+                .or_else(|| inherited.find(|above| !comparer.conforms(member, above)));
+            if let Some(conflict) = conflict {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDataClassInheritedMemberConflict,
                     name_node.text_range(),
                     [
                         SmolStr::new(member.name.as_str()),
-                        inherited.owner_name(cx.db()),
+                        conflict.owner_name(cx.db()),
                     ],
                 ));
-            } else if member.name.as_str() == "copy" {
+            }
+            if let Some(first) = first.filter(|_| member.name.as_str() == "copy") {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDataClassCopyOverrideDefaultValues,
                     name_node.text_range(),
-                    [inherited.owner_name(cx.db())],
+                    [first.owner_name(cx.db())],
                 ));
             }
         }
     }
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Per-thread work counter for the instrumented analysis.
-    pub static INHERITED_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

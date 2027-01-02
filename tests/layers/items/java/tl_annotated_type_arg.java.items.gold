@@ -47,9 +47,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "TYPE_USE",
-                                    ),
+                                    [
+                                        Name(
+                                            "ElementType",
+                                        ),
+                                        Name(
+                                            "TYPE_USE",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,

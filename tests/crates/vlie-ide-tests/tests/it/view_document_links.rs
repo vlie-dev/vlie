@@ -147,3 +147,101 @@ fn kdoc_links_reach_parameters_members_and_top_level_callables() {
         ["of", "inh", "top", "imported", "arg", "of"]
     );
 }
+
+/// The line, from one, of the text each link of `file` leads to, with that
+/// text, in `text` itself.
+fn places(db: &TestDb, file: SourceFile, text: &str) -> Vec<String> {
+    document_links(db.db(), &SyntaxDocument::File(file))
+        .into_iter()
+        .map(
+            |(range, _)| match document_link_destination(db.db(), file, range) {
+                Some(Destination::Workspace(t)) => {
+                    assert!(t.file == file.file_id(db.db()), "{}", &text[range]);
+                    let line = text[..t.focus_range.start().into()].matches('\n').count() + 1;
+                    format!("{} {line}", &text[t.focus_range])
+                }
+                _ => format!("<none {}>", &text[range]),
+            },
+        )
+        .collect()
+}
+
+/// The parameter types of a KDoc link pick the overload, of a member, of a
+/// constructor and at the top level.
+#[test]
+fn kdoc_links_pick_the_overload_their_parameter_types_name() {
+    let text = "package p
+class Left
+class Right
+fun topLevel(left: Left) {}
+fun topLevel(right: Right) {}
+class K(left: Left) {
+    constructor(right: Right) : this(Left())
+    fun f(left: Left) {}
+    fun f(right: Right) {}
+    /** [f(Right)] [f(Left)] [f] [K.f(Right)] [f(K)] [topLevel(Right)] [topLevel(Left)]
+     * [topLevel(K)] [topLevel()] [K(Right)] [K(K)] */
+    fun g() {}
+}";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    assert_eq!(
+        places(&db, file, text),
+        [
+            "f 9",
+            "f 8",
+            "f 8",
+            "f 9",
+            "<none f(K)>",
+            "topLevel 5",
+            "topLevel 4",
+            "<none topLevel(K)>",
+            "<none topLevel()>",
+            "constructor 7",
+            "<none K(K)>",
+        ]
+    );
+}
+
+/// A class that a body declares, and each kind of member it has.
+#[test]
+fn javadoc_links_reach_a_class_of_a_body_and_its_members() {
+    let text = "class J {
+  void m() {
+    class In {
+      In(int a) {}
+      int q;
+    }
+    class Default {}
+    enum E { ONE }
+    record R(int part) {}
+    class Use {
+      /** {@link In} {@link In#In(int)} {@link In#In()} {@link In#q} {@link Default#Default()}
+       * {@link E#ONE} {@link E#values()} {@link R#part} {@link R#part()} {@link R#R(int)}
+       * {@link In#gone} {@link Use} */
+      int x;
+    }
+  }
+}";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    assert_eq!(
+        places(&db, file, text),
+        [
+            "In 3",
+            "In 4",
+            "<none In#In()>",
+            "q 5",
+            "Default 7",
+            "ONE 8",
+            "E 8",
+            "part 9",
+            "part 9",
+            "R 9",
+            "<none In#gone>",
+            "Use 10",
+        ]
+    );
+}

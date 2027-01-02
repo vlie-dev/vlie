@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vlie_analysis::driver::{DriverError, Jobs, fan_out};
+use vlie_analysis::{Schedule, diagnostics_for};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::TestDb;
 
@@ -11,8 +12,8 @@ use vlie_salsa::TestDb;
 /// when the daemon has more available batch permits.
 #[test]
 fn shared_pass_uses_exactly_the_session_jobs() {
+    use std::sync::Barrier;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     let scheduler = Scheduler::new(8, 3).unwrap();
     for jobs in [2, 3] {
@@ -34,7 +35,10 @@ fn shared_pass_uses_exactly_the_session_jobs() {
                 let db = TestDb::new();
                 let active = Arc::new(AtomicUsize::new(0));
                 let peak = Arc::new(AtomicUsize::new(0));
-                let reached = Arc::new(AtomicBool::new(false));
+                // Each item waits until `jobs` items run at once, so the pass
+                // reaches its width, and `peak` shows any excess. The items
+                // are a multiple of each width, so none waits in vain.
+                let width = Barrier::new(jobs);
                 let mut delivered = Vec::new();
                 fan_out(
                     db.db(),
@@ -43,30 +47,23 @@ fn shared_pass_uses_exactly_the_session_jobs() {
                     {
                         let peak = peak.clone();
                         move |_, &item| {
-                            assert_eq!(tracing::Span::current().id().as_ref(), Some(&parent_id));
-                            assert_eq!(permits.available_permits(), 8 - jobs);
+                            // Checked once the pass is over: an item that
+                            // failed here would leave the others waiting.
+                            let in_batch =
+                                tracing::Span::current().id().as_ref() == Some(&parent_id);
+                            let free = permits.available_permits();
                             let busy = active.fetch_add(1, Ordering::SeqCst) + 1;
                             peak.fetch_max(busy, Ordering::SeqCst);
-                            if busy >= jobs {
-                                reached.store(true, Ordering::Release);
-                            }
-                            let end = std::time::Instant::now() + Duration::from_secs(5);
-                            while !reached.load(Ordering::Acquire) {
-                                assert!(
-                                    std::time::Instant::now() < end,
-                                    "pass did not reach requested width"
-                                );
-                                std::thread::sleep(Duration::from_millis(1));
-                            }
-                            std::thread::sleep(Duration::from_millis(10));
+                            width.wait();
                             active.fetch_sub(1, Ordering::SeqCst);
-                            Ok(item)
+                            Ok((item, in_batch, free))
                         }
                     },
                     |_, value| delivered.push(value),
                 )
                 .unwrap();
-                assert_eq!(delivered, (0..24).collect::<Vec<_>>());
+                let expected: Vec<_> = (0..24).map(|item| (item, true, 8 - jobs)).collect();
+                assert_eq!(delivered, expected);
                 peak.load(Ordering::SeqCst)
             })
             .blocking_recv()
@@ -82,7 +79,6 @@ fn shared_pass_uses_exactly_the_session_jobs() {
 #[test]
 fn shared_pass_interrupt_does_not_run_another_session() {
     use std::sync::mpsc;
-    use std::time::Duration;
     use tracing_subscriber::layer::Context;
     use tracing_subscriber::prelude::*;
     use vlie_salsa::{CallCancellation, Db as _, VlieDatabase};
@@ -110,7 +106,7 @@ fn shared_pass_interrupt_does_not_run_another_session() {
         }));
     }
     for _ in 0..other_workers {
-        wait_entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        wait_entered.recv().unwrap();
     }
 
     let call = Arc::new(CallCancellation::default());
@@ -145,7 +141,7 @@ fn shared_pass_interrupt_does_not_run_another_session() {
                     holding.send(()).unwrap();
                     if std::thread::current().id() == coordinator {
                         while !vlie_runtime::cancellation::is_cancelled() {
-                            std::thread::sleep(Duration::from_millis(1));
+                            std::thread::yield_now();
                         }
                         leaving.send(()).unwrap();
                         Err(DriverError::Cancelled)
@@ -161,7 +157,7 @@ fn shared_pass_interrupt_does_not_run_another_session() {
         });
     });
     for _ in 0..2 {
-        held.recv_timeout(Duration::from_secs(5)).unwrap();
+        held.recv().unwrap();
     }
     let (unrelated_entered, unrelated_started) = mpsc::channel();
     let (release_other, other) = mpsc::channel::<()>();
@@ -186,23 +182,76 @@ fn shared_pass_interrupt_does_not_run_another_session() {
         let _ = other.recv();
     });
     call.cancel();
-    left.recv_timeout(Duration::from_secs(5)).unwrap();
-    joined.recv_timeout(Duration::from_secs(60)).unwrap();
+    left.recv().unwrap();
+    joined.recv().unwrap();
     assert!(matches!(
         unrelated_started.try_recv(),
         Err(mpsc::TryRecvError::Empty)
     ));
     sibling_released.store(true, std::sync::atomic::Ordering::Release);
     release_sibling.send(()).unwrap();
-    assert_eq!(
-        finished.recv_timeout(Duration::from_secs(5)).unwrap(),
-        Err(DriverError::Cancelled)
-    );
-    unrelated_started
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap();
+    assert_eq!(finished.recv().unwrap(), Err(DriverError::Cancelled));
+    unrelated_started.recv().unwrap();
     drop((release_other, releases));
     pass.blocking_recv().unwrap().unwrap();
     unrelated.blocking_recv().unwrap().unwrap();
     assert_eq!(scheduler.batch().available_permits(), 2);
+}
+
+/// Both schedules enter the caller's span on the workers they start.
+#[test]
+fn analysis_workers_inherit_the_callers_tracing_context() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::registry::LookupSpan;
+
+    #[derive(Default)]
+    struct WorkerEvents {
+        total: AtomicUsize,
+        under_parent: AtomicUsize,
+    }
+    struct Observe(Arc<WorkerEvents>);
+    impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> tracing_subscriber::Layer<S> for Observe {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == vlie_runtime::stage_spans::TARGET
+                && std::thread::current()
+                    .name()
+                    .is_some_and(|name| name.starts_with("vlie-analysis-"))
+            {
+                self.0.total.fetch_add(1, Ordering::Relaxed);
+                if ctx
+                    .event_scope(event)
+                    .is_some_and(|scope| scope.from_root().any(|span| span.name() == "batch"))
+                {
+                    self.0.under_parent.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+    // With a single dispatcher alive, `tracing` decides whether an event is on
+    // from the thread that reaches it first, which can belong to another test
+    // that has none. A second one makes it ask them all.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
+    for schedule in [Schedule::Given, Schedule::LongestFirst] {
+        let events = Arc::new(WorkerEvents::default());
+        let subscriber = tracing_subscriber::registry().with(Observe(Arc::clone(&events)));
+        tracing::subscriber::with_default(subscriber, || {
+            let _batch = tracing::debug_span!("batch").entered();
+            let mut db = TestDb::new();
+            let units = [
+                db.add_java("class A { int f(int x) { return x + 1; } }").0,
+                db.add_kotlin("class B { fun g(x: Int): Int = x + 1 }").0,
+            ];
+            db.seal_workspace();
+            diagnostics_for(db.db(), &units, &schedule, Jobs::pool(2)).unwrap();
+        });
+        let total = events.total.load(Ordering::Relaxed);
+        assert!(total > 0);
+        assert_eq!(events.under_parent.load(Ordering::Relaxed), total);
+    }
 }

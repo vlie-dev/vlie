@@ -182,6 +182,7 @@ or from a specification. An earlier guess of 1/2/3 for
 - tests: [crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 A classpath entry that is a directory of `.class` files MUST be indexed,
@@ -207,6 +208,7 @@ a build's own output tree resolve.
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/runtime_image_identity.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs]
@@ -578,7 +580,7 @@ that depends on the same archive.
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_shared_pool.rs,
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs]
 

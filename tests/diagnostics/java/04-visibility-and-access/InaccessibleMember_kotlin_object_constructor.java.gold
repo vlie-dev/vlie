@@ -1,0 +1,53 @@
+## Source
+// ===== file: q/Singletons.kt =====
+package q
+
+object Registry
+data object Empty
+internal object Hidden
+class Widget { companion object }
+class Parser { companion object Factory }
+interface Codec { companion object }
+class Outer { object Nested }
+class Closed private constructor()
+
+// Near misses: kotlinc gives each of these a public constructor.
+class Plain
+open class Open
+class Defaults(val size: Int = 1)
+// ===== file: p/Use.java =====
+package p;
+
+import q.*;
+
+class Use {
+    void create() {
+        new Registry(); //~ J04001 kotlin-object-constructor
+        new Empty(); //~ J04001 kotlin-object-constructor
+        new Hidden(); //~ J04001 kotlin-object-constructor
+        new Widget.Companion(); //~ J04001 kotlin-object-constructor
+        new Parser.Factory(); //~ J04001 kotlin-object-constructor
+        new Codec.Companion(); //~ J04001 kotlin-object-constructor
+        new Outer.Nested(); //~ J04001 kotlin-object-constructor
+        new Closed(); //~ J04001 kotlin-object-constructor
+    }
+
+    Object[] allowed() {
+        return new Object[] {
+            new Plain(), new Open(), new Open() {}, new Defaults(), new Defaults(2), new Widget(),
+            Registry.INSTANCE, Widget.Companion, Parser.Factory, Codec.Companion,
+            Outer.Nested.INSTANCE,
+        };
+    }
+}
+
+## Diagnostics
+  (count: 8)
+J04001    InaccessibleMember                   'Registry()' has private access in 'Registry' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  24:9..24:23   "new Registry()"
+J04001    InaccessibleMember                   'Empty()' has private access in 'Empty' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  25:9..25:20   "new Empty()"
+J04001    InaccessibleMember                   'Hidden()' has private access in 'Hidden' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  26:9..26:21   "new Hidden()"
+J04001    InaccessibleMember                   'Companion()' has private access in 'Companion' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  27:9..27:31   "new Widget.Companion()"
+J04001    InaccessibleMember                   'Factory()' has private access in 'Factory' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  28:9..28:29   "new Parser.Factory()"
+J04001    InaccessibleMember                   'Companion()' has private access in 'Companion' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  29:9..29:30   "new Codec.Companion()"
+J04001    InaccessibleMember                   'Nested()' has private access in 'Nested' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  30:9..30:27   "new Outer.Nested()"
+J04001    InaccessibleMember                   'Closed()' has private access in 'Closed' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  31:9..31:21   "new Closed()"

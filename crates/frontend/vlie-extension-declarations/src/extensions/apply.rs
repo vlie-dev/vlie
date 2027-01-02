@@ -163,32 +163,32 @@ fn validate_modified_modifiers(
 }
 
 /// The annotations of the declaration `at` of `class` names as a cause: a
-/// record component when `cause` names one, the class's own when `at` is the
-/// class's declaration, or a field's.
+/// record component when `cause` names one, with its index, the class's own
+/// when `at` is the class's declaration, or a field's.
 fn cause_annotations<'a>(
     class: &'a ClassItem,
     at: FileAstId,
     cause: Option<&str>,
-) -> &'a [Annotation] {
+) -> (Option<u32>, &'a [Annotation]) {
     if at == class.ast_id {
         if let Some(name) = cause
-            && let Some(component) = class
-                .record_components
-                .iter()
-                .find(|c| c.name.as_str() == name)
+            && let Some((index, component)) = (0..)
+                .zip(class.record_components.iter())
+                .find(|(_, c)| c.name.as_str() == name)
         {
-            return &component.annotations[..];
+            return (Some(index), &component.annotations[..]);
         }
-        return &class.annotations[..];
+        return (None, &class.annotations[..]);
     }
-    class
+    let annotations = class
         .members
         .iter()
         .find_map(|m| match m {
             MemberItem::Field(f) if f.ast_id == at => Some(&f.annotations[..]),
             _ => None,
         })
-        .unwrap_or(&class.annotations[..])
+        .unwrap_or(&class.annotations[..]);
+    (None, annotations)
 }
 
 /// The index among `annotations` of the one whose qualified name is `name`,
@@ -238,7 +238,7 @@ fn constructor_init(
         .as_deref()
         .map(|name| {
             annotation_index(
-                cause_annotations(class, at, c.cause.as_deref()),
+                cause_annotations(class, at, c.cause.as_deref()).1,
                 name,
                 file,
                 "a constructor",
@@ -251,10 +251,12 @@ fn constructor_init(
     }))
 }
 
-/// A report checked against the class: the declaration it names and the
-/// index of its annotation the report is at, if one.
+/// A report checked against the class: the declaration it names, the index
+/// of the record component of it, if it names one, and the index of its
+/// annotation the report is at, if one.
 struct CheckedReport {
     at: FileAstId,
+    component: Option<u32>,
     annotation: Option<u32>,
     message: String,
     error: bool,
@@ -423,15 +425,22 @@ impl Checked {
                     slot,
                     annotation,
                 } => {
-                    let (at, annotations) = match (slot, &cause) {
+                    let (at, (component, annotations)) = match (slot, &cause) {
                         (Some(_), Some(_)) => {
                             return Err("a report names both a cause and a slot".into());
                         }
                         (Some(slot), None) => match class.members.get(slot as usize) {
-                            Some(MemberItem::Field(f)) => (f.ast_id, &f.annotations[..]),
-                            Some(MemberItem::Method(m)) => (m.ast_id, &m.annotations[..]),
-                            Some(MemberItem::Constructor(c)) => (c.ast_id, &c.annotations[..]),
-                            Some(MemberItem::Nested(n)) => (n.ast_id, &n.annotations[..]),
+                            // The field of a record component has the
+                            // record's ID and stands for the component.
+                            Some(MemberItem::Field(f)) => (
+                                f.ast_id,
+                                cause_annotations(class, f.ast_id, Some(f.name.as_str())),
+                            ),
+                            Some(MemberItem::Method(m)) => (m.ast_id, (None, &m.annotations[..])),
+                            Some(MemberItem::Constructor(c)) => {
+                                (c.ast_id, (None, &c.annotations[..]))
+                            }
+                            Some(MemberItem::Nested(n)) => (n.ast_id, (None, &n.annotations[..])),
                             _ => {
                                 return Err(format!(
                                     "report names slot {slot}, which no member of the class holds"
@@ -448,6 +457,7 @@ impl Checked {
                         .transpose()?;
                     checked.reports.push(CheckedReport {
                         at,
+                        component,
                         annotation,
                         message,
                         error,
@@ -575,6 +585,7 @@ fn record_facts_and_reports(
     for r in reports {
         out.reports.push(ExtensionReport {
             at: r.at,
+            component: r.component,
             annotation: r.annotation,
             extension: extension.into(),
             message: r.message,

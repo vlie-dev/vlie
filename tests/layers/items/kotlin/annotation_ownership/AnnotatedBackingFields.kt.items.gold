@@ -49,9 +49,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "FIELD",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "FIELD",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,
@@ -98,9 +103,14 @@ ItemTree {
                                 name: None,
                                 class_literal: None,
                                 enum_constant: Some(
-                                    Name(
-                                        "TYPE",
-                                    ),
+                                    [
+                                        Name(
+                                            "AnnotationTarget",
+                                        ),
+                                        Name(
+                                            "TYPE",
+                                        ),
+                                    ],
                                 ),
                                 boolean: None,
                                 number: None,

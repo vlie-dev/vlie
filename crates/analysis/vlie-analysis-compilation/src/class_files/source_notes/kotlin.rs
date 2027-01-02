@@ -24,18 +24,17 @@ fn value_args(node: &SyntaxNode) -> Vec<SyntaxNode> {
 
 impl AnnotationSyntax for Kotlin {
     fn annotation_name(&self, node: &SyntaxNode) -> Vec<SmolStr> {
-        let Some(name) = node
-            .children()
-            .find(|c| c.kind() != SyntaxKind::KT_VALUE_ARG_LIST)
-        else {
-            return Vec::new();
-        };
+        // `@p.Outer.Name` is one `KT_NAME_REF` for each of its names, beside
+        // the arguments.
         let mut out = Vec::new();
-        let mut walk = name.preorder_with_tokens();
+        let mut walk = node.preorder_with_tokens();
         while let Some(event) = walk.next() {
             match event {
                 rowan::WalkEvent::Enter(rowan::NodeOrToken::Node(child))
-                    if child.kind() == SyntaxKind::KT_TYPE_ARG_LIST =>
+                    if matches!(
+                        child.kind(),
+                        SyntaxKind::KT_TYPE_ARG_LIST | SyntaxKind::KT_VALUE_ARG_LIST
+                    ) =>
                 {
                     walk.skip_subtree();
                 }

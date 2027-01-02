@@ -43,6 +43,7 @@ mod java_extension_host_contract;
 mod java_implicit_permits;
 mod java_type_annotation_paths;
 mod jvm_companion_projection_work;
+mod jvm_constructors;
 mod kotlin_api_availability;
 mod kotlin_api_import_work;
 mod kotlin_builtin_standins;

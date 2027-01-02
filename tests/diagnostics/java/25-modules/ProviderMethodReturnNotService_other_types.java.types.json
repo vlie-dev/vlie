@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"10fd39e9ee5b3d08",
+"files":["m/q/Array.java","m/q/Bounded.java","m/q/Variable.java"],
+"records":[
+[0,"1:73-77","e",":bottom?"],
+[0,"1:73-77","x","p.S[]"],
+[1,"2:66-70","e",":bottom?"],
+[1,"2:66-70","x","'T"],
+[2,"1:76-80","e",":bottom?"],
+[2,"1:76-80","x","'T"]
+]
+}

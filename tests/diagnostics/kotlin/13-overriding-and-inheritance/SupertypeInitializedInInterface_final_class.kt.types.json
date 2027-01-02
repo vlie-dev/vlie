@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"74582de62bb029c9",
+"files":["SupertypeInitializedInInterface_final_class.kt"],
+"records":[
+["6:21-28","e","kotlin.Unit!"]
+]
+}

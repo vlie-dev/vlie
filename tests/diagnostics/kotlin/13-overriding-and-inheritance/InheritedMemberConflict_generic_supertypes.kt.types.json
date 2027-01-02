@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"adcccbd0b9f28b7e",
+"files":["InheritedMemberConflict_generic_supertypes.kt"],
+"records":[
+["5:9-13","d","kotlin.Unit!"],
+["9:9-13","d","kotlin.Unit!"],
+["9:24-26","e","kotlin.Unit!"],
+["13:9-13","d","kotlin.Unit!"],
+["13:24-26","e","kotlin.Unit!"]
+]
+}

@@ -72,13 +72,15 @@ package p
 fun test() {
     fun <T> localId(x: T): T = x
     val ok: (Int) -> Int = ::localId
+    fun <T : Number> bounded(x: T): T = x
+    val withBound: (Int) -> Int = ::bounded
     val f = { x: Int -> x }
     val bad: (Int) -> Int = ::f
 }
 "#;
     let (diags, refs) = infer_function(source, "test");
     assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
-    assert_eq!(refs, vec!["Function", "Error"]);
+    assert_eq!(refs, vec!["Function", "Function", "Error"]);
 }
 
 #[test]

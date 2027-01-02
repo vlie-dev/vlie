@@ -12,6 +12,7 @@
 //! | Bootstrap attribute scans have a work limit. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs::class_read_guard_bounds_bootstrap_attribute_scans` |
 //! | Descriptor expansion counts types independently of name length. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs::class_read_guard_charges_descriptor_types_once_per_parameter` |
 //! | Repeated metadata links cannot duplicate method annotations. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_parameter_shapes.rs::class_read_guard_links_each_annotated_method_once` |
+//! | A member of a Java class keeps its own annotations. | bytecode decoding | REQ-6301 | `tests/crates/vlie-binary-library-tests/tests/it/java_annotations.rs::a_java_member_keeps_its_own_annotations` |
 //! | A long or double occupies two pool slots. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs::class_read_guard_requires_both_slots_of_a_long_or_double` |
 //! | Shared text consumes the expansion budget on each use. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs::class_read_guard_bounds_repeated_text_before_annotation_decoding` |
 //! | Annotation depth and nested attributes are bounded. | bytecode decoding | REQ-8662 | `tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs::class_read_guard_bounds_annotation_recursion_and_nested_attributes` |

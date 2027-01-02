@@ -177,6 +177,32 @@ impl DeclOrigin {
                 class_origin: Box::new(class_origin.in_declaring_file(db)),
                 member_index,
             },
+            DeclOrigin::TypeAliasTypeParams {
+                file,
+                top_level,
+                nesting,
+                member_index,
+            } => DeclOrigin::TypeAliasTypeParams {
+                file: declaring_file(db, file),
+                top_level,
+                nesting,
+                member_index,
+            },
+            DeclOrigin::LocalFunctionTypeParams {
+                file,
+                top_level,
+                nesting,
+                owner,
+                inner,
+                binding,
+            } => DeclOrigin::LocalFunctionTypeParams {
+                file: declaring_file(db, file),
+                top_level,
+                nesting,
+                owner,
+                inner,
+                binding,
+            },
             DeclOrigin::Schema {
                 mut location,
                 columns,

@@ -61,11 +61,29 @@ fn is_type_node(kind: SyntaxKind) -> bool {
 }
 
 impl LeakCheck<'_, '_> {
-    /// Each type node that is a direct child of `node`.
+    /// Each type node that is a direct child of `node`, with the annotations
+    /// of the array dimensions written after a name `node` declares.
     pub(super) fn types_in(&mut self, node: &SyntaxNode, direct: bool) {
         let types: Vec<SyntaxNode> = node.children().filter(|c| is_type_node(c.kind())).collect();
         for ty in &types {
             self.ty(ty, direct);
+        }
+        self.dimensions(node);
+        for declarator in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+        {
+            self.dimensions(&declarator);
+        }
+    }
+
+    /// The annotations of the array dimensions `node` holds (JLS 9.7.4).
+    fn dimensions(&mut self, node: &SyntaxNode) {
+        for dimensions in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::DIMENSIONS)
+        {
+            self.annotations(&dimensions);
         }
     }
 
@@ -108,7 +126,14 @@ impl LeakCheck<'_, '_> {
                     }
                 }
                 SyntaxKind::ARRAY_TYPE | SyntaxKind::WILDCARD_TYPE => {
+                    // A wildcard's annotations stand beside it in its argument.
+                    if node.kind() == SyntaxKind::WILDCARD_TYPE
+                        && let Some(argument) = node.parent()
+                    {
+                        self.annotations(&argument);
+                    }
                     self.annotations(&node);
+                    self.dimensions(&node);
                     let types: Vec<SyntaxNode> =
                         node.children().filter(|c| is_type_node(c.kind())).collect();
                     steps.extend(types.into_iter().rev().map(|ty| Step::Type(ty, false)));

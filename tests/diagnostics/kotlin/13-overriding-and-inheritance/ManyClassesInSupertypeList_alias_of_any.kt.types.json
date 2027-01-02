@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"af21c3e16112c1a9",
+"files":["ManyClassesInSupertypeList_alias_of_any.kt"],
+"records":[
+["7:17-23","e","kotlin.Unit!"],
+["7:25-30","e","kotlin.Unit!"],
+["9:17-23","e","kotlin.Unit!"],
+["9:25-30","e","kotlin.Unit!"]
+]
+}

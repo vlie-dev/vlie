@@ -346,7 +346,9 @@ attributes the value.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/source_path_diagnostics.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/composition_filters.rs,
+  tests/crates/vlie-analysis-tests/tests/it/source_path_diagnostics.rs,
+  tests/crates/vlie-analysis-tests/tests/it/source_path_miss_rules.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,

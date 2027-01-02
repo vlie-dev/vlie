@@ -12,10 +12,11 @@ use vlie_syntax_kind::SyntaxKind;
 use super::availability::{assumed_platform_module, classpath_module_deprecation, module_exists};
 use super::build::module_root_dir;
 use super::membership::{FileModules, NamedOwner};
+use super::module_path::ModuleLimit;
 use super::placement_checks::{
     declared_earlier_on_source_path, placement, second_module_of_compilation,
 };
-use super::services::{emit_invalid_service, emit_unresolved_service_types};
+use super::services::emit_service_diagnostics;
 use super::syntax::{
     directive_has_modifier, directive_operands, first_operand_range, module_keyword_range,
     module_name, qualified_targets,
@@ -58,7 +59,7 @@ pub(super) fn emit_module_info_diagnostics<'db>(
                 keyword_range,
                 [name],
             ));
-        } else if this_name != name {
+        } else if !this_name.is_empty() && this_name != name {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::ModuleNameMismatch,
                 name_range,
@@ -89,6 +90,7 @@ pub(super) fn emit_module_info_diagnostics<'db>(
     };
 
     // J25001 ModuleNotFound + collect required module names for later rules.
+    let limit = ModuleLimit::new(graph, &modules.options, &modules.path, &this_name);
     let mut required = Vec::new();
     for directive in body
         .children()
@@ -108,6 +110,17 @@ pub(super) fn emit_module_info_diagnostics<'db>(
                     directive.text_range(),
                     [name.clone()],
                 ));
+            } else if limit.hides(name) {
+                // javac finds the module and doesn't resolve it, which it
+                // reports at the declaration and so once for all of them.
+                out.push(
+                    Diagnostic::with_args(
+                        DiagnosticKind::ModuleNotFound,
+                        directive.text_range(),
+                        [name.clone()],
+                    )
+                    .with_reported_at(keyword_range.start()),
+                );
             }
         }
     }
@@ -137,7 +150,7 @@ pub(super) fn emit_module_info_diagnostics<'db>(
     // J25007 — two concretely read modules export the same package
     // to this descriptor, including transitive and archive reads.
     let own = NamedOwner {
-        name: this_name,
+        name: this_name.clone(),
         requires: required,
     };
     if modules.has_module_system() {
@@ -186,6 +199,9 @@ pub(super) fn emit_module_info_diagnostics<'db>(
         let Some(target) = operands.first() else {
             continue;
         };
+        if limit.hides(target) {
+            continue;
+        }
         let Some(at) = first_operand_range(&directive) else {
             continue;
         };
@@ -228,11 +244,7 @@ pub(super) fn emit_module_info_diagnostics<'db>(
         }
     }
 
-    // J06001, J06007 — a service or implementation name that names no type.
-    emit_unresolved_service_types(db, file, &body, out);
-
-    // J25010 InvalidServiceImplementation.
-    emit_invalid_service(db, file, &body, graph, inaccessible, out);
+    emit_service_diagnostics(db, file, &body, graph, inaccessible, out);
 }
 
 /// Whether module `from` is `name` or reaches it through `requires`, each

@@ -27,7 +27,8 @@ use vlie_declaration_types::bytecode_mapping::stub_type_ref_to_def_type_ref;
 use vlie_declaration_types::item_nav::class_member;
 
 /// A function's own type parameters, as the declaration a
-/// [`DeclOrigin::MethodTypeParams`] owner resolves to.
+/// [`DeclOrigin::MethodTypeParams`] or [`DeclOrigin::TypeAliasTypeParams`]
+/// owner resolves to.
 ///
 /// Only the type-parameter queries answer anything: a function is not a type,
 /// so it has no members, supertypes or kind of its own. What it does have is
@@ -56,9 +57,8 @@ pub struct MethodTypeParamsDecl {
 }
 
 impl MethodTypeParamsDecl {
-    /// The declaration of the type parameters of the function at `loc` /
-    /// `member_index` in `tree`: a top-level function, or a method or
-    /// constructor of the class at `loc`.
+    /// The type parameters declared at `loc` / `member_index` in `tree`:
+    /// a function, property, method, constructor or type alias.
     pub(super) fn new(
         header: Arc<FileHeader>,
         tree: &ItemTree,
@@ -68,11 +68,14 @@ impl MethodTypeParamsDecl {
     ) -> Self {
         let function = if loc.nesting.is_empty()
             && let Some(item) = tree.items.get(loc.top_level as usize)
-            && matches!(item, Item::Function(_) | Item::Property(_))
-        {
+            && matches!(
+                item,
+                Item::Function(_) | Item::Property(_) | Item::TypeAlias(_)
+            ) {
             match item {
                 Item::Function(f) => Some((&f.type_params, f.name.as_str())),
                 Item::Property(p) => Some((&p.type_params, p.name.as_str())),
+                Item::TypeAlias(alias) => Some((&alias.type_params, alias.name.as_str())),
                 _ => None,
             }
         } else {
@@ -82,6 +85,9 @@ impl MethodTypeParamsDecl {
                     Some((&c.type_params, vlie_item_tree::CONSTRUCTOR_NAME))
                 }
                 vlie_item_tree::MemberItem::Property(p) => Some((&p.type_params, p.name.as_str())),
+                vlie_item_tree::MemberItem::TypeAlias(alias) => {
+                    Some((&alias.type_params, alias.name.as_str()))
+                }
                 _ => None,
             })
         };
@@ -136,7 +142,12 @@ impl DeclProvider for MethodTypeParamsDecl {
     }
 
     fn fqn(&self, _db: &dyn Db) -> FqName {
-        FqName::from_segments("<method-type-param>", &[self.name.as_str()])
+        let namespace = if matches!(self.origin, DeclOrigin::TypeAliasTypeParams { .. }) {
+            "<type-alias-type-param>"
+        } else {
+            "<method-type-param>"
+        };
+        FqName::from_segments(namespace, &[self.name.as_str()])
     }
 
     fn kind(&self, _db: &dyn Db) -> DeclKind {

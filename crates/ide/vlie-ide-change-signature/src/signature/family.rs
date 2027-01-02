@@ -307,6 +307,8 @@ fn source_file_of(db: &dyn Db, owner: TypeId<'_>) -> Result<SourceFile, Refusal>
         | DeclOrigin::MethodTypeParams { .. }
         | DeclOrigin::BytecodeMethodTypeParams { .. }
         | DeclOrigin::InnerMethodTypeParams { .. }
+        | DeclOrigin::TypeAliasTypeParams { .. }
+        | DeclOrigin::LocalFunctionTypeParams { .. }
         | DeclOrigin::Schema { .. }
         | DeclOrigin::Error => return Err(Refusal::LibraryMember),
     };

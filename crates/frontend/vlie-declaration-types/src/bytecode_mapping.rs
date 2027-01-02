@@ -141,7 +141,7 @@ pub fn map_stub_modality(m: vlie_binary_declarations::Modality) -> Modifiers {
     }
 }
 
-/// Convert the annotation facts a Kotlin binary declares into item-tree facts.
+/// Convert the annotation facts a class file declares into item-tree facts.
 pub fn decoded_annotations(
     annotations: &[vlie_binary_declarations::kotlin_model::KotlinAnnotation],
 ) -> Box<[Annotation]> {
@@ -163,7 +163,13 @@ pub fn decoded_annotations(
                     .map(|(name, value)| vlie_item_tree::AnnotationArgument {
                         name: Some(Name::new(name.as_str())),
                         enum_constant: match value {
-                            Value::Enum { entry, .. } => Some(Name::new(entry.as_str())),
+                            Value::Enum { class, entry } => Some(
+                                class
+                                    .split('.')
+                                    .chain(std::iter::once(entry.as_str()))
+                                    .map(Name::new)
+                                    .collect(),
+                            ),
                             _ => None,
                         },
                         class_literal: match value {
@@ -337,7 +343,7 @@ pub fn map_stub_member(ms: &vlie_binary_declarations::MemberStub, member_index: 
             function
                 .map(|f| f.annotations.as_slice())
                 .or_else(|| constructor.map(|c| c.annotations.as_slice()))
-                .unwrap_or_default(),
+                .unwrap_or(&ms.java_annotations),
         )
     };
     MemberDecl {

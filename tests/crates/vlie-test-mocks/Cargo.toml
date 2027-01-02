@@ -18,8 +18,10 @@ workspace = true
 [features]
 vfs = ["dep:vlie-vfs", "dep:notify"]
 workspace-writes = ["dep:vlie-workspace-writes"]
-default = ["analysis", "ide", "mcp", "script", "inference"]
+default = ["analysis", "archives", "ide", "mcp", "script", "inference"]
 analysis = ["dep:vlie-analysis"]
+archives = []
+jpms = ["archives", "dep:vlie-jpms", "dep:zip", "dep:salsa"]
 ide = ["dep:vlie-ide-declaration-rendering"]
 mcp = ["dep:vlie-mcp", "dep:serde_json"]
 script = ["dep:vlie-script-execution", "dep:serde_json"]
@@ -41,6 +43,9 @@ vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries", optiona
 notify = { version = "8", optional = true }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", optional = true }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs", optional = true }
+vlie-jpms = { path = "../../../crates/frontend/vlie-jpms", optional = true }
+zip = { workspace = true, optional = true }
+salsa = { version = "0.28", optional = true }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", optional = true }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }

@@ -513,6 +513,38 @@ pub(super) fn destructured_component<'db>(
     }
 }
 
+/// Retain the receiving temporary and lexical scope for an ignored
+/// destructuring position, without lowering a component call or a binding.
+fn lower_ignored_component<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    value: &Destructured<'db>,
+    index: usize,
+    range: TextRange,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    let receiver = ctx.alloc_expr(Expr::LocalRef(value.binding), None);
+    ctx.source_map
+        .ignored_component_sites
+        .push(crate::source_map::IgnoredComponentSite {
+            receiver,
+            name: smol_str::format_smolstr!("component{}", index + 1),
+            range,
+        });
+    // Reading the temporary has no effect on the already evaluated value.
+    // It supplies the wildcard's receiver type to opt-in type observations.
+    let pat = ctx.alloc_pat(Pat::Wild, None);
+    stmts.push(ctx.alloc_stmt(
+        Stmt::Let {
+            pat,
+            type_ref: None,
+            initializer: Some(receiver),
+            delegate: None,
+            is_mutable: false,
+        },
+        None,
+    ));
+}
+
 pub(super) fn lower_kt_destructuring_component<'db>(
     ctx: &mut LoweringCtx<'db>,
     component: &SyntaxNode,
@@ -543,14 +575,19 @@ pub(super) fn lower_kt_destructuring_component<'db>(
         return;
     };
 
-    // A typed wildcard still constrains the component's type. Only an
-    // untyped wildcard suppresses the synthetic access completely.
+    // An untyped wildcard creates no component call. A typed wildcard
+    // still constrains the component's type.
     let type_ref = kind::kt_type_after_colon(component);
+    let selected_name = names.next();
     if binding_name == "_" && type_ref.is_none() {
+        if selected_name.is_none()
+            && let (Some(value), Some(range)) = (destructured, node_ident_range(component))
+        {
+            lower_ignored_component(ctx, value, index, range, stmts);
+        }
         return;
     }
 
-    let selected_name = names.next();
     let is_mutable = declaration_is_mutable
         || component.descendants_with_tokens().any(|child| {
             matches!(child, rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::KT_VAR_KW)

@@ -494,6 +494,8 @@ pub fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassSt
     }
 }
 
+/// Add the annotations in `attributes` to `out`, each class once, with the
+/// constant arguments a reader asks for.
 fn merge_binary_annotations(
     attributes: &[cafebabe::attributes::AttributeInfo<'_>],
     out: &mut Vec<vlie_binary_declarations::kotlin_model::KotlinAnnotation>,
@@ -681,8 +683,20 @@ fn bad_constant_value(class_file: &ClassFile) -> Option<SmolStr> {
 /// carry `@SafeVarargs` and the parameters and type parameters each marks
 /// `@jdk.internal.RequiresIdentity`.
 fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: Option<&str>) {
+    // Metadata pairs the members of a Kotlin class with its declarations,
+    // which hold their annotations.
+    let java = !stub
+        .class_annotations
+        .iter()
+        .any(|class| class == "kotlin.Metadata");
+    if java {
+        merge_binary_annotations(&class_file.attributes, &mut stub.java_annotations);
+    }
     for field in &class_file.fields {
-        if let Some(member) = parse_field(field) {
+        if let Some(mut member) = parse_field(field) {
+            if java {
+                merge_binary_annotations(&field.attributes, &mut member.java_annotations);
+            }
             stub.members.push(member);
         }
     }
@@ -702,6 +716,9 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
             parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
         {
             let index = stub.members.len() as u32;
+            if java {
+                merge_binary_annotations(&method.attributes, &mut member.java_annotations);
+            }
             if safe_varargs(&method.attributes) {
                 stub.safe_varargs_members.push(index);
             }
@@ -1120,6 +1137,7 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         jvm_descriptor: SmolStr::new(field.descriptor.to_string()),
         kotlin_only: false,
         kotlin_info: None,
+        java_annotations: Vec::new(),
         deprecation: deprecation(&field.attributes),
         preview: preview_api(&field.attributes),
         restricted: false,
@@ -1744,6 +1762,7 @@ pub fn parse_method(
             jvm_descriptor: SmolStr::new(method.descriptor.to_string()),
             kotlin_only: false,
             kotlin_info: None,
+            java_annotations: Vec::new(),
             deprecation: deprecation(&method.attributes),
             preview: preview_api(&method.attributes),
             restricted: restricted(&method.attributes),

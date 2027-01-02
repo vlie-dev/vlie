@@ -78,10 +78,7 @@ impl Jobs {
     /// 64-core host would otherwise start 64 workers and thrash. Falls back to
     /// serial if the platform cannot answer.
     pub fn auto() -> Self {
-        match std::thread::available_parallelism() {
-            Ok(n) => Jobs::pool(n.get()),
-            Err(_) => Jobs::Serial,
-        }
+        std::thread::available_parallelism().map_or(Jobs::Serial, |n| Jobs::pool(n.get()))
     }
 
     /// Number of worker threads this setting will use.

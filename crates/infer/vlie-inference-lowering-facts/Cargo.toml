@@ -12,12 +12,14 @@ description = "Opt-in per-body lowering facts extraction and compiler-independen
 workspace = true
 
 [dependencies]
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }

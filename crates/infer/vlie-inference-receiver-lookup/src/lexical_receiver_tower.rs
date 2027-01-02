@@ -121,6 +121,9 @@ pub fn lexical_receivers<'db>(
     for class in declared_kotlin_enclosing_receivers(ctx, true) {
         push_dispatch(&mut out, class);
     }
+    if let Some(initializing) = crate::receiver_scope::initializing_receiver(ctx, expr) {
+        out.retain(|receiver| receiver.id != PropertyReceiver::Dispatch(initializing));
+    }
     // `vlie-name-resolution` searched a receiver's declared type only, so a receiver a
     // smart cast narrows is asked for its members here while keeping
     // `from_body_scope` intact for boundary checks.

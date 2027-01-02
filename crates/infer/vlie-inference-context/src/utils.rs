@@ -608,6 +608,29 @@ pub fn is_java(ctx: &InferenceContext<'_>) -> bool {
     matches!(ctx.file_import_map.language, vlie_core::Language::Java)
 }
 
+/// Record the selected Java default constructor's signature when no member
+/// index represents it (JLS 8.8.9).
+pub fn record_java_default_constructor_signature<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+) {
+    if ctx.record_lowering_facts {
+        ctx.intrinsic_signatures.insert(
+            expr,
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: Box::new([]),
+                    ret: Type::new_unit(ctx.db),
+                    suspend: false,
+                },
+                Nullability::Unknown,
+            ),
+        );
+    }
+}
+
 /// Only non-null `Nothing` diverges: `Never`, or the class `kotlin.Nothing`
 /// returned by a diverging Kotlin call. Kotlin and Java null literals also use
 /// Never.
@@ -1062,6 +1085,9 @@ pub fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
     ctx.in_progress.call_candidates.remove(&expr_id);
     ctx.in_progress.refused_call_candidates.remove(&expr_id);
     ctx.in_progress.reported_calls.remove(&expr_id);
+    ctx.in_progress
+        .super_calls_omitting_arguments
+        .remove(&expr_id);
     ctx.call_contract_narrowings.remove(&expr_id);
     if ctx.record_lowering_facts {
         ctx.in_progress.invocations.remove(&expr_id);

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d5dc0e3acf42cf33",
+"files":["NullableTypeParameterInKClassSignature_written-forms.kt"],
+"records":[
+["5:40-44","e",":bottom?"],
+["5:40-44","x","kotlin.reflect.KClass<kotlin.Int?>?"],
+["7:42-46","e",":bottom?"],
+["7:42-46","x","kotlin.reflect.KClass<f(;;kotlin.Unit!)?>?"],
+["10:38-42","e",":bottom?"],
+["10:38-42","x","kotlin.reflect.KClass<f(;;kotlin.Unit!)!>?"]
+]
+}

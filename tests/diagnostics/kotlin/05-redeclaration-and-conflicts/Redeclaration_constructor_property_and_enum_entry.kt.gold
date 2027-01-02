@@ -1,0 +1,29 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=89bb39479e7d4735 REDECLARATION@3:23 REDECLARATION@5:9 REDECLARATION@11:5 REDECLARATION@15:9
+//! tests: K05001 constructor-property-and-enum-entry
+class Constructor(val property: Int, parameter: Int) {
+                   // ^^^^^^^^ K05001
+    val property = 1
+     // ^^^^^^^^ K05001
+    val parameter = parameter
+}
+
+enum class Kind {
+    Entry,
+ // ^^^^^ K05001
+    Companion1;
+
+    val Entry = 1
+     // ^^^^^ K05001
+
+    companion object {
+        val Companion1 = 1
+    }
+}
+
+## Diagnostics
+  (count: 4)
+K05001    KRedeclaration                       Conflicting declarations: 'property' is declared more than once in this scope. Rename or remove one declaration.  3:23..3:31    "property"
+K05001    KRedeclaration                       Conflicting declarations: 'property' is declared more than once in this scope. Rename or remove one declaration.  5:9..5:17     "property"
+K05001    KRedeclaration                       Conflicting declarations: 'Entry' is declared more than once in this scope. Rename or remove one declaration.  11:5..11:10   "Entry"
+K05001    KRedeclaration                       Conflicting declarations: 'Entry' is declared more than once in this scope. Rename or remove one declaration.  15:9..15:14   "Entry"

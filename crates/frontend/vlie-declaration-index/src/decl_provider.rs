@@ -399,7 +399,7 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
         None
     }
 
-    /// Annotations written on this declaration (or decoded from Kotlin metadata).
+    /// Annotations written on this declaration, or decoded from its class file.
     fn annotations(&self, _db: &dyn Db) -> Arc<[Annotation]>;
 
     /// Source file and AST node id of this declaration, or `None` for non-source.

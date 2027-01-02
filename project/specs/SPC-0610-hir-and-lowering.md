@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2600,
@@ -1013,7 +1013,10 @@ For lambda parameters, local declarations, and loop variables, an
 untyped underscore suppresses its component access. A typed underscore
 retains a synthetic component access and an annotated `Stmt::Let` with
 `Pat::Wild`, so inference receives the component's written type
-constraint without introducing a binding (SPC-0580).
+constraint without introducing a binding (SPC-0580). An untyped
+positional underscore records its written range and a synthetic read of
+the destructured temporary in the same scope. Opt-in inference facts can
+obtain its declaration type without a component call.
 
 - **Bodies and ordering**: `lower_kotlin::lower_function_body` checks
   `EXPRESSION_BODY_STUB`, direct `= expr`, `KT_BLOCK`, or an `ERROR`
@@ -1061,17 +1064,17 @@ constraint without introducing a binding (SPC-0580).
   `$destructured` binding, as `$iter` is one, and each component is a
   `Stmt::Let` of a `componentN` call (or field access for name-based
   destructuring) on its own `Expr::LocalRef` to it, reported at the
-  value through `report_sites`; `_` emits nothing. Lowering records in
-  `BodySourceMap::convention_sites` where source calls a convention
-  function without naming it: a `by`, a `for` loop's iterable, a
-  destructuring entry and the callee of a call of a value (`SPC-0290`).
-  Local `fun` lowers to `Stmt::Let` of `Expr::Lambda` (`REQ-8138`),
-  whose name is in scope in its own body. Lowering records local
-  function bindings in `BodyScopes` so value lookup skips them while
-  call lookup retains them. A local or anonymous function keeps its
-  written return type in `return_type` and its receiver type, its type
-  parameters with their `where` bounds, context parameters with their
-  written types, its parameters' default values and its `vararg`
+  value through `report_sites`; an untyped `_` emits no component call.
+  Lowering records in `BodySourceMap::convention_sites` where source
+  calls a convention function without naming it: a `by`, a `for` loop's
+  iterable, a destructuring entry and the callee of a call of a value
+  (`SPC-0290`). Local `fun` lowers to `Stmt::Let` of `Expr::Lambda`
+  (`REQ-8138`), whose name is in scope in its own body. Lowering records
+  local function bindings in `BodyScopes` so value lookup skips them
+  while call lookup retains them. A local or anonymous function keeps
+  its written return type in `return_type` and its receiver type, its
+  type parameters with their `where` bounds, context parameters with
+  their written types, its parameters' default values and its `vararg`
   parameter in `Lambda::signature` (`REQ-6885`).
   `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
   expression with an expression body and no declared return type, with

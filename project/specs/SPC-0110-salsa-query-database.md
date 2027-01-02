@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-0400,
@@ -177,19 +177,21 @@ the declaring-file query both use it (SPC-0700).
   the same text was left out for, which no query reads and the change
   pipeline consults to decide when to rediscover membership; accessed
   via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`,
-  `LanguageVersions` (per-file overrides, resolved default, and the
-  original detected compiler retained across configuration reloads and
-  database rebuilds), `ModuleAssignments`, `FileCompilations`,
-  `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
-  `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
-  `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, and workspace-wide
-  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`). Production
-  bootstrap and database rebuilds construct workspace, classpath, and
-  build-model singletons at `HIGH` durability, and `DiagnosticsConfig`,
-  `ExtensionConfigFiles`, and `CompletionStats` at `MEDIUM` durability,
-  so `LOW`-durability editor writes take Salsa's durability fast path
-  (`REQ-1033`).
+  `ArchiveSource` (an immutable archive backing, `FileSystem` by
+  default; `archive_content_at` forms the per-path dependency firewall
+  for explicit supplied snapshots, `SPC-0740`), `LanguageVersions`
+  (per-file overrides, resolved default, and the original detected
+  compiler retained across configuration reloads and database rebuilds),
+  `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, the
+  ordered folder `DiagnosticsConfig` handles, `ClasspathCompleteness`,
+  `DefaultBuild`, `ModulePlacements`, `SourcePaths`,
+  `ExternalDiagnostics`, `CompletionStats`, `ActiveExtensions`,
+  `ExtensionConfigFiles`, and workspace-wide `RenameOptions` and
+  `ExtractLocalOptions` (`SPC-0770`). Production bootstrap and database
+  rebuilds construct workspace, classpath, and build-model singletons at
+  `HIGH` durability, and `DiagnosticsConfig`, `ExtensionConfigFiles`,
+  and `CompletionStats` at `MEDIUM` durability, so `LOW`-durability
+  editor writes take Salsa's durability fast path (`REQ-1033`).
 - **Folder diagnostic configuration and per-rule parameters**: `Handles`
   stores an ordered list of canonical slash-separated workspace folder
   paths and `DiagnosticsConfig` handles.
@@ -388,15 +390,15 @@ persisted reader, and shared artifact handle at `LOW` before removing
 the file from the lookup map (`REQ-1097`). A subsequent create registers
 a fresh input for that `FileId`.
 
-| Input or operation                            | Durability of written fields                                                                                                                                                                                                     |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`.                                                                                                                                                                          |
-| Workspace and build-model singletons          | `HIGH` for `Workspace`, `ClasspathInput`, `LanguageVersions`, `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`, `SourcePaths`, and `ExternalDiagnostics`. |
-| Configuration and usage singletons            | `MEDIUM` for `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`.                                                                                                                                                 |
-| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`.                                                                                   |
-| VFS create of a held file or VFS modification | Each written field takes the change's durability. A create or modification that raises the conservative recorded tier rewrites every field.                                                                                      |
-| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                                                                                                      |
-| File deletion                                 | `LOW` on the cleared fields.                                                                                                                                                                                                     |
+| Input or operation                            | Durability of written fields                                                                                                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`.                                                                                                                                                                                           |
+| Workspace and build-model singletons          | `HIGH` for `Workspace`, `ClasspathInput`, `ArchiveSource`, `LanguageVersions`, `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`, `SourcePaths`, and `ExternalDiagnostics`. |
+| Configuration and usage singletons            | `MEDIUM` for `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`.                                                                                                                                                                  |
+| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`.                                                                                                    |
+| VFS create of a held file or VFS modification | Each written field takes the change's durability. A create or modification that raises the conservative recorded tier rewrites every field.                                                                                                       |
+| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                                                                                                                       |
+| File deletion                                 | `LOW` on the cleared fields.                                                                                                                                                                                                                      |
 
 The file lookup entry records the conservative minimum durability across
 the `SourceFile`'s fields through `set_file_durability`. Writing any

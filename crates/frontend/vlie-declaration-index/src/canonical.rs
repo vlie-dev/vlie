@@ -213,7 +213,12 @@ pub fn source_refs_depend_on_reader<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> b
         return false;
     }
     let DeclOrigin::Source(file) = tid.origin(db) else {
-        return matches!(tid.origin(db), DeclOrigin::MethodTypeParams { .. });
+        return matches!(
+            tid.origin(db),
+            DeclOrigin::MethodTypeParams { .. }
+                | DeclOrigin::TypeAliasTypeParams { .. }
+                | DeclOrigin::LocalFunctionTypeParams { .. }
+        );
     };
     if platform_shadowable_files(db).contains(&file) {
         return true;
@@ -438,5 +443,5 @@ fn available_at_release(
         .release
         .unwrap_or(u16::from(vlie_core::JavaVersion::LATEST.0));
     release >= served
-        || vlie_library_index::jdk_has_class_at(jar, jars, release, name) != Some(false)
+        || vlie_library_index::jdk_has_class_at_in(db, jar, jars, release, name) != Some(false)
 }

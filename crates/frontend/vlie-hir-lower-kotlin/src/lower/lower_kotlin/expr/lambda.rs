@@ -11,7 +11,9 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
 use super::super::kind::{is_kt_type, kt_type_after_colon, kt_type_args, kt_type_ref};
-use super::super::{Destructured, destructured_component, lower_kt_destructuring_component};
+use super::super::{
+    Destructured, destructured_component, lower_ignored_component, lower_kt_destructuring_component,
+};
 use crate::source_map::CstPtr;
 use crate::{Binding, ConventionSiteKind, Expr, ExprId, Pat, PatId, Stmt, StmtId};
 
@@ -155,6 +157,9 @@ fn lower_lambda_destructuring_component<'db>(
         }
     });
     if binding_name == "_" && type_ref.is_none() {
+        if selected_name.is_none() {
+            lower_ignored_component(ctx, value, index, binding_range, stmts);
+        }
         return;
     }
 

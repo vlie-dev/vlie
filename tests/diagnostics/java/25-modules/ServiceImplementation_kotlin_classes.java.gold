@@ -1,0 +1,59 @@
+## Source
+// ===== file: m/p/S.java =====
+package p; public interface S {}
+// ===== file: m/q/Classes.kt =====
+package q
+
+import p.S
+
+class Plain : S
+
+object Single : S
+
+class Sized(val size: Int) : S
+
+class Defaults(val size: Int = 1) : S
+
+abstract class Base : S
+
+class Outer {
+    inner class Inner : S
+}
+
+object Factory {
+    @JvmStatic
+    fun provider(): S = Plain()
+}
+
+class Untold {
+    companion object {
+        fun provider(): S = Plain()
+    }
+}
+// ===== file: m/module-info.java =====
+// The service loader reads the class files kotlinc writes.
+module m {
+    exports p;
+    provides p.S with
+        q.Plain,
+        q.Defaults,
+        q.Factory,
+        q.Single,
+        //~^ J25031 kotlin-object-implementation
+        q.Sized,
+        //~^ J25030 kotlin-constructor-takes-parameters
+        q.Base,
+        //~^ J25010 kotlin-abstract-implementation
+        q.Outer.Inner,
+        //~^ J25032 kotlin-inner-class
+        q.Untold;
+        //~^ J25010 kotlin-provider-method-not-static
+}
+
+## Diagnostics
+  (count: 5)
+J25031    ServiceImplementationConstructorNotPublic  The constructor without parameters of implementation 'q.Single' isn't public, so the service loader can't call it. Make it public.  40:9..40:17   "q.Single"
+J25030    ServiceImplementationWithoutNoArgsConstructor  Implementation 'q.Sized' has no constructor without parameters, which the service loader calls. Declare one, or a public static 'provider()' method.  42:9..42:16   "q.Sized"
+J25010    InvalidServiceImplementation         Service implementation 'q.Base' is invalid: it must be a non-abstract, non-inner subtype of 'p.S' (or expose a public static no-args 'provider()' method) with a public no-args constructor.  44:9..44:15   "q.Base"
+J25032    ServiceImplementationIsInner         Implementation 'q.Outer.Inner' is an inner class, which needs an enclosing instance the service loader can't supply. Make it a static member or top-level class.  46:9..46:22   "q.Outer.Inner"
+J25010    InvalidServiceImplementation         Service implementation 'q.Untold' is invalid: it must be a non-abstract, non-inner subtype of 'p.S' (or expose a public static no-args 'provider()' method) with a public no-args constructor.  48:9..48:17   "q.Untold"

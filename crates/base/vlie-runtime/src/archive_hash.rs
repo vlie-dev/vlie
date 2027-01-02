@@ -202,11 +202,21 @@ fn walk_class_directory(
         }
     }
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let identity =
+        class_directory_identity(entries.iter().map(|(name, hash)| (name.as_str(), *hash)));
+    Ok((identity, entries))
+}
+
+/// Hash the relative names and content digests of a class directory's
+/// class files and service descriptors, in relative-path order.
+pub fn class_directory_identity<'a>(
+    entries: impl IntoIterator<Item = (&'a str, ContentHash)>,
+) -> ContentHash {
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    for (name, hash) in &entries {
+    for (name, hash) in entries {
         hasher.update(&(name.len() as u64).to_le_bytes());
         hasher.update(name.as_bytes());
         hasher.update(hash.as_bytes());
     }
-    Ok((ContentHash::from_xxh3_128(hasher.digest128()), entries))
+    ContentHash::from_xxh3_128(hasher.digest128())
 }

@@ -101,6 +101,7 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 15.
     ("vlie-declarations-kotlin", 15),
     ("vlie-hir-model", 15),
+    ("vlie-jpms", 15),
     // Layer 16.
     ("vlie-extension-declarations", 16),
     ("vlie-hir-lower-kotlin", 16),
@@ -255,6 +256,14 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlied-watch", 60),
     // Layer 61.
     ("vlie-agent-setup-tests", 61),
+    ("vlie-analysis-compilation-tests", 61),
+    ("vlie-analysis-declarations-kotlin-tests", 61),
+    ("vlie-analysis-documentation-tests", 61),
+    ("vlie-analysis-hir-context-tests", 61),
+    ("vlie-analysis-hir-kotlin-tests", 61),
+    ("vlie-analysis-inheritance-kotlin-tests", 61),
+    ("vlie-analysis-modules-tests", 61),
+    ("vlie-jpms-tests", 61),
     ("vlie-analysis-tests", 61),
     ("vlie-bench-harness-tests", 61),
     ("vlie-bench-interactive-tests", 61),

@@ -890,6 +890,18 @@ pub fn record_invocation<'db>(
         member_index,
     } = sig.name
     else {
+        // The implicit default constructor is a selected constructor with no
+        // member index. Keep its signature even though ordinary invocation
+        // facts need a declaration member.
+        if vlie_inference_context::utils::is_java(ctx)
+            && matches!(sig.name, ResolvedName::Type(_))
+            && matches!(
+                ctx.bwsm.body.exprs[expr_id],
+                vlie_hir_queries::Expr::New { .. } | vlie_hir_queries::Expr::NewAnonymous { .. }
+            )
+        {
+            vlie_inference_context::utils::record_java_default_constructor_signature(ctx, expr_id);
+        }
         return;
     };
     let vararg_element = match (phase, sig.params.last().map(|p| p.kind(db))) {

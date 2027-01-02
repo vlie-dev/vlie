@@ -40,7 +40,7 @@ pub(super) fn carry_worker(
 }
 
 /// A standalone driver pool. Its coordinator runs outside the pool.
-pub fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
+fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
     let context = vlie_runtime::context::current();
     match rayon::ThreadPoolBuilder::new()
         .num_threads(threads)

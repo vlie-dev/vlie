@@ -28,7 +28,7 @@ use self::decl::JavaDeclTask;
 use self::pattern::PatternShape;
 use self::task::{
     ArgListState, ArrayInitState, ExprStmtState, ForState, JavaTask, LocalVarState, NewArrayState,
-    TernaryState, TryState,
+    StatementExprStart, TernaryState, TryState,
 };
 use self::types::JavaTypeTask;
 use crate::declarations::BodyOwner;
@@ -409,11 +409,15 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 }
                 JavaTask::ForStmt => self.step_for_stmt(),
                 JavaTask::ForEachAfterIterable { m } => self.step_for_each_after_iterable(m),
-                JavaTask::ForInitExprLoop(state) => self.step_for_init_expr_loop(state),
+                JavaTask::ForInitExprLoop { state, operand } => {
+                    self.check_statement_expr(operand);
+                    self.step_for_init_expr_loop(state);
+                }
                 JavaTask::ForCond(state) => self.step_for_cond(state),
                 JavaTask::ForAfterCond(state) => self.step_for_after_cond(state),
-                JavaTask::ForUpdateLoop { state, first } => {
-                    self.step_for_update_loop(state, first);
+                JavaTask::ForUpdateLoop { state, operand } => {
+                    self.check_statement_expr(operand);
+                    self.step_for_update_loop(state);
                 }
                 JavaTask::SwitchStmt => self.step_switch_stmt(),
                 JavaTask::SwitchStmtAfterSelector { m } => {

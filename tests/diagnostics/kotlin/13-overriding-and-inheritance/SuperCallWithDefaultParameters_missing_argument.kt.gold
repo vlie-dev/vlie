@@ -1,0 +1,24 @@
+## Source
+//! tests: K13012 missing-argument
+//! tests: K13012 missing-argument-without-default
+//! verdict: kotlinc 2.5.0 reject h=29278477356bd8ba NO_VALUE_FOR_PARAMETER@12:15 SUPER_CALL_WITH_DEFAULT_PARAMETERS@12:15 NO_VALUE_FOR_PARAMETER@15:15
+open class Base {
+    open fun f(x: Int, y: Int = 2) {}
+
+    open fun g(x: Int) {}
+}
+
+class Derived : Base() {
+    fun run() {
+        super.f()
+           // ^ K13012 missing-argument
+//      ^ K11002
+        super.g() //~ K11002
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K11002    KInvalidArgumentCount                'f' expects a value for parameter 'x', but none was supplied. Add or remove arguments to match 'f'.  12:9..12:18   "super.f()"
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  12:15..12:16  "f"
+K11002    KInvalidArgumentCount                'g' expects a value for parameter 'x', but none was supplied. Add or remove arguments to match 'g'.  15:9..15:18   "super.g()"

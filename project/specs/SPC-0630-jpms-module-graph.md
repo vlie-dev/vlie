@@ -2,7 +2,7 @@
 id: SPC-0630
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-2800,
@@ -18,6 +18,7 @@ states:
     REQ-9785,
     REQ-2856,
     REQ-2858,
+    REQ-5550,
   ]
 ---
 
@@ -25,12 +26,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/analysis/vlie-analysis-modules/src/module_graph/{build,availability}.rs`, `crates/frontend/vlie-library-index`                                             |
-| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/analysis/vlie-analysis-modules/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs`                           |
-| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/analysis/vlie-analysis-modules/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks,visible_packages}.rs` |
-| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/analysis/vlie-analysis-modules/src/modules.rs`                                                                                                             |
+| Aspect                                                                                                          | State                                  | Owning crates / modules                                                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workspace `module_graph` + JDK descriptors + classpath module names                                             | Implemented                            | `crates/frontend/vlie-jpms/src/{build,availability}.rs`, `crates/frontend/vlie-library-index`                                                                                                          |
+| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                          | Implemented                            | `crates/frontend/vlie-jpms/src/{class_access,membership,ownership,module_path,projection}.rs`, `crates/analysis/vlie-analysis-modules/src/module_graph/{visibility,member_access,sites}.rs`            |
+| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)            | Implemented                            | `crates/analysis/vlie-analysis-modules/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks}.rs`, `crates/frontend/vlie-jpms/src/visible_packages.rs` |
+| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25013`, `J25015`, `J25024`, `J25026`, `J25027`) | Implemented (separate semantic checks) | `crates/analysis/vlie-analysis-modules/src/modules.rs`                                                                                                                                                 |
 
 ## Scope
 
@@ -68,8 +69,10 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 The graph API in
 `crates/analysis/vlie-analysis-modules/src/module_graph.rs` reexports
-queries implemented in `module_graph/build.rs`, `diagnostics.rs`, and
-`availability.rs`:
+the graph queries implemented in `vlie-jpms` and the diagnostic query in
+`vlie-analysis-modules`. Type attribution reads the same graph directly.
+The graph owns module identities, access, and visibility, with no
+dependency on inference or semantic diagnostics:
 
 ```rust
 #[salsa::tracked(returns(clone))]
@@ -93,11 +96,17 @@ pub fn module_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 #[salsa::tracked(returns(clone))]
 pub fn classpath_module_names(db: &dyn Db) -> Arc<FxHashSet<SmolStr>>;
 
+#[salsa::tracked(returns(copy))]
+pub fn class_module_access<'db>(db: &'db dyn Db, file: SourceFile, class: TypeId<'db>) -> ClassModuleAccess;
+
 #[salsa::tracked(returns(clone))]
 fn compilation_module_names(db: &dyn Db, file: SourceFile) -> Arc<FxHashSet<SmolStr>>;
+
+#[salsa::tracked(returns(clone))]
+fn resolved_modules(db: &dyn Db, file: SourceFile) -> Option<Arc<FxHashSet<SmolStr>>>;
 ```
 
-Defined in the `module_graph/` submodules:
+Defined in the `vlie-jpms` submodules:
 
 ```rust
 // projection.rs
@@ -119,7 +128,7 @@ fn module_path_modules<'db>(db: &'db dyn Db, key: ModulePathKey<'db>) -> Arc<Mod
 
 // membership.rs
 #[salsa::tracked(returns(clone))]
-fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
+fn compilation_patches(db: &dyn Db, placements: ModulePlacements) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
 ```
 
 - `module_diagnostics` is aggregated into `all_diagnostics` for every
@@ -135,29 +144,35 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   file's checks start from: its patch target, its owning module, the
   modules its own descriptor requires (which a test descriptor's module
   node leaves out), the keys and targets of its `--add-reads`, its
-  `--add-modules`, its `--limit-modules`, all source modules for
-  `--add-reads` to `ALL-UNNAMED`, each module of its module path and the
-  `requires` of each, and, for a `module-info.java`, the module it
-  declares and each module its `requires` name. Every module a check
-  reads the directives of is in the seeds' `requires` closure: a named
-  module's checks read the `exports` of the modules it reads, the
-  unnamed module's those of the modules it resolves, and a descriptor's
-  checks the `exports`, `provides` and deprecation of the modules it
-  requires. A module outside the closure is read only for its name, its
-  file and its packages, which say where a type or package belongs.
-  `projected_graph` keeps every module's name, file, packages and
-  descriptor roots, and clears the `requires`, `exports`, `provides` and
-  deprecation (and each descriptor's `requires` and `exports`) of every
-  module outside the closure, returning the compilation's graph itself
-  when the closure reaches every module. An edit to the `requires`,
-  `exports`, `provides` or deprecation of a module outside the closure
-  therefore backdates the projection, and the file's
-  `module_diagnostics` stays cached (`REQ-9422`). `option_modules` reads
-  `descriptor_graph_with_jdk` with the same per-compilation
-  `(platform, release)` selection when validating compilation-level
-  module options. It needs no attributed source packages.
-  `descriptor_modules` projects the build module, compilation ID and
-  module name of each merged descriptor for compilation option grouping.
+  `--add-modules`, its `--limit-modules`, all source modules when it has
+  an `--add-reads`, as their `requires` decide which targets are
+  resolved, each module of its module path and the `requires` of each,
+  and, for a `module-info.java`, the module it declares and each module
+  its `requires` name. Every module a check reads the directives of is
+  in the seeds' `requires` closure: a named module's checks read the
+  `exports` of the modules it reads, the unnamed module's those of the
+  modules it resolves, and a descriptor's checks the `exports`,
+  `provides` and deprecation of the modules it requires. A module
+  outside the closure is read only for its name, its file and its
+  packages, which say where a type or package belongs. `projected_graph`
+  keeps every module's name, file, packages and descriptor roots, and
+  clears the `requires`, `exports`, `provides` and deprecation (and each
+  descriptor's `requires` and `exports`) of every module outside the
+  closure, returning the compilation's graph itself when the closure
+  reaches every module. An edit to the `requires`, `exports`, `provides`
+  or deprecation of a module outside the closure therefore backdates the
+  projection, and the file's `module_diagnostics` stays cached
+  (`REQ-9422`). `option_modules` reads `descriptor_graph_with_jdk` with
+  the same per-compilation `(platform, release)` selection when
+  validating compilation-level module options. It needs no attributed
+  source packages. Its `OptionModules` tells the modules a compilation
+  finds (`finds`) from those it resolves (`resolves`), as the resolution
+  rules below define them. `resolved_modules(db, file)` keeps the
+  resolved set of one file's compilation for
+  `module_resolved(db, file, name)`, which Javadoc module references
+  ask. `descriptor_modules` projects the build module, compilation ID
+  and module name of each merged descriptor for compilation option
+  grouping.
 - `module_path_modules` decodes a compilation's module path once per
   distinct entry list into a `ModulePath`: each archive's `PathModule`
   (name, `requires`, `exports`, packages) by its classpath index, in
@@ -405,10 +420,24 @@ package access at compile time.
   transitive dependencies. With `ALL-UNNAMED`, javac also follows the
   unnamed module's reads to the modules in the resolved set. The
   compiler resolves dependencies over all `requires` from the source
-  modules and `--add-modules` roots. An `--add-reads` edge alone never
-  adds a root. Any module without a descriptor in the graph or on
-  `--module-path` is treated as a missing fact for the visibility
-  predicate, which answers `"reads"` (`REQ-9784`).
+  modules and `--add-modules` roots, within the modules
+  `--limit-modules` leaves observable when given, which never hides a
+  compiled module. An `--add-reads` edge alone never adds a root. A
+  module the limit hides is read through no edge, and a `requires` that
+  names one reports `J25001`. Any module without a descriptor in the
+  graph or on `--module-path` is treated as a missing fact for the
+  visibility predicate, which answers `"reads"` (`REQ-9784`).
+- **Modules a compilation resolves**: The set javac calls `allModules`.
+  For the unnamed module it is the set of the root resolution below. For
+  named modules (`module_path::named_modules_resolved`) it is the
+  closure over all `requires` of the modules the compilation compiles,
+  of what their own descriptors require, and of the modules
+  `--add-modules` names, within `--limit-modules`. A module in it need
+  not be read. A module the compilation finds and doesn't resolve is no
+  module to `--add-exports`, `--add-reads` and a Javadoc reference. The
+  set is unknown when the JDK's modules, the descriptor of a compiled
+  module, or that of a module on the way is missing, and then each
+  module the compilation finds counts as resolved (`REQ-9784`).
 - **Visible packages:** `visible_packages.rs` collects concrete
   exporters from that same requires walk for J25007 and J25016, and from
   the resolved JDK and module-path set for the unnamed module (J25016
@@ -465,11 +494,14 @@ package access at compile time.
   observable system module when `java.se` is not observable;
   `--add-modules` (expanding `ALL-MODULE-PATH` and `ALL-SYSTEM`) adds
   roots, and the resolved set is the `requires` closure of those roots
-  (plus all automatic modules once one is resolved). A module's
-  `requires` come from the graph — a workspace module's descriptor, then
-  a JDK module's — and otherwise from the first module-path module of
-  its name, so a workspace module the unnamed module resolves carries
-  its own `requires` into the closure. A module-path module is never a
+  (plus all automatic modules once one is resolved). `--limit-modules`
+  bounds that closure and both `ALL-` forms too: a module it hides ends
+  its branch, a module `--add-modules` names is observable without what
+  it requires, and `java.base` is always resolved. A module's `requires`
+  come from the graph — a workspace module's descriptor, then a JDK
+  module's — and otherwise from the first module-path module of its
+  name, so a workspace module the unnamed module resolves carries its
+  own `requires` into the closure. A module-path module is never a
   default root unless `--add-modules` or a `requires` edge from a root
   brings it in. `visibility::emit_visibility` checks Java 9+ files of
   the unnamed module (with or without `--module-path`) against JDK,
@@ -521,6 +553,23 @@ only if the full `module_graph` diagnostic pass moves below
 `vlie-name-resolution` without creating a Salsa cycle or if the two
 paths diverge on target resolution.
 
+`vlie-jpms::class_module_access` shares the module graph, membership,
+class ownership, and read/export predicates with the diagnostic pass.
+Java inference resolves a written type in its declaring file's imports
+and uses an error type when the resolved class's module is proven
+unreadable or its package unexported. Name resolution retains the class
+identity for visibility diagnostics. Class file signatures and source
+signatures read from another module retain their resolved class
+identities for the consuming compilation, whose member accesses are then
+checked with its own module readability. A source signature written in
+the reader's own module is subject to that module's access facts. Thus a
+readable module can expose a value of a class the consumer cannot name,
+while a declaration in the consumer's own module that names an
+inaccessible class has an erroneous type (REQ-5550). An unknown module
+fact does not make a type erroneous. The access query reads the file's
+projected graph so it follows descriptor edits independently of body
+changes.
+
 `module_import_packages` memoizes the exported packages by importing
 file and module name (`REQ-9751`). The query reads the file's module
 placement, compilation, and module options. The workspace descriptor
@@ -529,9 +578,12 @@ body edit in an ordinary source file leaves the export closure intact.
 Changing a descriptor's exports or transitive requirements updates the
 closure.
 
-Single-unit `module-info` checks (`J25003`–`J25005`, `J25008`–`J25009`,
-`J25013`, `J25015`, `J25024`–`J25027`) run separately in
-`crates/analysis/vlie-analysis-modules/src/modules.rs`.
+Single-unit `module-info` checks (`J25003`–`J25005`, `J25013`, `J25015`,
+`J25024`, `J25026`, `J25027`) run separately in
+`crates/analysis/vlie-analysis-modules/src/modules.rs`. The rules over
+`uses` and `provides`, `J25008`, `J25009` and `J25025` among them, need
+the classes those directives name, so one walk in
+`module_graph/services.rs` applies them in javac's order.
 
 Exported API signature checks in `exports_leaks/type_syntax.rs` traverse
 class qualifiers and nested type arguments, arrays, and wildcard bounds
