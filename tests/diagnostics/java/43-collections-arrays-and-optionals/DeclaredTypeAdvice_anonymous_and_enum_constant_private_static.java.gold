@@ -1,0 +1,135 @@
+## Source
+//! enable: J43001, J43002
+//! verdict: javac 27.0.1.1 accept h=8a73eb3150748ceb
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+interface SourceContract {
+    void acceptSource(Optional<String> value); //~ J43001 optional-field-or-parameter
+
+    List<String> sourceItems();
+}
+
+class AnonymousAndEnumConstantPrivateStatic {
+    Object anon = new Object() {
+        private void privateParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+        static void staticParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+        private List<String> privateNull() {
+            return null; //~ J43002 returns-null-for-container
+        }
+
+        static List<String> staticNull() {
+            return null; //~ J43002 returns-null-for-container
+        }
+
+        public void plainPublicParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+        public List<String> plainPublicNull() {
+            return null; //~ J43002 returns-null-for-container
+        }
+
+        static class SameName implements Supplier<List<String>>, Consumer<Optional<String>> {
+            public List<String> get() {
+                return null;
+            }
+
+            public void accept(Optional<String> value) {}
+        }
+
+        void hostMethod() {
+            class SameName {
+                public List<String> get() {
+                    return null; //~ J43002 returns-null-for-container
+                }
+
+                public void accept(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+                class InnerMember {
+                    public List<String> get() {
+                        return null; //~ J43002 returns-null-for-container
+                    }
+
+                    public void accept(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+                }
+            }
+        }
+    };
+
+    SourceContract anonSourceOverride = new SourceContract() {
+        public void acceptSource(Optional<String> value) {}
+
+        public List<String> sourceItems() {
+            return null; //~ J43002 returns-null-for-container
+        }
+    };
+
+    Supplier<List<String>> anonLibrarySupplier = new Supplier<List<String>>() {
+        public List<String> get() {
+            return null;
+        }
+    };
+
+    Consumer<Optional<String>> anonLibraryConsumer = new Consumer<Optional<String>>() {
+        public void accept(Optional<String> value) {}
+    };
+
+    enum Kind {
+        ITEM {
+            private void privateParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+            static void staticParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+            private Map<String, String> privateNull() {
+                return null; //~ J43002 returns-null-for-container
+            }
+
+            static Map<String, String> staticNull() {
+                return null; //~ J43002 returns-null-for-container
+            }
+
+            public void plainEnumParam(Optional<String> value) {} //~ J43001 optional-field-or-parameter
+
+            public List<String> plainEnumNull() {
+                return null; //~ J43002 returns-null-for-container
+            }
+
+            public void enumOverrideParam(Optional<String> value) {}
+
+            public List<String> enumOverrideNull() {
+                return null; //~ J43002 returns-null-for-container
+            }
+        };
+
+        abstract void enumOverrideParam(Optional<String> value); //~ J43001 optional-field-or-parameter
+
+        abstract List<String> enumOverrideNull();
+    }
+}
+
+## Diagnostics
+  (count: 20)
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  10:23..10:39  "Optional<String>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  17:35..17:51  "Optional<String>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  19:33..19:49  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  22:20..22:24  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  26:20..26:24  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  29:38..29:54  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  32:20..32:24  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  46:28..46:32  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  49:36..49:52  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  53:32..53:36  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  56:40..56:56  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  66:20..66:24  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  82:39..82:55  "Optional<String>"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  84:37..84:53  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this map-returning method check for it. Return an empty map instead.  87:24..87:28  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this map-returning method check for it. Return an empty map instead.  91:24..91:28  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  94:40..94:56  "Optional<String>"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  97:24..97:28  "null"
+J43002    ReturnsNullInsteadOfEmpty            Returning null here makes callers of this collection-returning method check for it. Return an empty collection instead.  103:24..103:28  "null"
+J43001    OptionalAsFieldOrParameterType       This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.  107:41..107:57  "Optional<String>"

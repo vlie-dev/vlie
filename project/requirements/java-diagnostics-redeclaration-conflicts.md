@@ -17,7 +17,8 @@ revised: 2026-12-31
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_kotlin_class_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_mixed_scope_negative.java,
   crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs,
-  tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When two or more distinct source files in the same compilation declare a
@@ -36,7 +37,9 @@ Two copies of `p.C` produce one J05001, reported at the second copy.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/TypeAlreadyDefinedInUnit.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/TypeAlreadyDefinedInUnit.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/TypeAlreadyDefinedInUnit_002.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/TypeAlreadyDefinedInUnit_003.java]
 
@@ -86,13 +89,19 @@ J05004 DuplicateLabel, as JLS section 14.7 allows.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/pattern_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_case_label_redeclares_group_local.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_catch_parameter_redeclares_pattern_variable.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_completing_exhaustive_switch_negative.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_enhanced_for_body.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_else_switch_introduces_nothing.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_switch_before_unreachable_break.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_local_redeclares_pattern_after_exhaustive_switch.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/PatternVariable_dollar_sign.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
 
 A local variable, parameter, exception parameter or lambda parameter
@@ -108,7 +117,9 @@ second declaration a compile-time error, and javac 25 rejects it with
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_enum_constant.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_enum_fields.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
@@ -125,16 +136,24 @@ class, and javac 25 rejects the second with
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_duplicate_constructor.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_enum_implicit_methods.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_enum_resolved_implicit_signatures.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_qualified_member_type_negative.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_receiver_annotations_bounds.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_resolved_equivalent_types.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_enum_fixed_class_identity_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/FieldAlreadyDefined_without_a_platform_library.java]
 
 A method or constructor declared in one body with the same name and
 signature as an earlier one MUST report J05007 MethodAlreadyDefined,
-whatever its parameter names and return type, because JLS 8.4.2 forbids
-two override-equivalent signatures in one class, and javac 25 rejects
-the second with `compiler.err.already.defined`.
+whatever its parameter names, explicit receiver, type annotations,
+return type, or the order of its type parameter bounds, with an explicit
+`java.lang.Object` bound equal to the implicit bound, because JLS 8.4.2
+forbids two override-equivalent signatures in one class, and javac 25
+rejects the second with `compiler.err.already.defined`.
 
 ## REQ-4357
 
@@ -143,7 +162,8 @@ the second with `compiler.err.already.defined`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/TypeParameterAlreadyDefined.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/TypeParameterAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/TypeParameterAlreadyDefined_shadowing_negative.java]
 
 A type parameter listed twice in one class's or method's type parameter
@@ -158,7 +178,9 @@ rejects the second with `compiler.err.already.defined`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/PublicTypeInWrongFile.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/PublicTypeInWrongFile.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/PublicTypeInWrongFile_matching_name_negative.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_sealed_modifier.java]
 
@@ -189,6 +211,9 @@ implicitly declared class (JLS 7.3), and javac 25 rejects it with
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/pattern_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/PatternVariable_dollar_sign.java]
 
 When a pattern variable is declared where a pattern variable of its name
 is in scope through the operands of one condition, a branch or loop body
@@ -208,6 +233,10 @@ because JLS 6.3.1 and 14.30.1 make each a compile-time error, and javac
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/ArrayAndVarargs_type_annotation.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_resolved_equivalent_types.java]
 
 When a class declares two methods or constructors of one name whose
 signatures differ only in that one declares an array parameter where the
@@ -223,6 +252,9 @@ javac 25 reports `compiler.err.array.and.varargs` for it.
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/redeclaration_members.rs]
 
 When two top-level or member types of one file have different simple
 names but one binary name, such as a member `Foo$Bar` beside a member
@@ -284,8 +316,8 @@ reports every repeated accessor as `already.defined` with
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_other_packages_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_qualified_package.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicatePackageInfo_mixed_scope_negative.java,
-  crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs,
-  tests/crates/vlie-analysis-tests/tests/it/java_redeclaration.rs]
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs]
 
 When a `package-info.java` declares a package that another
 `package-info.java` of the same compilation and the same module
@@ -304,7 +336,9 @@ the package keeps the first file's annotations and comment.
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/synthetic_names.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_class_file_superclass.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_local_and_anonymous.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_body_classes.java,

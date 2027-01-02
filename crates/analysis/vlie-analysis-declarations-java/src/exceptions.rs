@@ -7,16 +7,18 @@
 //! methods on declarations, anonymous classes and intersections. Inference
 //! owns resource variables and the other checked-exception flow rules.
 
-use rustc_hash::FxHashSet;
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::SubtypeChecker;
-use vlie_item_tree::Name;
+use vlie_item_tree::Visibility;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_type_model::{Type, TypeArg, TypeKind};
 
-use crate::semantic::common::last_ident;
+use crate::semantic::common::{
+    java_declared_methods, java_declared_or_anonymous_class, last_ident, resolved_java_class_type,
+};
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -46,8 +48,8 @@ struct ExceptionOrderVisitor;
 /// declares `InterruptedException` or a supertype of it, so a
 /// try-with-resources would suppress an interrupt, as javac's
 /// `Attr.checkAutoCloseable` checks each class it attributes. A `throws`
-/// type that is a type variable handles nothing here, as javac reads the
-/// class's own view of the method. A resource variable of such a type is
+/// type variable handles nothing until the class view supplies a concrete
+/// type argument. A resource variable of such a type is
 /// the inference walk's (`walk::checked`).
 pub struct InterruptibleCloseCheck;
 
@@ -104,15 +106,19 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
         ) else {
             return;
         };
-        // The class the declaration or the anonymous class body declares,
-        // or, for an anonymous class, the type it extends, which its
-        // inherited `close()` comes from; javac reports a declaration at its
-        // keyword and an anonymous class at its body's `{`.
-        let (start, at, name) = if node.kind() == SyntaxKind::NEW_EXPR {
+        let Some(class) = java_declared_or_anonymous_class(cx, node) else {
+            return;
+        };
+        let mut checker = SubtypeChecker::new(db, cx.view());
+        if class == closeable || !super::checked::subtype(db, &mut checker, class, closeable) {
+            return;
+        }
+        let (at, name) = if node.kind() == SyntaxKind::NEW_EXPR {
             let Some(ty) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE) else {
                 return;
             };
-            let Some(base) = cx.resolve_type_ref_at(&ty, &vlie_item_tree::java_type_ref(&ty))
+            let Some((base, _)) =
+                resolved_java_class_type(cx, &ty, &vlie_item_tree::java_type_ref(&ty))
             else {
                 return;
             };
@@ -122,19 +128,16 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
             else {
                 return;
             };
-            let name = SmolStr::new(format!(
+            let name = format_smolstr!(
                 "anonymous {}",
                 base.fqn(db)
                     .class_path
                     .last()
                     .map(|n| n.as_str())
                     .unwrap_or("class")
-            ));
-            (base, brace.text_range(), name)
+            );
+            (brace.text_range(), name)
         } else {
-            let Some(this) = crate::semantic::common::declared_class(cx, node) else {
-                return;
-            };
             let Some(keyword) = vlie_parse_queries::positioning::declaration_keyword(node) else {
                 return;
             };
@@ -143,64 +146,39 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
                 .find(|c| c.kind() == SyntaxKind::NAME)
                 .and_then(|n| last_ident(&n))
                 .unwrap_or_default();
-            (this, keyword.text_range(), name)
+            (keyword.text_range(), name)
         };
-        let mut checker = SubtypeChecker::new(db, cx.view());
-        if !super::checked::subtype(db, &mut checker, start, closeable) {
-            return;
-        }
-        // The `close()` the class has: its own, as the body declares it, or
-        // the first one its supertypes declare, superclasses before
-        // interfaces. `AutoCloseable` itself is never reported.
-        let own = body.children().find(is_no_argument_close).map(|close| {
-            close
-                .children()
-                .find(|c| c.kind() == SyntaxKind::THROWS_LIST)
-                .into_iter()
-                .flat_map(|list| {
-                    list.children()
-                        .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-                })
-                .filter_map(|ty| cx.resolve_type_ref_at(&ty, &vlie_item_tree::java_type_ref(&ty)))
-                .collect::<Vec<_>>()
-        });
-        let thrown = match own {
-            Some(thrown) => thrown,
-            None => {
-                let from = if node.kind() == SyntaxKind::NEW_EXPR {
-                    vec![start]
-                } else {
-                    vlie_name_resolution::direct_supertypes_in(db, cx.view(), start)
-                        .iter()
-                        .collect()
-                };
-                match inherited_close_throws(cx, from) {
-                    Some(thrown) => thrown,
-                    None => return,
-                }
-            }
-        };
-        if node.kind() != SyntaxKind::NEW_EXPR && start == closeable {
-            return;
-        }
-        if thrown
-            .iter()
-            .any(|t| super::checked::subtype(db, &mut checker, interrupted, *t))
+        let methods = effective_close_methods(cx, class);
+        if methods.is_empty()
+            || !methods.iter().all(|method| {
+                (!modern_close_lint(cx) || method.owner != closeable)
+                    && handles_interrupt(cx, &mut checker, interrupted, &method.thrown, None)
+            })
         {
-            out.push(Diagnostic::with_args(kind, at, [name]));
+            return;
         }
+        let mut diagnostic = Diagnostic::with_args(kind, at, [name]);
+        // Javac 27 reports a directly declared close at its method name.
+        if modern_close_lint(cx)
+            && let Some(method) = methods.iter().find(|method| method.owner == class)
+            && let Some(declarations) = java_declared_methods(cx, class, node)
+            && let Some((_, _, syntax)) = declarations
+                .iter()
+                .find(|(index, _, _)| *index == method.index)
+            && let Some(name) = syntax.children().find(|c| c.kind() == SyntaxKind::NAME)
+            && let Some(token) = name
+                .children_with_tokens()
+                .find(|e| e.kind() == SyntaxKind::IDENT)
+        {
+            diagnostic = diagnostic.with_reported_at(token.text_range().start());
+        }
+        out.push(diagnostic);
     }
 }
 
-/// J23010 for an intersection of two or more types, a type parameter's
-/// bounds or an intersection cast's type: javac's `Attr.checkIntersection`
-/// declares a synthetic abstract class that extends or implements each
-/// bound and attributes it like any class, so `checkAutoCloseable` checks
-/// it, reported at the type parameter's name or at the cast's `(`. The
-/// `close()` the intersection has is the most specific of its bounds':
-/// the one of the bound that is a subtype of each other bound with a
-/// `close()`, and none when no bound is, or a bound that isn't an
-/// `AutoCloseable` has one.
+/// J23010 for the synthetic class formed by an intersection of two or
+/// more types. The effective close contracts of its bounds must all permit
+/// an interrupt. A non-AutoCloseable bound declaring close is excluded.
 fn check_intersection(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
     let db = cx.db();
     let (bounds, at): (Vec<SyntaxNode>, Option<rowan::TextRange>) = match node.kind() {
@@ -236,42 +214,51 @@ fn check_intersection(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec
     };
     let Some(types) = bounds
         .iter()
-        .map(|b| cx.resolve_type_ref_at(b, &vlie_item_tree::java_type_ref(b)))
-        .collect::<Option<Vec<TypeId<'_>>>>()
+        .map(|b| resolved_java_class_type(cx, b, &vlie_item_tree::java_type_ref(b)))
+        .collect::<Option<Vec<_>>>()
     else {
         return;
     };
     let mut checker = SubtypeChecker::new(db, cx.view());
     if !types
         .iter()
-        .any(|t| super::checked::subtype(db, &mut checker, *t, closeable))
+        .any(|(t, _)| super::checked::subtype(db, &mut checker, *t, closeable))
     {
         return;
     }
-    let with_close: Vec<(TypeId<'_>, Vec<TypeId<'_>>)> = types
+    let with_close: Vec<_> = types
         .iter()
-        .filter_map(|&t| inherited_close_throws(cx, vec![t]).map(|thrown| (t, thrown)))
+        .filter_map(|&(class, ty)| {
+            let methods = effective_close_methods(cx, class);
+            (!methods.is_empty()).then_some((class, ty, methods))
+        })
         .collect();
     if with_close
         .iter()
-        .any(|(t, _)| !super::checked::subtype(db, &mut checker, *t, closeable))
+        .any(|(t, _, _)| !super::checked::subtype(db, &mut checker, *t, closeable))
     {
         return;
     }
-    let Some((_, thrown)) = with_close.iter().find(|(t, _)| {
-        with_close
-            .iter()
-            .all(|(other, _)| super::checked::subtype(db, &mut checker, *t, *other))
-    }) else {
-        return;
-    };
-    if thrown
+    // A bound that refines another bound supplies its override contract.
+    let effective: Vec<_> = with_close
         .iter()
-        .any(|t| super::checked::subtype(db, &mut checker, interrupted, *t))
+        .filter(|(class, _, _)| {
+            !with_close.iter().any(|(other, _, _)| {
+                other != class && super::checked::subtype(db, &mut checker, *other, *class)
+            })
+        })
+        .collect();
+    if !effective.is_empty()
+        && effective.iter().all(|(_, ty, methods)| {
+            methods.iter().all(|method| {
+                (!modern_close_lint(cx) || method.owner != closeable)
+                    && handles_interrupt(cx, &mut checker, interrupted, &method.thrown, Some(*ty))
+            })
+        })
     {
         let name = types
             .iter()
-            .map(|t| {
+            .map(|(t, _)| {
                 let fqn = t.fqn(db);
                 let classes = fqn.class_path.join(".");
                 if fqn.package.is_empty() {
@@ -290,75 +277,113 @@ fn check_intersection(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec
     }
 }
 
-/// Whether `member` declares a `close()` with no parameter.
-fn is_no_argument_close(member: &SyntaxNode) -> bool {
-    member.kind() == SyntaxKind::METHOD_DECL
-        && member
-            .children()
-            .find(|c| c.kind() == SyntaxKind::NAME)
-            .and_then(|n| last_ident(&n))
-            .is_some_and(|n| n == "close")
-        && member
-            .children()
-            .find(|c| c.kind() == SyntaxKind::PARAM_LIST)
-            .is_none_or(|l| !l.children().any(|p| p.kind() == SyntaxKind::PARAM))
+/// The compiler's declaration-site lint no longer warns for a close
+/// inherited directly from AutoCloseable, starting with javac 27.
+fn modern_close_lint(cx: &SemanticContext<'_>) -> bool {
+    vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()))
+        .java_compiler
+        .0
+        >= 27
 }
 
-/// The types the first `close()` with no parameter that `types` or their
-/// supertypes declare throws, read breadth first, a class's superclass
-/// before its interfaces, each resolved in its declaring type; a type
-/// variable resolves to nothing. `None` when no such method is found.
-fn inherited_close_throws<'db>(
+struct CloseMethod<'db> {
+    owner: TypeId<'db>,
+    index: u32,
+    thrown: Vec<Type<'db>>,
+}
+
+/// Read the effective parameterless instance methods as members of the
+/// actual class, including generic substitutions and body-class identities.
+/// Class methods take precedence over interface methods; all remaining
+/// unrelated interface contracts constrain the permitted thrown types.
+fn effective_close_methods<'db>(
     cx: &SemanticContext<'db>,
-    types: Vec<TypeId<'db>>,
-) -> Option<Vec<TypeId<'db>>> {
+    class: TypeId<'db>,
+) -> Vec<CloseMethod<'db>> {
     let db = cx.db();
-    let mut queue = std::collections::VecDeque::from(types);
-    let mut seen = FxHashSet::default();
-    let close_name = Name::new("close");
-    while let Some(owner) = queue.pop_front() {
-        if seen.len() > 64 {
-            break;
-        }
-        if !seen.insert(owner) {
-            continue;
-        }
-        let decl = cx.type_decl(owner);
-        let members = decl.members_by_name(db, &close_name);
-        let close = members.iter().find(|m| {
-            matches!(&m.kind, vlie_declaration_types::MemberDeclKind::Method { params, .. } if params.is_empty())
-        });
-        if let Some(close) = close {
-            // A source method's `throws` resolves in its declaring class; a
-            // class file names each type by its qualified binary name.
-            return Some(match crate::semantic::common::class_item_of(cx, owner) {
-                Some(class) => match class.members.get(close.member_index as usize) {
-                    Some(vlie_item_tree::MemberItem::Method(m)) => m
-                        .throws
-                        .iter()
-                        .filter_map(|tr| {
-                            vlie_name_resolution::resolve_type_ref_in_class_in(
-                                db,
-                                cx.view(),
-                                owner,
-                                tr,
-                            )
-                        })
-                        .collect(),
-                    _ => return None,
-                },
-                None => {
-                    let fim = cx.import_map();
-                    decl.member_throws(db, close.member_index)?
-                        .iter()
-                        .filter_map(|tr| vlie_name_resolution::resolve_type_ref_to_id(db, &fim, tr))
-                        .collect()
+    let closure = vlie_inference_bodies::inherited_method_closure(db, cx.view(), class);
+    let candidates: Vec<_> = closure
+        .methods
+        .iter()
+        .filter(|method| {
+            method.name.as_str() == "close"
+                && !method.is_static
+                && method.visibility == Visibility::Public
+                && method
+                    .erasures
+                    .as_ref()
+                    .is_some_and(|params| params.is_empty())
+        })
+        .collect();
+    let class_method = candidates
+        .iter()
+        .any(|method| !closure.is_interface(method.owner));
+    let imports = cx.import_map();
+    candidates
+        .iter()
+        .filter(|method| {
+            (!class_method || !closure.is_interface(method.owner))
+                && !candidates.iter().any(|other| {
+                    other.owner != method.owner && closure.reaches(other.owner, method.owner)
+                })
+        })
+        .map(|method| {
+            let parameters = vlie_inference_bodies::member_parameters(
+                db,
+                &imports,
+                class,
+                method.owner,
+                method.index,
+            )?;
+            let thrown = vlie_inference_bodies::member_throws(
+                db,
+                &imports,
+                class,
+                &parameters,
+                method.owner,
+                method.index,
+            )?;
+            Some(CloseMethod {
+                owner: method.owner,
+                index: method.index,
+                thrown,
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// Only a concrete thrown class handles the interrupted exception. In an
+/// intersection the bound supplies any additional type arguments.
+fn handles_interrupt<'db>(
+    cx: &SemanticContext<'db>,
+    checker: &mut SubtypeChecker<'db>,
+    interrupted: TypeId<'db>,
+    thrown: &[Type<'db>],
+    bound: Option<Type<'db>>,
+) -> bool {
+    let db = cx.db();
+    thrown.iter().any(|&ty| {
+        let ty = match (ty.kind(db), bound) {
+            (TypeKind::TypeParam { owner, index }, Some(bound)) => {
+                match bound.kind(db) {
+                    TypeKind::Applied { base, args, .. } if base == owner => {
+                        match args.get(*index as usize) {
+                            Some(TypeArg::Invariant(ty)) => *ty,
+                            None if args.is_empty() => {
+                                let Some(erased) = vlie_inference_bodies::parameter_erasure(db, cx.view(), ty) else { return false; };
+                                erased
+                            }
+                            _ => return false,
+                        }
+                    }
+                    _ => return false,
                 }
-            });
-        }
-        queue.extend(vlie_name_resolution::direct_supertypes_in(db, cx.view(), owner).iter());
-    }
-    None
+            }
+            _ => ty,
+        };
+        matches!(ty.kind(db), TypeKind::Applied { base, .. } if super::checked::subtype(db, checker, interrupted, *base))
+    })
 }
 
 impl SemanticVisitor for ExceptionOrderVisitor {
@@ -388,7 +413,7 @@ impl SemanticVisitor for ExceptionOrderVisitor {
             let single = alternatives.len() == 1;
             for ty_node in alternatives {
                 let type_ref = vlie_item_tree::java_type_ref(&ty_node);
-                let Some(tid) = cx.resolve_type_ref_at(&ty_node, &type_ref) else {
+                let Some((tid, _)) = resolved_java_class_type(cx, &ty_node, &type_ref) else {
                     continue;
                 };
                 let dominated = earlier

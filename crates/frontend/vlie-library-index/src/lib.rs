@@ -44,6 +44,9 @@
 //! | Foreground stub decodes advance decode timing while background decodes are excluded. | concurrency or cancellation | — | `tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs::measure_decode_charges_foreground_and_skips_background` |
 //! | Symbol and reference cache reads verify integrity and key by release and source set. | pure data structure or algorithm | REQ-1322, REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::symbol_cache_references_kotlin_presence_and_verification` |
 //! | Library symbol names, kinds, and callables filter internal packages and classify every declaration kind. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::library_symbols_and_callables_cover_filters_receivers_and_default_verification` |
+//! | Immutable archive bytes supply class indexes, metadata, references and symbols, and replacement changes identity. | incremental recomputation | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::memory_archives_supply_indexes_stubs_symbols_and_metadata_after_replacement` |
+//! | Malformed class bytes, internal-name mismatches and absent entries remain distinct. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::memory_archive_distinguishes_unreadable_wrong_class_and_missing_entries` |
+//! | In-memory archives whose logical paths collide with JDK basenames (`modules`, `ct.sym`, `rt.jar`) never read host disk and revalidate on same-path replacement. | incremental recomputation | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::memory_archives_with_jdk_basenames_never_read_host_disk_and_revalidate_in_place` |
 
 mod cache_lifecycle;
 /// Cache writer component.

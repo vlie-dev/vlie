@@ -1,0 +1,63 @@
+## Source
+//! tests: J30001 annotation-for-removal-use
+//! tests: J30002 annotation-use-and-local-override
+//! xlint: deprecation
+//! verdict: javac 27.0.1.1 accept h=fe616bda72ce7947 compiler.warn.has.been.deprecated@25:2 compiler.warn.has.been.deprecated.for.removal@27:2 compiler.warn.has.been.deprecated@29:2 compiler.warn.has.been.deprecated@34:18 compiler.warn.has.been.deprecated@36:18
+@Deprecated
+@interface OldMark {}
+
+@Deprecated(forRemoval = true)
+@interface GoneMark {}
+
+@Deprecated
+class OldContainer {
+    @interface NestedMark {}
+}
+
+class LegacyBase {
+    @Deprecated
+    void legacy() {}
+
+    /** @deprecated Replaced. */
+    @SuppressWarnings("dep-ann")
+    void docLegacy() {}
+}
+
+@OldMark
+//~^ J30002 annotation-use-and-local-override
+@GoneMark
+//~^ J30001 annotation-for-removal-use
+@OldContainer.NestedMark
+//~^ J30002 annotation-use-and-local-override
+class DeprecatedAnnotationAndLocalOverride {
+    void check() {
+        class LocalSub extends LegacyBase {
+            void legacy() {}
+            //~^ J30002 annotation-use-and-local-override
+            void docLegacy() {}
+            //~^ J30002 annotation-use-and-local-override
+        }
+    }
+
+    static class ShadowScope {
+        @interface Deprecated {}
+
+        void checkShadow() {
+            class ShadowedHolder {
+                @Deprecated
+                void custom() {}
+            }
+            class ShadowedSub extends ShadowedHolder {
+                void custom() {}
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J30002    DeprecatedApiUse                     'OldMark' in '' is deprecated. Move to its replacement.  25:2..25:9    "OldMark"
+J30001    ForRemovalApiUse                     'GoneMark' in '' is deprecated and marked for removal. Move off it before it is removed.  27:2..27:10   "GoneMark"
+J30002    DeprecatedApiUse                     'OldContainer' in '' is deprecated. Move to its replacement.  29:2..29:14   "OldContainer"
+J30002    DeprecatedApiUse                     'legacy()' in 'LegacyBase' is deprecated. Move to its replacement.  34:18..34:24  "legacy"
+J30002    DeprecatedApiUse                     'docLegacy()' in 'LegacyBase' is deprecated. Move to its replacement.  36:18..36:27  "docLegacy"

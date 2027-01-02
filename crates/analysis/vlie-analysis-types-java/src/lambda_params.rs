@@ -15,7 +15,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::common::named_ref;
+use vlie_analysis_semantic_context::semantic::common::{named_ref, resolve_class_including_local};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J06007 for the type a mixed lambda list reads an untyped name as, and
@@ -46,9 +46,13 @@ enum Style {
     Untyped,
 }
 
-fn style(param: &SyntaxNode) -> Style {
+fn style(param: &SyntaxNode, release: vlie_core::JavaVersion) -> Style {
     if param.children().any(|c| c.kind() == SyntaxKind::VAR_TYPE) {
-        Style::Var
+        if release.restricts_type_name("var") {
+            Style::Var
+        } else {
+            Style::Explicit
+        }
     } else if param.children().any(|c| {
         matches!(
             c.kind(),
@@ -89,21 +93,22 @@ impl SemanticVisitor for MixedLambdaAttributionVisitor {
             .children()
             .filter(|c| c.kind() == SyntaxKind::PARAM)
             .collect();
-        let Some(first) = params.first().map(style) else {
+        let release = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db())).java;
+        let Some(first) = params.first().map(|param| style(param, release)) else {
             return;
         };
-        if params.iter().all(|p| style(p) == first) {
+        if params.iter().all(|p| style(p, release) == first) {
             return;
         }
         for param in &params {
             let Some(name) = name_token(param) else {
                 continue;
             };
-            match style(param) {
+            match style(param, release) {
                 Style::Untyped => {
-                    if cx
-                        .resolve_type_ref_at(param, &named_ref(name.text()))
-                        .is_none()
+                    if !cx.names_type_variable(param, name.text())
+                        && resolve_class_including_local(cx, param, &named_ref(name.text()))
+                            .is_none()
                     {
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::UnresolvedTypeRef,

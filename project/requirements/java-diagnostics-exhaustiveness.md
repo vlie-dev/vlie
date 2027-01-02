@@ -190,16 +190,21 @@ unavailable.
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_captured_and_typevar_labels.java]
 
 When a case label of a switch whose selector is a reference type other
-than an enum, `String` or a box of an integral type names a variable
-that is no constant and no enum constant, and its type converts to the
-selector type, type inference MUST report J22012
-PatternOrEnumConstantRequired at the label, because javac 25 reports
-`compiler.err.pattern.or.enum.req` there (Java Language Specification
-14.11.1).
+than an enum, `String`, a box of an integral type, or a type variable or
+captured wildcard whose transitive upper bounds unbox to `char`, `byte`,
+`short`, or `int` is a non-constant expression that is not an enum
+constant, and its type converts to the selector type, type inference
+MUST report J22012 PatternOrEnumConstantRequired at the label, because
+javac reports `compiler.err.pattern.or.enum.req` there (Java Language
+Specification 14.11.1). A non-constant label whose type cannot convert
+to a rigid type-variable or captured selector MUST report J08001
+TypeMismatch instead.
 
 ## REQ-5389
 
@@ -207,6 +212,9 @@ PatternOrEnumConstantRequired at the label, because javac 25 reports
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/22-exhaustiveness/CaseConstantIncompatibleWithSelector.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureUse_parameterized_case_selector.java]
 
 When a constant case label of a switch whose selector is a reference
 type other than an enum, `String` or a box of an integral type converts
@@ -214,7 +222,9 @@ to the selector type by boxing or widening but its boxed type is not the
 selector type, type inference MUST report J22013
 CaseConstantIncompatibleWithSelector at the label, naming both types,
 because javac 25 reports `compiler.err.constant.label.not.compatible`
-there (Java Language Specification 14.11.1).
+there (Java Language Specification 14.11.1). A constant that cannot
+convert to the full reference selector type, including type arguments
+and rigid type variables, MUST report J08001 TypeMismatch instead.
 
 ## REQ-5390
 
@@ -261,16 +271,21 @@ Specification 15.28.1).
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2027-01-02
 - verification: behavioural
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_captured_and_typevar_labels.java]
 
 When a case label of a switch over `char`, `byte`, `short`, `int`, a box
-of one or `String` names a variable that is no constant and whose type
-fits the selector, type inference MUST report J22017
-NonConstantCaseLabel at the label, because javac 25 reports
-`compiler.err.const.expr.req` there for an integral selector and
-`compiler.err.string.const.req` for a `String` one (Java Language
-Specification 14.11.1, 15.29).
+of one, `String`, or a type variable or captured wildcard whose
+transitive upper bounds unbox to one of those four integral primitives
+is a non-constant expression whose type converts to the selector, type
+inference MUST report J22017 NonConstantCaseLabel at the label, because
+javac reports `compiler.err.const.expr.req` there for an integral or
+unboxable rigid selector and `compiler.err.string.const.req` for a
+`String` one (Java Language Specification 14.11.1, 15.29). A label that
+cannot convert to a rigid type-variable or captured selector MUST report
+J08001 TypeMismatch instead.
 
 ## REQ-5483
 

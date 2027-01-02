@@ -1200,6 +1200,10 @@ pub struct JarEntry {
     /// reads those [`Compilation::kmp_source_sets`] names. `None` reads the
     /// archive whole.
     pub source_set: Option<SmolStr>,
+    /// Immutable ZIP contents when the classpath entry is supplied by a
+    /// caller as bytes. The logical path retains the archive's name for
+    /// module naming and diagnostics.
+    memory: Option<Arc<[u8]>>,
 }
 
 impl JarEntry {
@@ -1213,7 +1217,52 @@ impl JarEntry {
             sources: None,
             jdk_platform,
             source_set: None,
+            memory: None,
         }
+    }
+
+    /// A ZIP archive supplied as immutable bytes instead of a file. Its
+    /// content identity is computed from exactly those bytes, and its
+    /// logical path never marks it as a filesystem JDK image or `ct.sym`.
+    pub fn from_memory(path: std::path::PathBuf, bytes: Arc<[u8]>) -> Self {
+        let hash = *ContentHash::of_bytes(&bytes).as_bytes();
+        Self {
+            path,
+            hash,
+            release: None,
+            sources: None,
+            jdk_platform: false,
+            source_set: None,
+            memory: Some(bytes),
+        }
+    }
+
+    /// Whether this entry already owns its ZIP contents, rather than
+    /// requiring filesystem reads.
+    pub fn is_in_memory(&self) -> bool {
+        self.memory.is_some()
+    }
+
+    /// Whether this entry names a physical JDK runtime image (`lib/modules`)
+    /// on disk. In-memory ZIP archives are never `jimage` containers.
+    pub fn is_jdk_runtime_image(&self) -> bool {
+        !self.is_in_memory()
+            && self
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "modules")
+    }
+
+    /// Whether this entry names a physical JDK `lib/ct.sym` signature archive
+    /// on disk. In-memory ZIP archives keep their own ZIP entry layout.
+    pub fn is_jdk_ct_sym(&self) -> bool {
+        !self.is_in_memory()
+            && self
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "ct.sym")
     }
 
     /// A boot JAR JDK 8 keeps beside its `rt.jar`, such as `jce.jar`, which
@@ -1250,12 +1299,23 @@ impl JarEntry {
 
     /// The interned identity the stub queries key on.
     pub fn jar_id<'db>(&self, db: &'db dyn crate::Db) -> crate::JarId<'db> {
-        crate::JarId::new(
+        self.jar_id_at_release(db, self.release)
+    }
+
+    /// The interned identity of this archive when read at `release`,
+    /// preserving any in-memory bytes and source-set selection.
+    pub fn jar_id_at_release<'db>(
+        &self,
+        db: &'db dyn crate::Db,
+        release: Option<u16>,
+    ) -> crate::JarId<'db> {
+        crate::JarId::new_raw(
             db,
             smol_str::SmolStr::new(self.path.to_string_lossy()),
             self.hash,
-            self.release,
+            release,
             self.source_set.clone(),
+            self.memory.clone(),
         )
     }
 }

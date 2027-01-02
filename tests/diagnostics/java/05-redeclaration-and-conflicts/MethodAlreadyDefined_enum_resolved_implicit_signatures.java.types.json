@@ -1,0 +1,94 @@
+{
+  "schema": 2,
+  "compilers": {
+    "javac": "27.0.1.1"
+  },
+  "source_hash": "ffeb6707f05eae79",
+  "files": [
+    "MethodAlreadyDefined_enum_resolved_implicit_signatures.java"
+  ],
+  "records": [
+    [
+      "7:41-45",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "7:41-45",
+      "x",
+      "E"
+    ],
+    [
+      "8:55-59",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "8:55-59",
+      "x",
+      "E"
+    ],
+    [
+      "10:38-42",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "10:38-42",
+      "x",
+      "E[]"
+    ],
+    [
+      "18:53-57",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "18:53-57",
+      "x",
+      "Local"
+    ],
+    [
+      "19:67-71",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "19:67-71",
+      "x",
+      "Local"
+    ],
+    [
+      "21:50-54",
+      "e",
+      ":bottom?"
+    ],
+    [
+      "21:50-54",
+      "x",
+      "Local[]"
+    ]
+  ],
+  "known_differences": [
+    [
+      "5:5-8",
+      "e",
+      [],
+      [
+        "E"
+      ],
+      3801,
+      "Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."
+    ],
+    [
+      "16:13-16",
+      "e",
+      [],
+      [
+        "Local"
+      ],
+      3801,
+      "Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."
+    ]
+  ]
+}

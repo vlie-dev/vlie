@@ -1,0 +1,42 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=78cc7ae81b4bcc61 compiler.err.method.does.not.override.superclass@8:13 compiler.err.method.does.not.override.superclass@13:13 compiler.err.method.does.not.override.superclass@18:13 compiler.err.method.does.not.override.superclass@23:13 compiler.err.method.does.not.override.superclass@29:13
+// Local, anonymous, and enum constant bodies have their own override sets.
+class Base { void f() {} }
+class Box<T> { void f() {} }
+class C {
+    void m() {
+        class Local extends Base {
+            @Override void missing() {}
+//~^ J13012 body-class-override
+            @Override void f() {}
+        }
+        Object a = new Base() {
+            @Override void missing() {}
+//~^ J13012 body-class-override
+            @Override void f() {}
+        };
+        Object b = new Box<>() {
+            @Override void missing() {}
+//~^ J13012 explicit-anonymous-diamond-override
+        };
+        record R(int x) {
+            @Override public int x() { return x; }
+            @Override public void missing() {}
+//~^ J13012 body-class-override
+        }
+    }
+    enum E {
+        ONE {
+            @Override void missing() {}
+//~^ J13012 body-class-override
+        };
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J13012    NotAnOverride                        Method 'missing' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  8:13..8:22    "@Override"
+J13012    NotAnOverride                        Method 'missing' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  13:13..13:22  "@Override"
+J13012    NotAnOverride                        Method 'missing' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  18:13..18:22  "@Override"
+J13012    NotAnOverride                        Method 'missing' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  23:13..23:22  "@Override"
+J13012    NotAnOverride                        Method 'missing' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  29:13..29:22  "@Override"

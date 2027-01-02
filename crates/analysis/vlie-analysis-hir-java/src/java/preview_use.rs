@@ -13,7 +13,7 @@
 use smol_str::SmolStr;
 use vlie_core::{FeatureStatus, JavaFeature};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_hir_queries::{Expr, FunctionLoc, Pat, PatId};
+use vlie_hir_queries::{Expr, FunctionLoc, Pat, PatId, TypeRefSource};
 use vlie_item_tree::{PrimitiveType, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
@@ -24,7 +24,7 @@ use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// J27022 at each use of primitive types in patterns while preview is on.
-pub struct PreviewFeatureUseCheck;
+pub(super) struct PreviewFeatureUseCheck;
 
 impl HirFileCheck for PreviewFeatureUseCheck {
     fn name(&self) -> &'static str {
@@ -154,14 +154,16 @@ pub(super) fn primitive_pattern_uses<'db>(
                             else {
                                 return true;
                             };
-                            let mut checker =
-                                vlie_inference_bodies::SubtypeChecker::new(db, cx.view());
-                            vlie_analysis_declarations_java::checked::subtype(
+                            let boxed = vlie_type_model::Type::new(
                                 db,
-                                &mut checker,
-                                boxed_id,
-                                *base,
-                            )
+                                TypeKind::Applied {
+                                    base: boxed_id,
+                                    args: Box::new([]),
+                                    outer: None,
+                                },
+                                vlie_type_model::Nullability::NotNull,
+                            );
+                            vlie_inference_bodies::is_subtype_in_scope(db, cx.view(), boxed, sel)
                         }
                         _ => false,
                     }
@@ -245,56 +247,6 @@ fn record_component_uses<'db>(
     body_base: rowan::TextSize,
 ) -> Vec<rowan::TextRange> {
     let db = cx.db();
-    let primitive = |ty: vlie_type_model::Type<'db>| match ty.kind(db) {
-        TypeKind::Primitive(p) => Some(*p),
-        _ => None,
-    };
-    let base = |ty: vlie_type_model::Type<'db>| match ty.kind(db) {
-        TypeKind::Applied { base, .. } => Some(*base),
-        _ => None,
-    };
-    let boxed = |p: vlie_type_model::PrimitiveType| {
-        let name = p.boxed_class_name();
-        let simple = name.rsplit('.').next().unwrap_or(name);
-        vlie_analysis_declarations_java::checked::resolve_fqn(cx, &["java", "lang"], simple)
-    };
-    let mut checker = vlie_inference_bodies::SubtypeChecker::new(db, cx.view());
-    // Whether a value of the primitive `p` casts to the reference `r`: `r`
-    // is `p`'s box or a supertype of it (JLS 5.5).
-    let boxes_to = |checker: &mut vlie_inference_bodies::SubtypeChecker<'db>,
-                    p: vlie_type_model::PrimitiveType,
-                    r: vlie_salsa::TypeId<'db>| {
-        boxed(p)
-            .is_some_and(|b| vlie_analysis_declarations_java::checked::subtype(db, checker, b, r))
-    };
-    // Whether the reference `r` is the box of a primitive that widens to
-    // `p` (JLS 5.1.2, 5.5).
-    let unboxes_and_widens = |checker: &mut vlie_inference_bodies::SubtypeChecker<'db>,
-                              r: vlie_salsa::TypeId<'db>,
-                              p: vlie_type_model::PrimitiveType| {
-        use vlie_type_model::PrimitiveType as P;
-        [
-            P::Byte,
-            P::Short,
-            P::Char,
-            P::Int,
-            P::Long,
-            P::Float,
-            P::Double,
-        ]
-        .into_iter()
-        .filter(|q| boxed(*q) == Some(r))
-        .any(|q| {
-            let primitive = |t| {
-                vlie_type_model::Type::new(
-                    db,
-                    TypeKind::Primitive(t),
-                    vlie_type_model::Nullability::NotNull,
-                )
-            };
-            q != p && checker.is_subtype_or_primitive_widening(primitive(q), primitive(p))
-        })
-    };
     let mut found = Vec::new();
     let mut pats = vec![root];
     while let Some(pat) = pats.pop() {
@@ -309,37 +261,27 @@ fn record_component_uses<'db>(
                     let Some(component) = inference.record_component_type(field) else {
                         continue;
                     };
-                    let Pat::TypeTest {
-                        type_ref, binding, ..
-                    } = &bwsm.body.pats[field]
-                    else {
+                    let Pat::TypeTest { type_ref, .. } = &bwsm.body.pats[field] else {
                         continue;
                     };
                     if type_ref.is_var() {
                         continue;
                     }
-                    // The type the nested pattern tests, as inference gave
-                    // its binding.
-                    let pattern = binding
-                        .and_then(|b| inference.binding_types.get(b).copied())
-                        .and_then(|ty| match primitive(ty) {
-                            Some(p) => Some(Ok(p)),
-                            None => base(ty).map(Err),
-                        });
-                    let preview = match (primitive(component), pattern) {
-                        (Some(c), Some(Ok(p))) => {
-                            c != p
-                                && c != vlie_type_model::PrimitiveType::Boolean
-                                && p != vlie_type_model::PrimitiveType::Boolean
+                    // Attribution records the type of the written pattern
+                    // independently of whether that pattern binds a name.
+                    let Some(pattern) =
+                        inference.type_ref_resolution(&TypeRefSource::Pattern { pat: field })
+                    else {
+                        continue;
+                    };
+                    let component_kind = component.kind(db);
+                    let pattern_kind = pattern.kind(db);
+                    let preview = match (component_kind, pattern_kind) {
+                        (TypeKind::Primitive(a), TypeKind::Primitive(b)) if a == b => false,
+                        (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => {
+                            vlie_inference_bodies::castability(db, cx.view(), component, pattern)
+                                == vlie_inference_bodies::Castability::Checked
                         }
-                        (Some(c), Some(Err(r))) => boxes_to(&mut checker, c, r),
-                        // A reference component casts to a primitive pattern
-                        // through a supertype of the pattern's box, or by
-                        // unboxing its own box and widening the value, as an
-                        // `Integer` component tested as `long` (JLS 5.5).
-                        (None, Some(Ok(p))) => base(component).is_some_and(|r| {
-                            boxes_to(&mut checker, p, r) || unboxes_and_widens(&mut checker, r, p)
-                        }),
                         _ => false,
                     };
                     if preview

@@ -1,0 +1,24 @@
+## Source
+//! tests: J01066 mixed-style
+//! tests: J06007 missing-type-name
+//! verdict: javac 27.0.1.1 reject h=b0299f190805d607 compiler.err.invalid.lambda.parameter.declaration(compiler.misc.implicit.and.explicit.not.allowed,-)@8:21 compiler.err.invalid.lambda.parameter.declaration(compiler.misc.implicit.and.explicit.not.allowed,-)@10:21 compiler.err.invalid.lambda.parameter.declaration(compiler.misc.implicit.and.explicit.not.allowed,-)@12:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@12:22
+interface IntTask { int run(Object x, int n); }
+class LocalTypeNames<T> {
+    void f() {
+        class Local {}
+        IntTask a = (T, int x) -> 0;
+//~^ J01066 mixed-style
+        IntTask b = (int x, Local) -> 0;
+//~^ J01066 mixed-style
+        IntTask c = (Missing, int x) -> 0;
+//~^ J01066 mixed-style
+//~^^ J06007 missing-type-name
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  8:21..8:31    "(T, int x)"
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  10:21..10:35  "(int x, Local)"
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  12:21..12:37  "(Missing, int x)"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  12:22..12:29  "Missing"

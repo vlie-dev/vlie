@@ -31,7 +31,7 @@ pub use self::nested_types::{
     NestedLookup, class_item_for_fqn, companion_type_id, companion_type_id_in,
     declared_nested_type_id, declared_nested_type_id_in, declared_nested_type_names_in,
     enclosing_class_type_id, enclosing_class_type_id_in, enclosing_instance_class,
-    enclosing_instance_class_in, locate_class_path,
+    enclosing_instance_class_in, locate_class_path, resolve_class_identity,
 };
 pub use self::source_index::{
     ScopedTypeIndex, classpath_type_id, classpath_type_id_from, is_importable_from,

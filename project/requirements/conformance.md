@@ -107,7 +107,8 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-binary-library-tests/tests/it/binary_class_model.rs,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/class_file_access.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_class_model.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
@@ -135,7 +136,8 @@ against the compilation's compiling JDK matches the target build's own
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/class_file_access.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Vlie MUST continue resolving every other valid class in a classpath
@@ -208,7 +210,9 @@ reports those rows.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a file's compilation passes a hidden javac option — `-XDfind=mode`,
 `-XDuseBeforeDeclarationWarning`, or `-XDwarnOnAccessToMembers` — the
@@ -1393,10 +1397,13 @@ local declarations.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+- tests:
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
@@ -1444,7 +1451,9 @@ without an error and `0o17` doesn't lex as one literal.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When Java source uses a language feature that its project's release
 doesn't have, Vlie MUST report the use as an error, and as a disabled
@@ -1581,7 +1590,8 @@ transitively, as JLS 7.5.5 specifies.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_member_uses_by_resolution.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_member_uses_by_resolution.java,
   tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor.java,
   tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation.java]
 
@@ -1651,7 +1661,9 @@ array elements.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_004.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_local.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_004.java]
 
 When a Java class or interface names the same interface twice among its
 direct superinterfaces, however each is spelled, Vlie MUST report an
@@ -1665,7 +1677,10 @@ error, as JLS 8.1.5 and 9.1.3 require, so that
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_004.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_enclosing_and_raw.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_004.java]
 
 When a Java class or interface is a subtype of two different
 parameterizations of one generic interface anywhere in its supertype

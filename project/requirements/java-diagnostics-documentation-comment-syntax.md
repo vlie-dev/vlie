@@ -253,7 +253,10 @@ lint category `-Xdoclint`, off by default, because javac 25 reports
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_scopes.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocCompactSourceFile_members_and_references.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_enum_record_overload.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_field_overload.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_enum_constant_overload.java,
@@ -277,6 +280,10 @@ category `-Xdoclint`, off by default, because javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_params.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_scopes.rs]
 
 When a class javac's `-Xdoclint` reads declares no constructor, and it
 is no enum, record, interface or implicit class, the semantic check MUST
@@ -293,7 +300,10 @@ by default, because javac 25 reports
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_scopes.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocCompactSourceFile_members_and_references.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription_overload_same_arity.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription_override_negative.java]
 
@@ -313,7 +323,11 @@ reports `compiler.warn.dc.empty.main.description` there under
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_params.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment_scopes.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam_canonical_signature_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam_overload_same_arity.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam_override_negative.java]
 
@@ -335,7 +349,9 @@ category `-Xdoclint`, off by default, because javac 25 reports
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/documentation_comments.rs,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/doc_comment.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-parser-tests/tests/it/documentation_comments.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Under `-Xdoclint`, a Markdown documentation comment, a run of `///`
@@ -356,7 +372,12 @@ consecutive `///` lines into one `JAVADOC_LINE` comment and its
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_links.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_values.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocCompactSourceFile_members_and_references.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_import.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown.java,
   tests/diagnostics/java/28-documentation-comment-syntax/UnresolvedDocReference_markdown_negative.java,
@@ -395,7 +416,9 @@ compilation reads them.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocParamNamesNoParameter.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocParamNamesNoParameter.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocParamNamesNoParameter_negative.java]
 
 When an `@param` of a method, constructor or record, or an `@param <T>`
@@ -413,9 +436,13 @@ its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/main.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException.java,
   tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_type_variable.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_type_variable_bounds.java,
   tests/diagnostics/java/28-documentation-comment-syntax/ThrowsTagForUndeclaredException_type_variable_negative.java]
 
 When an `@throws` of a method or constructor names a checked exception
@@ -432,7 +459,12 @@ doclint reports it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_links.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_values.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid_anonymous_member.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid_nested_in_anonymous_shadowing.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocValueTagInvalid_negative.java]
 
 When a `{@value}` names no constant field, stands without a reference on
@@ -449,7 +481,9 @@ doclint reports it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocParamInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocParamInvalid.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocParamInvalid_negative.java]
 
 When an `@param` stands on a declaration that takes none, or a class or
@@ -466,7 +500,10 @@ it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid_annotated_void.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocReturnInvalid_negative.java]
 
 When `@return` or `{@return}` documents anything but a method that
@@ -482,7 +519,10 @@ doclint reports it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocThrowsInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/main.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_tags.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocThrowsInvalid.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocThrowsInvalid_negative.java]
 
 When `@throws` names a type that is no `Throwable`, or stands on a
@@ -499,7 +539,8 @@ group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
 
 When `@provides` stands outside a module's comment, the semantic check
@@ -515,7 +556,8 @@ its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
 
 When `@uses` stands outside a module's comment, the semantic check MUST
@@ -531,7 +573,9 @@ group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocServiceNotFound_primitive_service.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocProvidesInvalid_negative.java]
 
 When the service type of `@provides` or `@uses` names nothing, the
@@ -547,7 +591,9 @@ it in its `reference` group.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule.java,
+  [tests/crates/vlie-analysis-documentation-java-tests/tests/it/references.rs,
+  tests/crates/vlie-analysis-documentation-java-tests/tests/it/references_links.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_negative.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_suppressed_negative.java,

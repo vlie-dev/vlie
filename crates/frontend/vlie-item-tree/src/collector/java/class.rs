@@ -342,103 +342,67 @@ pub(super) fn synthesize_record_members(
 /// completion, hover, and so on alike — not just one of them.
 ///
 /// Mirrors `synthesize_record_members`: synthesized members reuse the
-/// enum's own `ast_id` rather than allocating a fresh one, for the same
-/// `FileAstId`-desync reason documented there. Skips either method if the
-/// body already declares one of the same signature, which javac rejects as
-/// already defined (J05007), so the call resolves to one candidate.
+/// enum's own `ast_id` rather than allocating a fresh one. They are always
+/// present, because the item tree cannot resolve a written parameter type
+/// to decide whether it conflicts with the implicit declaration.
 pub fn synthesize_enum_members(
     ast_id: FileAstId,
     name: Option<&Name>,
     members: &mut Vec<MemberItem>,
 ) {
     let Some(name) = name else { return };
-    let self_type = TypeRef::Named {
-        qualifier: Box::new([]),
-        name: name.clone(),
-        type_args: Box::new([]),
-        qualifier_args: Box::default(),
+    let self_type = TypeRef::ClassIdentity {
+        identity: crate::ClassIdentity::Declaring(name.clone()),
         nullable: vlie_type_model::Nullability::NotNull,
     };
 
-    let has_values = members
-        .iter()
-        .any(|m| matches!(m, MemberItem::Method(f) if f.name.as_str() == "values" && f.params.is_empty()));
-    if !has_values {
-        members.push(MemberItem::Method(FunctionItem {
-            ast_id,
-            name: Name::new("values"),
-            visibility: Visibility::Public,
-            modifiers: Modifiers::STATIC,
-            type_params: Box::new([]),
-            params: Box::new([]),
-            return_type: Some(TypeRef::Array {
-                nullable: vlie_type_model::Nullability::Unknown,
-                element: Box::new(self_type.clone()),
-            }),
-            receiver_type: None,
-            context_params: Box::new([]),
-            annotations: Box::new([]),
-            has_body: false,
-            has_expression_body: false,
-            has_default_value: false,
-            throws: Box::new([]),
-        }));
-    }
-
-    // Only a `valueOf` of the implicit method's signature replaces it: a
-    // `valueOf(double)` beside it overloads it (JLS 8.9.3, 8.4.9).
-    let has_value_of = members.iter().any(|m| {
-        matches!(m, MemberItem::Method(f) if f.name.as_str() == "valueOf"
-            && matches!(&*f.params, [p] if names_string(&p.type_ref)))
-    });
-    if !has_value_of {
-        members.push(MemberItem::Method(FunctionItem {
-            ast_id,
-            name: Name::new("valueOf"),
-            visibility: Visibility::Public,
-            modifiers: Modifiers::STATIC,
-            type_params: Box::new([]),
-            params: Box::new([ParamItem {
-                name: Name::new("name"),
-                type_ref: TypeRef::Named {
-                    qualifier: Box::new([]),
-                    name: Name::new("String"),
-                    type_args: Box::new([]),
-                    qualifier_args: Box::default(),
-                    nullable: vlie_type_model::Nullability::NotNull,
+    members.push(MemberItem::Method(FunctionItem {
+        ast_id,
+        name: Name::new("values"),
+        visibility: Visibility::Public,
+        modifiers: Modifiers::STATIC,
+        type_params: Box::new([]),
+        params: Box::new([]),
+        return_type: Some(TypeRef::Array {
+            nullable: vlie_type_model::Nullability::Unknown,
+            element: Box::new(self_type.clone()),
+        }),
+        receiver_type: None,
+        context_params: Box::new([]),
+        annotations: Box::new([]),
+        has_body: false,
+        has_expression_body: false,
+        has_default_value: false,
+        throws: Box::new([]),
+    }));
+    members.push(MemberItem::Method(FunctionItem {
+        ast_id,
+        name: Name::new("valueOf"),
+        visibility: Visibility::Public,
+        modifiers: Modifiers::STATIC,
+        type_params: Box::new([]),
+        params: Box::new([ParamItem {
+            name: Name::new("name"),
+            type_ref: TypeRef::ClassIdentity {
+                identity: crate::ClassIdentity::Absolute {
+                    package: Name::new("java.lang"),
+                    path: Box::new([Name::new("String")]),
                 },
-                has_default: false,
-                annotations: Box::new([]),
-                modifiers: Modifiers::EMPTY,
-            }]),
-            return_type: Some(self_type),
-            receiver_type: None,
-            context_params: Box::new([]),
+                nullable: vlie_type_model::Nullability::NotNull,
+            },
+            has_default: false,
             annotations: Box::new([]),
-            has_body: false,
-            has_expression_body: false,
-            has_default_value: false,
-            throws: Box::new([]),
-        }));
-    }
-}
-
-/// Whether `type_ref` is written as `String` or `java.lang.String`, the
-/// parameter type of an enum's implicit `valueOf`.
-fn names_string(type_ref: &TypeRef) -> bool {
-    match type_ref {
-        TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } => {
-            name.as_str() == "String"
-                && type_args.is_empty()
-                && (qualifier.is_empty() || qualifier.iter().map(Name::as_str).eq(["java", "lang"]))
-        }
-        _ => false,
-    }
+            modifiers: Modifiers::EMPTY,
+        }]),
+        return_type: Some(self_type),
+        receiver_type: None,
+        context_params: Box::new([]),
+        annotations: Box::new([]),
+        has_body: false,
+        has_expression_body: false,
+        has_default_value: false,
+        throws: Box::new([]),
+    }));
 }
 
 /// The declared checked-exception types of a method/constructor (`throws A, B`).

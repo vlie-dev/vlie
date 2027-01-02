@@ -571,6 +571,15 @@ fn descriptor_inner(
         TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
             descriptor_inner(db, owner, inner, boxed, depth + 1, out);
         }
+        TypeRef::ClassIdentity { .. } => {
+            if let Some(tid) = resolve_in(db, owner, ty) {
+                out.push('L');
+                out.push_str(&binary_name(db, tid));
+                out.push(';');
+            } else {
+                out.push_str("Ljava/lang/Object;");
+            }
+        }
         TypeRef::Wildcard { .. } | TypeRef::Intersection(_) | TypeRef::Error => {
             out.push_str("Ljava/lang/Object;");
         }
@@ -679,6 +688,13 @@ fn append_type_descriptor(
 
 /// The type `ty` names in `owner`'s scope.
 pub fn resolve_in<'db>(db: &'db dyn Db, owner: TypeId<'db>, ty: &TypeRef) -> Option<TypeId<'db>> {
+    if let TypeRef::ClassIdentity { identity, .. } = ty.unannotated() {
+        let view = owner_file(db, owner)
+            .map_or(vlie_declaration_index::ClassViewKey::POOL, |file| {
+                vlie_declaration_index::ClassViewKey::of_file(db, file)
+            });
+        return vlie_declaration_index::resolve_class_identity(db, view, identity, Some(owner));
+    }
     let Some(file) = owner_file(db, owner) else {
         // A class file names its types fully qualified.
         let TypeRef::Named {

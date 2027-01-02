@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "compilers": {
+    "javac": "27.0.1.1"
+  },
+  "source_hash": "de8c5f437b07e52b",
+  "files": [
+    "OverrideRules_body_classes.java"
+  ],
+  "records": [
+    [
+      "7:27-28",
+      "e",
+      ":int"
+    ],
+    [
+      "7:27-28",
+      "x",
+      ":int"
+    ],
+    [
+      "18:36-37",
+      "e",
+      ":int"
+    ],
+    [
+      "18:36-37",
+      "x",
+      ":long"
+    ],
+    [
+      "29:20-42:10",
+      "e",
+      "a(Base)"
+    ],
+    [
+      "29:20-42:10",
+      "s",
+      "f(;;:void)"
+    ],
+    [
+      "29:20-42:10",
+      "x",
+      "java.lang.Object"
+    ],
+    [
+      "32:36-37",
+      "e",
+      ":int"
+    ],
+    [
+      "32:36-37",
+      "x",
+      ":long"
+    ]
+  ],
+  "known_differences": [
+    [
+      "29:20-42:10",
+      "s",
+      [
+        "f(;;:void)"
+      ],
+      [],
+      3773,
+      "The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."
+    ]
+  ]
+}

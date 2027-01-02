@@ -713,3 +713,162 @@ fn worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_li
     detach(&mut db, &[src]);
     assert!(first_weak.upgrade().is_none());
 }
+
+/// Compiler-supplied enum `values()` and `valueOf(String)` signatures serialize
+/// owned `TypeRef::ClassIdentity` references (never ambiguous `String` names),
+/// survive warm reload without re-parsing, and re-extract cleanly on edit.
+#[test]
+fn persisted_enum_item_tree_preserves_compiler_supplied_class_identity_across_warm_reload_and_edit()
+{
+    use vlie_item_tree::{ClassIdentity, Item, MemberItem, Name, TypeRef};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let [main, linked] = worktrees(dir.path());
+    let indexes = [erased::<ItemTreeIndex>(), erased::<TypeIndexPersist>()];
+    let open = |root: &Path| open_workspace_store_in(root, cache.path(), &indexes).unwrap();
+    let (first, second) = (open(&main), open(&linked));
+
+    let assert_enum_identities = |tree: &vlie_item_tree::ItemTree, enum_name: &str| {
+        let enum_class = tree
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Class(c) if c.name.as_ref().is_some_and(|n| n.as_str() == enum_name) => {
+                    Some(c)
+                }
+                _ => None,
+            })
+            .expect("enum item present");
+        let values = enum_class
+            .members
+            .iter()
+            .find_map(|m| match m {
+                MemberItem::Method(method) if method.name.as_str() == "values" => Some(method),
+                _ => None,
+            })
+            .expect("compiler-supplied values()");
+        let expected_enum_id = ClassIdentity::Declaring(Name::new(enum_name));
+        assert!(
+            matches!(
+                &values.return_type,
+                Some(TypeRef::Array { element, .. })
+                    if matches!(
+                        element.as_ref(),
+                        TypeRef::ClassIdentity { identity, .. } if identity == &expected_enum_id
+                    )
+            ),
+            "values() must return Declaring ClassIdentity array for {enum_name}: {:?}",
+            values.return_type
+        );
+        let value_of = enum_class
+            .members
+            .iter()
+            .find_map(|m| match m {
+                MemberItem::Method(method) if method.name.as_str() == "valueOf" => Some(method),
+                _ => None,
+            })
+            .expect("compiler-supplied valueOf(String)");
+        assert!(
+            matches!(
+                &value_of.return_type,
+                Some(TypeRef::ClassIdentity { identity, .. }) if identity == &expected_enum_id
+            ),
+            "valueOf() must return Declaring ClassIdentity for {enum_name}: {:?}",
+            value_of.return_type
+        );
+        let expected_string_id = ClassIdentity::Absolute {
+            package: Name::new("java.lang"),
+            path: Box::from([Name::new("String")]),
+        };
+        assert_eq!(value_of.params.len(), 1);
+        assert!(
+            matches!(
+                &value_of.params[0].type_ref,
+                TypeRef::ClassIdentity { identity, .. } if identity == &expected_string_id
+            ),
+            "valueOf(String) parameter must keep absolute java.lang.String ClassIdentity even with shadowed String: {:?}",
+            value_of.params[0].type_ref
+        );
+    };
+
+    let initial = [
+        ("p/String.java", "package p; public class String {}"),
+        (
+            "p/Color.java",
+            "package p; public enum Color { RED, GREEN }",
+        ),
+    ];
+    let (cold, cold_files, _) = workspace_at(&main, &initial);
+    assert_enum_identities(
+        vlie_item_tree::queries::item_tree(&cold, cold_files[1]),
+        "Color",
+    );
+    assert_eq!(persist(&cold, &first, &cold_files, &indexes).unwrap(), 4);
+
+    // Warm reload in a fresh database reads persisted ItemTreeIndex without
+    // running CST parsing and preserves the ClassIdentity references verbatim.
+    let (mut warm, warm_files, warm_logs) = workspace_at(&linked, &initial);
+    load(&mut warm, &second, &warm_files, &indexes);
+    let reloaded = vlie_item_tree::queries::item_tree(&warm, warm_files[1]);
+    assert_enum_identities(reloaded, "Color");
+    let parsed_on_warm = warm_logs
+        .lock()
+        .take()
+        .unwrap()
+        .iter()
+        .filter(|q| q.contains("cst("))
+        .count();
+    assert_eq!(
+        parsed_on_warm, 0,
+        "warm reload must not parse unchanged enum"
+    );
+
+    // Editing the enum forces re-extraction and re-persistence with the new
+    // declaring ClassIdentity and preserved java.lang.String identity.
+    let edited = [
+        ("p/String.java", "package p; public class String {}"),
+        (
+            "p/Color.java",
+            "package p; public enum Shade { LIGHT, DARK }",
+        ),
+    ];
+    let (mut after_edit, edit_files, edit_logs) = workspace_at(&linked, &edited);
+    load(&mut after_edit, &second, &edit_files, &indexes);
+    let reextracted = vlie_item_tree::queries::item_tree(&after_edit, edit_files[1]);
+    assert_enum_identities(reextracted, "Shade");
+    let parsed_after_edit = edit_logs
+        .lock()
+        .take()
+        .unwrap()
+        .iter()
+        .filter(|q| q.contains("cst("))
+        .count();
+    assert!(
+        parsed_after_edit > 0,
+        "edited enum must re-extract from source"
+    );
+    assert_eq!(
+        persist(&after_edit, &second, &edit_files, &indexes).unwrap(),
+        2
+    );
+
+    // A second warm reload sees the newly persisted Shade tree without parsing.
+    let (mut warm2, warm2_files, warm2_logs) = workspace_at(&main, &edited);
+    load(&mut warm2, &first, &warm2_files, &indexes);
+    assert_enum_identities(
+        vlie_item_tree::queries::item_tree(&warm2, warm2_files[1]),
+        "Shade",
+    );
+    let parsed_on_warm2 = warm2_logs
+        .lock()
+        .take()
+        .unwrap()
+        .iter()
+        .filter(|q| q.contains("cst("))
+        .count();
+    assert_eq!(
+        parsed_on_warm2, 0,
+        "second warm reload must hit persisted Shade tree"
+    );
+}

@@ -1118,6 +1118,18 @@ impl<'db> Eraser<'_, 'db> {
             }
         }
         let mut base = match r {
+            TypeRef::ClassIdentity { identity, nullable } => canonical_name(
+                self.db,
+                self.view.target_platform(self.db),
+                vlie_declaration_index::resolve_class_identity(
+                    self.db,
+                    self.view,
+                    identity,
+                    Some(self.owner),
+                )?,
+                nullability.unwrap_or(*nullable),
+            ),
+
             TypeRef::Primitive(p) => format!("{p:?}"),
             TypeRef::TypeVariable { name, nullable } => self.erase_variable(
                 name.as_str(),
@@ -1161,81 +1173,20 @@ impl<'db> Eraser<'_, 'db> {
                                 )
                             }
                         }
-                        // A local or anonymous class's simple names resolve to a
-                        // member type it, or a local or anonymous class around
-                        // it, declares or inherits, which shadows an import
-                        // (JLS 6.4.1), and otherwise in the member class around
-                        // it. A name only its declaring body declares, such as
-                        // another local class, doesn't resolve, which leaves the
-                        // erasure unknown.
+                        // Read body-declared types through the same signature scope
+                        // used for applicability and member parameters.
                         DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
-                            if qualifier.is_empty()
-                                && type_args.is_empty()
-                                && let Some(fim) = self.owner_imports(file)
-                                && let Some(vlie_type_hierarchy::supertypes::SignatureTypeName::TypeVariable {
-                                    owner: tp_owner,
-                                    index,
-                                }) = vlie_type_hierarchy::supertypes::body_class_signature_name(
-                                    self.db,
-                                    self.view,
-                                    fim,
-                                    self.owner,
-                                    vlie_type_hierarchy::supertypes::SignatureScope::Members,
-                                    name.as_str(),
-                                )
-                            {
-                                let ty = Type::new(
-                                    self.db,
-                                    TypeKind::TypeParam {
-                                        owner: tp_owner,
-                                        index,
-                                    },
-                                    nullability.unwrap_or(*nullable),
+                            let fim = self.owner_imports(file)?;
+                            let ty =
+                                vlie_type_hierarchy::supertypes::resolve_body_class_member_type(
+                                    self.db, self.view, fim, self.owner, r,
                                 );
-                                parameter_erasure_name(self.db, self.view, ty)?
-                            } else {
-                                let mut named = self.owner;
-                                let mut member_hit = None;
-                                while vlie_hir_queries::is_local_or_anonymous(self.db, named) {
-                                    if qualifier.is_empty()
-                                        && let Some(member) = vlie_type_hierarchy::supertypes::nested_type_in(
-                                            self.db,
-                                            self.view,
-                                            named,
-                                            name.as_str(),
-                                        )
-                                    {
-                                        member_hit = Some(canonical_name(
-                                            self.db,
-                                            self.view.target_platform(self.db),
-                                            member,
-                                            nullability.unwrap_or(*nullable),
-                                        ));
-                                        break;
-                                    }
-                                    named = vlie_type_hierarchy::supertypes::lexically_enclosing_class(
-                                        self.db, named,
-                                    )?;
-                                }
-                                if let Some(hit) = member_hit {
-                                    hit
-                                } else if let Some(expanded) = self.expand_alias(named, r) {
-                                    if depth > 8 {
-                                        return None;
-                                    }
-                                    self.erase_ref(&expanded, depth + 1, nullability)?
-                                } else {
-                                    let tid = vlie_name_resolution::resolve_type_ref_in_class_in(
-                                        self.db, self.view, named, r,
-                                    )?;
-                                    canonical_name(
-                                        self.db,
-                                        self.view.target_platform(self.db),
-                                        tid,
-                                        nullability.unwrap_or(*nullable),
-                                    )
-                                }
-                            }
+                            let ty = Type::new(
+                                self.db,
+                                ty.kind(self.db).clone(),
+                                nullability.unwrap_or(*nullable),
+                            );
+                            self.erase_type(ty)?
                         }
                         _ => {
                             let cap = qualifier

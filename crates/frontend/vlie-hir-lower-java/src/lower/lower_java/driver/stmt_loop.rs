@@ -370,13 +370,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             annotations: Box::new([]),
         });
         let iter_ref = self.ctx.alloc_expr(Expr::LocalRef(iter_binding), None);
-        let has_next = self.ctx.alloc_expr(
-            Expr::ForEach {
-                source: iter_ref,
-                op: ForEachOp::HasNext,
-            },
-            None,
-        );
+        let has_next = Expr::ForEach {
+            source: iter_ref,
+            op: ForEachOp::HasNext,
+        };
+        let has_next = match state.iterable_node.as_ref() {
+            Some(node) => self.ctx.alloc_expr_reported_at(has_next, node),
+            None => self.ctx.alloc_expr(has_next, None),
+        };
         let if_break = self.ctx.break_unless(has_next);
         let if_break_stmt = self.ctx.alloc_stmt(Stmt::Expr(if_break), None);
 

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-overriding-inheritance
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Overriding Inheritance requirements
@@ -10,23 +10,31 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_bound_graph.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_003.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_disjoint_type_parameter_cycles.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_enclosing_member_and_local.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_type_variables_bounded_by_each_other.java]
 
-When a class or interface reaches itself through its resolved `extends`
-and `implements` closure, the semantic analysis MUST report J13001
-CyclicInheritance once for the cycle, at the member whose declaration
-comes first by file path and then by source position, because javac 25
-reports a cycle once at the member it reads first (within one file, the
-first declared) so additional reports would appear on lines where javac
-reports nothing. A type variable that is its own bound through the
-variables of its declaration MUST be reported once at the first
+When a class, interface, enum, or record reaches itself through its
+resolved `extends` and `implements` closure and the enclosing-class
+dependencies of member supertypes, the semantic analysis MUST report
+J13001 CyclicInheritance on the same declaration(s) as `javac` under
+declaration-order type completion (by file path and then by source
+position): completing a supertype completes its enclosing classes
+outer-first before checking non-cyclicity, so a cycle closed through an
+enclosing class of a selected member supertype reports at that
+qualifying enclosing owner while a direct supertype cycle reports at its
+earliest completed member, and overlapping cycles report once per newly
+encountered cyclic owner. A type variable that is its own bound through
+the variables of its declaration MUST be reported once at the first
 parameter whose bound walk encounters the cycle, naming the repeated
 variable. Independent cycles MUST be reported separately. A cyclic
 variable MUST have the type `Error` for its bound where it is captured.
@@ -38,7 +46,12 @@ variable MUST have the type `Error` for its bound where it is captured.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_enclosing_and_raw.java]
 
 When two direct `extends` or `implements` entries of one type reference
 the same generic base with different type arguments, the semantic
@@ -51,7 +64,11 @@ analysis MUST report J13002 InheritsGenericWithDifferentArgs.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_enclosing_and_raw.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_local.java]
 
 When one `implements` or interface `extends` list names the same
 interface twice, the semantic analysis MUST report J13003
@@ -64,8 +81,11 @@ RepeatedInterface on the duplicate occurrence.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_kotlin_inferred.java]
 
 The semantic analysis MUST report J13004 OverrideIncompatibleReturn when
@@ -83,7 +103,10 @@ argument substitution and method type parameter renaming (JLS 8.4.5,
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess_003.java]
 
@@ -99,13 +122,15 @@ because javac 25 reports `compiler.err.override.weaker.access` there
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/checked.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_003.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_004.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_body_classes.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_class_type_variable_substituted.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect_and_class_file_supertype.java,
@@ -131,7 +156,10 @@ unchecked warning for the same target.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_003.java]
 
 When a method overrides a supertype method, matched by name and erased
@@ -145,8 +173,15 @@ report J13007 OverridesFinalStaticOrPrivate.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure_body_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NameClashSameErasure_enum_implicit_method.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_receiver_annotations_bounds.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/MethodAlreadyDefined_resolved_equivalent_types.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_enum_fixed_class_identity_negative.java]
 
 When two methods in one class have the same erased signature but
 different source signatures, the semantic analysis MUST report J13009
@@ -159,7 +194,10 @@ NameClashSameErasure.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_one_parameterized_interface.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_intersection_types.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
@@ -187,7 +225,9 @@ attributes both as such a class (`Attr.checkIntersection`).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinal_record_and_local.java]
 
 When a class's `extends` clause resolves to a class declared `final` or
 to an implicitly final enum (an enum none of whose constants has a class
@@ -206,12 +246,17 @@ instead.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_003.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_incompatible_return.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_fun_interface_negative.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_interface_overload.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_interface_overload.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_body_classes.java]
 
 When a method carrying `@Override`, whose name is not an `Object` method
 name, overrides no method of its class's supertype closure, the closure
@@ -219,13 +264,14 @@ and every signature of the method's name in it read, with each supertype
 resolved where its own declaration names it, the semantic analysis MUST
 report J13012 NotAnOverride, because javac 25 reports
 `compiler.err.method.does.not.override.superclass` there (JLS 8.4.8.1,
-9.6.4.4).
+9.6.4.4). The rule includes local and anonymous classes and enum
+constant bodies.
 
 ## REQ-4763
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
@@ -254,7 +300,10 @@ the same target.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java]
 - elaborates: [REQ-9720]
 
 When a method declared in source overrides a method of a source or
@@ -274,6 +323,9 @@ default, because javac 25 reports
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs]
 
 When a method declared in source overrides a method of a supertype and
 its return type is return-type-substitutable for the overridden method's
@@ -302,6 +354,10 @@ javac 25's `Check.checkOverride` and `Check.checkImplementations` report
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java]
 
 When a Java interface declares a default method `toString()`,
 `hashCode()` or `equals(Object)`, the semantic analysis MUST report
@@ -317,11 +373,14 @@ it.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/conflicts.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_inaccessible_member_type_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_accessible_member_type_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_local_superclass_member_type_negative.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_explicit_type_arguments_member_type_negative.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_explicit_type_arguments_member_type_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_body_classes.java]
 
 When an anonymous Java class created with a diamond, `new C<>() {}`,
 declares a method that is neither private nor static and that overrides
@@ -332,7 +391,8 @@ member type the class inherits only when its package can access it, JLS
 AnonymousDiamondMethodNotOverride at the method's name, because such a
 class may only override (JLS 15.9.5) and javac 25 reports
 `compiler.err.anonymous.diamond.method.does.not.override.superclass` for
-it.
+it. If the method carries the platform `@Override` annotation, the
+explicit annotation check reports J13012 instead (REQ-4761).
 
 ## REQ-5448
 
@@ -371,7 +431,9 @@ reports `compiler.err.incompatible.diff.ret.same.type` for it.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/name_clash.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_body_and_record_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_declaration_site_wildcards_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_final_arg_no_wildcard.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
@@ -393,7 +455,8 @@ cannot establish a clash.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/name_clash.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash.java]
@@ -418,7 +481,8 @@ inherited methods have one erasure and neither overrides the other (JLS
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromAnonymous_class_file.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromAnonymous_class_file.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a Java class's or interface's `extends` or `implements` clause
@@ -438,6 +502,9 @@ there (JLS 15.9.5).
 - revised: 2026-12-04
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritanceAndOverrides_enclosing_cycle_and_subsignature.java]
 
 When a class that is not abstract, an enum, a record or an interface,
 named, local or anonymous, declares `equals(Object)`, `native` or not,
@@ -461,7 +528,11 @@ report nothing.
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/name_clash.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideRules_body_classes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_interface_static.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_package_private_in_another_package.java]
 
@@ -499,7 +570,9 @@ explicit `@Override` on a static method, which overrides nothing (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/overrides.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
   tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_kotlin-delegation.java,
   tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_lombok-delegation.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_distinct_substituted_signatures.java]

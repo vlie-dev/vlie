@@ -1,0 +1,32 @@
+## Source
+//! tests: J09004 too-many
+//! tests: J09005 source-non-generic-type
+//! tests: J09008 generic-inner-named-raw
+//! tests: J09008 generic-inner-of-raw-outer
+//! tests: J09002 static-member-class
+//! varies: local generic classes and members inherit the same type-argument rules
+//! verdict: javac 27.0.1.1 reject h=176d1fc460a06c78 compiler.err.wrong.number.type.args@11:90 compiler.err.wrong.number.type.args@13:14 compiler.err.type.doesnt.take.params@14:14 compiler.err.improperly.formed.type.param.missing@15:19 compiler.err.improperly.formed.type.inner.raw.param@16:21 compiler.err.cant.select.static.class.from.param.type@17:19
+class Base { class Inherited<T> {} }
+class Use {
+    void run() {
+        class Local<T> extends Base { class Member<U> {} static class Static {} Inherited<Use,Use> wrong; } //~ J09004
+        class Plain {}
+        Local<Use,Use> wrongLocal; //~ J09004
+        Plain<Use> wrongPlain; //~ J09005
+        Local<Use>.Member raw; //~ J09008
+        Local.Member<Use> partial; //~ J09008
+        Local<Use>.Static badStatic; //~ J09002
+        Local<Use>.Member<Use> typed;
+        Local.Member rawBoth;
+        Local.Static goodStatic;
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J09004    WrongNumberOfTypeArguments           Wrong number of type arguments: 'Inherited' requires 1. Provide the correct number of arguments.  11:81..11:99  "Inherited<Use,Use>"
+J09004    WrongNumberOfTypeArguments           Wrong number of type arguments: 'Local' requires 1. Provide the correct number of arguments.  13:9..13:23   "Local<Use,Use>"
+J09005    TypeDoesNotTakeParameters            Type 'Plain' does not take type parameters. Remove the type arguments.  14:9..14:19   "Plain<Use>"
+J09008    ImproperlyFormedType                 Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments.  15:9..15:26   "Local<Use>.Member"
+J09008    ImproperlyFormedType                 Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments.  16:9..16:26   "Local.Member<Use>"
+J09002    StaticClassFromParameterizedType     Cannot select the static nested type 'Static' from a parameterized type. Drop the type arguments on the outer type and use the raw form.  17:9..17:26   "Local<Use>.Static"

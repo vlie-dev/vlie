@@ -1,0 +1,39 @@
+{
+  "schema": 2,
+  "compilers": {
+    "javac": "27.0.1.1"
+  },
+  "source_hash": "191cd0cd9d750b40",
+  "files": [
+    "NameClashSameErasure_body_classes.java"
+  ],
+  "records": [
+    [
+      "13:20-17:10",
+      "e",
+      "a(java.lang.Object)"
+    ],
+    [
+      "13:20-17:10",
+      "s",
+      "f(;;:void)"
+    ],
+    [
+      "13:20-17:10",
+      "x",
+      "java.lang.Object"
+    ]
+  ],
+  "known_differences": [
+    [
+      "20:9-12",
+      "e",
+      [],
+      [
+        "C.E"
+      ],
+      3801,
+      "Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."
+    ]
+  ]
+}

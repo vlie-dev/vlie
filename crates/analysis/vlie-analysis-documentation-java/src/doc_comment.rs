@@ -8,8 +8,8 @@
 //!
 //! javac reads the declarations [`documented_declarations`] lists. A method
 //! that overrides another inherits its documentation, so none of the four is
-//! reported for it. A `///` Markdown comment counts as a comment, and its
-//! content isn't read yet. The `reference` group, J28023 to J28033, is
+//! reported for it. A `///` Markdown comment (JEP 467) is read the same way as
+//! a `/** */` comment. The `reference` group, J28023 to J28033, is
 //! `references::DocReferenceCheck`'s.
 
 use rowan::{TextRange, TextSize};
@@ -27,7 +27,7 @@ use vlie_syntax_kind::SyntaxKind;
 mod references;
 pub use references::DocReferenceCheck;
 
-use vlie_analysis_semantic_context::semantic::common::{class_item_of, declared_class};
+use vlie_analysis_semantic_context::semantic::common::{declared_class, java_declared_methods};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use vlie_analysis_semantic_context::semantic::{anonymous_class_at, anonymous_class_position};
@@ -80,7 +80,6 @@ impl SemanticVisitor for MissingDocumentationVisitor {
         let mut reader = Reader {
             cx,
             out: Vec::new(),
-            read: FxHashSet::default(),
             overrides_cache: FxHashMap::default(),
         };
         for decl in documented_declarations(node) {
@@ -93,9 +92,6 @@ impl SemanticVisitor for MissingDocumentationVisitor {
 struct Reader<'a, 'db> {
     cx: &'a SemanticContext<'db>,
     out: Vec<Diagnostic>,
-    /// The comments already read for one declaration, which the variables
-    /// of a field declaration share.
-    read: FxHashSet<TextSize>,
     /// Cached override results per declaring class (`member_index -> overrides`).
     overrides_cache: FxHashMap<TypeId<'db>, Option<FxHashMap<u32, bool>>>,
 }
@@ -122,19 +118,6 @@ fn name_text(node: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(t.text()))
 }
 
-/// The keyword that starts a type declaration, where javac reports it.
-fn type_keyword(decl: &SyntaxNode) -> Option<TextRange> {
-    let token = match decl.kind() {
-        SyntaxKind::CLASS_DECL => token_named(decl, &[SyntaxKind::CLASS_KW], None),
-        SyntaxKind::INTERFACE_DECL => token_named(decl, &[SyntaxKind::INTERFACE_KW], None),
-        SyntaxKind::ENUM_DECL => token_named(decl, &[SyntaxKind::ENUM_KW], None),
-        SyntaxKind::RECORD_DECL => token_named(decl, &[SyntaxKind::IDENT], Some("record")),
-        SyntaxKind::ANNOTATION_DECL => token_named(decl, &[SyntaxKind::AT], None),
-        _ => None,
-    };
-    token.map(|t| t.text_range())
-}
-
 /// The names declared by the `TYPE_PARAM`s of `decl`'s own type parameter
 /// list.
 fn type_parameters(decl: &SyntaxNode) -> Vec<SmolStr> {
@@ -153,36 +136,6 @@ fn parameters(decl: &SyntaxNode) -> Vec<SyntaxNode> {
         .flat_map(|list| list.children())
         .filter(|c| matches!(c.kind(), SyntaxKind::PARAM | SyntaxKind::RECORD_COMPONENT))
         .collect()
-}
-
-/// A parameter's type, as written, without white space.
-fn parameter_type(param: &SyntaxNode) -> String {
-    param
-        .children_with_tokens()
-        .take_while(|e| e.as_node().is_none_or(|n| n.kind() != SyntaxKind::NAME))
-        .filter(|e| {
-            e.as_node()
-                .is_none_or(|n| n.kind() != SyntaxKind::MODIFIER_LIST)
-        })
-        .map(|e| e.to_string())
-        .collect::<String>()
-        .split_whitespace()
-        .collect()
-}
-
-/// Whether a record's constructor is its canonical one: compact, or taking
-/// its components' names and types in order.
-fn is_canonical(ctor: &SyntaxNode, record: &SyntaxNode) -> bool {
-    if !ctor.children().any(|c| c.kind() == SyntaxKind::PARAM_LIST) {
-        return true;
-    }
-    let own = parameters(ctor);
-    let components = parameters(record);
-    own.len() == components.len()
-        && own
-            .iter()
-            .zip(&components)
-            .all(|(p, c)| name_text(p) == name_text(c) && parameter_type(p) == parameter_type(c))
 }
 
 /// The type declaration whose body holds `member`, or `None` for an
@@ -206,8 +159,9 @@ impl<'db> Reader<'_, 'db> {
         self.out.push(Diagnostic::new(kind, range));
     }
 
-    /// Resolves the declaring class `TypeId` for a type declaration or
-    /// anonymous / enum-constant body.
+    /// Resolves the declaring class `TypeId` for a type declaration, a
+    /// compact source file's implicit class, or an anonymous / enum-constant
+    /// body.
     fn resolve_owner(&self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
         let db = self.cx.db();
         // A named type declared inside an anonymous class or enum constant body
@@ -224,6 +178,14 @@ impl<'db> Reader<'_, 'db> {
                         tid = vlie_hir_queries::local_or_anon_member_type(db, tid, name.as_str())?;
                     }
                     return Some(tid);
+                }
+                SyntaxKind::CLASS_DECL
+                    if vlie_analysis_declarations_java::is_implicit_class(&node) =>
+                {
+                    if nested_names.is_empty() {
+                        return self.cx.class_at(&self.cx.import_map(), owner);
+                    }
+                    break;
                 }
                 SyntaxKind::CLASS_DECL
                 | SyntaxKind::INTERFACE_DECL
@@ -243,30 +205,12 @@ impl<'db> Reader<'_, 'db> {
     /// for named types (including those nested in anonymous or enum-constant
     /// bodies) and anonymous / enum-constant bodies themselves.
     fn method_owner_and_index(&mut self, method: &SyntaxNode) -> Option<(TypeId<'db>, u32)> {
-        let db = self.cx.db();
-        let body = method.parent()?;
-        let owner = body.parent()?;
+        let owner = method.parent()?.parent()?;
         let tid = self.resolve_owner(&owner)?;
-        if vlie_hir_queries::is_local_or_anonymous(db, tid) {
-            let methods = vlie_hir_queries::local_or_anon_declared_methods(db, tid)?;
-            let declared: Vec<SyntaxNode> = body
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
-                .collect();
-            if declared.len() != methods.len() {
-                return None;
-            }
-            let pos = declared.iter().position(|m| m == method)?;
-            return Some((tid, methods[pos].0));
-        }
-        let range = name_range(method)?;
-        let item = class_item_of(self.cx, tid)?;
-        let names = vlie_hir_queries::decl_name_ranges(db, self.cx.file());
-        let index = item.members.iter().position(|m| {
-            matches!(m, vlie_item_tree::MemberItem::Method(f)
-                if names.get(f.ast_id.0 as usize) == Some(&range))
-        })?;
-        Some((tid, index as u32))
+        let (index, _, _) = java_declared_methods(self.cx, tid, &owner)?
+            .into_iter()
+            .find(|(_, _, syntax)| syntax == method)?;
+        Some((tid, index))
     }
 
     /// Whether `method` overrides a method of a supertype (JLS 8.4.8.1): it is
@@ -310,16 +254,10 @@ impl<'db> Reader<'_, 'db> {
             .unwrap_or(true)
     }
 
-    /// Reads a comment, a `/** */` one or a run of `///` lines, once, or
-    /// `None` for one read before or one that doesn't parse.
-    fn comment<'c>(
-        &mut self,
-        attached: &'c AttachedComment,
-    ) -> Option<(DocComment, &'c SyntaxToken)> {
+    /// Reads an attached `/** */` comment or run of `///` lines, or returns
+    /// `None` when it doesn't parse.
+    fn comment(attached: &AttachedComment) -> Option<(DocComment, &SyntaxToken)> {
         let token = attached.first_token();
-        if !self.read.insert(token.text_range().start()) {
-            return None;
-        }
         Some((attached.parse()?, token))
     }
 
@@ -333,25 +271,41 @@ impl<'db> Reader<'_, 'db> {
         }
         let attached = attached_comment(decl);
         match decl.kind() {
-            SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL
-            | SyntaxKind::ANNOTATION_DECL => self.type_declaration(decl, attached),
+            SyntaxKind::CLASS_DECL => self.type_declaration(
+                decl,
+                token_named(decl, &[SyntaxKind::CLASS_KW], None),
+                attached,
+            ),
+            SyntaxKind::INTERFACE_DECL | SyntaxKind::ANNOTATION_DECL => self.type_declaration(
+                decl,
+                token_named(decl, &[SyntaxKind::INTERFACE_KW], None),
+                attached,
+            ),
+            SyntaxKind::ENUM_DECL => self.type_declaration(
+                decl,
+                token_named(decl, &[SyntaxKind::ENUM_KW], None),
+                attached,
+            ),
+            SyntaxKind::RECORD_DECL => self.type_declaration(
+                decl,
+                token_named(decl, &[SyntaxKind::IDENT], Some("record")),
+                attached,
+            ),
             SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL => {
                 self.executable(decl, attached);
             }
             SyntaxKind::FIELD_DECL => {
-                // A record's fields are its components' or static, and javac
-                // reads neither.
-                if enclosing_type(decl).is_some_and(|t| t.kind() == SyntaxKind::RECORD_DECL) {
-                    return;
-                }
-                let names: Vec<TextRange> = decl
-                    .children()
-                    .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                    .filter_map(|d| name_range(&d))
-                    .collect();
+                // javac suppresses `dc.missing.comment` on a record's fields,
+                // while still checking an attached comment's main description.
+                let names: Vec<TextRange> =
+                    if enclosing_type(decl).is_some_and(|t| t.kind() == SyntaxKind::RECORD_DECL) {
+                        Vec::new()
+                    } else {
+                        decl.children()
+                            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+                            .filter_map(|d| name_range(&d))
+                            .collect()
+                    };
                 self.plain(names, attached);
             }
             SyntaxKind::ENUM_CONSTANT => {
@@ -382,17 +336,22 @@ impl<'db> Reader<'_, 'db> {
                 }
             }
             Some(attached) => {
-                if let Some((comment, token)) = self.comment(&attached) {
+                if let Some((comment, token)) = Self::comment(&attached) {
                     self.main_description(&comment, token);
                 }
             }
         }
     }
 
-    fn type_declaration(&mut self, decl: &SyntaxNode, attached: Option<AttachedComment>) {
+    fn type_declaration(
+        &mut self,
+        decl: &SyntaxNode,
+        keyword: Option<SyntaxToken>,
+        attached: Option<AttachedComment>,
+    ) {
         // A compact source file's implicit class has no keyword, and javac
         // asks no documentation of it.
-        let Some(at) = type_keyword(decl) else {
+        let Some(at) = keyword.map(|t| t.text_range()) else {
             return;
         };
         if decl.kind() == SyntaxKind::CLASS_DECL
@@ -407,7 +366,7 @@ impl<'db> Reader<'_, 'db> {
         match attached {
             None => self.report(DiagnosticKind::DocMissingComment, at),
             Some(attached) => {
-                let Some((comment, token)) = self.comment(&attached) else {
+                let Some((comment, token)) = Self::comment(&attached) else {
                     return;
                 };
                 if !self.main_description(&comment, token) {
@@ -439,7 +398,7 @@ impl<'db> Reader<'_, 'db> {
         match attached {
             None => self.report(DiagnosticKind::DocMissingComment, at),
             Some(attached) => {
-                let Some((comment, token)) = self.comment(&attached) else {
+                let Some((comment, token)) = Self::comment(&attached) else {
                     return;
                 };
                 if !self.main_description(&comment, token) {
@@ -447,7 +406,10 @@ impl<'db> Reader<'_, 'db> {
                 }
                 let canonical = decl.kind() == SyntaxKind::CONSTRUCTOR_DECL
                     && enclosing_type(decl).is_some_and(|t| {
-                        t.kind() == SyntaxKind::RECORD_DECL && is_canonical(decl, &t)
+                        t.kind() == SyntaxKind::RECORD_DECL
+                            && vlie_analysis_declarations_java::class_kind::record_constructor_matches_components(
+                                self.cx, &t, decl,
+                            )
                     });
                 if canonical {
                     return;
@@ -508,7 +470,7 @@ impl<'db> Reader<'_, 'db> {
             if !documented.contains(&param) {
                 let (type_parameter, name) = param;
                 let shown = if type_parameter {
-                    SmolStr::new(format!("<{name}>"))
+                    smol_str::format_smolstr!("<{name}>")
                 } else {
                     name
                 };

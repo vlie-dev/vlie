@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"be8c221adbf4ddfd",
+"files":["DocCompactSourceFile_members_and_references.java"],
+"records":[
+["28:33-34","e",":int"],
+["28:33-34","x",":int"]
+]
+}

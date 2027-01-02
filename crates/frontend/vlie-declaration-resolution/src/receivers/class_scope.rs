@@ -106,6 +106,17 @@ pub(super) fn resolve_in_class_scope<'db>(
         )
     };
     let type_ref = type_ref.unannotated();
+    if let TypeRef::ClassIdentity { identity, .. } = type_ref {
+        let owner = (!enclosing_class_path.is_empty())
+            .then(|| class_on_path(db, file_import_map, enclosing_class_path));
+        return vlie_declaration_index::resolve_class_identity(
+            db,
+            vlie_declaration_index::ClassViewKey::of_file(db, file_import_map.file),
+            identity,
+            owner,
+        );
+    }
+
     if file_import_map.language.is_kotlin() && !enclosing_class_path.is_empty() {
         let class = class_on_path(db, file_import_map, enclosing_class_path);
         let enclosing = vlie_declarations_kotlin::class_and_enclosing(db, class);
@@ -300,6 +311,9 @@ pub fn resolve_type_ref_in_class_in<'db>(
     owner: TypeId<'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
+    if let TypeRef::ClassIdentity { identity, .. } = type_ref.unannotated() {
+        return vlie_declaration_index::resolve_class_identity(db, view, identity, Some(owner));
+    }
     resolve_type_ref_in_class(db, owner, type_ref)
         .map(|tid| vlie_declaration_index::canonical_in_view(db, view, tid))
 }

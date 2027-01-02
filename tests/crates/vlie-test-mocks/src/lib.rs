@@ -40,6 +40,11 @@ use vlie_extension_abi::{
 use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
+mod class_archive;
+pub use class_archive::{
+    ClassFileSpec, ClassMemberSpec, InnerClassSpec, class_file_bytes, install_class_archive,
+};
+
 pub use vlie_salsa::TestDb;
 
 mod library_ports;

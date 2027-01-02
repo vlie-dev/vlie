@@ -217,17 +217,17 @@ declaration's written types to `Type` with method type variables under
 their owners; a query that resolves declaration types with their owning
 type variables would allow unifying both checks into one visitor:
 
-- **Semantic validator (`RequiresIdentityTypeCheck` in `vlie-analysis`,
-  REQ-5305):** Inspects every written type — class supertypes and
-  type-parameter bounds, method return types and type-parameter bounds,
-  declared types of fields, parameters, locals, `for` variables, and
-  record components, cast types, binding pattern types, class instance
-  creation types (twice for anonymous classes), and explicit type
-  arguments. A single-bound type parameter fires at its name, each bound
-  of an intersection at its written site, and other types at javac's
-  position (last `<` or `.` of a class type, first `[` of an array
-  type). A record component fires once, and again when the record
-  declares a compact constructor.
+- **Semantic validator (`RequiresIdentityTypeCheck` in
+  `vlie-analysis-types-java`, REQ-5305):** Inspects every written type —
+  class supertypes and type-parameter bounds, method return types and
+  type-parameter bounds, declared types of fields, parameters, locals,
+  `for` variables, and record components, cast types, binding pattern
+  types, class instance creation types (twice for anonymous classes),
+  and explicit type arguments. A single-bound type parameter fires at
+  its name, each bound of an intersection at its written site, and other
+  types at javac's position (last `<` or `.` of a class type, first `[`
+  of an array type). A record component fires once, and again when the
+  record declares a compact constructor.
 - **Type inference post-pass (`vlie-inference-bodies`, REQ-5307,
   REQ-5308):** Inspects inferred types and call arguments — `var`
   locals, `var` `for` variables, and untyped lambda parameters (at the

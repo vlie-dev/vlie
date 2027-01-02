@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2cfc25356a1b9720",
+"files":["MethodAlreadyDefined_receiver_annotations_bounds.java"],
+"records":[
+["5:9-59","e","java.lang.annotation.ElementType[]"],
+["5:9-59","x","java.lang.annotation.ElementType[]"],
+["5:10-30","e","java.lang.annotation.ElementType"],
+["5:10-30","x","java.lang.annotation.ElementType"],
+["5:32-58","e","java.lang.annotation.ElementType"],
+["5:32-58","x","java.lang.annotation.ElementType"],
+["9:22-26","e","Duplicate"],
+["25:25-39","e","Duplicate"]
+],
+"known_differences":[
+["5:9-59","e",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:9-59","x",["java.lang.annotation.ElementType[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:10-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["5:32-58","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:22-26","e",["Duplicate"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["25:25-39","e",["Duplicate"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

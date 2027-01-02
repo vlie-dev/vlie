@@ -25,6 +25,14 @@ name = "Analysis and control flow"
 packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
 
 [[group]]
+name = "Java declaration and semantic checks"
+packages = ["vlie-analysis-annotations-java-tests", "vlie-analysis-declarations-java-tests", "vlie-analysis-documentation-java-tests", "vlie-analysis-inheritance-java-tests", "vlie-analysis-types-java-tests"]
+
+[[group]]
+name = "Java HIR checks"
+packages = ["vlie-analysis-hir-java-tests"]
+
+[[group]]
 name = "Inference: Java and shared types"
 package = "vlie-inference-tests"
 modules = ["java_*", "type_*", "castability", "known_subtypes", "member_parameters", "override_*", "platform_reading", "constraint_bounds", "constraint_substitution", "declared_bounds", "inference_table", "inference_query_cycles", "subtype_spellings", "@root"]

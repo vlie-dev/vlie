@@ -1,0 +1,17 @@
+## Source
+//! tests: J43006 qualified-and-parenthesized-reads
+//! enable: J43006
+//! verdict: javac 27.0.1.1 accept h=eddfaf5d107f9bd7
+import java.util.ArrayList;
+import java.util.List;
+class Reader {
+    static final List<String> ITEMS = new ArrayList<>();
+    //~^ J43006 qualified-and-parenthesized-reads
+    void read() {
+        for (String item : Reader.ITEMS) {}
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J43006    MutableStaticFinalCollection         The collection in 'ITEMS' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.  7:39..7:56    "new ArrayList<>()"

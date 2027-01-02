@@ -85,6 +85,8 @@
 //! | Symmetric invariant generic comparisons stay linear via memoization even after a reused checker's memo cache saturates. | pure data structure or algorithm | REQ-9311 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::saturated_memo_stays_linear_on_fresh_deep_invariant_generics` |
 //! | Shared SAM descriptor adaptation erases raw functional interface signatures and preserves partially resolved wildcard bounds. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs::sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_bounds` |
 //! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/override_delegation_uncertainty.rs::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
+//! | Reference case labels require assignment conversion before checking constant-label compatibility. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-5389 | `tests/crates/vlie-inference-tests/tests/it/body_inference.rs::java_constant_case_labels_check_reference_selector_conversion_before_label_kind` |
+//! | Unboxable and non-unboxable captured and type-variable switch selectors report exact rigid diagnostics across constants, variables, and non-constant expressions. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-5388, REQ-5389, REQ-5393 | `tests/crates/vlie-inference-tests/tests/it/body_inference.rs::java_unboxable_captured_and_typevar_switch_labels_report_exact_rigid_diagnostics` |
 
 pub mod call_entry;
 mod changed_signature;
@@ -111,6 +113,7 @@ pub use changed_signature::{
 };
 pub use detached_java::{DetachedArgument, detached_java_argument};
 pub use entry::detached_kotlin_inference;
+pub use vlie_inference_context::utils::java_switch_selector_needs_pattern_switch;
 pub use vlie_inference_context::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
     CoercionKind, InferenceStage, LoweringInvocation, LoweringLambdaReceiver,
@@ -123,6 +126,7 @@ pub use vlie_inference_member_attribution::implicit_receiver_queries::{
     ImplicitReceivers, implicit_receivers_at,
 };
 pub use vlie_type_display::{TypePart, TypePrinter};
+pub use vlie_type_hierarchy::supertypes::{is_generic_class, nested_type_in};
 pub use vlie_type_hierarchy::{
     KnownSubtypes, KotlinSealedSubtypes, body_class_named, bound_is_erroneous,
     declared_bounds_as_written, direct_supertypes, file_named_types, is_raw_class_type,
@@ -141,7 +145,10 @@ pub use vlie_type_overrides::{
     inherited_interface_implementations, inherited_method_closure, intersection_conflict,
     kotlin_super_candidates, overridden_methods, override_table, parameterized_collisions,
 };
-pub use vlie_type_relations::functional::is_functional_interface;
+pub use vlie_type_relations::castability::{Castability, castability};
+pub use vlie_type_relations::functional::{
+    FunctionalShape, SamRule, functional_shape, is_functional_interface,
+};
 pub use vlie_type_relations::inline_argument::{InlineCallee, inline_argument_kind};
 pub use vlie_type_relations::member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
@@ -273,29 +280,54 @@ pub fn solved_method_type_args<'a, 'db>(
     (solved.owner == own).then_some(&*solved.args)
 }
 
-/// The class a Java class type written in the body of `lexical` names, and
-/// whether the type it denotes is raw (JLS 4.8): a generic class named
-/// without type arguments, or a non-static member class whose enclosing type
-/// is raw. A qualifier the reference writes gives the enclosing type, so
-/// `Out.Mid` names `Out` raw, while an enclosing class the reference doesn't
-/// write is the one the scope supplies (JLS 6.5.5.1): `Mid` in the body of
-/// `Out<T>` is `Out<T>.Mid`, and in a class that extends `Out` raw or that
-/// imports `Mid`, `Mid` is raw. `lexical` is `None` for a reference outside
-/// every class body. `None` when the reference names no class.
-pub fn java_class_type_rawness<'db>(
-    db: &'db dyn Db,
+/// Resolve a written Java type with the class body's lexical owner and
+/// declarations in the enclosing function body.
+pub fn resolve_java_type_in_scope<'db>(
+    db: &'db dyn vlie_salsa::Db,
     import_map: &vlie_name_resolution::import_map::FileImportMap<'db>,
     type_ref: &vlie_item_tree::TypeRef,
     lexical: Option<vlie_salsa::TypeId<'db>>,
-) -> Option<(vlie_salsa::TypeId<'db>, bool)> {
-    let ty = vlie_type_hierarchy::resolve_type_ref_with_owner(db, import_map, type_ref, lexical);
-    match ty.kind(db) {
-        vlie_type_model::TypeKind::Applied { base, .. } => {
-            let view = vlie_declaration_index::ClassViewKey::of_file(db, import_map.file);
-            Some((*base, vlie_type_hierarchy::is_raw_class_type(db, view, ty)))
-        }
-        _ => None,
-    }
+    local_type: &dyn Fn(&str) -> Option<vlie_salsa::TypeId<'db>>,
+) -> vlie_type_model::Type<'db> {
+    resolve_java_type_in_header_scope(db, import_map, type_ref, None, lexical, local_type)
+}
+
+/// Resolve a written Java type with separate own type parameters (`own`, not
+/// exposed for member-type lookup) and lexical enclosing class (`enclosing`),
+/// plus body-local declarations (`local_type`).
+pub fn resolve_java_type_in_header_scope<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    import_map: &vlie_name_resolution::import_map::FileImportMap<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    own: Option<(&[(&str, u16)], vlie_salsa::TypeId<'db>)>,
+    enclosing: Option<vlie_salsa::TypeId<'db>>,
+    local_type: &dyn Fn(&str) -> Option<vlie_salsa::TypeId<'db>>,
+) -> vlie_type_model::Type<'db> {
+    use vlie_type_hierarchy::type_resolve::{
+        BodyTypeName, resolve_type_ref_with_optional_type_params_scoped,
+    };
+    let lookup = |name: &str| local_type(name).map(BodyTypeName::Class);
+    let parameters = enclosing.map(|owner| {
+        let view = vlie_declaration_index::ClassViewKey::of_file(db, import_map.file);
+        vlie_hir_queries::class_type_params(db, view, owner)
+    });
+    let names: Vec<_> = parameters
+        .iter()
+        .flat_map(|params| params.iter())
+        .enumerate()
+        .filter_map(|(index, param)| {
+            let index = u16::try_from(index).ok().filter(|&i| i < 0x8000)?;
+            Some((param.name.as_str(), index))
+        })
+        .collect();
+    resolve_type_ref_with_optional_type_params_scoped(
+        db,
+        import_map,
+        type_ref,
+        own,
+        enclosing.map(|owner| (names.as_slice(), owner)),
+        Some(&lookup),
+    )
 }
 
 use std::sync::Arc;

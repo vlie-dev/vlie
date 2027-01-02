@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=ee465fd705db8ede compiler.err.limit.dimensions@4:1 compiler.err.limit.dimensions@4:16 compiler.err.limit.dimensions@4:529 compiler.err.limit.dimensions@8:5
+// A compact canonical constructor receives the components as its
+// generated parameters. Its descriptor and body both check their types.
+record Deep(int[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][] value) {
+//~^ J08033 compact-record-field
+//~^^ J08033 compact-record-implicit-accessor
+//~^^^ J08033 compact-record-generated-parameter
+    Deep {}
+//~^ J08033 compact-record-descriptor
+}
+
+## Diagnostics
+  (count: 4)
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  4:1..4:7      "record"
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  4:13..4:528   "int[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]"
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  4:529..4:534  "value"
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  8:5..8:9      "Deep"

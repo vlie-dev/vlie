@@ -4624,7 +4624,9 @@ dependencies = [
  "smol_str",
  "vlie-analysis-declarations-java",
  "vlie-analysis-semantic-context",
+ "vlie-analysis-symbols",
  "vlie-binary-declarations",
+ "vlie-constant-evaluation",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -4638,6 +4640,23 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-annotations-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-analysis-annotations-java",
+ "vlie-analysis-semantic-context",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -4698,6 +4717,22 @@ dependencies = [
  "vlie-source-index",
  "vlie-syntax-kind",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-declarations-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-analysis-declarations-java",
+ "vlie-analysis-semantic-context",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-inference-bodies",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4773,6 +4808,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-analysis-documentation-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-analysis-documentation-java",
+ "vlie-analysis-semantic-context",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-analysis-hir-context"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -4819,6 +4867,28 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-hir-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "vlie-analysis-hir-context",
+ "vlie-analysis-hir-java",
+ "vlie-analysis-semantic-context",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -4870,6 +4940,18 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-inheritance-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-analysis-inheritance-java",
+ "vlie-analysis-semantic-context",
+ "vlie-diagnostics",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -4968,6 +5050,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -5041,11 +5124,9 @@ dependencies = [
  "tracing-subscriber",
  "vlie-analysis",
  "vlie-analysis-compilation",
- "vlie-analysis-declarations-java",
  "vlie-analysis-declarations-kotlin",
  "vlie-analysis-documentation",
  "vlie-analysis-hir-context",
- "vlie-analysis-hir-java",
  "vlie-analysis-hir-kotlin",
  "vlie-analysis-inheritance-kotlin",
  "vlie-analysis-modules",
@@ -5103,6 +5184,19 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-types-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-analysis-semantic-context",
+ "vlie-analysis-types-java",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -9355,6 +9449,7 @@ name = "vlie-test-mocks"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
+ "cesu8",
  "notify",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
@@ -9385,6 +9480,7 @@ dependencies = [
  "vlie-vfs",
  "vlie-workspace-writes",
  "vlie-xtask-core",
+ "zip",
 ]
 
 [[package]]

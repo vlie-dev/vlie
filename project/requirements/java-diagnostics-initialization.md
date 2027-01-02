@@ -13,7 +13,9 @@ revised: 2026-12-29
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_002.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_duplicate_inner_field.java,
@@ -38,12 +40,21 @@ belong to the nested class's context.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
-  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_qualified_invocation.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_record_delegation.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_superinterface_and_inner_refs.java]
 
-When `this` or an instance member is read in a constructor prologue,
-before the explicit `super()` or `this()` invocation, the semantic
-analysis MUST report J24002 ReferenceBeforeConstructorCalled.
+When `this` or an instance member is read in a constructor's early
+construction context, including its prologue, qualifying expression and
+actual arguments of an explicit `super()` or `this()` invocation, the
+semantic analysis MUST report J24002 ReferenceBeforeConstructorCalled.
+This includes a non-canonical record constructor delegating with
+`this(...)`.
 
 ## REQ-5152
 
@@ -54,7 +65,10 @@ analysis MUST report J24002 ReferenceBeforeConstructorCalled.
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor.java,
   tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor_002.java,
-  tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor_003.java]
+  tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor_003.java,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor_shadowed_negative.java]
 
 When a field that carries an initializer is assigned in a constructor
 prologue, before the explicit `super()` or `this()` invocation, the
@@ -68,13 +82,16 @@ AssignInitializedFieldBeforeConstructor.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/construction_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
   tests/diagnostics/java/24-initialization-and-construction/RecursiveConstructorInvocation.java,
-  tests/diagnostics/java/24-initialization-and-construction/RecursiveConstructorInvocation_002.java]
+  tests/diagnostics/java/24-initialization-and-construction/RecursiveConstructorInvocation_002.java,
+  tests/diagnostics/java/24-initialization-and-construction/RecursiveConstructorInvocation_same_arity_overloads.java]
 
-When a class's `this(...)` constructor-delegation graph contains a
-cycle, the semantic analysis MUST report J24004
-RecursiveConstructorInvocation once.
+When a class's `this(...)` constructor-delegation graph, with edges to
+the selected constructor overloads, contains a cycle, HIR analysis MUST
+report J24004 RecursiveConstructorInvocation once.
 
 ## REQ-5154
 
@@ -83,7 +100,8 @@ RecursiveConstructorInvocation once.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
   tests/diagnostics/java/24-initialization-and-construction/SuperCallInEnumConstructor.java]
 
 When an enum constructor contains an explicit `super(...)` invocation,
@@ -96,7 +114,8 @@ the semantic analysis MUST report J24005 SuperCallInEnumConstructor.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/ConstructorCallOutsideConstructor.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/ConstructorCallOutsideConstructor.java,
   tests/diagnostics/java/24-initialization-and-construction/ConstructorCallOutsideConstructor_type_argument_method_negative.java]
 
 An explicit `this(...)` or `super(...)` constructor invocation outside a
@@ -112,7 +131,8 @@ body, and javac 25 rejects it with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/ConstructorCallNotAllowedHere.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/ConstructorCallNotAllowedHere.java,
   tests/diagnostics/java/24-initialization-and-construction/ConstructorCallNotAllowedHere_top_level_statement_negative.java]
 
 An explicit constructor invocation inside a constructor that is nested
@@ -128,7 +148,8 @@ with `compiler.err.ctor.calls.not.allowed.here`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/RedundantConstructorInvocation.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/RedundantConstructorInvocation.java,
   tests/diagnostics/java/24-initialization-and-construction/RedundantConstructorInvocation_single_invocation_negative.java]
 
 A constructor body with a second explicit constructor invocation after
@@ -161,16 +182,21 @@ there under `-Xlint:missing-explicit-ctor` (JLS 8.8.9).
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/this_escape.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/this_escape_init.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/this_escape_invoke.rs,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_array.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_class_creation.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_class_qualified_super.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_enhanced_for.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_field_initializer.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_initializer_block.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_invoked_lambda.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_long_loop_propagation.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_overloaded_dispatch.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_qualified_new.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_qualified_super_constructor.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_returned_this.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_super_call.java,
   tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_switch_and_throw.java]
@@ -231,43 +257,52 @@ there under `-Xlint:this-escape`.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/QualifiedForwardReference.java,
+  tests/diagnostics/java/24-initialization-and-construction/QualifiedForwardReference_compiler_argument.java,
+  tests/diagnostics/java/24-initialization-and-construction/QualifiedForwardReference_declared_before_negative.java,
+  tests/diagnostics/java/24-initialization-and-construction/QualifiedForwardReference_no_compiler_argument_negative.java,
+  tests/diagnostics/java/24-initialization-and-construction/QualifiedForwardReference_resolved_receivers.java]
 
 When javac's hidden option `-XDuseBeforeDeclarationWarning` is on and an
 initializer of a Java class `C` reads a field of `C` of its own kind,
-static or instance, by `C.f` for a static field or `this.f` or
-`C.this.f` for an instance one, before that field's declaration or in
-its own initializer, outside a nested or anonymous class and not as the
-target of a simple assignment, the semantic analysis MUST report the
-warning J24012 QualifiedForwardReference at the field's name when the
-read comes before the field's declaration, and J24015
-QualifiedSelfReference when it is in the field's own initializer,
-because the read sees the field's default value (JLS 8.3.3) and javac 25
-reports `compiler.warn.forward.ref` and `compiler.warn.self.ref` for
-them.
+static or instance, through a qualified selection, before that field's
+declaration or in its own initializer, and not as the target of a simple
+assignment, HIR analysis MUST report the warning J24012
+QualifiedForwardReference at the field's name when the read comes before
+the field's declaration, and J24015 QualifiedSelfReference when it is in
+the field's own initializer, because the read sees the field's default
+value (JLS 8.3.3) and javac 25 reports `compiler.warn.forward.ref` and
+`compiler.warn.self.ref` for them. Local and anonymous classes have
+their own initializer order. An illegal enum forward reference reports
+J24001 instead.
 
 ## REQ-5457
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference.java,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_allowed_negative.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_constant_expression.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_ctorParamShadowsStatic_negative.java,
-  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_local_enum.java]
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_local_enum.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_resolved_receivers.java]
 
 When a Java enum's constructor, instance initializer or instance field
-initializer, or one of an enum constant's class body, reads a static
-field of the enum that isn't a constant variable, an enum constant
-included, by its simple name or through the enum's name, outside a
-method, a nested class or an anonymous class, the semantic analysis MUST
-report J24013 IllegalEnumStaticReference at the read, because the field
-has no value yet while the constants are created (JLS 8.9.2) and javac
-25 reports `compiler.err.illegal.enum.static.ref` for it.
+initializer, or an instance initializer of an enum constant's class
+body, references a static field of the enum that isn't a constant
+variable, an enum constant included, by its simple name or a qualified
+selection, HIR analysis MUST report J24013 IllegalEnumStaticReference at
+the reference, because the field has no value yet while the constants
+are created (JLS 8.9.2) and javac 25 reports
+`compiler.err.illegal.enum.static.ref` for it.
 
 ## REQ-5626
 
@@ -277,7 +312,8 @@ has no value yet while the constants are created (JLS 8.9.2) and javac
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject.java,
   tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject_class_named_object_negative.java,
   tests/diagnostics/java/24-initialization-and-construction/SuperCallInObject_object_outside_java_base.java]
 
@@ -300,7 +336,8 @@ release is another class, which javac rejects with
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/construction.rs,
+  tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation.java,
   tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation_negative.java]
 
 A `return` statement in a constructor's prologue, before its explicit

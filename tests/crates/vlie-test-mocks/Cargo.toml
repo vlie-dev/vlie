@@ -28,6 +28,7 @@ inference = ["dep:vlie-declaration-types", "dep:vlie-inference-member-attributio
 
 [dependencies]
 anyhow = { version = "1", optional = true }
+cesu8 = { workspace = true }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core", optional = true }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types", optional = true }
 vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution", optional = true }
@@ -58,3 +59,4 @@ vlie-mcp = { path = "../../../crates/app/vlie-mcp", optional = true }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script-execution = { path = "../../../crates/ext/vlie-script-execution", optional = true }
+zip = { workspace = true }

@@ -1,0 +1,10 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=bcb3ea1e3c033142 compiler.err.annotation.type.not.applicable@4:1
+import java.lang.annotation.Target;
+@Target({}) @interface Never {}
+@Never class C {}
+// ^ J15002 empty-target
+
+## Diagnostics
+  (count: 1)
+J15002    AnnotationNotApplicable              Annotation '@Never' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'.  4:1..4:7    "@Never"

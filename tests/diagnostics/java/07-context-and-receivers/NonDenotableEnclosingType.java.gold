@@ -11,4 +11,4 @@ class Box<T> {
 
 ## Diagnostics
   (count: 1)
-J07018    NonDenotableEnclosingType            The instance 'Box<?>' that encloses this anonymous class has a captured wildcard type, which no signature can write. Give the variable a type without wildcards, or declare a named class.  6:9..6:14     "other"
+J07018    NonDenotableEnclosingType            The instance 'Box<capture#1 of ?>' that encloses this anonymous class has a captured wildcard type, which no signature can write. Give the variable a type without wildcards, or declare a named class.  6:9..6:14     "other"

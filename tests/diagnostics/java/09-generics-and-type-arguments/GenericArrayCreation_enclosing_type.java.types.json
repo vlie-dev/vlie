@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"65cde63d52ba736a",
+"files":["GenericArrayCreation_enclosing_type.java"],
+"records":[
+["7:18-47","e","Outer.Member{Outer<java.lang.String>}[]"],
+["7:18-47","x","java.lang.Object"],
+["9:19-43","e","Outer.Member{Outer<*>}[]"],
+["9:19-43","x","java.lang.Object"],
+["10:24-45","e","Outer.Member{Outer<java.lang.String>}[]"],
+["10:24-45","x","java.lang.Object"]
+]
+}

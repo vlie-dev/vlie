@@ -1,0 +1,33 @@
+## Source
+//! varies: references before and after a nested shadowing declaration, writes, and selected receivers
+//! tests: J24013 constructor-reads-a-static-field
+//! verdict: javac 27.0.1.1 reject h=a0efbedd93c46dc7 compiler.err.illegal.enum.static.ref@11:22 compiler.err.illegal.enum.static.ref@13:21 compiler.err.illegal.enum.static.ref@14:9 compiler.err.illegal.enum.static.ref@15:21 compiler.err.illegal.enum.static.ref@16:23 compiler.err.illegal.enum.static.ref@17:17 compiler.err.illegal.enum.static.ref@17:22
+// A shadowing local is in scope only inside its block.
+enum Sample {
+    ;
+    static int value;
+    static Sample other;
+    static final int LIMIT = 1;
+    Sample() {
+        int before = value; //~ J24013
+        { int value = 0; int local = value; }
+        int after = value; //~ J24013
+        value = 2; //~ J24013
+        int x = this.value; //~ J24013
+        int y = Sample.value; //~ J24013
+        int z = other.value;
+//              ^ J24013
+//                   ^ J24013
+        int c = LIMIT;
+    }
+}
+
+## Diagnostics
+  (count: 7)
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  11:22..11:27  "value"
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  13:21..13:26  "value"
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  14:9..14:14   "value"
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  15:21..15:27  ".value"
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  16:23..16:29  ".value"
+J24013    IllegalEnumStaticReference           'other' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  17:17..17:22  "other"
+J24013    IllegalEnumStaticReference           'value' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  17:22..17:28  ".value"

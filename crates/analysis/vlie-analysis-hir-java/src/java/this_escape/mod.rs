@@ -32,6 +32,7 @@ use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
 
+mod control;
 mod eval;
 mod init;
 mod invoke;
@@ -46,7 +47,7 @@ pub(super) const VIA_INVOCATION: &str =
     "The possible 'this' escape continues here, through this call.";
 
 /// HIR file check emitting J24011 `PossibleThisEscape`.
-pub struct ThisEscapeCheck;
+pub(super) struct ThisEscapeCheck;
 
 impl HirFileCheck for ThisEscapeCheck {
     fn name(&self) -> &'static str {

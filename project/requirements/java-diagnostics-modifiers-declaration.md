@@ -254,7 +254,8 @@ instead, and below release 10 `var` is an ordinary type name so
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/lambda_params.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,

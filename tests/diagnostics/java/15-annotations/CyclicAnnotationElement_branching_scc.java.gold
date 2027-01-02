@@ -1,0 +1,31 @@
+## Source
+//! tests: J15001 branching-mutual-scc
+//! verdict: javac 27.0.1.1 reject h=e96a3eb14f61a338 compiler.err.cyclic.annotation.element@4:10 compiler.err.cyclic.annotation.element@7:11 compiler.err.cyclic.annotation.element@14:12
+@interface Hub {
+    Left leftFirst();
+    //~^ J15001 branching-mutual-scc
+    Left leftDuplicate();
+    Right rightBranch();
+    //~^ J15001 branching-mutual-scc
+}
+@interface Left { Hub back(); }
+@interface Right { Hub[] back(); }
+
+@interface CrossA {
+    CrossB b();
+    //~^ J15001 branching-mutual-scc
+    CrossC c();
+}
+@interface CrossB {
+    CrossA a();
+    CrossC c();
+}
+@interface CrossC {
+    CrossA a();
+}
+
+## Diagnostics
+  (count: 3)
+J15001    CyclicAnnotationElement              The type of element 'leftFirst' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  4:5..4:19     "Left leftFirst"
+J15001    CyclicAnnotationElement              The type of element 'rightBranch' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  7:5..7:22     "Right rightBranch"
+J15001    CyclicAnnotationElement              The type of element 'b' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type.  14:5..14:13   "CrossB b"

@@ -18,7 +18,7 @@ use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_semantic_context::semantic::anonymous_classes;
 
 /// See the module documentation.
-pub struct AnonymousConstructorVarargsCheck;
+pub(super) struct AnonymousConstructorVarargsCheck;
 
 impl HirFileCheck for AnonymousConstructorVarargsCheck {
     fn name(&self) -> &'static str {

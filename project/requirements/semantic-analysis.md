@@ -250,8 +250,9 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
-  tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/java_hir_registry.rs,
+  tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs]
 
 An analysis MUST NOT mutate a model it reads.
 
@@ -1978,6 +1979,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   crates/syntax/vlie-syntax/src/parser/tree_sink.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_constants.rs,
+  tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
   tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   crates/base/vlie-runtime/src/depth.rs,

@@ -341,7 +341,7 @@ impl<'a, 'db> Types<'a, 'db> {
             TypeRef::TypeVariable { name, nullable } => {
                 self.variable(name, spelled(*nullable), depth)
             }
-            TypeRef::Primitive(_) | TypeRef::Error => ty.clone(),
+            TypeRef::Primitive(_) | TypeRef::ClassIdentity { .. } | TypeRef::Error => ty.clone(),
         }
     }
 
@@ -466,7 +466,7 @@ fn names_in<'t>(types: impl IntoIterator<Item = &'t TypeRef>) -> FxHashSet<SmolS
                 open.push(inner);
             }
             TypeRef::Intersection(parts) => open.extend(parts.iter()),
-            TypeRef::Primitive(_) | TypeRef::Error => {}
+            TypeRef::Primitive(_) | TypeRef::ClassIdentity { .. } | TypeRef::Error => {}
         }
     }
     names

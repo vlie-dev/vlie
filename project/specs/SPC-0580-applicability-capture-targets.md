@@ -224,9 +224,9 @@ fixed.
 - Potential applicability (JLS §15.12.2.1): lambdas and method
   references match only functional-interface parameters with compatible
   arity and value/void compatibility (`REQ-2436`). Functional-interface
-  detection (`walk/functional.rs`, `subtype_checker`) follows JLS §9.8,
-  ignoring abstract methods overriding public `Object` methods
-  (`REQ-2437`).
+  detection (`vlie-type-relations/src/functional.rs`) follows JLS §9.8,
+  reading local interface methods through HIR and ignoring abstract
+  methods overriding public `Object` methods (`REQ-2437`).
 - Parameters mentioning no candidate type parameter check directly via
   `SubtypeChecker` (strict in phase 1, loose thereafter).
 - Generic candidates build a fresh `Problem` solved via

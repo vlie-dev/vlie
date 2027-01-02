@@ -10,18 +10,25 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/CyclicAnnotationElement.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_cycles.rs,
+  tests/diagnostics/java/15-annotations/CyclicAnnotationElement.java,
+  tests/diagnostics/java/15-annotations/CyclicAnnotationElement_branching_scc.java,
+  tests/diagnostics/java/15-annotations/CyclicAnnotationElement_array.java,
   tests/diagnostics/java/15-annotations/CyclicAnnotationElement_002.java]
 
-When an `@interface` element's type leads, directly or through other
-annotation element types, back to the enclosing annotation type, the
-semantic analysis MUST report J15001 CyclicAnnotationElement once for
-the cycle, at the element of the annotation type whose declaration comes
-first by file path and then by position, as javac 25 reports a cycle
-once.
+When an `@interface` element's type or array component type leads,
+directly or through other annotation element types, back to the
+enclosing annotation type, the semantic analysis MUST report J15001
+CyclicAnnotationElement only on the earliest-declared member of the
+cyclic component by file path and then by source position, on each
+direct self-referential element and each element whose target starts a
+previously unvisited cyclic branch back to that member (exploring each
+branch's full non-owner reachable subgraph before checking later
+elements), matching javac 25.
 
 ## REQ-4851
 
@@ -30,14 +37,23 @@ once.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationNotApplicable.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_targets.rs,
+  tests/diagnostics/java/15-annotations/AnnotationNotApplicable.java,
   tests/diagnostics/java/15-annotations/AnnotationNotApplicable_002.java,
+  tests/diagnostics/java/15-annotations/ShadowedMetaAnnotations_negative.java,
+  tests/diagnostics/java/15-annotations/AnnotationNotApplicable_type_use_inferred.java,
+  tests/diagnostics/java/15-annotations/AnnotationNotApplicable_empty_target.java,
   tests/diagnostics/java/15-annotations/AnnotationNotApplicable_003.java]
 
 When an annotation whose type is a local `@interface` with an explicit
-`@Target` that excludes `TYPE_USE` is applied to a classifiable
-declaration kind its `@Target` does not list, the semantic analysis MUST
-report J15002 AnnotationNotApplicable.
+`@Target` is applied to a classifiable declaration kind its targets do
+not admit, the semantic analysis MUST report J15002
+AnnotationNotApplicable. `TYPE_USE` admits declarations with a type that
+it can annotate, excluding void methods, packages, modules and inferred
+variables (except `var` lambda parameters through Java 19). An
+explicitly empty `@Target({})` permits no declaration kind.
 
 ## REQ-4852
 
@@ -47,7 +63,10 @@ report J15002 AnnotationNotApplicable.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ExpectedSemicolon_checks_past_a_syntax_error.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_checks_past_a_syntax_error.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_002.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_003.java]
@@ -68,17 +87,26 @@ one `compiler.err.annotation.missing.default.value.1` for several (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationValueWrongType.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_constants.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/diagnostics/java/15-annotations/AnnotationDeclarations_local_switch_and_clashing_elements.java,
+  tests/diagnostics/java/15-annotations/AnnotationValueWrongType.java,
   tests/diagnostics/java/15-annotations/AnnotationValueWrongType_002.java,
+  tests/diagnostics/java/15-annotations/AnnotationValueWrongType_wraparound_and_unicode_boundaries.java,
+  tests/diagnostics/java/15-annotations/AnnotationValueWrongType_signed_integral_array.java,
   tests/diagnostics/java/15-annotations/AnnotationValueWrongType_003.java]
 
-When a literal annotation value is not assignable under annotation
-widening rules to its element's primitive or `String` type, or a nested
-annotation is the value of an element whose type is neither an
-annotation interface nor an array, for an annotation interface declared
-in source, the semantic analysis MUST report J15004
-AnnotationValueWrongType at the value, because javac 25 reports
-`compiler.err.prob.found.req` for the literal and
+When a literal annotation value or an expression made from literals is
+not assignable under Java assignment conversion to its element's
+primitive or `String` type, or a nested annotation is the value of an
+element whose type is neither an annotation interface nor an array, for
+an annotation interface declared in source, the semantic analysis MUST
+report J15004 AnnotationValueWrongType at the value, because javac 25
+reports `compiler.err.prob.found.req` for the incompatible value and
 `compiler.err.annotation.not.valid.for.type` for the nested annotation
 there (JLS 9.7.1).
 
@@ -89,7 +117,11 @@ there (JLS 9.7.1).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_unnamed_pattern_negative.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/15-annotations/AnnotationDeclarations_local_switch_and_clashing_elements.java,
+  tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_unnamed_pattern_negative.java,
   tests/diagnostics/java/15-annotations/NotAnAnnotationType.java,
   tests/diagnostics/java/15-annotations/NotAnAnnotationType_002.java]
 
@@ -105,11 +137,17 @@ report J15005 NotAnAnnotationType.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_targets.rs,
+  tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation.java,
   tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_002.java,
+  tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_shadowed_meta.java,
+  tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_declaration_heads.java,
   tests/diagnostics/java/15-annotations/InvalidRepeatableAnnotation_003.java]
 
-When one declaration's modifier list, or the annotations on one type,
+When one declaration's annotations (including those at the head of a
+type parameter or record component), or the annotations on one type,
 carry two or more uses that resolve to the same local `@interface` type,
 the semantic analysis MUST report J15006 InvalidRepeatableAnnotation on
 the second and each later use when the type lacks `@Repeatable`, and on
@@ -126,7 +164,9 @@ and `compiler.err.duplicate.annotation.invalid.repeated` there (JLS
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape.java,
   tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape_003.java]
 
 When an `@interface` element declares formal parameters, type
@@ -140,7 +180,8 @@ J15007 InvalidAnnotationElementShape.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/java_redeclaration.rs,
+  tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo.java,
   tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo_package_info_negative.java]
 
 An annotated package declaration in a file other than
@@ -157,12 +198,16 @@ rejects one elsewhere with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/LocalAnnotationInterface.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/diagnostics/java/15-annotations/AnnotationDeclarations_local_switch_and_clashing_elements.java,
+  tests/diagnostics/java/15-annotations/LocalAnnotationInterface.java,
+  tests/diagnostics/java/15-annotations/LocalAnnotationInterface_indirect_and_member_types.java,
   tests/diagnostics/java/15-annotations/LocalAnnotationInterface_member_negative.java]
 
-An annotation interface declared in a block MUST report J15009
-LocalAnnotationInterface, because JLS 14.3 admits no local annotation
-interface, and javac 25 rejects one with
+An annotation interface declared in a block or as a member of a directly
+or indirectly local or anonymous class MUST report J15009
+LocalAnnotationInterface, because javac rejects these declarations with
 `compiler.err.annotation.decl.not.allowed.here`.
 
 ## REQ-4859
@@ -172,7 +217,10 @@ interface, and javac 25 rejects one with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationInterfaceTypeParameters.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/diagnostics/java/15-annotations/AnnotationInterfaceTypeParameters.java,
+  tests/diagnostics/java/15-annotations/LocalAnnotationInterface_indirect_and_member_types.java,
   tests/diagnostics/java/15-annotations/AnnotationInterfaceTypeParameters_plain_negative.java]
 
 An annotation interface declaring type parameters MUST report J15010
@@ -187,9 +235,13 @@ interface no type parameters, and javac 25 rejects them with
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/FunctionalInterfaceSubstitutedDefault.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/15-annotations/FunctionalInterfaceSubstitutedDefault.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_local_interfaces.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_distinct_substituted_signatures.java]
 
 A type declaration annotated `@FunctionalInterface` that is no
@@ -207,7 +259,10 @@ annotation interface or an interface without exactly one abstract method
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/DuplicateAnnotationMemberValue.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/15-annotations/DuplicateAnnotationMemberValue.java,
   tests/diagnostics/java/15-annotations/DuplicateAnnotationMemberValue_distinct_elements_negative.java]
 
 An annotation use giving one element a value twice MUST report J15012
@@ -222,7 +277,9 @@ one value, and javac 25 rejects the second with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/RepeatedAnnotationTarget.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_uses.rs,
+  tests/diagnostics/java/15-annotations/RepeatedAnnotationTarget.java,
   tests/diagnostics/java/15-annotations/RepeatedAnnotationTarget_distinct_targets_negative.java]
 
 A `@Target` annotation listing one element kind twice MUST report J15013
@@ -237,7 +294,11 @@ compile-time error, and javac 25 rejects it with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/InvalidAnnotationMemberType.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/diagnostics/java/15-annotations/InvalidAnnotationMemberType.java,
+  tests/diagnostics/java/15-annotations/LocalAnnotationInterface_indirect_and_member_types.java,
+  tests/diagnostics/java/15-annotations/InvalidAnnotationMemberType_void_dimensions.java,
   tests/diagnostics/java/15-annotations/InvalidAnnotationMemberType_allowed_types_negative.java]
 
 An annotation interface element whose return type is none of a primitive
@@ -254,13 +315,18 @@ those, and javac 25 rejects any other with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationMemberClash.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/diagnostics/java/15-annotations/AnnotationDeclarations_local_switch_and_clashing_elements.java,
+  tests/diagnostics/java/15-annotations/AnnotationMemberClash.java,
+  tests/diagnostics/java/15-annotations/AnnotationMemberClash_protected_object.java,
   tests/diagnostics/java/15-annotations/AnnotationMemberClash_other_names_negative.java]
 
-An annotation interface element whose signature is that of a public
-method of `Object` or of `java.lang.annotation.Annotation` MUST report
-J15015 AnnotationMemberClash, because JLS 9.6.1 forbids the clash, and
-javac 25 rejects it with `compiler.err.intf.annotation.member.clash`.
+An annotation interface element whose signature is that of a public or
+protected method of `Object` or of `java.lang.annotation.Annotation`
+MUST report J15015 AnnotationMemberClash, because JLS 9.6.1 forbids the
+clash, and javac 25 rejects it with
+`compiler.err.intf.annotation.member.clash`.
 
 ## REQ-4867
 
@@ -270,7 +336,10 @@ javac 25 rejects it with `compiler.err.intf.annotation.member.clash`.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_catch_foreach_resource.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_nowarn_negative.java,
@@ -311,6 +380,9 @@ reports `compiler.warn.varargs.redundant.trustme.anno` there under
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a source annotation interface is `@Repeatable` with a containing
 annotation interface declared in source that declares no `value()`
@@ -327,6 +399,10 @@ reports `compiler.err.invalid.repeatable.annotation.no.value` at both
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a source annotation interface is `@Repeatable` with a containing
 annotation interface declared in source whose `value()` element doesn't
@@ -344,6 +420,9 @@ because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a source annotation interface is `@Repeatable` with a containing
 annotation interface declared in source whose `value()` is valid but
@@ -360,6 +439,9 @@ there (JLS 9.6.3).
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a source annotation interface is `@Repeatable` with a containing
 annotation interface declared in source whose retention, `CLASS` when it
@@ -376,6 +458,9 @@ the `@Repeatable` annotation, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a source annotation interface is `@Repeatable` with a containing
 annotation interface declared in source that applies to a kind of
@@ -395,6 +480,9 @@ RepeatableContainerTarget at the `@Repeatable` annotation, because javac
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When a `@Documented` source annotation interface is `@Repeatable` with a
 containing annotation interface declared in source that isn't
@@ -411,6 +499,9 @@ because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When an `@Inherited` source annotation interface is `@Repeatable` with a
 containing annotation interface declared in source that isn't
@@ -427,6 +518,10 @@ javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs]
 
 When an annotation of a repeatable source annotation interface with a
 valid source container is repeated on one declaration that also carries
@@ -443,6 +538,10 @@ there (JLS 9.7.5).
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_repeatable.rs,
+  tests/diagnostics/java/15-annotations/RepeatableContainerNotApplicable_type_use_inferred.java]
 
 When an annotation of a repeatable source annotation interface with a
 valid source container is repeated on a declaration of a kind the
@@ -453,7 +552,9 @@ because javac 25 reports
 `compiler.err.invalid.repeatable.annotation.not.applicable` on a
 declaration and
 `compiler.err.invalid.repeatable.annotation.not.applicable.in.context`
-on a type there (JLS 9.7.5).
+on a type there (JLS 9.7.5). As javac does, defer synthesized container
+applicability on record component declarations; a type annotation within
+a component still uses the type-context rule.
 
 ## REQ-5368
 
@@ -463,19 +564,30 @@ on a type there (JLS 9.7.5).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/NonConstantAnnotationValue.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_constants.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_scopes.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/declaration_checks.rs,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_callable_and_local_fields.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_inferred_lambda_anonymous_fields.java,
   tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_local.java,
   tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_local_negative.java,
+  tests/diagnostics/java/15-annotations/NonConstantAnnotationValue_operators_casts_and_div_zero.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_annotation_value_local_shadow_negative.java]
 
 When the value of a primitive or `String` element of a source annotation
 interface is `null`, reads a field that is not a constant variable, or
-(on a declaration in a body) reads a non-`final` local variable or a
-parameter—alone or as an operand—and every literal, field, or variable
-the value reads has a type that converts to the element's type, the
-semantic analysis MUST report J15028 NonConstantAnnotationValue at the
-value, because none of these is a constant variable (JLS 4.12.4, 9.7.1,
-15.29) and javac 25 reports
+reads a non-`final` local variable or a parameter, including a callable
+header parameter visible in its annotations—alone or as an operand—and
+the resulting value converts to the element's type by assignment
+conversion, semantic analysis MUST report J15028
+NonConstantAnnotationValue at the value, because none of these is a
+constant variable (JLS 4.12.4, 9.7.1, 15.29) and javac 25 reports
 `compiler.err.attribute.value.must.be.constant` there. For example,
 `int count = 2; @A(count) int x;` reports J15028, whereas
 `final int one = 1; @A(one) int x;` does not.
@@ -487,6 +599,9 @@ value, because none of these is a constant variable (JLS 4.12.4, 9.7.1,
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_names.rs]
 
 When the value of an element of a source annotation interface, other
 than an annotation-typed element, contains a method call, an object
@@ -504,6 +619,11 @@ the value, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_folding.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs]
 
 When the value of a `Class` element of a source annotation interface has
 type `Class` but is no class literal, such as a field of type `Class`, a
@@ -519,6 +639,10 @@ the value, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs]
 
 When the value of an enum-typed element of a source annotation interface
 names a field of the enum's type that is no enum constant, the semantic
@@ -533,6 +657,10 @@ because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs]
 
 When the value of an annotation-typed element of a source annotation
 interface, or of an element of an array of one, is no annotation, the
@@ -547,6 +675,8 @@ value, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs]
 
 When the value of an element of a source annotation interface is an
 array creation expression, the semantic analysis MUST report J15033
@@ -560,6 +690,9 @@ ArrayCreationInAnnotation at it, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_invalidation.rs]
 
 When the value of an element of a source annotation interface whose type
 is no array is an element value array initializer or an array creation
@@ -574,6 +707,9 @@ AnnotationArrayForNonArrayElement at the value, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotation_values_elements.rs]
 
 When an element-value pair of an annotation names an element that its
 source annotation interface doesn't declare, the semantic analysis MUST
@@ -637,6 +773,10 @@ attributes nothing (JLS 14.30.1).
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_type_use.rs]
 
 When an annotation of a source annotation interface whose targets lack
 `TYPE_USE`, including one with no `@Target`, stands in a type context,
@@ -653,6 +793,9 @@ reports `compiler.err.annotation.type.not.applicable.to.type` there (JLS
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests:
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations_type_use.rs]
 
 When a field, method, parameter or local variable declaration is
 modified by an annotation of a source annotation interface that applies
@@ -710,7 +853,10 @@ gets the warning at `Marker`, and `@p.Marker` gets it at `.Marker`.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_imports_and_ineffective.rs,
+  tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo.java,
   tests/diagnostics/java/15-annotations/PackageAnnotationOutsidePackageInfo_package_info_negative.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java]
 
@@ -758,7 +904,8 @@ declaration, in javac's lint category `dep-ann`, which is on with no
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_catch_foreach_resource.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_inside_deprecated_declaration_negative.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param_inside_deprecated_negative.java,

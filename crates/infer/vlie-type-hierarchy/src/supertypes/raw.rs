@@ -5,12 +5,41 @@
 
 use super::*;
 
+/// The enclosing instance class of a member class, including members of
+/// Java body classes. A class declared directly in a block is not a member
+/// (JLS 4.8), so its lexical enclosing class supplies no raw member type.
+pub(crate) fn enclosing_member_instance_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if let DeclOrigin::Local { file, .. } = class.origin_ref(db)
+        && db
+            .lookup_file(*file)
+            .is_some_and(|sf| sf.language(db) == vlie_core::Language::Java)
+    {
+        let (func, index) = vlie_hir_queries::declaring_body(db, class)?;
+        let body = &vlie_hir_queries::function_body(db, func).body;
+        let info = body.local_classes.get(index as usize)?;
+        if !vlie_hir_queries::is_inner_body_class(db, class) {
+            return None;
+        }
+        if let Some(parent) = info.parent_local_index {
+            return vlie_hir_queries::local_class_type_id(db, body, func, parent);
+        }
+        return info
+            .parent_anonymous_index
+            .map(|parent| vlie_hir_queries::anonymous_class_type_id(db, func, parent));
+    }
+    vlie_declaration_index::enclosing_instance_class_in(db, view, class)
+}
+
 /// Whether `class` is generic in the sense raw types read it (JLS 4.8): it
 /// declares type parameters, or it is an inner class of a class that does,
 /// so its instances depend on the enclosing class's arguments too.
 pub fn is_generic_class<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
     std::iter::successors(Some(class), |c| {
-        vlie_declaration_index::enclosing_instance_class_in(db, view, *c)
+        enclosing_member_instance_class(db, view, *c)
     })
     .any(|c| !vlie_hir_queries::class_type_params(db, view, c).is_empty())
 }
@@ -900,9 +929,9 @@ pub fn erased_enclosing<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_declaration_index::enclosing_instance_class_in(db, view, class)?;
+    let enclosing = enclosing_member_instance_class(db, view, class)?;
     let outer = erased_enclosing(db, view, enclosing);
-    if outer.is_none() && type_decl_in(db, view, enclosing).type_params(db).is_empty() {
+    if outer.is_none() && vlie_hir_queries::class_type_params(db, view, enclosing).is_empty() {
         return None;
     }
     Some(Type::new(
@@ -947,7 +976,7 @@ fn qualified_clause_outer<'db>(
     class: TypeId<'db>,
     sup: TypeId<'db>,
 ) -> Option<Option<Type<'db>>> {
-    let enclosing = vlie_declaration_index::enclosing_instance_class_in(db, view, sup)?;
+    let enclosing = enclosing_member_instance_class(db, view, sup)?;
     let file = match class.origin(db) {
         DeclOrigin::Source(file) => file,
         DeclOrigin::Bytecode => {
@@ -1008,7 +1037,7 @@ fn signature_outer<'db>(
     own: &[TypeArg<'db>],
 ) -> Option<Type<'db>> {
     let (args, rest) = levels.split_first()?;
-    let outer = vlie_declaration_index::enclosing_instance_class_in(db, view, class)
+    let outer = enclosing_member_instance_class(db, view, class)
         .and_then(|enclosing| signature_outer(db, view, enclosing, rest, own));
     if args.is_empty() && outer.is_none() {
         return None;

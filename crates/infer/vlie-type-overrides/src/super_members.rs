@@ -218,7 +218,7 @@ fn property_may_be_callable<'db>(
         | vlie_item_tree::TypeRef::TypeVariable { .. }
         | vlie_item_tree::TypeRef::Error => true,
         vlie_item_tree::TypeRef::Primitive(_) | vlie_item_tree::TypeRef::Array { .. } => false,
-        vlie_item_tree::TypeRef::Named { .. } => {
+        vlie_item_tree::TypeRef::Named { .. } | vlie_item_tree::TypeRef::ClassIdentity { .. } => {
             let Some(tid) =
                 vlie_name_resolution::resolve_type_ref_in_class_in(db, view, owner, &type_ref)
             else {

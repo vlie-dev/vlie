@@ -1,0 +1,36 @@
+## Source
+//! preview: true
+//! xlint: preview
+//! tests: J27022 compatible-generic-constant
+//! verdict: javac 27.0.1.1 reject h=ebf88243347a598e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:18 compiler.err.constant.label.not.compatible@15:18 compiler.warn.preview.feature.use.plural(compiler.misc.feature.primitive.patterns,-)@15:18 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:18
+class GenericCasePreview {
+    int mismatch(Comparable<String> v) {
+        return switch(v) {
+            case 1L -> 1;
+            //~^ J08001
+            default -> 0;
+        };
+    }
+    int matches(Comparable<Long> v) {
+        return switch(v) {
+            case 1L -> 1;
+            //~^ J27022 compatible-generic-constant
+            //~^^ J22013
+            default -> 0;
+        };
+    }
+    int captured(Comparable<?> v) {
+        return switch(v) {
+            case 1L -> 1;
+            //~^ J08001
+            default -> 0;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08001    TypeMismatch                         Incompatible types: 'long' cannot be converted to 'Comparable<String>'. Convert the value, or change the declared type.  8:18..8:20    "1L"
+J22013    CaseConstantIncompatibleWithSelector  A constant label of type 'long' can't match a selector of type 'Comparable<Long>'. Use a type pattern, or switch over a primitive, its box, 'String' or an enum.  15:18..15:20  "1L"
+J27022    PreviewFeatureUse                    Using a primitive type in a pattern relies on a preview feature, which a later release may change or remove. Avoid it in code that must outlive this release.  15:18..15:20  "1L"
+J08001    TypeMismatch                         Incompatible types: 'long' cannot be converted to 'Comparable<capture#1 of ?>'. Convert the value, or change the declared type.  23:18..23:20  "1L"

@@ -18,8 +18,12 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::common::{declared_class, ident_text};
+use vlie_analysis_semantic_context::semantic::common::{
+    ident_text, java_declared_or_anonymous_class,
+};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+mod mutations;
 
 /// The declared-type advice for `Optional` and collections.
 pub struct DeclaredTypeAdviceCheck;
@@ -35,26 +39,6 @@ const CODES: &[DiagnosticKind] = &[
 
 /// Annotations that say a method may return `null` on purpose.
 const NULLABLE_ANNOTATIONS: &[&str] = &["Nullable", "CheckForNull", "NullableDecl"];
-
-/// Methods that read a collection or map without changing it, or handing out
-/// a view that can. A use of the field any other way counts as a mutation.
-const READ_ONLY_METHODS: &[&str] = &[
-    "contains",
-    "containsAll",
-    "containsKey",
-    "containsValue",
-    "equals",
-    "forEach",
-    "get",
-    "getOrDefault",
-    "hashCode",
-    "indexOf",
-    "isEmpty",
-    "lastIndexOf",
-    "size",
-    "stream",
-    "toString",
-];
 
 impl SemanticCheck for DeclaredTypeAdviceCheck {
     fn name(&self) -> &'static str {
@@ -195,7 +179,14 @@ fn null_results(expr: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
                         SyntaxKind::YIELD_STMT => {
                             child.children().for_each(|c| null_results(&c, out));
                         }
-                        SyntaxKind::SWITCH_EXPR | SyntaxKind::LAMBDA_EXPR => {}
+                        SyntaxKind::SWITCH_EXPR
+                        | SyntaxKind::LAMBDA_EXPR
+                        | SyntaxKind::CLASS_BODY
+                        | SyntaxKind::ENUM_BODY
+                        | SyntaxKind::CLASS_DECL
+                        | SyntaxKind::INTERFACE_DECL
+                        | SyntaxKind::ENUM_DECL
+                        | SyntaxKind::RECORD_DECL => {}
                         _ => work.push(child),
                     }
                 }
@@ -359,61 +350,14 @@ impl Advice<'_, '_> {
         }
     }
 
-    /// J43006 on each declarator of `decl` that a mutable collection
-    /// initializes and nothing in the file mutates.
-    fn mutable_static_final(
-        &self,
-        root: &SyntaxNode,
-        decl: &SyntaxNode,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        for declarator in decl
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-        {
-            let Some(name) = declarator
-                .children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| ident_text(&n))
-            else {
-                continue;
-            };
-            if Self::has_array_suffix(&declarator) {
-                continue;
-            }
-            let Some(init) = declarator
-                .children()
-                .find(|c| c.kind() == SyntaxKind::NEW_EXPR)
-            else {
-                continue;
-            };
-            if init.children().any(|c| c.kind() == SyntaxKind::CLASS_BODY) {
-                continue;
-            }
-            let created = init
-                .children()
-                .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-                .map(|c| self.shape(&c));
-            if !matches!(created, Some(Shape::Container { .. }))
-                || self
-                    .mutated
-                    .get_or_init(|| mutated_names(root))
-                    .contains(&name)
-            {
-                continue;
-            }
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::MutableStaticFinalCollection,
-                init.text_range(),
-                [SmolStr::from(name)],
-            ));
-        }
-    }
-
     /// J43001 on a method or constructor parameter. An override takes the
     /// parameter type of the method it overrides, so it stays silent.
     fn parameter(&self, param: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-        if !self.on(DiagnosticKind::OptionalAsFieldOrParameterType) || Self::has_array_suffix(param)
+        if !self.on(DiagnosticKind::OptionalAsFieldOrParameterType)
+            || Self::has_array_suffix(param)
+            || param
+                .children_with_tokens()
+                .any(|t| t.kind() == SyntaxKind::THIS_KW)
         {
             return;
         }
@@ -447,48 +391,74 @@ impl Advice<'_, '_> {
     }
 
     /// What `method` overrides: a method declared in this workspace's
-    /// sources (including a local class), one only a library declares,
-    /// or none. A method with no identifiable owner, as in an anonymous
-    /// class, counts as overriding a library method.
+    /// sources (including a local or anonymous class), one only a library
+    /// declares, or none. `private` and `static` methods never override
+    /// (JLS 8.4.8.1). Anonymous classes, enum-constant bodies, and named
+    /// types nested inside them resolve through their HIR class identities
+    /// and shared override closure, preserving exemptions only for genuine
+    /// overrides of library methods.
     fn overrides(&self, method: &SyntaxNode) -> Overrides {
-        let cx = self.cx;
-        let db = cx.db();
-        let static_or_private = method
-            .children()
-            .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-            .into_iter()
-            .flat_map(|m| m.children_with_tokens())
-            .any(|t| matches!(t.kind(), SyntaxKind::STATIC_KW | SyntaxKind::PRIVATE_KW));
-        if static_or_private {
+        if Self::has_modifier(method, SyntaxKind::PRIVATE_KW)
+            || Self::has_modifier(method, SyntaxKind::STATIC_KW)
+        {
             return Overrides::No;
         }
-        let Some(name) = method
-            .children()
-            .find(|c| c.kind() == SyntaxKind::NAME)
-            .and_then(|n| ident_text(&n))
-        else {
-            return Overrides::Library;
-        };
-        let arity = method
-            .children()
-            .find(|c| c.kind() == SyntaxKind::PARAM_LIST)
-            .map_or(0, |l| {
-                l.children()
-                    .filter(|c| c.kind() == SyntaxKind::PARAM)
-                    .count()
-            });
+        let cx = self.cx;
+        let db = cx.db();
+        let file_id = cx.file().file_id(db);
         let Some(owner) = method
             .parent()
-            .filter(|body| body.kind() == SyntaxKind::CLASS_BODY)
+            .filter(|body| matches!(body.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))
             .and_then(|body| body.parent())
-            .filter(|decl| is_named_type_decl(decl.kind()))
+            .filter(|decl| {
+                is_named_type_decl(decl.kind())
+                    || matches!(
+                        decl.kind(),
+                        SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT
+                    )
+            })
         else {
             return Overrides::Library;
         };
-        let Some(own) = declared_class(cx, &owner) else {
+        let Some(own) = java_declared_or_anonymous_class(cx, &owner) else {
             return Overrides::Library;
         };
-        let name = vlie_item_tree::Name::new(name.as_str());
+        let Some(declared) =
+            vlie_analysis_semantic_context::semantic::common::java_declared_methods(
+                cx, own, &owner,
+            )
+        else {
+            return Overrides::Library;
+        };
+        let Some((index, item, _)) = declared.into_iter().find(|(_, _, syntax)| syntax == method)
+        else {
+            return Overrides::Library;
+        };
+        if item.visibility == vlie_item_tree::Visibility::Private
+            || item.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+        {
+            return Overrides::No;
+        }
+        if let Some(targets) = vlie_inference_bodies::overridden_methods(db, file_id, own)
+            .and_then(|map| map.get(&index).cloned())
+        {
+            if targets.is_empty() {
+                return Overrides::No;
+            }
+            if targets.iter().any(|&(target_owner, _)| {
+                matches!(
+                    target_owner.origin(db),
+                    vlie_salsa::DeclOrigin::Source(_)
+                        | vlie_salsa::DeclOrigin::Local { .. }
+                        | vlie_salsa::DeclOrigin::Anonymous { .. }
+                )
+            }) {
+                return Overrides::Source;
+            }
+            return Overrides::Library;
+        }
+        let arity = item.params.len();
+        let name = &item.name;
         let matches_method = |params, visibility, modifiers: vlie_item_tree::Modifiers| {
             params == arity
                 && visibility != vlie_item_tree::Visibility::Private
@@ -503,14 +473,14 @@ impl Advice<'_, '_> {
             }
             if let Some(members) = vlie_hir_queries::local_or_anon_members(db, tid) {
                 if members.iter().any(|member| {
-                    matches!(member, vlie_item_tree::MemberItem::Method(m) if m.name == name
+                    matches!(member, vlie_item_tree::MemberItem::Method(m) if &m.name == name
                         && matches_method(m.params.len(), m.visibility, m.modifiers))
                 }) {
                     return Overrides::Source;
                 }
             } else {
                 let decl = cx.type_decl(tid);
-                if decl.members_by_name(db, &name).iter().any(|m| {
+                if decl.members_by_name(db, name).iter().any(|m| {
                     matches!(&m.kind, vlie_declaration_types::MemberDeclKind::Method { params, .. }
                         if matches_method(decl.member_param_count(db, m.member_index)
                             .unwrap_or(params.len()), m.visibility, m.modifiers))
@@ -566,6 +536,7 @@ impl Advice<'_, '_> {
                 match child.kind() {
                     SyntaxKind::LAMBDA_EXPR
                     | SyntaxKind::CLASS_BODY
+                    | SyntaxKind::ENUM_BODY
                     | SyntaxKind::CLASS_DECL
                     | SyntaxKind::INTERFACE_DECL
                     | SyntaxKind::ENUM_DECL
@@ -623,17 +594,14 @@ impl Advice<'_, '_> {
             return;
         };
         let written = vlie_parse_queries::positioning::source_text(&receiver);
-        let mut names: Vec<&str> = written.split('.').collect();
-        let Some(last) = names.pop() else {
-            return;
+        let (qualifier, last) = match written.rsplit_once('.') {
+            Some((prefix, last)) => (
+                prefix.split('.').map(vlie_item_tree::Name::new).collect(),
+                last,
+            ),
+            None => (Vec::new(), written.as_str()),
         };
-        let type_ref = vlie_item_tree::TypeRef::named(
-            names
-                .into_iter()
-                .map(vlie_item_tree::Name::new)
-                .collect::<Vec<_>>(),
-            vlie_item_tree::Name::new(last),
-        );
+        let type_ref = vlie_item_tree::TypeRef::named(qualifier, vlie_item_tree::Name::new(last));
         if self
             .cx
             .resolve_type_ref_at(&receiver, &type_ref)
@@ -723,66 +691,4 @@ fn is_null_literal(literal: &SyntaxNode) -> bool {
         .children_with_tokens()
         .filter_map(|e| e.into_token())
         .any(|t| t.kind() == SyntaxKind::NULL_LITERAL)
-}
-
-/// Names the file uses for anything but reading a
-/// collection with a method of [`READ_ONLY_METHODS`]. A use of a local or a
-/// parameter of the same name counts as one, which keeps the advice silent
-/// where it can't tell.
-fn mutated_names(root: &SyntaxNode) -> FxHashSet<String> {
-    root.descendants()
-        .filter(|n| n.kind() == SyntaxKind::NAME_REF)
-        .filter(|reference| !is_read_only_receiver(reference))
-        .filter_map(|reference| ident_text(&reference))
-        .collect()
-}
-
-/// Whether the name `reference` is the receiver of a call to a method of
-/// [`READ_ONLY_METHODS`].
-fn is_read_only_receiver(reference: &SyntaxNode) -> bool {
-    let Some(parent) = reference.parent() else {
-        return false;
-    };
-    // `NAME` alone, or `this.NAME` and `Type.NAME`, where the name is the
-    // last segment of a field access.
-    let operand = match parent.kind() {
-        SyntaxKind::NAME_EXPR => parent,
-        SyntaxKind::FIELD_ACCESS_EXPR
-            if parent
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-                .last()
-                .as_ref()
-                == Some(reference) =>
-        {
-            parent
-        }
-        _ => return false,
-    };
-    // `for (T x : NAME)` only reads the collection.
-    if operand
-        .parent()
-        .is_some_and(|p| p.kind() == SyntaxKind::FOR_EACH_STMT)
-        && operand.kind() == SyntaxKind::NAME_EXPR
-        && operand.prev_sibling().is_some()
-    {
-        return true;
-    }
-    let Some(access) = operand
-        .parent()
-        .filter(|p| p.kind() == SyntaxKind::FIELD_ACCESS_EXPR)
-        .filter(|p| p.first_child().as_ref() == Some(&operand))
-    else {
-        return false;
-    };
-    let is_called = access.parent().is_some_and(|p| {
-        p.kind() == SyntaxKind::CALL_EXPR && p.first_child().as_ref() == Some(&access)
-    });
-    is_called
-        && access
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-            .last()
-            .and_then(|m| ident_text(&m))
-            .is_some_and(|m| READ_ONLY_METHODS.contains(&m.as_str()))
 }

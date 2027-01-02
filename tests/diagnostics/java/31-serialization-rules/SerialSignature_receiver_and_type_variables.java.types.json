@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"c11823d092e2995b",
+"files":["SerialSignature_receiver_and_type_variables.java"],
+"records":[
+["9:50-51","e",":int"],
+["9:50-51","x",":long"],
+["10:47-51","e","ReceiverHooks<'E>"],
+["12:46-50","e","ReceiverHooks<'E>"],
+["13:52-56","e","ReceiverHooks<'E>"],
+["16:50-54","e",":bottom?"],
+["16:50-54","x","'T"],
+["20:50-51","e",":int"],
+["20:50-51","x",":long"],
+["23:86-90","e",":bottom?"],
+["23:86-90","x","java.lang.Object"]
+],
+"known_differences":[
+["10:47-51","e",["ReceiverHooks<'E>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["12:46-50","e",["ReceiverHooks<'E>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["13:52-56","e",["ReceiverHooks<'E>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

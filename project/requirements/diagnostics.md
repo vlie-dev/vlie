@@ -533,6 +533,8 @@ previous line; on javac's examples that misplaced 56 errors.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs]
 
 A diagnostic about a conflict between two source locations, such as an
 override and the method it overrides or a redeclaration and the first
@@ -1178,7 +1180,9 @@ call to the diagnostic composer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/50-unused-code]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/unused_imports.rs,
+  tests/diagnostics/java/50-unused-code]
 
 When a Java single-type or single-static import resolves, and names a
 simple name that appears neither as an identifier in the file outside
@@ -1268,7 +1272,10 @@ observe the value. The code is off by default.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
   tests/diagnostics/java/43-collections-arrays-and-optionals/OptionalAsFieldOrParameterType_local_override.java,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
@@ -1291,7 +1298,10 @@ off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When J43002 ReturnsNullInsteadOfEmpty is enabled and a Java method whose
@@ -1312,7 +1322,10 @@ declared in the body are never reported. The code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When J43003 OptionalOfCollection is enabled and a Java type, or a call
@@ -1331,7 +1344,10 @@ supplies, is never reported. The code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When J43004 NestedOptionalType is enabled and a Java type names
@@ -1349,7 +1365,10 @@ by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When J43005 OptionalAsCollectionElement is enabled and a Java type names
@@ -1367,8 +1386,12 @@ default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/43-collections-arrays-and-optionals,
-  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/declared_types_containers.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/diagnostics/java/43-collections-arrays-and-optionals/MutableStaticFinalCollection_qualified_iterable.java]
 
 When J43006 MutableStaticFinalCollection is enabled and a Java
 `static final` field, or interface field, of a collection or map type is
@@ -1391,7 +1414,10 @@ code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/jdk_method_identity.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
@@ -1417,7 +1443,10 @@ arguments. The code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/jdk_method_identity.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
@@ -1440,19 +1469,23 @@ static compare". The code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
+  tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls/ManualPrimitiveHashCode_field_identity.java]
 
 When J54003 ManualPrimitiveHashCode is enabled and a Java cast to `int`
 of `v ^ (v >>> 32)`, in either operand order, reads one variable `v` of
 type `long` twice, the analysis MUST report J54003 on the cast.
 
-`v` is a local, a field, or a field read through `this`: two reads of
-any other expression need not agree. A signed shift, another shift
-distance, another operand, an operand that is not a `long` and a release
-without `Long.hashCode(long)` are never reported. The `quickfix` code
-action calls `Long.hashCode(v)`. The code is off by default.
+`v` is a local, a non-`volatile` field, or a non-`volatile` field read
+through `this`: two reads of a `volatile` field or any other expression
+need not agree. A signed shift, another shift distance, another operand,
+an operand that is not a `long` and a release without
+`Long.hashCode(long)` are never reported. The `quickfix` code action
+calls `Long.hashCode(v)`. The code is off by default.
 
 ## REQ-8978
 
@@ -1460,7 +1493,10 @@ action calls `Long.hashCode(v)`. The code is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/jdk_method_identity.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
@@ -1480,9 +1516,13 @@ off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/jdk_method_identity.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
+  tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls/DoubleDateComparison_field_identity.java]
 
 When J54005 DoubleDateComparison is enabled and a Java `||` joins a call
 of `java.util.Date.before` or `after` and a call of `Date.equals`, in
@@ -1492,19 +1532,22 @@ expression.
 
 A callee that is declared by a subclass of `Date`, such as an override
 of `equals`, `before` or `after` (the fix calls the opposite one), a
-different receiver or argument, a receiver or argument that is not a
-local, a field or a field read through `this`, and `&&` are never
-reported. The `quickfix` code action negates the opposite comparison:
-`!d.after(x)` for `before`, and `!d.before(x)` for `after`. The code is
-off by default.
+different receiver or argument, a `volatile` field, a receiver or
+argument that is not a local, a field or a field read through `this`,
+and `&&` are never reported. The `quickfix` code action negates the
+opposite comparison: `!d.after(x)` for `before`, and `!d.before(x)` for
+`after`. The code is off by default.
 
 ## REQ-8980
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/diagnostics/java/54-simplifiable-library-calls,
+- tests:
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/hash_fold_ranges.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/diagnostics/java/54-simplifiable-library-calls,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs]
 
@@ -1518,11 +1561,13 @@ itself when it is an `int`, `short`, `byte` or `char`, the analysis MUST
 report J54006 on the statements from the declaration to the `return`.
 
 The initial value is an `int` literal or the first term. A term that
-hashes the contents of an array, any other bit operation, a multiplier
-other than 31, a statement beyond the fold, a result kept in a field, a
-term that is not a field and a `hashCode` of an anonymous or local class
-are never reported. The `quickfix` code action replaces the statements
-with `return Objects.hash(f1, f2, ...);` over the same fields in the
-same order, importing `java.util.Objects` when the file does not, and
-its title says that it allocates an array and boxes primitive fields.
-The code is a hint and is off by default.
+hashes the contents of an array, a null-guarded `volatile` field whose
+two reads cannot be collapsed into one (while single-read `volatile`
+terms still fold), any other bit operation, a multiplier other than 31,
+a statement beyond the fold, a result kept in a field, a term that is
+not a field and a `hashCode` of an anonymous or local class are never
+reported. The `quickfix` code action replaces the statements with
+`return Objects.hash(f1, f2, ...);` over the same fields in the same
+order, importing `java.util.Objects` when the file does not, and its
+title says that it allocates an array and boxes primitive fields. The
+code is a hint and is off by default.

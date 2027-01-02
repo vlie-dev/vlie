@@ -39,12 +39,12 @@ states:
   by default) and 1 `Error` code (`J30005`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`DeprecatedTypeUseCheck`,
+- `vlie-analysis-annotations-java` (`DeprecatedTypeUseCheck`,
   `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and
   `ProfileImportCheck` in
-  `crates/analysis/vlie-analysis-annotations-java/src/deprecation.rs`
-  for `J30001`, `J30002`, `J30003`, and `J30005`;
-  `AnonymousConstructorDeprecationCheck` in
+  `crates/analysis/vlie-analysis-annotations-java/src/deprecation/` for
+  `J30001`, `J30002`, `J30003`, and `J30005`).
+- `vlie-analysis-hir-java` (`AnonymousConstructorDeprecationCheck` in
   `crates/analysis/vlie-analysis-hir-java/src/java/anonymous_deprecation.rs`
   for `J30001` and `J30002` at the superclass constructor an anonymous
   class's implicit constructor calls).
@@ -109,20 +109,23 @@ and using a preview API without preview enabled is `J27019`
   `var` with an initializer does not synthesize such a type tree
   (REQ-5708).
 - **Semantic checks (`vlie-analysis`):** `DeprecatedTypeUseCheck`
-  reports each `CLASS_TYPE` outside import and package declarations (and
-  class literals in annotation values) at its last name, plus each
-  enclosing class selected by a plain-name qualifier (`Old` in
-  `Old.Inner`, REQ-5725). `DeprecatedAnnotationElementCheck` reports
-  `J30001` and `J30002` on deprecated annotation elements (at the
-  element name for `name = value`, or at `javac_expression_position` of
-  the value expression when `value =` is elided, exempting elements of
-  the annotation's own outermost class, `REQ-6844`) as well as
-  deprecated fields and enum constants named in annotation element
-  values. `DeprecatedOverrideCheck` reports deprecated overrides and
-  anonymous class bodies (`REQ-5699`, `REQ-5726`). `ProfileImportCheck`
-  reports import qualifiers, below-release-9 single-type imports,
-  proprietary imports, and out-of-profile imports (`REQ-5680`,
-  `REQ-5722`, `REQ-5698`, `REQ-9999`).
+  reports each `CLASS_TYPE` and `ANNOTATION` use outside import and
+  package declarations (and class literals in annotation values) at its
+  last name, plus each enclosing class selected by a plain-name
+  qualifier (`Old` in `Old.Inner` or `@Old.Inner`, REQ-5725), including
+  qualifiers of expression-shaped class literals such as
+  `Old.Inner.class`. `DeprecatedAnnotationElementCheck` reports `J30001`
+  and `J30002` on deprecated annotation elements (at the element name
+  for `name = value`, or at `javac_expression_position` of the value
+  expression when `value =` is elided, exempting elements of the
+  annotation's own outermost class, `REQ-6844`) as well as deprecated
+  fields and enum constants named in annotation element values.
+  `DeprecatedOverrideCheck` reports deprecated overrides and anonymous
+  class bodies (`REQ-5699`, `REQ-5726`), pairing written body methods
+  with the same HIR member indexes used by override checks.
+  `ProfileImportCheck` reports import qualifiers, below-release-9
+  single-type imports, proprietary imports, and out-of-profile imports
+  (`REQ-5680`, `REQ-5722`, `REQ-5698`, `REQ-9999`).
 - **JLS 9.6.4.6 exemptions:** Uses inside the outermost class declaring
   the deprecated element are exempt for both `J30001` and `J30002`.
   Ordinary deprecation (`J30002`) is also exempt inside an enclosing
@@ -209,8 +212,9 @@ Both `J30001` and `J30002` also report:
   REQ-5699), matching javac's `Check.checkOverride`
   (`isDeprecatedOverrideIgnorable`): always for `forRemoval`, and for
   ordinary deprecation only when the overriding method is not itself
-  deprecated. An enum's `finalize` is reported as `J14022` and checked
-  no further.
+  deprecated by `java.lang.Deprecated` (ignoring shadowed non-platform
+  `Deprecated` annotations) or a doc-comment `@deprecated` tag. An
+  enum's `finalize` is reported as `J14022` and checked no further.
 - Inheriting a superclass method that implements a deprecated abstract
   method of an interface the class names directly (in `implements` or as
   an anonymous class superinterface), reported at the class keyword or
@@ -314,6 +318,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J30001` | `use-inside-the-declaring-outermost-class`                | near miss: a method and a nested class for removal used in their own outermost class and a nested class of it                                                                                                                                                                                                                                                                                                                                |
 | `J30001` | `lambda-rules-out-non-functional-overload`                | near miss: overloads for removal taking an interface with two abstract methods, which a lambda argument can't meet, beside ones taking a `Consumer` (REQ-5719)                                                                                                                                                                                                                                                                               |
 | `J30002` | `use-of-deprecated-member-or-type`                        | with `-Xlint:deprecation`, a deprecated class as a field type, a constructor, a method and a field                                                                                                                                                                                                                                                                                                                                           |
+| `J30002` | `annotation-class-literal-qualifier`                      | a class qualifying a class literal in an annotation value is deprecated                                                                                                                                                                                                                                                                                                                                                                      |
+| `J30001` | `annotation-class-literal`                                | an annotation class literal names a class marked for removal                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J30001` | `annotation-for-removal-use`                              | an annotation use names an annotation interface marked for removal                                                                                                                                                                                                                                                                                                                                                                           |
+| `J30002` | `annotation-use-and-local-override`                       | with `-Xlint:deprecation`, deprecated annotation uses and qualifiers, and local class overrides of `@Deprecated` and doc-comment `@deprecated` methods, with shadowed `@Deprecated` near miss                                                                                                                                                                                                                                                |
 | `J30002` | `use-inside-a-deprecated-declaration`                     | near miss: a deprecated method called inside a `@Deprecated` method and a `@Deprecated` class                                                                                                                                                                                                                                                                                                                                                |
 | `J30002` | `use-inside-a-deprecated-member-body-class`               | near miss: a deprecated method called in the body of a `@Deprecated` enum constant and in an anonymous class of a `@Deprecated` method (REQ-5798)                                                                                                                                                                                                                                                                                            |
 | `J30002` | `deprecated-class-in-import-qualifier`                    | with `-Xlint:deprecation`, a class its doc comment's tag deprecates qualifying a static import, a static on-demand import and a nested class's import; a source class only `@Deprecated` marks reports nothing, though javac reports it here because its file comes first (REQ-5680)                                                                                                                                                         |

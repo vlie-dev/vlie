@@ -24,6 +24,7 @@ rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }

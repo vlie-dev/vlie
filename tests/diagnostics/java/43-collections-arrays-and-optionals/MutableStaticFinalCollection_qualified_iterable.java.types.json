@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3a8e39d496cc7043",
+"files":["MutableStaticFinalCollection_qualified_iterable.java"],
+"records":[
+["7:39-56","e","java.util.ArrayList<java.lang.String>"],
+["7:39-56","t","t(java.lang.String)"],
+["7:39-56","s","f(;;:void)"],
+["7:39-56","x","java.util.List<java.lang.String>"],
+["10:28-40","e","java.util.List<java.lang.String>"]
+]
+}

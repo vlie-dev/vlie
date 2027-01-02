@@ -525,8 +525,8 @@ Ownership invariants:
   to `vlie-analysis::semantic`.
 - **Theme-cohesion exception**: Single-unit CST checks that belong to a
   cohesive semantic theme (such as `J24005` in
-  `semantic/java/construction.rs`, and `J25013` and single-unit JPMS
-  checks in `semantic/java/modules.rs`) may live in
+  `vlie-analysis-declarations-java/src/construction.rs`, and `J25013`
+  and single-unit JPMS checks in `semantic/java/modules.rs`) may live in
   `vlie-analysis::semantic` provided `vlie-parse-queries` does not
   duplicate them (REQ-1252).
 - Semantic stages emit diagnostics paired with absorbing recovery values

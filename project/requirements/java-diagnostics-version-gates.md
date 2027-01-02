@@ -92,11 +92,18 @@ SwitchExpressionBelowMinVersion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_type_variable_selector.java,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_local_selector.java,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_captured_and_typevar_labels.java,
+  tests/diagnostics/java/27-version-gates/PatternMatchingSwitchBelowMinVersion_anonymous_selector.java,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 When a type or record pattern appears in a switch label and the target
 Java version is below 21, the syntax analysis MUST report J27006
-PatternMatchingSwitchBelowMinVersion.
+PatternMatchingSwitchBelowMinVersion. The HIR analysis MUST also report
+J27006 when the attributed selector type requires pattern matching for
+switch and the source release does not support it.
 
 ## REQ-5256
 
@@ -116,7 +123,8 @@ the target version, leaving the version check to the syntax analysis.
 - revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_prologue_before_this_call_below_release_25.java,
@@ -138,7 +146,9 @@ the construct at every release.
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/resolution.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When the target release is below 10, a local variable, `for` variable or
 resource declared with the type `var` MUST take the type the simple name
@@ -249,7 +259,10 @@ spelling MUST follow the rules for other unqualified method calls.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_boundaries.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java]
 
 When code in a module that doesn't enable preview features names a type,
@@ -291,9 +304,12 @@ Java 5 on and javac 25 reports `compiler.err.enum.as.identifier` there.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/preview_use.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_boxed_component_widened.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureUse_generic_record_components.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_case_pattern.java]
 
 When preview features and the `preview` lint are on at a release that
@@ -302,7 +318,8 @@ of a record pattern tests a type that differs from the record component
 it matches with at least one of the two being primitive and the pair
 castable—including when the record component's box type reaches the
 primitive pattern type by unboxing and widening (for example, `long` for
-an `Integer` component)—the analysis MUST report J27022
+an `Integer` component), including conversions through generic bounds
+and explicit unnamed patterns—the analysis MUST report J27022
 PreviewFeatureUse at the nested pattern, matching javac 25's
 `Attr.visitRecordPattern` and `Attr.checkCastablePattern`
 (`compiler.warn.preview.feature.use.plural`).
@@ -315,18 +332,22 @@ PreviewFeatureUse at the nested pattern, matching javac 25's
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/preview_use.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_boxed_component_widened.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureUse_parameterized_case_selector.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_case_pattern.java]
 
 When a Java file in a project with preview on, at a release that has
 primitive types in patterns only as a preview, switches on a `boolean`,
 `long`, `float` or `double`, labels a case with a constant of one of
-those types or a pattern of a primitive type, or tests a primitive
-operand or a primitive type with `instanceof`, the semantic analysis
-MUST report J27022 PreviewFeatureUse at each such place, where javac 25
-reports `compiler.warn.preview.feature.use.plural`: at the parenthesized
+those types compatible with its selector or a pattern of a primitive
+type, or tests a primitive operand or a primitive type with
+`instanceof`, the semantic analysis MUST report J27022 PreviewFeatureUse
+at each such place, where javac 25 reports
+`compiler.warn.preview.feature.use.plural`: at the parenthesized
 selector, at the constant or pattern, at the operand and at the
 `instanceof` pattern.
 
@@ -338,7 +359,9 @@ selector, at the constant or pattern, at the operand and at the
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-analysis-hir-java-tests/tests/it/preview_use.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/version_gates.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_boxed_component_widened.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureUse_case_pattern.java]
@@ -376,7 +399,9 @@ declaration of a type `yield` has J27015 alone.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/27-version-gates/PreviewApiReflectiveUse.java,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation.rs,
+  tests/crates/vlie-analysis-annotations-java-tests/tests/it/deprecation_elements_and_profiles.rs,
+  tests/diagnostics/java/27-version-gates/PreviewApiReflectiveUse.java,
   tests/diagnostics/java/27-version-gates/PreviewApiReflectiveUse_import_only_negative.java,
   tests/diagnostics/java/27-version-gates/PreviewApiReflectiveUse_preview_enabled_negative.java]
 

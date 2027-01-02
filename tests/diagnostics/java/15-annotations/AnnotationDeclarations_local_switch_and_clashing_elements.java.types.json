@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3dc121058076c297",
+"files":["AnnotationDeclarations_local_switch_and_clashing_elements.java"],
+"records":[
+["24:22-31:6","e",":int"],
+["24:22-31:6","x",":int"],
+["24:29-32","e",":int"],
+["24:30-31","e",":int"],
+["25:14-15","e",":int"],
+["28:19-20","e",":int"],
+["28:19-20","x",":int"],
+["30:19-20","e",":int"],
+["30:19-20","x",":int"],
+["39:36-37","e",":int"],
+["39:36-37","x",":int"],
+["42:20-24","e",":error"],
+["42:20-24","x",":byte"],
+["42:41-42","e",":int"],
+["42:41-42","x",":int"],
+["44:20-50","e","AnnotationEdgeChecks.Runner"],
+["44:20-50","s","f(;:int;:void)"],
+["44:20-50","x","AnnotationEdgeChecks.Runner"],
+["44:32-36","e",":error"],
+["44:32-36","x",":byte"]
+],
+"known_differences":[
+["24:22-31:6","e",[":int"],[":void"],3797,"The Java switch expression value type differs from javac’s result attribution; distinguish statement and expression yields."],
+["24:22-31:6","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["26:13-35","e",[],[":error"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["42:20-24","e",[":error"],[":int"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["42:20-24","x",[":byte"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["44:20-50","e",["AnnotationEdgeChecks.Runner"],["f(;:int;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
+["44:32-36","e",[":error"],[":int"],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["44:32-36","x",[":byte"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"fbd297d06cbc47ce",
+"files":["DeprecatedApiUse_annotation_class_literal_qualifier.java"],
+"records":[
+["5:38-42","e",":boolean"],
+["5:38-42","x",":boolean"],
+["7:4-58","e","java.lang.Class<*>[]"],
+["7:4-58","x","java.lang.Class<*>[]"],
+["7:5-20","e","java.lang.Class<Old.Inner>"],
+["7:5-20","x","java.lang.Class<*>"],
+["7:22-39","e","java.lang.Class<Old.Inner[]>"],
+["7:22-39","x","java.lang.Class<*>"],
+["7:41-57","e","java.lang.Class<Outer.Gone>"],
+["7:41-57","x","java.lang.Class<*>"]
+],
+"known_differences":[
+["5:38-42","x",[":boolean"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:4-58","e",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:4-58","x",["java.lang.Class<*>[]"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:5-20","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:22-39","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:41-57","x",["java.lang.Class<*>"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

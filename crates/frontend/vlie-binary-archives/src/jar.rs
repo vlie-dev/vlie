@@ -40,6 +40,8 @@ pub enum JarBytes {
     Verified(BufReader<VerifiedFile>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
+    /// Immutable ZIP data supplied directly by the classpath owner.
+    Memory(Cursor<std::sync::Arc<[u8]>>),
 }
 
 impl Read for JarBytes {
@@ -48,6 +50,7 @@ impl Read for JarBytes {
             JarBytes::File(r) => r.read(buf),
             JarBytes::Verified(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
+            JarBytes::Memory(r) => r.read(buf),
         }
     }
 }
@@ -58,6 +61,7 @@ impl Seek for JarBytes {
             JarBytes::File(r) => r.seek(pos),
             JarBytes::Verified(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
+            JarBytes::Memory(r) => r.seek(pos),
         }
     }
 }
@@ -74,6 +78,24 @@ impl Seek for JarBytes {
 /// interprets.
 pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
     open_archive_file(File::open(path)?)
+}
+
+/// Open immutable ZIP bytes, with the same bounded Unicode-extra-field
+/// compatibility repair used for filesystem archives.
+pub fn open_memory_archive(
+    bytes: &std::sync::Arc<[u8]>,
+) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    match ZipArchive::new(JarBytes::Memory(Cursor::new(std::sync::Arc::clone(bytes)))) {
+        Ok(archive) => Ok(archive),
+        Err(error @ zip::result::ZipError::InvalidArchive(_)) if bytes.len() <= 256 << 20 => {
+            let mut repaired = bytes.to_vec();
+            if !retag_unicode_extra_fields(&mut repaired, |_| {}) {
+                return Err(error.into());
+            }
+            Ok(ZipArchive::new(JarBytes::Repaired(Cursor::new(repaired)))?)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Read an archive from an already opened file, including repair of legacy
@@ -585,6 +607,15 @@ impl JarReader<JarBytes> {
     pub fn from_path(path: &Path) -> Result<Self, JarReadError> {
         Ok(JarReader {
             archive: open_archive(path)?,
+            metadata: MetadataBudget::default(),
+        })
+    }
+
+    /// Read an in-memory archive with the ordinary archive compatibility
+    /// rules and entry limits.
+    pub fn from_memory(bytes: &std::sync::Arc<[u8]>) -> Result<Self, JarReadError> {
+        Ok(Self {
+            archive: open_memory_archive(bytes)?,
             metadata: MetadataBudget::default(),
         })
     }

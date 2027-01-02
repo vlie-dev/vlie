@@ -13,6 +13,8 @@ use vlie_syntax_kind::SyntaxKind;
 
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+/// J04007 at a cross-file type, annotation, or cross-compilation import
+/// naming an auxiliary top-level class.
 pub struct AuxiliaryClassUseCheck;
 
 impl SemanticCheck for AuxiliaryClassUseCheck {
@@ -61,36 +63,12 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
             return;
         }
         let header_of = class_header_of(node);
-        // javac attributes an annotation's name as it does a type's
-        // (`Attr.checkIdInternal`), the package declaration's annotations
-        // included; the package's own name is no type. An annotation's name
-        // ends at its arguments' `(`.
-        let name_part: Vec<_> = node
-            .children_with_tokens()
-            .take_while(|e| e.kind() != SyntaxKind::L_PAREN)
-            .collect();
-        let segments: Vec<vlie_parse_queries::SyntaxToken> = name_part
-            .iter()
-            .filter_map(|e| e.as_node())
-            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-            .filter_map(|n| {
-                n.children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-            })
-            .collect();
+        let (name_part, segments) = name_segments(node);
         // Each name of a qualified name that selects a class is checked, the
         // qualifier's classes included, as `Attr.visitSelect` checks each
         // class it selects: `Helper.Inner` reports `Helper`.
-        for len in 1..=segments.len() {
-            let (last, qualifier) = segments[..len].split_last().expect("len is at least 1");
-            let type_ref = vlie_item_tree::TypeRef::named(
-                qualifier
-                    .iter()
-                    .map(|t| vlie_item_tree::Name::new(t.text()))
-                    .collect::<Vec<_>>(),
-                vlie_item_tree::Name::new(last.text()),
-            );
+        for (idx, last) in segments.iter().enumerate() {
+            let type_ref = prefix_type_ref(&segments, idx, last);
             let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
                 continue;
             };
@@ -155,10 +133,9 @@ fn report_import(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diag
         .collect();
     // An import's name is fully qualified, so its first name is a package
     // and no class.
-    for len in 2..=segments.len() {
-        let (last, qualifier) = segments[..len].split_last().expect("len is at least 2");
+    for (idx, last) in segments.iter().enumerate().skip(1) {
         let type_ref = vlie_item_tree::TypeRef::named(
-            qualifier
+            segments[..idx]
                 .iter()
                 .map(|t| vlie_item_tree::Name::new(t.text()))
                 .collect::<Vec<_>>(),
@@ -264,17 +241,18 @@ fn named_by_an_earlier_class<'db>(
         .collect();
     let permits_parsed = vlie_analysis_declarations_java::permits_clause_parsed(cx);
     let named_by = |class: &SyntaxNode| -> Vec<vlie_salsa::TypeId<'db>> {
-        signature_names(class, permits_parsed)
-            .into_iter()
-            .filter_map(|d| {
-                if d.kind() == SyntaxKind::ANNOTATION {
-                    vlie_analysis_annotations_java::annotations::annotation_type_ref(&d)
-                        .and_then(|r| cx.resolve_type_ref_at(&d, &r))
-                } else {
-                    cx.resolve_type_ref_at(&d, &vlie_item_tree::java_type_ref(&d))
+        let mut resolved = Vec::new();
+        for d in signature_names(class, permits_parsed) {
+            let (_, segments) = name_segments(&d);
+            for (idx, last) in segments.iter().enumerate() {
+                if let Some(tid) =
+                    cx.resolve_type_ref_at(&d, &prefix_type_ref(&segments, idx, last))
+                {
+                    resolved.push(tid);
                 }
-            })
-            .collect()
+            }
+        }
+        resolved
     };
     let names: Vec<Vec<vlie_salsa::TypeId<'db>>> = earlier.iter().map(named_by).collect();
     let this = vlie_analysis_semantic_context::semantic::common::declared_class(cx, decl);
@@ -335,6 +313,49 @@ fn is_local(decl: &SyntaxNode) -> bool {
             )
         })
         .is_some_and(|a| a.kind() == SyntaxKind::BLOCK)
+}
+
+/// The tokens and identifier segments of a type or annotation name before any
+/// annotation argument list `(`.
+fn name_segments(
+    node: &SyntaxNode,
+) -> (
+    Vec<vlie_parse_queries::SyntaxElement>,
+    Vec<vlie_parse_queries::SyntaxToken>,
+) {
+    // javac attributes an annotation's name as it does a type's
+    // (`Attr.checkIdInternal`), the package declaration's annotations
+    // included; the package's own name is no type. An annotation's name ends
+    // at its arguments' `(`.
+    let name_part: Vec<_> = node
+        .children_with_tokens()
+        .take_while(|e| e.kind() != SyntaxKind::L_PAREN)
+        .collect();
+    let segments: Vec<vlie_parse_queries::SyntaxToken> = name_part
+        .iter()
+        .filter_map(|e| e.as_node())
+        .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+        .filter_map(|n| {
+            n.children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::IDENT)
+        })
+        .collect();
+    (name_part, segments)
+}
+
+fn prefix_type_ref(
+    segments: &[vlie_parse_queries::SyntaxToken],
+    idx: usize,
+    last: &vlie_parse_queries::SyntaxToken,
+) -> vlie_item_tree::TypeRef {
+    vlie_item_tree::TypeRef::named(
+        segments[..idx]
+            .iter()
+            .map(|t| vlie_item_tree::Name::new(t.text()))
+            .collect::<Vec<_>>(),
+        vlie_item_tree::Name::new(last.text()),
+    )
 }
 
 /// The name of the file that declares an auxiliary class, `Y.java`.

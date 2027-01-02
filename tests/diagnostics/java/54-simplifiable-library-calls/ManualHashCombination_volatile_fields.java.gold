@@ -1,0 +1,49 @@
+## Source
+//! enable: J54006
+//! verdict: javac 27.0.1.1 accept h=153d943607314ead
+import java.util.Objects;
+
+class ManualHashCombinationVolatileFields {
+    volatile int count;
+    volatile String label;
+    volatile long stamp;
+
+    @Override
+    public int hashCode() {
+        int result = 1; //~ J54006 hash-fold
+        result = 31 * result + count;
+        result = 31 * result + Objects.hashCode(label);
+        result = 31 * result + Long.hashCode(stamp);
+        return result;
+    }
+
+    static class NullGuardedVolatile {
+        int count;
+        volatile String label;
+
+        @Override
+        public int hashCode() {
+            int result = 1;
+            result = 31 * result + count;
+            result = 31 * result + (label != null ? label.hashCode() : 0);
+            return result;
+        }
+    }
+
+    static class NullGuardedVolatileMixed {
+        int count;
+        volatile String label;
+
+        @Override
+        public int hashCode() {
+            int result = 1;
+            result = 31 * result + count;
+            result = 31 * result + (null == label ? 0 : this.label.hashCode());
+            return result;
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J54006    ManualHashCombination                This 'hashCode' folds the hashes of 3 fields by hand, as 'Objects.hash' does.  12:13..16:23  "result = 1; //~ J54006 hash-fold\n        result = 31 * result + count;\n        result = 31 * result + Objects.hashCode(label);\n        result = 31 * result + Long.hashCode(stamp);\n        return result;"

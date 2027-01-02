@@ -1,0 +1,24 @@
+## Source
+//! tests: J09010 generic-type-named-without-arguments
+//! tests: J09008 generic-inner-named-raw
+//! xlint: rawtypes
+//! verdict: javac 27.0.1.1 reject h=d33e92d7a0101d66 compiler.err.improperly.formed.type.param.missing@10:13 compiler.warn.raw.class.use@10:13 compiler.warn.raw.class.use@14:10
+class Outer<T> {
+    class Inner<U> {}
+    static class Static<V> {}
+}
+class C {
+    Outer<C>.Inner raw;
+    //~^ J09008 generic-inner-named-raw
+    //~^^ J09010 generic-type-named-without-arguments
+    Outer<C>.Inner<C> typed;
+    Outer.Static memberRaw;
+    //~^ J09010 generic-type-named-without-arguments
+    Outer.Static<C> memberTyped;
+}
+
+## Diagnostics
+  (count: 3)
+J09008    ImproperlyFormedType                 Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments.  10:5..10:19   "Outer<C>.Inner"
+J09010    RawTypeUse                           Generic type 'Outer.Inner' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  10:13..10:14  "."
+J09010    RawTypeUse                           Generic type 'Outer.Static' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.  14:10..14:11  "."

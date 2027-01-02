@@ -119,6 +119,14 @@ separate companion test crates. Their CI subjects include
 
 ### Suite layout and execution
 
+The Java declaration, annotation, documentation, inheritance, HIR, and
+type check owners have companion test packages named after their
+libraries with a `-tests` suffix. Their tests invoke the owner check or
+algorithm with in-memory inputs and a real Salsa database supplied by
+`vlie-test-mocks`. The `Java declaration and semantic checks` and
+`Java HIR checks` CI subjects own those packages. Each owner's root
+module documents its invariants and test paths in its `# Testing` table.
+
 Every crate with gold tests uses the workspace-level `tests/` fixture
 layout, `expect_test::expect_file!`, and shared loading/rendering
 helpers in `vlie-gold` (`REQ-8942`, `REQ-8084`). The diagnostics,

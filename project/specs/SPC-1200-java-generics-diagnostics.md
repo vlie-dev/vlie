@@ -76,10 +76,10 @@ reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
 
 - **Emitting stages**: `vlie-syntax-check-java` (`varargs.rs`),
   `vlie-analysis-declarations-java` (`generics.rs`),
-  `vlie-analysis-annotations-java` (`raw_types.rs`),
-  `vlie-analysis-hir-java` (`java/varargs.rs`), and
-  `vlie-inference-bodies` (`expr.rs`), `vlie-inference-expressions`
-  (`flow.rs`), `vlie-inference-diagnostics` (`lint.rs`).
+  `vlie-analysis-types-java` (`raw_types.rs`), `vlie-analysis-hir-java`
+  (`java/varargs.rs`), and `vlie-inference-bodies` (`expr.rs`),
+  `vlie-inference-expressions` (`flow.rs`), `vlie-inference-diagnostics`
+  (`lint.rs`).
 
 ## Scope
 
@@ -97,10 +97,10 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
 - `vlie-syntax-check-java` (`varargs.rs`) emits `J09015` for declared
   methods and constructors by inspecting syntax-level reifiability.
 - `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019`
-  (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`,
-  querying `vlie_inference_bodies::java_class_type_rawness` for
-  inner-class enclosing rawness), and `J09015` (`hir/java/varargs.rs`,
-  `AnonymousConstructorVarargsCheck`).
+  (`vlie-analysis-declarations-java/src/generics.rs`), `J09010`
+  (`vlie-analysis-types-java/src/raw_types.rs`, reading the resolved
+  Java class type and its enclosing type), and `J09015`
+  (`hir/java/varargs.rs`, `AnonymousConstructorVarargsCheck`).
 - `vlie-inference-bodies` emits `J09010` (`walk/flow.rs` for uninferable
   record patterns and `walk/lint.rs` for raw method-reference qualifiers
   and inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`,
@@ -113,10 +113,10 @@ arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
   diagnostic-free), or the inference walk (which covers method bodies
   only, whereas generic type rules apply to signatures, fields,
   supertypes, and bounds).
-- Every resolution-backed visitor in `semantic/java/generics.rs` returns
-  early when a referenced type does not resolve, so an unresolved type
-  reports only its theme-06 diagnostic without cascading into theme-09
-  errors.
+- Every resolution-backed visitor in
+  `vlie-analysis-declarations-java/src/generics.rs` returns early when a
+  referenced type does not resolve, so an unresolved type reports only
+  its theme-06 diagnostic without cascading into theme-09 errors.
 - Each failure falls back to a usable type so sibling analysis
   continues.
 - `J09001`–`J09009` and `J09018`–`J09020` have `Error` severity;
@@ -221,7 +221,10 @@ that the class inherits. `J09006` and `J08031` read `T` the same way.
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
 a `static` or implicitly static member type (member interface or member
 enum) is selected through a parameterized outer type, such as
-`Outer<String>.S` (REQ-4551).
+`Outer<String>.S` (REQ-4551). Every segment of a package-qualified or
+longer member reference is checked, including members inherited from
+source, class-file, or local declarations. The range ends at the
+selected offending member.
 
 ### J09003 TypeArgumentNotWithinBounds
 
@@ -234,7 +237,9 @@ enum) is selected through a parameterized outer type, such as
 
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
 an explicit type argument fails to satisfy its corresponding type
-parameter's declared class or interface bound (REQ-4552).
+parameter's declared class or interface bound (REQ-4552). Bounds are
+read from the resolved declaration, including local declarations and
+class-file signatures in the current compilation's class view.
 
 ### J09004 WrongNumberOfTypeArguments
 
@@ -248,7 +253,8 @@ parameter's declared class or interface bound (REQ-4552).
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
 a parameterized type reference supplies a different number of type
 arguments than the generic type declares and is neither a legal raw use
-nor a diamond `<>` (REQ-4553).
+nor a diamond `<>` (REQ-4553). The declaration identity and its own
+parameter list include classes declared in bodies and their members.
 
 ### J09005 TypeDoesNotTakeParameters
 
@@ -259,8 +265,8 @@ nor a diamond `<>` (REQ-4553).
   where `{0}` is the non-generic type.
 
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
-type arguments are supplied to a source or classpath type that declares
-zero type parameters (REQ-4554).
+type arguments are supplied to a source, classpath, or local type that
+declares zero type parameters (REQ-4554).
 
 ### J09006 GenericArrayCreation
 
@@ -270,12 +276,15 @@ zero type parameters (REQ-4554).
   `"Generic array creation is not allowed. Use a raw array and cast, or use a collection."`
 
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
-an array creation expression (`new T[n]`) has a parameterized,
-bounded-wildcard, or type-variable element type (REQ-4555), or a diamond
-(`new Box<>[n]`), because javac gives a diamond's class its own type
-parameters; the diamond itself reports `J01080` beside it. The element
-type alone decides, so a creation whose dimension failed to parse
-(`new Box<String>[1 + ]`) reports it as well.
+an array creation expression (`new T[n]`) has a non-reifiable element
+type (REQ-4555). Reifiability includes the resolved enclosing instance
+type, including inherited type arguments and members of local classes,
+and treats `? extends Object` as an unbounded wildcard. An unresolved
+class or an invalid nested selection has its own diagnostic. Also fires
+for a diamond (`new Box<>[n]`), because javac gives a diamond's class
+its own type parameters; the diamond itself reports `J01080` beside it.
+The element type alone decides, so a creation whose dimension failed to
+parse (`new Box<String>[1 + ]`) reports it as well.
 
 ### J09007 GenericThrowable
 
@@ -285,8 +294,9 @@ type alone decides, so a creation whose dimension failed to parse
   `"A generic class may not extend 'java.lang.Throwable'. Remove the type parameter."`
 
 Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires when
-a class declaring type parameters has `java.lang.Throwable` in its
-resolved supertype chain (REQ-4556).
+a class declaring type parameters—including a generic local class
+extending a source, bytecode, or local `Throwable` subclass—has
+`java.lang.Throwable` in its resolved supertype chain (REQ-4556).
 
 ### J09008 ImproperlyFormedType
 
@@ -301,7 +311,12 @@ type arguments are written on a member of a raw outer type
 (`improperly.formed.type.inner.raw.param`) or when an inner generic
 member class omits its type arguments after a parameterized outer type
 such as `Outer<?>.Inner` (`improperly.formed.type.param.missing`)
-(REQ-4557).
+(REQ-4557). The rawness of an inherited member is read through the
+declaring outer class; each written parameterized qualifier is checked
+for omitted inner arguments, including qualifiers declared in a body. A
+non-generic subclass of a parameterized outer can name an inherited
+generic member raw. Mixed parameterization in a receiver declaration is
+reported by the receiver-type check (`J01097` or `J07011`).
 
 ### J09009 MalformedTypeParameterBounds
 
@@ -324,17 +339,21 @@ and additional bounds follow it (REQ-4558).
   `"Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do."`,
   where `{0}` is the raw type name.
 
-Emitted across `vlie-analysis-annotations-java` (`raw_types.rs`) and
+Emitted across `vlie-analysis-types-java` (`raw_types.rs`) and
 `vlie-inference-expressions` (`flow.rs`), `vlie-inference-diagnostics`
 (`lint.rs`) (REQ-4568, REQ-5727, REQ-4568):
 
 - `RawTypeUseCheck` (`raw_types.rs`): reports a `CLASS_TYPE` with no
-  type arguments naming a generic class or an inner class with a raw
-  enclosing type, excluding class literals, non-pattern `instanceof`,
+  type arguments on its final name segment naming a generic class or an
+  inner class with a raw enclosing type, even when a qualifying segment
+  has arguments, excluding class literals, non-pattern `instanceof`,
   casts, array constructor references, imports, `permits` clauses,
   outermost `Class<Raw>` arguments, qualifiers of other class types, and
   record patterns (reported at the last `.` of a qualified name or at
-  the name).
+  the name). A local class's own type parameters are read from its HIR
+  declaration; members of body classes use the enclosing instance the
+  written qualifier or the lexical class supplies. The same scoped type
+  attribution is used for nested selections and array reifiability.
 - `vlie-inference-expressions` (`flow.rs`): reports a raw generic record
   pattern alongside `J10008` when its type arguments fail to infer (JLS
   18.5.5).
@@ -498,10 +517,10 @@ REQ-5796).
   `"An anonymous class of an interface takes no constructor type arguments. Remove them."`
 
 Emitted by `CreationFormCheck`
-(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an anonymous
-class creation naming an interface writes explicit constructor type
-arguments after `new`, such as `new <Integer> Runnable {}` (REQ-5409,
-JLS 15.9.5.1).
+(`vlie-analysis-declarations-java/src/generics.rs`). Fires when an
+anonymous class creation naming an interface writes explicit constructor
+type arguments after `new`, such as `new <Integer> Runnable {}`
+(REQ-5409, JLS 15.9.5.1).
 
 ### J09019 CannotCreateArrayWithTypeArguments
 
@@ -511,7 +530,7 @@ JLS 15.9.5.1).
   `"An array creation takes no type arguments after 'new'. Remove them."`
 
 Emitted by `CreationFormCheck`
-(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an array
+(`vlie-analysis-declarations-java/src/generics.rs`). Fires when an array
 creation writes explicit type arguments after `new`, such as
 `new <Integer> Object[3]` (REQ-5410, JLS 15.10.1).
 
@@ -554,11 +573,15 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J09002` | `static-member-class`                                   | `Outer<String>.S` selects a static member class through a parameterized outer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J09002` | `member-interface`                                      | `Box<String>.I` selects a member interface, which is implicitly static                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J09002` | `member-enum`                                           | `Cont<Integer>.E` selects a member enum, which is implicitly static                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J09002` | `intermediate-static-member`                            | a parameterized outer selects a static member before the final segment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `J09002` | `package-qualified-static-member`                       | a package-qualified parameterized outer selects a static member                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J09003` | `class-bound`                                           | a type argument isn't a subclass of its type variable's class bound                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J09003` | `interface-bound`                                       | a type argument doesn't implement its type variable's interface bound                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `J09003` | `nested-class-bound`                                    | a type argument of a nested class is checked against the nested class's own type variable, not its enclosing class's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `J09003` | `inner-class-of-a-bounded-outer`                        | near miss: arguments to an unbounded inner class of a class whose type variable is bounded                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J09003` | `class-after-the-first-bound`                           | near miss: `Box<A>` and `Box<String>` for `Box<Z extends A & B>` with two classes, whose bound javac drops after J14009                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `J09003` | `platform-class-bound`                                  | a platform class-file signature declares a bound that the argument violates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `J09003` | `local-class-bound`                                     | a local generic declaration's bound rejects an incompatible explicit argument                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J09004` | `too-few`                                               | a source generic type gets fewer type arguments than it declares                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J09004` | `too-many`                                              | a source generic type gets more type arguments than it declares                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J09004` | `jdk-generic-type`                                      | `Map<String>` gives a JDK generic type one argument of two                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -572,6 +595,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J09006` | `bounded-wildcard-element`                              | `new Box<? extends Number>[5]` creates an array of a bounded wildcard type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J09006` | `unbounded-wildcard-element`                            | near miss: `new Box<?>[10]` creates an array of a reifiable type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J09006` | `declared-member-type`                                  | near miss: `new T[3]` in `C<T>`, whose own member class `T` shadows the type variable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `J09006` | `nonreifiable-enclosing-type`                           | an array element names an inner class of a parameterized outer, while the unbounded wildcard form is legal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `J09006` | `inherited-enclosing-type`                              | the element names an inherited inner class whose declaring enclosing type is non-reifiable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `J09007` | `direct-throwable`                                      | a generic class extends a source `java.lang.Throwable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J09007` | `throwable-subclass`                                    | a generic class extends a source subclass of `java.lang.Throwable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J09007` | `jdk-throwable-subclass`                                | a generic class extends the JDK's `Exception`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -722,12 +747,14 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J09008` | `generic-inner-named-raw`                               | a cast to `Outer<?>.Inner` with `Inner<T>` an inner class                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J09008` | `parameterized-or-plain-inner`                          | near miss: casts to `Outer<?>.Inner<?>` and to `Outer<String>.Plain`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `J09008` | `member-class-of-generic-interface`                     | near miss: `Outer.Inner<String>` names a class the generic interface `Outer` declares, which is static                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `J09008` | `inherited-raw-outer`                                   | a subclass of a raw generic outer names an inherited inner type with explicit arguments                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `J09010` | `record-pattern-that-infers-nothing`                    | with `-Xlint:rawtypes`, a raw `Measure<T extends Number>` pattern matching a `Shape<String>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J09010` | `record-pattern`                                        | near miss: with `-Xlint:rawtypes`, a raw generic record pattern in an `instanceof` and a `case`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J09010` | `argument-of-class`                                     | a raw `Job` in `extends Factory<Job>`, in `List<Class<Job>>` and in `Class<? extends Job>`; near miss: `Class<Job>` and `Class<Job[]>` as a return, field, parameter and local type, whose outermost `Class` javac's `Check.Validator.visitTypeApply` validates without its raw check                                                                                                                                                                                                                                                                                                               |
 | `J09010` | `annotated-constructor-reference`                       | near miss: `@CJ WeakReference::new` and `WeakReference::new` passed to a generic `func`: a constructor reference's qualifier infers its type arguments, annotated or not (JLS 15.13.1)                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J09010` | `permits-clause`                                        | a raw `implements Comparable`, and as a near miss the generic `Shape.Open` named in `permits`, a clause that names classes (JLS 8.1.6, REQ-5816)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J09010` | `beside-suppression-annotation`                         | a raw type beside or under an annotation that suppresses nothing there: another `SuppressWarnings` type, a neighbor's annotation; near miss: names given as constants, and annotations on a class that declares such a type, a record component and after type parameters                                                                                                                                                                                                                                                                                                                           |
+| `J09010` | `colon-switch-local-class`                              | with `-Xlint:rawtypes`, raw uses of a generic local class and its generic member class declared in a colon `switch` statement group, while references before the declaration and in later statement groups resolve to the outer non-generic namesake (JLS 6.3)                                                                                                                                                                                                                                                                                                                                      |
 | `J09021` | `raw-receiver-field`                                    | with `-Xlint:unchecked`, `box.value = "x"` on a raw `Box<T>` whose `value` is a `T`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J09021` | `checked-assignments`                                   | near miss: the same field of a `Box<String>` and an `int` field of a raw `Box`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J09021` | `generic-local-class-this`                              | near miss: fields of generic local classes assigned and a method called through `this`, which has the class applied to its own type parameters (REQ-5697)                                                                                                                                                                                                                                                                                                                                                                                                                                           |

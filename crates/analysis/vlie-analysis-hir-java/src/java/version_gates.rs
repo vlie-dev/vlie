@@ -9,9 +9,7 @@ use vlie_core::{FeatureStatus, JavaFeature};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, FunctionLoc};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::WellKnownType;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_type_model::TypeKind;
 
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
@@ -19,7 +17,7 @@ use vlie_analysis_semantic_context::semantic::SemanticContext;
 /// J27014 for a type pattern in `instanceof` that its operand's type always
 /// matches, below release 21 (JEP 441). javac reports it once per file, at
 /// the first such `instanceof`.
-pub struct JavaUnconditionalInstanceofPatternCheck;
+pub(super) struct JavaUnconditionalInstanceofPatternCheck;
 
 impl HirFileCheck for JavaUnconditionalInstanceofPatternCheck {
     fn name(&self) -> &'static str {
@@ -66,7 +64,7 @@ impl HirFileCheck for JavaUnconditionalInstanceofPatternCheck {
 /// J27014 for an `instanceof` whose type isn't reifiable (JLS 4.7), below
 /// release 16 (JEP 394). javac reports it once per file, at the first such
 /// `instanceof`, whether or not the cast it implies is checked.
-pub struct JavaReifiableInstanceofTypeCheck;
+pub(super) struct JavaReifiableInstanceofTypeCheck;
 
 impl HirFileCheck for JavaReifiableInstanceofTypeCheck {
     fn name(&self) -> &'static str {
@@ -162,7 +160,7 @@ fn instanceof_keyword<'db>(
 /// javac gates any other selector as pattern matching for switch. It's
 /// reported at the parenthesized selector; the aggregator keeps the file's
 /// first use of the feature.
-pub struct JavaPatternSwitchSelectorCheck;
+pub(super) struct JavaPatternSwitchSelectorCheck;
 
 impl HirFileCheck for JavaPatternSwitchSelectorCheck {
     fn name(&self) -> &'static str {
@@ -231,7 +229,7 @@ impl HirFileCheck for JavaPatternSwitchSelectorCheck {
 /// and primitive-converting record pattern components. Syntax-level primitive
 /// type patterns (`o instanceof int i`, `case int i`) are gated in
 /// `vlie-parse-queries`, and the aggregator keeps the file's first use.
-pub struct JavaPrimitivePatternsGateCheck;
+pub(super) struct JavaPrimitivePatternsGateCheck;
 
 impl HirFileCheck for JavaPrimitivePatternsGateCheck {
     fn name(&self) -> &'static str {
@@ -307,15 +305,14 @@ fn unswitchable_selectors<'db>(
         let Expr::Match { scrutinee, .. } = expr else {
             continue;
         };
-        // A capture switches as its upper bound (JLS 14.11.1).
-        let Some(selector_ty) = inference
-            .expr_types
-            .get(*scrutinee)
-            .map(|t| t.capture_upper_bound(db))
-        else {
+        let Some(selector_ty) = inference.expr_types.get(*scrutinee) else {
             continue;
         };
-        if !needs_pattern_switch(db, cx.view(), selector_ty) {
+        if !vlie_inference_bodies::java_switch_selector_needs_pattern_switch(
+            db,
+            cx.view(),
+            selector_ty,
+        ) {
             continue;
         }
         let Some(range) = bwsm
@@ -356,47 +353,6 @@ pub fn parenthesized_selector(
         open.text_range().start(),
         close.text_range().end(),
     ))
-}
-
-/// Whether a selector of type `ty` needed pattern matching for switch: a
-/// class or array type other than the boxes of `char`, `byte`, `short` and
-/// `int`, `String` and an enum. A type variable, a primitive and an
-/// unresolved type are left alone, as is a local or anonymous class, whose
-/// kind the declaration index doesn't hold.
-fn needs_pattern_switch<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    ty: vlie_type_model::Type<'db>,
-) -> bool {
-    match ty.kind(db) {
-        TypeKind::Array(_) => true,
-        TypeKind::Applied { base, .. } => {
-            if !matches!(
-                base.origin(db),
-                vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
-            ) {
-                return false;
-            }
-            if matches!(
-                vlie_declaration_index::type_decl_in(db, view, *base).kind(db),
-                vlie_declaration_types::DeclKind::Enum
-            ) {
-                return false;
-            }
-            let fqn = base.fqn(db);
-            let switchable = [
-                WellKnownType::JavaLangString,
-                WellKnownType::JavaLangCharacter,
-                WellKnownType::JavaLangByte,
-                WellKnownType::JavaLangShort,
-                WellKnownType::JavaLangInteger,
-            ]
-            .into_iter()
-            .any(|known| fqn.is(known));
-            !switchable
-        }
-        _ => false,
-    }
 }
 
 /// The `instanceof` keyword of each type-pattern test in `func` whose

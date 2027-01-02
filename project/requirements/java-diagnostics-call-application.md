@@ -60,10 +60,12 @@ multiple overloads fails only that count check.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
   tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_compact_over_raw_diagnostics.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_enum_fixed_class_identity_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_enum_implicit_value_of_shadowed_string_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_record_constructors.java,
   tests/diagnostics/java/11-call-application/CollectorEntryKey.java,
   tests/diagnostics/java/11-call-application/InheritedOverlayType.java,
@@ -230,7 +232,8 @@ argument supplies a distinct parameter.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/overloads.rs,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_anonymous_class.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_both_inherited.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_local_class.java,
@@ -271,6 +274,8 @@ default, because javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs]
 
 When a Java class instance creation with a class body names an interface
 and passes one or more arguments, the semantic analysis MUST report
@@ -328,19 +333,28 @@ there, with `compiler.misc.cant.resolve.location.args`,
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/compatibility_limits.rs,
+  tests/diagnostics/java/11-call-application/TooManyParameters_compact_canonical.java,
+  tests/diagnostics/java/11-call-application/TooManyParameters_implicit_canonical.java,
+  tests/diagnostics/java/11-call-application/TooManyParameters_local_canonical.java,
+  tests/diagnostics/java/11-call-application/TooManyParameters_local_canonical_negative.java]
 
 When the parameters of a Java method, a constructor or a record's
-implicit canonical constructor take more than 255 slots, a `long` or
-`double` taking two, the instance of an instance method or a constructor
-one and the enclosing instance of an inner member class's constructor
-one, and a receiver parameter none, the semantic analysis MUST report
-J11013 TooManyParameters at the declaration's name, as a finding of
-javac's code generation that an attribution error in the same body
-suppresses, because a method descriptor takes at most 255 slots (Java
-Virtual Machine Specification 4.3.3) and javac 25 reports
-`compiler.err.limit.parameters` there. An enum's constructor and a local
-or anonymous class's take synthetic parameters of their own and fall
-outside the rule.
+implicit or compact canonical constructor take more than 255 slots, a
+`long` or `double` taking two, the instance of an instance method or a
+constructor one and the enclosing instance of an inner member class's
+constructor one, and a receiver parameter none, the semantic analysis
+MUST report J11013 TooManyParameters at the declaration's name, as a
+finding of javac's code generation that an attribution error in the same
+body suppresses, because a method descriptor takes at most 255 slots
+(Java Virtual Machine Specification 4.3.3) and javac 25 reports
+`compiler.err.limit.parameters` there. A local record is implicitly
+static and its canonical constructor follows the same slot limit as any
+other record. An enum's constructor and an ordinary local or anonymous
+class's take synthetic parameters of their own and fall outside the rule
+(issue #464).
 
 ## REQ-5541
 

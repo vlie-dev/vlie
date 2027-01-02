@@ -25,12 +25,14 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::InheritedMethod;
-use vlie_item_tree::{FunctionItem, MemberItem, Modifiers};
+use vlie_item_tree::{FunctionItem, Modifiers};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::common::{class_item_of, declared_class};
+use vlie_analysis_semantic_context::semantic::common::{
+    java_declared_methods, java_declared_or_anonymous_class,
+};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// J13023, J13024 and J13030, as the module describes them.
@@ -58,28 +60,24 @@ struct InheritedNameClashVisitor;
 
 impl SemanticVisitor for InheritedNameClashVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_DECL, SyntaxKind::INTERFACE_DECL]
+        &[
+            SyntaxKind::CLASS_DECL,
+            SyntaxKind::INTERFACE_DECL,
+            SyntaxKind::ENUM_DECL,
+            SyntaxKind::RECORD_DECL,
+            SyntaxKind::NEW_EXPR,
+            SyntaxKind::ENUM_CONSTANT,
+        ]
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(tid) = declared_class(cx, node) else {
+        let Some(tid) = java_declared_or_anonymous_class(cx, node) else {
             return;
         };
-        let Some(cls) = class_item_of(cx, tid) else {
+        let Some(own) = java_declared_methods(cx, tid, node) else {
             return;
         };
-        let cst_methods: Vec<SyntaxNode> = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::CLASS_BODY)
-            .into_iter()
-            .flat_map(|body| body.children())
-            .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
-            .collect();
-        let own = cls.members.iter().enumerate().filter_map(|(i, m)| match m {
-            MemberItem::Method(method) => Some((i as u32, method)),
-            _ => None,
-        });
-        if cst_methods.is_empty() || cst_methods.len() != own.clone().count() {
+        if own.is_empty() {
             return;
         }
         let closure = vlie_inference_bodies::inherited_method_closure(cx.db(), cx.view(), tid);
@@ -91,10 +89,10 @@ impl SemanticVisitor for InheritedNameClashVisitor {
                 .push(method);
         }
         let fim = cx.import_map();
-        for (cst, (index, member)) in cst_methods.iter().zip(own) {
+        for (index, member, cst) in own {
             let key = (&member.name, member.modifiers.contains(Modifiers::STATIC));
             if let Some(candidates) = inherited.get(&key)
-                && let Some(diagnostic) = clash(cx, tid, &fim, candidates, index, member, cst)
+                && let Some(diagnostic) = clash(cx, tid, &fim, candidates, index, &member, &cst)
             {
                 out.push(diagnostic);
             }

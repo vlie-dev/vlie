@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"be493ae2fa41dccf",
+"files":["SerializableWithInaccessibleSuperConstructor_local_chain.java"],
+"records":[
+["11:58-59","e",":int"],
+["11:58-59","x",":long"],
+["15:58-59","e",":int"],
+["15:58-59","x",":long"],
+["20:58-59","e",":int"],
+["20:58-59","x",":long"],
+["21:30-35","e","Outer{Host}"],
+["21:30-43","e",":void"],
+["21:30-43","s","f(;;:void)"],
+["24:58-59","e",":int"],
+["24:58-59","x",":long"],
+["28:58-59","e",":int"],
+["28:58-59","x",":long"]
+],
+"known_differences":[
+["21:30-35","e",["Outer{Host}"],["Outer"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
+["21:30-43","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

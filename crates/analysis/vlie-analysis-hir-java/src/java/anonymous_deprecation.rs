@@ -20,7 +20,7 @@ use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_semantic_context::semantic::anonymous_classes;
 
 /// See the module documentation.
-pub struct AnonymousConstructorDeprecationCheck;
+pub(super) struct AnonymousConstructorDeprecationCheck;
 
 impl HirFileCheck for AnonymousConstructorDeprecationCheck {
     fn name(&self) -> &'static str {

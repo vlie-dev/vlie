@@ -1,8 +1,14 @@
 {
 "schema":2,
 "compilers":{"javac":"27.0.1.1"},
-"source_hash":"a01215d0b20bc2a1",
-"files":[],
+"source_hash":"2188c806e09c150f",
+"files":["OptionalAsFieldOrParameterType_local_override.java"],
 "records":[
+["13:38-42","e","Outer.Status"],
+["22:28-32","e","Local{Outer}"]
+],
+"known_differences":[
+["13:38-42","e",["Outer.Status"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."],
+["22:28-32","e",["Local{Outer}"],[],3791,"The inferred binding or declaration type is present on only one side; retain its actual declaration source mapping and final inference result."]
 ]
 }

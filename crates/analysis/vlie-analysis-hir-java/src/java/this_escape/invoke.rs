@@ -28,7 +28,7 @@ pub(super) struct Invocation<'a, 'db> {
 
 impl<'a, 'db> Scope<'a, 'db> {
     pub(super) fn finish_for_each(&mut self, id: ExprId<'db>, source: ExprId<'db>, op: ForEachOp) {
-        let (src_refs, is_array, elem_ty, resolved) = {
+        let (src_refs, is_array, elem_ty, resolved, site) = {
             let Some(frame) = self.frames.last_mut() else {
                 return;
             };
@@ -43,9 +43,16 @@ impl<'a, 'db> Scope<'a, 'db> {
             );
             let elem_ty = expr_class_type(self.db, &frame.inference, id);
             let resolved = frame.inference.call_resolutions.get(id).map(|d| d.kind);
-            (src_refs, is_array, elem_ty, resolved)
+            // The synthesized iterator receiver has no source of its own.
+            // Every enhanced-for operation reports at the written iterable.
+            let range = frame.bwsm.source_map.expr_diagnostic_range_at(
+                &frame.bwsm.body,
+                id,
+                vlie_hir_queries::body_base_offset(self.db, frame.func),
+            );
+            let site = (!range.is_empty()).then_some(range);
+            (src_refs, is_array, elem_ty, resolved, site)
         };
-        let site = self.expr_range(source);
         if is_array {
             let out = match op {
                 ForEachOp::Start => src_refs,
@@ -187,7 +194,7 @@ impl<'a, 'db> Scope<'a, 'db> {
     }
 
     pub(super) fn finish_call(&mut self, id: ExprId<'db>, has_receiver: bool, arg_count: usize) {
-        let (bwsm, inference, arg_refs, explicit_recv, class) = {
+        let (bwsm, inference, arg_refs, explicit_recv, outer_refs, class) = {
             let Some(frame) = self.frames.last_mut() else {
                 return;
             };
@@ -201,11 +208,20 @@ impl<'a, 'db> Scope<'a, 'db> {
             } else {
                 Vec::new()
             };
+            let outer_refs = if matches!(
+                &frame.bwsm.body.exprs[id],
+                Expr::Call { outer: Some(_), .. }
+            ) {
+                Some(frame.pop_val())
+            } else {
+                None
+            };
             (
                 Arc::clone(&frame.bwsm),
                 Arc::clone(&frame.inference),
                 arg_refs,
                 explicit_recv,
+                outer_refs,
                 frame.class,
             )
         };
@@ -231,7 +247,12 @@ impl<'a, 'db> Scope<'a, 'db> {
                 if frame.is_constructor && !frame.ran_initializers {
                     frame.ran_initializers = true;
                     let suppressible = frame.suppressible(target_class);
-                    Some((frame.refs.this_refs.clone(), suppressible))
+                    // A qualified superclass invocation uses its outer
+                    // expression as the receiver of initializer analysis.
+                    Some((
+                        outer_refs.unwrap_or_else(|| frame.refs.this_refs.clone()),
+                        suppressible,
+                    ))
                 } else {
                     None
                 }

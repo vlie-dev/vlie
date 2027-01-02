@@ -60,9 +60,9 @@ pub use decl_queries::{
     inner_method_type_param_owner, is_friend_archive, is_importable_from, is_importable_from_in,
     is_internal_proprietary, later_copy_supertypes, locate_class_path, method_type_param_owner,
     method_type_param_owner_in_view, own_view_dependence, package_declares_types, package_exists,
-    resolve_type_id, resolve_type_id_from, resolve_type_id_in_view, source_facade,
-    source_facade_name, source_facade_parts, source_method_type_param_owner, type_decl,
-    type_decl_from, type_decl_in, visible_types, workspace_type_index,
+    resolve_class_identity, resolve_type_id, resolve_type_id_from, resolve_type_id_in_view,
+    source_facade, source_facade_name, source_facade_parts, source_method_type_param_owner,
+    type_decl, type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
 pub use declaration_resolver::{
     DeclarationResolver, DirectSupertypes, KotlinDecl, KotlinDefPort, SourceDeclarationsPort,

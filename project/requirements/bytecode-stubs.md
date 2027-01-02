@@ -227,7 +227,9 @@ end-record fields fit. A module descriptor MUST come from a valid
 module-info class with one Module attribute and bounded expanded names.
 A ZIP reader MUST verify that the directory it parses belongs to its
 identity even when a writer restores timestamps. A JDK descriptor MUST
-uniquely identify its release directory and match its module name.
+uniquely identify its release directory and match its module name. An
+immutable ZIP archive supplied as bytes MUST derive its identity from
+those bytes and use the same library readers as filesystem archives.
 
 ## REQ-3109
 

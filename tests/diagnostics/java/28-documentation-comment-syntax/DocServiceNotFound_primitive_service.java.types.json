@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"cc1c383b04e928ce",
+"files":["primservice/module-info.java"],
+"records":[
+["8:8-19","e",":error"]
+],
+"known_differences":[
+["8:8-19","e",[":error"],[],3779,"Vlie retains an error-bearing recovery type or observation while javac\u2019s attributed value or absence differs."]
+]
+}

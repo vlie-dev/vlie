@@ -74,10 +74,11 @@ code, including negative cases.
   `vlie-name-resolution` (`import_map.rs`),
   `vlie-inference-receiver-lookup` (`lib.rs`),
   `vlie-inference-member-attribution` (`call.rs`),
-  `vlie-inference-diagnostics` (`deprecation.rs`), and `vlie-analysis`
-  (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
-  `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
-  `module_graph/services.rs`, and `lib.rs` aggregation).
+  `vlie-inference-diagnostics` (`deprecation.rs`),
+  `vlie-analysis-declarations-java` (`resolution.rs`),
+  `vlie-analysis-annotations-java` (`annotations/`,
+  `annotation_values/`, `deprecation/`), and `vlie-analysis`
+  (`module_graph/services.rs`, and `lib.rs` aggregation).
 
 ## Scope
 
@@ -101,12 +102,12 @@ files that fail to declare a referenced class (`J06010`).
   `J06009`, and `J06010` during expression typing and post-pass checks.
 - `vlie-analysis` emits `J06001`, `J06003`, `J06004`, `J06006`,
   `J06007`, `J06008`, `J06009`, and `J06010` from semantic checks
-  (`resolution.rs`, `annotations.rs`, `annotation_values.rs`,
-  `deprecation.rs`) and module-graph checks
-  (`module_graph/services.rs`). `all_diagnostics` (`lib.rs`)
-  deduplicates `J06010` to once per compilation and suppresses
-  classpath-dependent codes (`J06001`, `J06004`–`J06007`) when the
-  workspace classpath is incomplete.
+  (`vlie-analysis-declarations-java/src/resolution.rs`,
+  `vlie-analysis-annotations-java/src/{annotations,annotation_values,deprecation}/`)
+  and module-graph checks (`module_graph/services.rs`).
+  `all_diagnostics` (`lib.rs`) deduplicates `J06010` to once per
+  compilation and suppresses classpath-dependent codes (`J06001`,
+  `J06004`–`J06007`) when the workspace classpath is incomplete.
 - Each failing reference binds to an absorbing poison value
   (`ResolvedName::Error` or `TypeKind::Error`) so sibling code continues
   resolving and typing.
@@ -154,11 +155,13 @@ subpackage (a package named `java` is never reported missing), so
 `javax.Nope` reports `J06001` even when `javax.sql` exists. Any other
 unresolved directive type reports `J06007` (REQ-5523).
 
-The semantic validator (`vlie-analysis/src/semantic/java/resolution.rs`)
-applies the same package-qualified rule to qualified class types in
-declaration signatures (REQ-5544), and `AnnotationValueNameCheck`
-(`annotation_values.rs`) applies it to multi-segment package-qualified
-names in annotation element values (REQ-6821).
+The semantic validator
+(`vlie-analysis-declarations-java/src/resolution.rs`) applies the same
+package-qualified rule to qualified class types in declaration
+signatures (REQ-5544), and `AnnotationValueNameCheck`
+(`vlie-analysis-annotations-java/src/annotation_values/mod.rs`) applies
+it to multi-segment package-qualified names in annotation element values
+(REQ-6821).
 
 ### J06002 JUndefinedLabel
 
@@ -207,7 +210,7 @@ prefix one segment at a time. A declared member type hides inherited
 names. Two distinct unhidden inherited types report `J06003` on the
 ambiguous segment including the preceding `.` (JLS 8.5).
 
-Both `vlie-analysis/src/semantic/java/resolution.rs` (declaration
+Both `vlie-analysis-declarations-java/src/resolution.rs` (declaration
 signatures and type positions) and
 `vlie-inference-bodies/src/walk/resolve.rs` (casts, `new`, `instanceof`,
 class literals, and leading qualifiers such as `List.of`) emit `J06003`
@@ -244,20 +247,21 @@ lookup and argument diagnostics. A longer qualifier such as
 `J06001`.
 
 In annotation element values (`AnnotationValueNameCheck` in
-`vlie-analysis/src/semantic/java/annotation_values.rs`), names outside a
-body resolve through `vlie_resolve::resolve_name_in_class` in the
-annotation's scope: the surrounding scope for a class annotation, the
-class scope for a member annotation, and the method's parameter scope
-for annotations on a method or its parameters. A simple name or the
-first segment of a two-segment name that resolves to neither a variable
-nor a type fires `J06004` (REQ-5547). An annotation on a local variable
-or local class in a method, initializer, lambda, or nested class inside
-a body resolves through `vlie_inference_bodies::resolve_name_in_body` at
-the declaring statement, checking its locals and parameters first as
-javac's `Attr` does (REQ-6820). For an annotation on a member of a local
-class, the statement is outside the class. Lookup first checks fields
-declared or inherited by each intervening class, innermost first, then
-the statement's scope. A name of three or more segments with no prefix
+`vlie-analysis-annotations-java/src/annotation_values/mod.rs`), names
+outside a body resolve through `vlie_resolve::resolve_name_in_class` in
+the annotation's scope: the surrounding scope for a class annotation,
+the class scope for a member annotation, and the method's parameter
+scope for annotations on a method or its parameters. A simple name or
+the first segment of a two-segment name that resolves to neither a
+variable nor a type fires `J06004` (REQ-5547). An annotation on a local
+variable or local class in a method, initializer, lambda, or nested
+class inside a body resolves through
+`vlie_inference_bodies::resolve_name_in_body` at the declaring
+statement, checking its locals and parameters first as javac's `Attr`
+does (REQ-6820). For an annotation on a member of a local class, the
+statement is outside the class. Lookup first checks fields declared or
+inherited by each intervening class, innermost first, then the
+statement's scope. A name of three or more segments with no prefix
 naming a variable or type counts as a package-qualified type and reports
 `J06001` or `J06007` (REQ-6821). Names inside annotations on a type use
 inside a body (where no lowered statement maps the annotation in
@@ -381,11 +385,13 @@ reports `J06006` when read as one. Java calls its real static
 (`SPC-0730`).
 
 In an annotation element value (`AnnotationValueNameCheck` in
-`vlie-analysis/src/semantic/java/annotation_values.rs`), whether inside
-or outside a body, a qualified name whose qualifier resolves to a type
-and whose last segment names no field or nested type of that owner fires
-`J06006` at the last segment with `reported_at` on the `.` before it
-(REQ-5549).
+`vlie-analysis-annotations-java/src/annotation_values/mod.rs`), whether
+inside or outside a body, a qualified name whose qualifier resolves to a
+type and whose last segment names no field or nested type of that owner
+fires `J06006` at the last segment with `reported_at` on the `.` before
+it (REQ-5549). Qualified values resolve local and nested type prefixes
+using their lexical declaration identities. Methods are excluded from
+the value namespace when checking a qualified field name.
 
 ### J06007 UnresolvedTypeRef
 
@@ -406,7 +412,7 @@ expressions, and module directives:
 
 - **Declaration signatures and local declarations**
   (`JavaUnresolvedDeclarationTypeCheck` in
-  `vlie-analysis/src/semantic/java/resolution.rs`): reports any
+  `vlie-analysis-declarations-java/src/resolution.rs`): reports any
   unresolved class type in a field, method, or constructor signature,
   record component, supertype clause (`extends`, `implements`, and
   `permits` where `JavaFeature::SealedClasses.parsed_in` holds for the
@@ -429,13 +435,13 @@ expressions, and module directives:
   `for` variable, try resource, or lambda parameter reports `J06007` at
   `var` when no type `var` is in scope (REQ-5260, `SPC-1480`).
 - **Annotation types**
-  (`vlie-analysis/src/semantic/java/annotations.rs`): an annotation
-  whose simple type name resolves to no type fires `J06007` at the name
-  wherever javac's `Annotate` attributes it — on a declaration, a type
-  parameter, or any type use, inside or outside a body (REQ-5499).
-  Annotations wrapped in a parser `ERROR` node (such as a dangling
-  `@Bar }` or `int x @A = 5`) are not attributed by javac and fire
-  nothing.
+  (`vlie-analysis-annotations-java/src/annotations/mod.rs`): an
+  annotation whose simple type name resolves to no type fires `J06007`
+  at the name wherever javac's `Annotate` attributes it — on a
+  declaration, a type parameter, or any type use, inside or outside a
+  body (REQ-5499). Annotations wrapped in a parser `ERROR` node (such as
+  a dangling `@Bar }` or `int x @A = 5`) are not attributed by javac and
+  fire nothing.
 - **Expression-position type references**
   (`vlie-inference-bodies/src/walk/resolve.rs`): reports an unresolved
   `Named` type reference in a cast, `new`, `instanceof`, or
@@ -449,6 +455,10 @@ expressions, and module directives:
   existing enclosing type, or a missing type of an existing package
   (REQ-5523).
 
+Mixed lambda parameter recovery resolves a bare name as a type in its
+lexical scope. A type variable or a local class in scope does not
+produce J06007 (REQ-5497).
+
 ### J06008 IllegalReferenceToRestrictedType
 
 - **Severity**: Error
@@ -458,7 +468,7 @@ expressions, and module directives:
   where `{0}` is the restricted identifier (such as `var`).
 
 Emitted by `JavaUnresolvedDeclarationTypeCheck`
-(`vlie-analysis/src/semantic/java/resolution.rs`). From release 10
+(`vlie-analysis-declarations-java/src/resolution.rs`). From release 10
 onward, `var` written with type arguments as a type — in a method or
 field signature, parameter, or body — fires `J06008` at the `VAR_TYPE`
 node (REQ-5481, JLS 3.9, 14.4). Syntax analysis (`J01087`) leaves such a
@@ -486,7 +496,7 @@ class-load check (SPC-1100).
   (with `reported_at` on the `.` selecting the class name).
 - At a class type in a declaration signature or any type position via
   `DeprecatedTypeUseCheck`
-  (`vlie-analysis/src/semantic/java/deprecation.rs`).
+  (`vlie-analysis-annotations-java/src/deprecation/mod.rs`).
 - At a static qualifier or class creation in a body via inference's use
   post-pass (`vlie-inference-bodies/src/walk/deprecation.rs`).
 
@@ -529,7 +539,7 @@ path, and that file declares no top-level `p.C` (REQ-5624). A qualified
 name `p.C` is looked up as written; a simple name `C` is looked up in
 the file's own package and then in each type-import-on-demand package.
 `JavaUnresolvedDeclarationTypeCheck`
-(`vlie-analysis/src/semantic/java/resolution.rs`) reports names in
+(`vlie-analysis-declarations-java/src/resolution.rs`) reports names in
 declaration signatures, and the inference walk
 (`vlie-inference-bodies/src/walk/resolve.rs`) reports names in bodies.
 
@@ -775,11 +785,13 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06006` | `field-missing-from-class-file-type`                            | a field read that an `Object` or `String` class file does not declare, or a Kotlin binary enum's generated `entries` property read as a Java field                                                                                                                                                                                                                             |
 | `J06006` | `class-file-fields-and-constants`                               | near miss: `Point.x`, an array's `length`, `Integer.MAX_VALUE`, `String.CASE_INSENSITIVE_ORDER`, `System.out`, a nested enum's constant and `File.separator`                                                                                                                                                                                                                   |
 | `J06006` | `receiver-takes-no-target`                                      | near miss: `p.apply(Euler::simplify)._2` initializes an `int` and is returned, its generic call `apply` inferring `U` from the method reference alone, because a field access's receiver is a standalone expression that the enclosing target never reaches (JLS 15.11.1, javac's `Attr.visitSelect` attributing the qualifier with no expected type)                          |
+| `J06006` | `missing-local-field`                                           | a missing member or method name qualified by a body-local class in an annotation element value                                                                                                                                                                                                                                                                                 |
 | `J06007` | `package-on-source-path`                                        | `p.Nope` where the source path holds `p/A.java`, so package `p` exists and `Nope` is the missing type                                                                                                                                                                                                                                                                          |
 | `J06007` | `type-on-a-sibling-compilations-source-path`                    | `p.Only`, which lies on the source path of another compilation of the project alone; a class both paths hold is each compilation's own (REQ-9509)                                                                                                                                                                                                                              |
 | `J06007` | `type-on-own-source-path`                                       | near miss: `p.Only` and the class it extends lie on the compilation's own source path, beside a sibling given another (REQ-9509)                                                                                                                                                                                                                                               |
 | `J06007` | `type-without-a-platform-library`                               | `String` in a compilation with no platform library (`J33062`)                                                                                                                                                                                                                                                                                                                  |
 | `J06007` | `comment-before-type-parameter`                                 | near miss: `</** invalid */E extends CharSequence>` and `</* first */ A, /* second */ B>`, a comment before a type parameter's name, which the parameters' types still name                                                                                                                                                                                                    |
+| `J06007` | `missing-type-name`                                             | an unresolved explicit parameter type name inside a mixed-style lambda header                                                                                                                                                                                                                                                                                                  |
 | `J06008` | `var-with-type-arguments`                                       | `var<String>` as a return type, a field type, a parameter type and a local's type                                                                                                                                                                                                                                                                                              |
 | `J06009` | `constant-on-a-class-typed-field`                               | a static qualifier names a class whose `final Object` field has a `String` constant                                                                                                                                                                                                                                                                                            |
 | `J06009` | `constant-of-another-kind-than-the-field`                       | a field's type names a class whose `final int` field has a `String` constant                                                                                                                                                                                                                                                                                                   |

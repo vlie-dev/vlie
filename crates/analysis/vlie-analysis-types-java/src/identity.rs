@@ -33,6 +33,8 @@ use vlie_analysis_semantic_context::semantic::{
 
 const KIND: DiagnosticKind = DiagnosticKind::ValueBasedWhereIdentityExpected;
 
+/// J32006 at a written type passing a value-based class to an
+/// identity-requiring type parameter.
 pub struct RequiresIdentityTypeCheck;
 
 impl SemanticCheck for RequiresIdentityTypeCheck {

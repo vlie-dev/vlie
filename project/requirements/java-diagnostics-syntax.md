@@ -885,10 +885,12 @@ MixedSwitchStyles.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/lambda_params.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_local_type_names.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_type_before_release_10.java]
 
 When a lambda parameter list mixes `var`, explicitly typed, and inferred
@@ -1363,7 +1365,10 @@ brackets after a name as an array type, `bracketsSuffix` reports
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/IncorrectReceiverType_array_receiver_type.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/generics.rs,
+  tests/diagnostics/java/01-syntax/IncorrectReceiverType_array_receiver_type.java,
+  tests/diagnostics/java/01-syntax/IncorrectReceiverType_generic_identity.java,
   tests/diagnostics/java/01-syntax/IncorrectReceiverType_local_member_receivers.java,
   tests/diagnostics/java/01-syntax/IncorrectReceiverType_outer_class_receiver_in_local_class.java,
   tests/diagnostics/java/01-syntax/IncorrectReceiverType_primitive_receiver.java,
@@ -1373,14 +1378,15 @@ brackets after a name as an array type, `bracketsSuffix` reports
   tests/diagnostics/java/01-syntax/IncorrectReceiverType_unresolved_receiver_type.java,
   tests/diagnostics/java/01-syntax/ReceiverArrayOrVarargs_varargs_receiver.java]
 
-A method's receiver parameter whose resolved type is not the class
-declaring the method MUST report J01097 IncorrectReceiverType, because
-JLS 8.4 fixes the receiver parameter's type to the declaring class and
-javac 25 rejects a mismatch with `compiler.err.incorrect.receiver.type`;
-a receiver parameter name `Q.this` qualified by another class is
-reported under J07012 instead. An unresolved receiver type MUST NOT
-report J01097, and a class from a class file with the same simple name
-as the declaring class MUST report J01097.
+A method's receiver parameter whose resolved type does not equal the
+declaring class with its own type variables and enclosing instance type
+MUST report J01097 IncorrectReceiverType, because JLS 8.4 fixes the
+receiver parameter's type to the declaring class and javac 25 rejects a
+mismatch with `compiler.err.incorrect.receiver.type`; a receiver
+parameter name `Q.this` qualified by another class is reported under
+J07012 instead. An unresolved receiver type MUST NOT report J01097, and
+a class from a class file with the same simple name as the declaring
+class MUST report J01097.
 
 When the mismatched receiver parameter type is an array type or a
 qualified or parameterized class type, the semantic analysis MUST record

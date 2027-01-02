@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=e8c53299e47f76f3 compiler.err.limit.dimensions@4:1 compiler.err.limit.dimensions@4:529
+// The implicit field, accessor and canonical constructor have the
+// component's type. javac groups generated descriptor errors by position.
+record Deep(int[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][] value) {}
+//~^ J08033 record-component-field
+//~^^ J08033 implicit-record-descriptor
+
+## Diagnostics
+  (count: 2)
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  4:1..4:7      "record"
+J08033    TooManyArrayDimensions               This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions.  4:529..4:534  "value"

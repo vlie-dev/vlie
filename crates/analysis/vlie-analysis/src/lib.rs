@@ -92,10 +92,6 @@
 //! | Compilation findings preserve the maximum multiplicity across groups and discovery order. | pure data structure or algorithm | REQ-9420 | `tests/crates/vlie-analysis-tests/tests/it/compilation_finding_merge.rs::merge_findings_preserves_multiset_maximum_and_discovery_order` |
 //! | Rendered declarations preserve identity across databases. | pure data structure or algorithm | REQ-9420 | `tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs::rendered_declarations_preserve_identity_across_databases` |
 //! | Incremental observations include parameterized supertype arguments. | incremental recomputation | REQ-9420 | `tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs::rendered_parameterized_supertypes_preserve_arguments` |
-//! | Type variable bound walks inspect each edge once even on a long path to a cycle. | a pure data structure or algorithm | REQ-4750 | `tests/crates/vlie-analysis-tests/tests/it/java_bound_graph.rs::bound_cycle_walk_visits_each_edge_once` |
-//! | A serializable superclass cycle visits each owner at most once. | a pure data structure or algorithm | REQ-5690 | `tests/crates/vlie-analysis-tests/tests/it/serial_superclass_chain.rs::serial_superclass_cycles_stop_before_revisiting_an_owner` |
-//! | A chain of additions reads each operand once in the search for strings that are too long. | a pure data structure or algorithm | REQ-6806, REQ-6807 | `tests/crates/vlie-analysis-tests/tests/it/constant_pool_string_limits.rs::a_chain_of_additions_reads_each_operand_once` |
-//! | A constant string whose length saturates overflows the recipe of its concatenation. | a pure data structure or algorithm | REQ-6807 | `tests/crates/vlie-analysis-tests/tests/it/constant_pool_string_limits.rs::a_string_of_saturated_length_overflows_its_recipe` |
 
 pub mod composition;
 pub mod driver;

@@ -40,11 +40,11 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                             |
-| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                                   |
-| Emitting crates               | `vlie-inference-member-attribution` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-annotations-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                       |
+| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                             |
+| Emitting crates               | `vlie-inference-member-attribution` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-types-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` carry
@@ -381,6 +381,10 @@ ref: `compiler.err.cant.access`). Message:
 
 ### J04006 InaccessibleType
 
+A package-qualified class type is checked using its lexical declaration
+identity, so a class or type variable shadowing a package name keeps its
+own member-type lookup.
+
 Four sites report `J04006`: `inaccessible_import`
 (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`, at
 each kind of import), `resolve_name_as_type_id` (bare single-segment
@@ -388,11 +392,11 @@ name via `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier`
 (each non-leading segment of a dotted qualifier chain, spanning `.` and
 the segment), and `InaccessibleTypeUseCheck`
 (`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`,
-for a type written `p.C` that names a non-public top-level source or
-bytecode class of another package, and for a type written as the simple
-name of a class a single-type import binds, which the place of the
-reference can't use). Each checks the type's own `Visibility` without
-double-reporting (`REQ-4305`).
+for a type written `p.C` that names a non-public top-level source,
+Kotlin `private`, or bytecode class of another package, and for a type
+written as the simple name of a class a single-type import binds, which
+the place of the reference can't use). Each checks the type's own
+`Visibility` without double-reporting (`REQ-4305`).
 
 javac reads an import from outside every class, so an import reports the
 first class of its path that is `private`, even in its own file, or that
@@ -439,14 +443,16 @@ files in unspecified order, so file-order-dependent header warnings
 would produce false positives. For a non-local type declaration, header
 annotations and raw `extends`/`implements` references to a
 same-compilation auxiliary class report `J04007` only when an earlier
-non-local class in the same file names that auxiliary class in its
-header or member signatures (excluding bodies), and the warning is
-withheld if an earlier class names the declaration itself (which pulls
-it into that earlier `TypeEnter` round); transitive supertype chains
-from earlier classes are not followed. Same-compilation imports
-(`TypeEnter.ImportsPhase`, before any class header) never report
-`J04007`—only imports of auxiliary classes from another compilation or
-build module do. Type arguments, bounds, parsed `permits` clauses (where
+non-local class in the same file names that auxiliary class (including
+as an enclosing prefix segment of a qualified type such as
+`Helper.Member`) in its header or member signatures (excluding bodies),
+and the warning is withheld if an earlier class names the declaration
+itself (or an enclosing prefix of it, which pulls it into that earlier
+`TypeEnter` round); transitive supertype chains from earlier classes are
+not followed. Same-compilation imports (`TypeEnter.ImportsPhase`, before
+any class header) never report `J04007`—only imports of auxiliary
+classes from another compilation or build module do. Type arguments,
+bounds, parsed `permits` clauses (where
 `JavaFeature::SealedClasses.parsed_in` holds for the file's release),
 member signatures and annotations, bodies, and auxiliary classes from
 another compilation or build module always report
@@ -637,6 +643,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04007` | `annotation-in-its-own-file-or-own-file-named`                            | near miss: an annotation interface named for its file used on a class and a parameter, and an auxiliary one used in its own file                                                                                                                                                                                                                         |
 | `J04007` | `auxiliary-class-in-permits-clause`                                       | at release 17 with `-Xlint:auxiliaryclass`, a sealed class's `permits` clause naming an auxiliary class of another file reports `J04007` and counts as an earlier naming for a later class's header                                                                                                                                                      |
 | `J04007` | `auxiliary-class-in-permits-clause-below-17`                              | near miss: at release 16 with `-Xlint:auxiliaryclass`, an unread `permits` clause naming an auxiliary class reports no `J04007` and does not count as an earlier naming for a later class's header                                                                                                                                                       |
+| `J04007` | `qualified-member-marks-later-header`                                     | `Helper.Member` in an earlier class marks `Helper` for a later class's `extends` header                                                                                                                                                                                                                                                                  |
 | `J04008` | `package-private-implementation`                                          | a module provides a service with a package-private class that has a public constructor                                                                                                                                                                                                                                                                   |
 | `J04009` | `module-path-module-not-added`                                            | an unnamed-module field names a type of a module-path module no `--add-modules` names                                                                                                                                                                                                                                                                    |
 | `J04009` | `module-path-module-added`                                                | near miss: `--add-modules` names the module, which exports the package                                                                                                                                                                                                                                                                                   |

@@ -106,7 +106,9 @@ inference MUST report J14008 AbstractTypeInstantiation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/14-class-kind-semantics/SealedHierarchy_local_and_permits_subtypes.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CannotInheritFromFinalOrAnonymous.java]
 
 When a class's `extends` clause resolves to an enum type, the semantic
 analysis MUST report J14010 EnumSemantics naming the subclass and the
@@ -122,7 +124,8 @@ reference.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_accessor_once_per_name.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateRecordComponent_annotated_first_component.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidRecordComponent_equals_negative.java]
@@ -145,18 +148,24 @@ rule, which keeps only `already.defined` there.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_002.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_enclosing_type.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordMember_valid_type_equivalence_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_variable_arity.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_generic_bound_erasure.java]
 
 When a record's canonical constructor, compact or with parameter types
 that erase to the components' types in order, writes a parameter type
-other than its component's exactly, gives less access than the record,
-declares type parameters, declares `throws`, invokes another
-constructor, names a parameter otherwise than its component, or,
-compact, holds a `return` of its own, the semantic analysis MUST report
-J14012 CanonicalConstructorParameterTypes, J14031
+other than its component's exactly, differs in variable arity from the
+component, gives less access than the record, declares type parameters,
+declares `throws`, invokes another constructor, names a parameter
+otherwise than its component, or, compact, holds a `return` of its own,
+the semantic analysis MUST report J14012
+CanonicalConstructorParameterTypes, J14031
 CanonicalConstructorLessAccess, J14032
 CanonicalConstructorTypeParameters, J14033 CanonicalConstructorThrows,
 J14034 CanonicalConstructorInvokesConstructor, J14035
@@ -173,16 +182,20 @@ once at the constructor's name, because javac 25 reports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor_002.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordMember_valid_type_equivalence_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor_enclosing_and_receiver.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor_003.java]
 
-When a zero-parameter method named like a record component returns a
-type other than the component type, is not `public`, is `static`,
-declares type parameters, or declares `throws`, the semantic analysis
-MUST report J14013 InvalidRecordAccessor at its name, because javac 25
-reports `compiler.err.invalid.accessor.method.in.record` there (JLS
-8.10.3).
+When a method with no value parameters named like a record component
+returns a type other than the component type, is not `public`, is
+`static`, declares type parameters, or declares `throws`, the semantic
+analysis MUST report J14013 InvalidRecordAccessor at its name, because
+javac 25 reports `compiler.err.invalid.accessor.method.in.record` there
+(JLS 8.10.3).
 
 ## REQ-4813
 
@@ -191,14 +204,19 @@ reports `compiler.err.invalid.accessor.method.in.record` there (JLS
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_002.java,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_enum_and_record.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_inherited_member_namesake.java]
 
-When a class or interface extends or implements a `sealed` supertype
-whose `permits` clause does not list it, the semantic analysis MUST
-report J14016 IllegalSealedSubtype.
+When a named class, interface, record, or enum extends or implements a
+`sealed` supertype whose permitted list does not include it, the
+semantic analysis MUST report J14016 IllegalSealedSubtype at the first
+unpermitted supertype. Local classes, interfaces, and records follow
+REQ-4819, and local enums follow this rule.
 
 ## REQ-4814
 
@@ -240,8 +258,10 @@ with `compiler.err.record.cant.declare.field.modifiers`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_inherited_from_class_file.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_inherited_from_class_file.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidSupertype.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidSupertype_local.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidSupertype_annotated_class.java]
 
 A class declaration whose `extends` clause names `java.lang.Record` or
@@ -257,13 +277,15 @@ javac 25 rejects it with `compiler.err.invalid.supertype.record` or
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/EnumDeclaresFinalize.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/diagnostics/java/14-class-kind-semantics/EnumDeclaresFinalize.java,
+  tests/diagnostics/java/14-class-kind-semantics/EnumDeclaresFinalize_receiver.java,
   tests/diagnostics/java/14-class-kind-semantics/EnumDeclaresFinalize_overload_negative.java]
 
-An enum declaring a `finalize` method with no parameters MUST report
-J14022 EnumDeclaresFinalize, because JLS 8.9.2 forbids an enum to
-declare one, and javac 25 rejects it with
-`compiler.err.enum.no.finalize`.
+An enum declaring a `finalize` method with no value parameters,
+including one that writes an explicit receiver, MUST report J14022
+EnumDeclaresFinalize, because JLS 8.9.2 forbids an enum to declare one,
+and javac 25 rejects it with `compiler.err.enum.no.finalize`.
 
 ## REQ-4818
 
@@ -272,7 +294,9 @@ declare one, and javac 25 rejects it with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype.java,
   tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype_inherited_member_namesake.java,
   tests/diagnostics/java/14-class-kind-semantics/NonSealedWithoutSealedSupertype_sealed_parent_negative.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_non_sealed_modifier.java]
@@ -289,14 +313,19 @@ JLS 8.1.1.2 and 9.1.1.4 require one, and javac 25 rejects it with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed.java,
+  tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed_local_interface_and_record.java,
   tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed_sealed_class.java,
+  tests/diagnostics/java/14-class-kind-semantics/SealedHierarchy_local_and_permits_subtypes.java,
   tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed_unsealed_supertype_negative.java]
 
-A local or anonymous class that extends or implements a `sealed` class
-or interface MUST report J14024 LocalClassExtendsSealed, because JLS
-14.3 and 15.9.5 forbid either to be a permitted subtype, and javac 25
-rejects it with `compiler.err.local.classes.cant.extend.sealed`.
+A local class, interface, record, or anonymous class that extends or
+implements a `sealed` class or interface MUST report J14024
+LocalClassExtendsSealed at the first sealed supertype, because JLS 14.3
+and 15.9.5 exclude these declarations from permitted subtypes, and javac
+25 rejects them with `compiler.err.local.classes.cant.extend.sealed`.
 
 ## REQ-5451
 
@@ -304,13 +333,21 @@ rejects it with `compiler.err.local.classes.cant.extend.sealed`.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/version_context.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/ImplicitClassWithoutMain_shadowed_string.java,
+  tests/diagnostics/java/14-class-kind-semantics/ImplicitClassWithoutMain_trailing_dimensions_negative.java]
 
 When a Java compact source file's implicitly declared class has no
 method named `main` that isn't private, returns `void` and takes nothing
-or one `String` array, the semantic analysis MUST report J14025
-ImplicitClassWithoutMain at the class's first member, because a launcher
-can't start it (JLS 7.3, 12.1.4) and javac 25 reports
-`compiler.err.implicit.class.does.not.have.main.method` for it.
+or one array of the resolved platform type `java.lang.String`, including
+trailing dimensions and varargs, the semantic analysis MUST report
+J14025 ImplicitClassWithoutMain at the class's first member, because a
+launcher can't start it (JLS 7.3, 12.1.4) and javac 25 reports
+`compiler.err.implicit.class.does.not.have.main.method` for it. A
+parameter type that fails to resolve leaves the signature undecided.
 
 ## REQ-5452
 
@@ -319,7 +356,9 @@ can't start it (JLS 7.3, 12.1.4) and javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation.java,
   tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_delegates_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_generic.java,
   tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_generic_bounds.java,
@@ -394,7 +433,9 @@ for it.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/EnumSemantics.java]
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/EnumSemantics.java]
 
 When a class extends an enum one of whose constants has a class body, at
 release 17 or later, the semantic analysis MUST report J14018
@@ -417,13 +458,17 @@ one-Error-per-position rule then drops there.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_class_after_the_first_bound_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected_local_roles.java,
   tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected.java]
 
 Semantic analysis MUST report J14009 InterfaceExpected when a class
-declaration's `implements` list names a non-interface type, and J14030
-NoInterfaceExpected when its `extends` clause resolves to an interface.
+declaration's `implements` list or an interface's `extends` list names a
+non-interface type, and J14030 NoInterfaceExpected when a class's
+`extends` clause resolves to an interface. The checks apply to local
+declarations as well as member and top-level declarations.
 
 ## REQ-6022
 
@@ -432,7 +477,8 @@ NoInterfaceExpected when its `extends` clause resolves to an interface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java,
+  [tests/crates/vlie-analysis-inheritance-java-tests/tests/it/inheritance.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_class_after_the_first_bound_negative.java,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_class_after_the_first_bound_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected.java]
 
@@ -449,10 +495,13 @@ reports `compiler.err.intf.expected.here` there (JLS 4.4).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
+  tests/diagnostics/java/14-class-kind-semantics/SealedHierarchy_local_and_permits_subtypes.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java]
 
 Semantic analysis MUST report J14039 PermitsSelf at a `permits` entry
@@ -472,7 +521,8 @@ of these.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_ok.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_002.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidPermitsClause_not_sealed.java,
@@ -492,7 +542,11 @@ release that reads no `permits` clause reports REQ-5252's code instead.
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/PermittedSubtypeNotClosed_negative.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind_sealed.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/resolution.rs,
+  tests/crates/vlie-analysis-declarations-java-tests/tests/it/version_context.rs,
+  tests/diagnostics/java/14-class-kind-semantics/PermittedSubtypeNotClosed_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/SealedTypeWithoutSubtypes.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java]
@@ -537,9 +591,14 @@ initializes the constant (JLS 8.9, 8.9.1).
 - verification: behavioural
 - elaborates: [REQ-5452]
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
+  [tests/crates/vlie-analysis-declarations-java-tests/tests/it/class_kind.rs,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_002.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_enclosing_type.java,
+  tests/diagnostics/java/14-class-kind-semantics/RecordMember_valid_type_equivalence_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidRecordAccessor_enclosing_and_receiver.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_variable_arity.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_generic_bound_erasure.java]
 
 The semantic stage MUST tell a record's canonical constructor from its

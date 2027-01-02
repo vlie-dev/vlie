@@ -15,6 +15,7 @@
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/jvm_names.rs::module_names_follow_kotlinc_normalization` |
 //! | Moving a file between modules backdates unaffected module consumers. | incremental recomputation | REQ-8601 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs::moving_a_file_backdates_the_unaffected_module_partition` |
 //! | Worktree and configuration churn retires idle checkout stores while attached persisted readers stay live until detached. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs::worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live` |
+//! | Persisted enum item trees preserve compiler-supplied ClassIdentity references across warm reload and re-extraction on edit. | incremental recomputation | REQ-6223 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs::persisted_enum_item_tree_preserves_compiler_supplied_class_identity_across_warm_reload_and_edit` |
 
 pub mod ast_ids;
 pub mod collector;
@@ -48,11 +49,12 @@ pub use compilation_scope::{CompilationScope, same_compilation};
 pub use file_types::{FileTypes, indexed_file_types};
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{
-    Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassItem, ClassKind, ClassParameterRole,
-    ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FileHeader, FunctionItem, ImportItem,
-    InitializerItem, Item, ItemTree, MemberItem, Modifiers, ModuleExports, ModuleItem, ModuleOpens,
-    ModuleProvides, ModuleRequires, Name, PackageName, ParamItem, PrimitiveType, PropertyItem,
-    TypeAliasItem, TypeParam, TypeRef, Variance, Visibility, WildcardBound,
+    Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassIdentity, ClassItem, ClassKind,
+    ClassParameterRole, ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FileHeader,
+    FunctionItem, ImportItem, InitializerItem, Item, ItemTree, MemberItem, Modifiers,
+    ModuleExports, ModuleItem, ModuleOpens, ModuleProvides, ModuleRequires, Name, PackageName,
+    ParamItem, PrimitiveType, PropertyItem, TypeAliasItem, TypeParam, TypeRef, Variance,
+    Visibility, WildcardBound,
 };
 /// Kotlin call-argument-to-parameter mapping.
 pub use kotlin_args::{

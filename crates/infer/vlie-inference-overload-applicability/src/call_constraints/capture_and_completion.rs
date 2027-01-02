@@ -387,51 +387,7 @@ pub fn is_denotable<'db>(
     sess: &InferenceSession<'db>,
     t: Type<'db>,
 ) -> bool {
-    let mut work = vec![t];
-    let mut seen: rustc_hash::FxHashSet<Type<'db>> = rustc_hash::FxHashSet::default();
-    while let Some(cur) = work.pop() {
-        salsa::Database::unwind_if_revision_cancelled(db);
-        if !seen.insert(cur) {
-            continue;
-        }
-        match cur.kind(db) {
-            TypeKind::Captured { .. } | TypeKind::Intersection(_) => return false,
-            TypeKind::InferVar { id, .. } => {
-                if let Some(inst) = sess.var(*id).and_then(|v| v.instantiation) {
-                    work.push(inst);
-                }
-            }
-            TypeKind::Applied { args, outer, .. } => {
-                if let Some(o) = outer {
-                    work.push(*o);
-                }
-                for a in args.iter() {
-                    if let Some(x) = a.inner() {
-                        work.push(x);
-                    }
-                }
-            }
-            TypeKind::Array(elem) => work.push(*elem),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                if let Some(r) = receiver {
-                    work.push(*r);
-                }
-                work.extend(params.iter().copied());
-                work.push(*ret);
-            }
-            TypeKind::Flexible { lower, upper } => {
-                work.push(*lower);
-                work.push(*upper);
-            }
-            _ => {}
-        }
-    }
-    true
+    t.is_java_denotable(db, |id| sess.var(id).and_then(|v| v.instantiation))
 }
 
 /// JLS 18.5.2.1: a return type `G<A1, ..., An>` with a wildcard argument

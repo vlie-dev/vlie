@@ -131,6 +131,7 @@ pub fn node_ident_range(node: &SyntaxNode) -> Option<rowan::TextRange> {
 /// in decimal, and whether it carries an `L` suffix. Underscores are dropped
 /// and a leading `0` before more digits reads as octal (JLS 3.10.1).
 fn integer_literal_digits(text: &str) -> (u64, bool, bool) {
+    let text = vlie_parse_queries::lexer::java_literal::java_token_text(text);
     let is_long = text.ends_with(['l', 'L']);
     let raw = text.trim_end_matches(['l', 'L']);
     let digits: Cow<'_, str> = if raw.contains('_') {

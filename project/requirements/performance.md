@@ -169,6 +169,9 @@ difference.
 - verification: behavioural
 - tests:
   [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/java_hir_registry.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/library_calls.rs,
+  tests/crates/vlie-analysis-hir-java-tests/tests/it/this_escape.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
   tests/crates/vlie-runtime-tests/tests/it/counters.rs]

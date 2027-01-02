@@ -159,27 +159,30 @@ anonymous class may reuse the same name. javac ref:
 
 ### J05005 VariableAlreadyDefined
 
-A local variable, parameter, exception parameter, or lambda parameter
-declared while another variable of the same name is in scope in the same
-method, constructor, or initializer fires at the second name (REQ-4354,
-JLS 6.4). A field of the same name never conflicts, and a name declared
-in a sibling block is out of scope. A local declared in a switch block
-statement group is in scope in the rest of the switch block, including
-later groups and their case labels (JLS 6.3), so declaration order comes
-from source positions. A try-with-resources resource is in scope in the
-remainder of its resource list and the `try` block, not in `catch`
-clauses or the `finally` block, which javac's `Attr.visitTry` attributes
-outside the resources' scope (REQ-6865, JLS 14.20.3).
-`MemberRedeclarationCheck` checks CST scopes for ordinary variables;
-when either variable is a pattern variable, `PatternRedeclarationCheck`
-reads the scopes lowering builds for the method under JLS 6.3.1 and
-6.3.2, skipping any scope a statement does not introduce (SPC-0610).
-Whether it introduces reads the switches inference finds must be
-exhaustive, so a switch statement enhanced only by its selector's type,
-such as one over a sealed interface with qualified enum constant labels,
-can't complete normally by matching no label (JLS 14.11.2, 14.22). An
-arm that completes normally or a reachable `break` still completes it.
-javac ref: `compiler.err.already.defined` and
+A local variable, parameter, enhanced `for` loop variable, exception
+parameter, or lambda parameter declared while another variable of the
+same name is in scope in the same method, constructor, or initializer
+fires at the second name (REQ-4354, JLS 6.4). A field of the same name
+never conflicts, and a name declared in a sibling block is out of scope.
+A local declared in a switch block statement group is in scope in the
+rest of the switch block, including later groups and their case labels
+(JLS 6.3), so declaration order comes from source positions. A
+try-with-resources resource is in scope in the remainder of its resource
+list and the `try` block, not in `catch` clauses or the `finally` block,
+which javac's `Attr.visitTry` attributes outside the resources' scope
+(REQ-6865, JLS 14.20.3). `MemberRedeclarationCheck` checks CST scopes
+for ordinary variables; when either variable is a pattern variable,
+`PatternRedeclarationCheck` reads the scopes lowering builds for the
+method under JLS 6.3.1 and 6.3.2, skipping any scope a statement does
+not introduce (SPC-0610). The source map identifies written binding
+names, including names with `$`; unnamed patterns and bindings
+introduced by lowering declare no names. Whether it introduces reads the
+switches inference finds must be exhaustive, so a switch statement
+enhanced only by its selector's type, such as one over a sealed
+interface with qualified enum constant labels, can't complete normally
+by matching no label (JLS 14.11.2, 14.22). An arm that completes
+normally or a reachable `break` still completes it. javac ref:
+`compiler.err.already.defined` and
 `compiler.err.already.defined.in.clinit`. Message:
 `"A variable named '{0}' is already in scope here. Rename this one."`
 
@@ -196,14 +199,23 @@ as well (JLS 8.9.1). javac ref: `compiler.err.already.defined`. Message:
 
 A second method or constructor in one body with the same name and
 signature as an earlier one fires at its name (REQ-4356, JLS 8.4.2). The
-signature consists of type parameter bounds and parameter types as
-written, with each type parameter identified by position, so parameter
-names and return types never distinguish two methods; two methods whose
-signatures differ but erase alike are reported as `J13009`. An enum
-implicitly declares `values` and `valueOf(String)` before its body (JLS
-8.9.3), so a body method with either signature fires; a `valueOf` with
-other parameter types overloads the implicit one. javac ref:
-`compiler.err.already.defined`. Message:
+signature consists of resolved type parameter bounds and parameter
+types, with each type parameter identified by position. Written
+signature keys provide recovery when a type cannot be resolved.
+Equivalent qualified and unqualified type names and equivalent wildcard
+bounds denote one signature. Receiver parameters and type annotations
+are omitted, and the bounds of each type parameter compare without
+regard to order. The bound `Object` is omitted when it resolves to
+`java.lang.Object`. Renaming a method's own type parameters preserves
+the member names in qualified types. Parameter names and return types
+never distinguish two methods. Two methods whose signatures differ but
+erase alike are reported as `J13009`. An enum implicitly declares
+`values()` and `valueOf(java.lang.String)` before its body (JLS 8.9.3).
+A body method with the same resolved value parameter types fires, even
+when it declares unused method type parameters. A method with a
+different value parameter type overloads the implicit method unless its
+erasure clashes (J13009). javac ref: `compiler.err.already.defined`.
+Message:
 `"This class already declares '{0}' with the same parameter types. Remove one, or change its parameters."`
 
 ### J05008 TypeParameterAlreadyDefined
@@ -365,6 +377,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05004` | `sequential-same-label`                             | near miss: two labeled statements in a row reuse one label                                                                                                                                                                                                             |
 | `J05004` | `after-failed-parse`                                | a nested label reusing its enclosing label's name in a file whose parse failed, which javac reports past the parse error                                                                                                                                               |
 | `J05005` | `local-declared-twice-in-one-block`                 | `int count` declared twice in one block                                                                                                                                                                                                                                |
+| `J05005` | `local-redeclares-enhanced-for-variable`            | a local variable inside an enhanced `for` loop body redeclares the loop variable, while a lambda parameter of the same name in the iterable expression and a local after the loop remain legal                                                                         |
 | `J05005` | `local-named-as-a-parameter`                        | a local named like a parameter of its method                                                                                                                                                                                                                           |
 | `J05005` | `lambda-parameter-named-as-a-local`                 | a lambda parameter named like a local in scope                                                                                                                                                                                                                         |
 | `J05005` | `same-name-in-sibling-scopes`                       | near miss: one name in sibling blocks and loops, and a local named like a field                                                                                                                                                                                        |
@@ -399,6 +412,23 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05007` | `method-without-a-platform-library`                 | `f(String a)` and `f(String b)` in a compilation with no platform library (`J33062`)                                                                                                                                                                                   |
 | `J05007` | `method-named-like-its-class`                       | near miss: methods named like their class with a constructor's parameter types, which declare no second constructor                                                                                                                                                    |
 | `J05007` | `overloads-differ-in-parameter-types`               | near miss: overloads taking `int`, `long`, two `int`s and a `T`                                                                                                                                                                                                        |
+| `J05007` | `receiver`                                          | explicit method receiver does not distinguish signatures                                                                                                                                                                                                               |
+| `J05007` | `annotation-on-array`                               | differently annotated array parameter types denote one signature                                                                                                                                                                                                       |
+| `J05007` | `type-parameter-annotation`                         | type parameter annotations do not distinguish generic signatures                                                                                                                                                                                                       |
+| `J05007` | `bound-order`                                       | reordered intersection bounds denote one signature                                                                                                                                                                                                                     |
+| `J05007` | `implicit-object-bound`                             | explicit and implicit Object bounds denote one signature                                                                                                                                                                                                               |
+| `J05007` | `qualified-receiver`                                | explicit enclosing-instance receiver does not distinguish constructors                                                                                                                                                                                                 |
+| `J05007` | `duplicate-resolved-type`                           | two methods whose parameter types resolve to the same class under distinct spellings                                                                                                                                                                                   |
+| `J05007` | `duplicate-resolved-bound`                          | two generic methods whose type-parameter bounds resolve to the same erasure                                                                                                                                                                                            |
+| `J05007` | `duplicate-resolved-wildcard`                       | two methods whose parameterized parameter types carry equivalent wildcard bounds                                                                                                                                                                                       |
+| `J05007` | `duplicate-resolved-constructor`                    | two constructors whose parameter types resolve to the same class under distinct spellings                                                                                                                                                                              |
+| `J05007` | `duplicate-local-constructor`                       | duplicate constructors declared on a body-local class                                                                                                                                                                                                                  |
+| `J05007` | `duplicate-local-method`                            | duplicate methods declared on a body-local class                                                                                                                                                                                                                       |
+| `J05007` | `duplicate-anonymous-method`                        | duplicate methods declared on an anonymous class body                                                                                                                                                                                                                  |
+| `J05007` | `enum-resolved-implicit-parameter`                  | a written `valueOf(java.lang.String)` clashing with the enum's implicit `valueOf(String)`                                                                                                                                                                              |
+| `J05007` | `enum-generic-implicit-values`                      | a generic `<T> T[] values()` clashing with the enum's implicit `values()`                                                                                                                                                                                              |
+| `J05007` | `local-enum-resolved-implicit-parameter`            | a written `valueOf(java.lang.String)` on a local enum clashing with its implicit `valueOf(String)`                                                                                                                                                                     |
+| `J05007` | `local-enum-generic-implicit-values`                | a generic `<T> T[] values()` on a local enum clashing with its implicit `values()`                                                                                                                                                                                     |
 | `J05008` | `class-type-parameter-listed-twice`                 | `class Pair<T, T>`                                                                                                                                                                                                                                                     |
 | `J05008` | `method-type-parameter-listed-twice`                | `<U, U> void swap`                                                                                                                                                                                                                                                     |
 | `J05008` | `method-type-parameter-shadows-a-class-one`         | near miss: `<T> T first(T)` in `class Pair<T, U>`                                                                                                                                                                                                                      |
@@ -416,6 +446,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05012` | `varargs-after-array`                               | `fill(int...)` declared after `fill(int[])`                                                                                                                                                                                                                            |
 | `J05012` | `array-after-varargs`                               | a constructor taking `String[]` declared after one taking `String...`                                                                                                                                                                                                  |
 | `J05012` | `array-and-varargs-of-other-types`                  | near miss: `int[]` beside `long...`, and an array and varargs parameter lists of different lengths                                                                                                                                                                     |
+| `J05012` | `annotated-varargs`                                 | an annotation on a varargs dimension cannot distinguish its signature from an array                                                                                                                                                                                    |
+| `J05012` | `duplicate-resolved-varargs`                        | a varargs method and an array-parameter method whose element types resolve to the same class                                                                                                                                                                           |
 | `J05013` | `member-type-with-a-taken-binary-name`              | a member `Box` of a member `Shelf` beside a member `Shelf$Box`                                                                                                                                                                                                         |
 | `J05013` | `distinct-binary-names`                             | near miss: `Shelf$Box` beside `Shelf.Crate` and `Rack.Box`                                                                                                                                                                                                             |
 | `J05015` | `second-package-info-of-a-package`                  | `p/package-info.java` and then `package-info.java`, both of package `p`                                                                                                                                                                                                |

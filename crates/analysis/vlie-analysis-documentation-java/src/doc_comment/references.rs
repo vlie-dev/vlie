@@ -15,35 +15,37 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::CstPtr;
-use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::doc_comment::{
     AttachedComment, DocComment, DocItem, ReferenceTag, attached_comment, documented_declarations,
     is_anonymous_class_body,
 };
+use vlie_parse_queries::{AstNode, SyntaxNode, ast::java::MethodDecl};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
-use super::{name_range, name_text, parameters, type_parameters};
+use super::{enclosing_type, name_text, parameters, type_parameters};
 use vlie_analysis_declarations_java::checked::resolve_fqn;
 use vlie_analysis_documentation::documentation::java::{
     DocReferenceTargets, JavaDocScope, JavaDocTarget, doc_reference_targets,
 };
-use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use vlie_analysis_semantic_context::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at,
+};
 
 /// The declarations of a file that carry a documentation comment javac
-/// reads, each with that comment and its start. The variables of one field
-/// declaration share their comment, read once.
+/// reads, each with that comment and its start. Anonymous class bodies and
+/// compact compilation units' implicit classes carry no comment of their
+/// own; a field declaration's variables share one `FIELD_DECL` node.
 fn commented(root: &SyntaxNode) -> Vec<(SyntaxNode, TextSize, DocComment)> {
-    let mut read = FxHashSet::default();
     documented_declarations(root)
         .into_iter()
-        .filter(|decl| !is_anonymous_class_body(decl))
+        .filter(|decl| {
+            !is_anonymous_class_body(decl)
+                && !vlie_analysis_declarations_java::is_implicit_class(decl)
+        })
         .filter_map(|decl| {
             let attached: AttachedComment = attached_comment(&decl)?;
             let start = attached.first_token().text_range().start();
-            if !read.insert(start) {
-                return None;
-            }
             Some((decl, start, attached.parse()?))
         })
         .collect()
@@ -140,12 +142,7 @@ fn imports_fail(cx: &SemanticContext<'_>) -> bool {
 
 /// Whether `decl` declares a method that returns a value.
 fn returns_value(decl: &SyntaxNode) -> bool {
-    decl.kind() == SyntaxKind::METHOD_DECL
-        && !decl
-            .children_with_tokens()
-            .take_while(|e| e.kind() != SyntaxKind::NAME)
-            .filter(|e| e.kind() != SyntaxKind::MODIFIER_LIST)
-            .any(|e| e.to_string().trim() == "void")
+    MethodDecl::cast(decl.clone()).is_some_and(|method| !method.returns_void())
 }
 
 /// The names javac's `@param` may document on `decl`, type parameters or
@@ -159,8 +156,7 @@ fn documentable(decl: &SyntaxNode, type_parameter: bool) -> Vec<SmolStr> {
         SyntaxKind::CONSTRUCTOR_DECL
             if !decl.children().any(|c| c.kind() == SyntaxKind::PARAM_LIST) =>
         {
-            decl.ancestors()
-                .find(|a| a.kind() == SyntaxKind::RECORD_DECL)
+            enclosing_type(decl).filter(|a| a.kind() == SyntaxKind::RECORD_DECL)
         }
         SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::RECORD_DECL => {
             Some(decl.clone())
@@ -290,7 +286,8 @@ impl<'db> Reader<'_, 'db> {
                         }
                         if matches!(
                             target,
-                            JavaDocTarget::Unresolved
+                            JavaDocTarget::Primitive
+                                | JavaDocTarget::Unresolved
                                 | JavaDocTarget::NotInScope
                                 | JavaDocTarget::MissingModule(_)
                         ) {
@@ -328,12 +325,22 @@ impl<'db> Reader<'_, 'db> {
     /// told.
     fn is_constant(&self, target: &JavaDocTarget<'db>) -> Option<bool> {
         match target {
-            // Neither an anonymous class's field nor what can't be told.
-            JavaDocTarget::Unknown | JavaDocTarget::Local { .. } => None,
+            JavaDocTarget::Unknown
+            | JavaDocTarget::Local {
+                owner: None,
+                field: true,
+                ..
+            } => None,
             JavaDocTarget::Member {
                 owner,
                 index,
                 field: true,
+            }
+            | JavaDocTarget::Local {
+                owner: Some(owner),
+                index,
+                field: true,
+                ..
             } => {
                 let db = self.cx.db();
                 let from = self.cx.file().file_id(db);
@@ -356,8 +363,8 @@ impl<'db> Reader<'_, 'db> {
         let names = decl
             .children()
             .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-            .filter_map(|d| Some((name_range(&d)?, name_text(&d)?)));
-        for (_, name) in names {
+            .filter_map(|d| name_text(&d));
+        for name in names {
             match self.is_constant(&scope.own(&name)) {
                 Some(true) => {}
                 other => return other,
@@ -455,28 +462,76 @@ impl<'db> Reader<'_, 'db> {
             .filter(|c| c.kind() == SyntaxKind::THROWS_LIST)
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE);
-        let variables = type_parameters(decl);
         let name_node = decl.children().find(|c| c.kind() == SyntaxKind::NAME)?;
+        let imports = self.cx.import_map();
         let mut unknown = false;
         for ty in declared {
-            let written = ty.to_string();
-            let written = written.trim();
-            // A thrown type variable is assignable to itself alone.
-            if thrown.variable.as_deref() == Some(written) {
-                return Some(true);
-            }
-            if variables.iter().any(|v| v == written) {
+            let type_ref = vlie_item_tree::java_type_ref(&ty);
+            if let vlie_item_tree::TypeRef::Named {
+                qualifier, name, ..
+            } = type_ref.unannotated()
+                && qualifier.is_empty()
+                && let TypeNameAt::TypeVar(declared) =
+                    type_name_at(self.cx.db(), &imports, &name_node, name.as_str())
+            {
+                if let Some(variable) = &thrown.variable {
+                    match self.variable_assignable_to(&name_node, variable, &declared.declaration) {
+                        Some(true) => return Some(true),
+                        Some(false) => {}
+                        None => unknown = true,
+                    }
+                }
                 continue;
             }
-            match self
-                .cx
-                .resolve_type_ref_at(&name_node, &vlie_item_tree::java_type_ref(&ty))
-            {
+            match self.cx.resolve_type_ref_at(&name_node, &type_ref) {
                 Some(class) if supertypes.contains(&class) => return Some(true),
                 Some(_) => {}
                 None => unknown = true,
             }
         }
         (!unknown).then_some(false)
+    }
+
+    /// Whether a thrown variable names `target` or has it as a transitive
+    /// upper bound. Resolve each bound at its own declaration to preserve
+    /// type-parameter identity when a method shadows a class parameter.
+    fn variable_assignable_to(
+        &self,
+        at: &SyntaxNode,
+        variable: &str,
+        target: &SyntaxNode,
+    ) -> Option<bool> {
+        let db = self.cx.db();
+        let imports = self.cx.import_map();
+        let TypeNameAt::TypeVar(mut current) = type_name_at(db, &imports, at, variable) else {
+            return None;
+        };
+        let mut seen = FxHashSet::default();
+        loop {
+            if current.declaration == *target {
+                return Some(true);
+            }
+            if !seen.insert(current.declaration.clone()) {
+                return None;
+            }
+            let Some(vlie_item_tree::TypeRef::Named {
+                qualifier, name, ..
+            }) = current
+                .bounds
+                .first()
+                .map(vlie_item_tree::TypeRef::unannotated)
+            else {
+                return Some(false);
+            };
+            if !qualifier.is_empty() {
+                return Some(false);
+            }
+            let TypeNameAt::TypeVar(bound) =
+                type_name_at(db, &imports, &current.declaration, name.as_str())
+            else {
+                return Some(false);
+            };
+            current = bound;
+        }
     }
 }

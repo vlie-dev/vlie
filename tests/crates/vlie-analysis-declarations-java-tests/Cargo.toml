@@ -1,0 +1,28 @@
+[package]
+name = "vlie-analysis-declarations-java-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Isolated Java declaration diagnostic checks."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java" }
+vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

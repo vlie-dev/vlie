@@ -1,0 +1,42 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4b196de9ef3b6cc8",
+"files":["DocValueTagInvalid_nested_in_anonymous_shadowing.java"],
+"records":[
+["6:31-32","e",":int"],
+["6:31-32","x",":int"],
+["7:37-39","e",":int"],
+["7:37-39","x",":int"],
+["10:36-37","e",":int"],
+["10:36-37","x",":int"],
+["11:28-29","e",":int"],
+["11:28-29","x",":int"],
+["13:26-29:6","e","a(java.lang.Object)"],
+["13:26-29:6","s","f(;;:void)"],
+["13:26-29:6","x","java.lang.Object"],
+["14:30-31","e",":int"],
+["14:30-31","x",":int"],
+["15:24-25","e",":int"],
+["15:24-25","x",":int"],
+["18:28-29","e",":int"],
+["18:28-29","x",":int"],
+["31:38-36:6","e","a(DocValueTagInvalid_nested_in_anonymous_shadowing.Base)"],
+["31:38-36:6","s","f(;;:void)"],
+["31:38-36:6","x","java.lang.Object"],
+["39:14-47:10","e","a(DocValueTagInvalid_nested_in_anonymous_shadowing.E)"],
+["39:14-47:10","s","f(;;:void)"],
+["39:14-47:10","x","DocValueTagInvalid_nested_in_anonymous_shadowing.E"],
+["40:34-35","e",":int"],
+["40:34-35","x",":int"],
+["43:32-33","e",":int"],
+["43:32-33","x",":int"]
+],
+"known_differences":[
+["31:38-36:6","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["39:9-13","e",[],["a(DocValueTagInvalid_nested_in_anonymous_shadowing.E)"],3801,"Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["39:14-47:10","e",["a(DocValueTagInvalid_nested_in_anonymous_shadowing.E)"],[],3801,"Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["39:14-47:10","s",["f(;;:void)"],[],3801,"Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["39:14-47:10","x",["DocValueTagInvalid_nested_in_anonymous_shadowing.E"],[],3801,"Vlie\u2019s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
+]
+}

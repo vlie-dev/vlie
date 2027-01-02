@@ -2,7 +2,7 @@
 id: SPC-1440
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-6871,
@@ -35,11 +35,11 @@ states:
   `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
 - `vlie-analysis-declarations-java` (`construction.rs`): `J24002`,
-  `J24003`–`J24009`, `J24012`–`J24015`.
+  `J24005`–`J24009`, `J24014`.
 - `vlie-analysis-modules` (`module_graph/warnings.rs`): `J24010`.
 - `vlie-analysis-hir-java` (`java/this_escape/`): `J24011`.
-- `vlie-analysis-hir-java` (`java/construction.rs`): `J24001` and
-  `J24002`.
+- `vlie-analysis-hir-java` (`java/construction.rs`): `J24001`–`J24004`,
+  `J24012`, `J24013`, `J24015`.
 
 ## Scope
 
@@ -52,30 +52,36 @@ early construction-context reads, assignments, and returns (`J24002`,
 nested, redundant, or illegal `super(...)`/`this(...)` calls (`J24005`,
 `J24007`–`J24009`, `J24014`), default constructors exported as module
 API (`J24010`), possible `this` escape (`J24011`), and enum
-instance-initialization reads of static fields (`J24013`).
+instance-initialization references to static fields (`J24013`).
 
 ## Boundary
 
 - **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization
   and construction checks run as semantic visitors, or as HIR file
-  checks where they read a resolution (`J24001`, `J24002`, `J24011`), in
-  `vlie-analysis` rather than in `vlie-cfg-queries` because they inspect
-  class-wide facts (field declaration order, constructor prologue
-  structure, constructor `this(...)` delegation graphs, and enum
-  constructor rules) that span a class body rather than a single
+  checks where they read a resolution (`J24001`, `J24002`, `J24003`,
+  `J24004`, `J24011`–`J24013`, `J24015`), in `vlie-analysis` because
+  they inspect class-wide facts (field declaration order, constructor
+  prologue structure, constructor `this(...)` delegation graphs, and
+  enum constructor rules) that span a class body rather than a single
   function's control-flow graph.
-- `semantic/java/construction.rs`: emits `J24003`–`J24009`, `J24012`,
-  `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`, and
-  `J24002` for `this` and `super` uses; no flow-stage or
-  resolution-stage detection emits these codes.
+- `vlie-analysis-declarations-java/src/construction.rs`: emits
+  `J24005`–`J24009`, `J24014` (`SuperCallInObjectCheck`), and `J24002`
+  for `this` and `super` uses; no flow-stage or resolution-stage
+  detection emits these codes.
 - `module_graph/warnings.rs` (`module_diagnostics`): emits `J24010`,
   which reads the file's module descriptor and its `exports`.
 - `hir/java/construction.rs` (`IllegalFieldReferenceCheck`,
-  `EarlyInstanceMemberUseCheck`, HIR-analysis file checks): emit
-  `J24001` for reads of fields in their class's initialization context,
-  and `J24002` for a name, call, or inner-class creation in a
-  constructor's early construction context that resolves to an instance
-  member of the class under construction.
+  `EarlyInstanceMemberUseCheck`, `RecursiveConstructorCheck`,
+  `IllegalEnumStaticReferenceCheck`, HIR-analysis file checks): emit
+  `J24001` for illegal reads of fields in their class's initialization
+  context, `J24012` and `J24015` for qualified forward and
+  self-reference warnings in that same context, and `J24002` for a name,
+  call, or inner-class creation in a constructor's early construction
+  context that resolves to an instance member of the class under
+  construction. `J24004` walks the selected constructor-delegation
+  graph. `J24003` reads the assigned instance field's declaration and
+  requires an initializer. `J24013` checks static nonconstant enum
+  fields by resolved member identity.
 - `hir/java/this_escape/` (`ThisEscapeCheck`, a HIR-analysis file
   check): emits `J24011`, following calls across the bodies of a
   top-level class using resolved callees from inference.
@@ -91,23 +97,23 @@ instance-initialization reads of static fields (`J24013`).
 
 ## Behaviour
 
-| Code     | Name                                      | Level     | Emitting module (`vlie-analysis`)                           | javac ref                                                                           |
-| -------- | ----------------------------------------- | --------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `J24001` | `IllegalFieldReference`                   | `Error`   | `hir/java/construction.rs`                                  | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
-| `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `semantic/java/construction.rs`, `hir/java/construction.rs` | `compiler.err.cant.ref.before.ctor.called`                                          |
-| `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
-| `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.recursive.ctor.invocation`                                            |
-| `J24005` | `SuperCallInEnumConstructor`              | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
-| `J24006` | `ReturnBeforeConstructorInvocation`       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.return.before.superclass.initialized`                                 |
-| `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.call.must.only.appear.in.ctor`                                        |
-| `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.ctor.calls.not.allowed.here`                                          |
-| `J24009` | `RedundantConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.redundant.superclass.init`                                            |
-| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph/warnings.rs`                                  | `compiler.warn.missing-explicit-ctor`                                               |
-| `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape/`                                     | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
-| `J24012` | `QualifiedForwardReference`               | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.forward.ref`                                                         |
-| `J24015` | `QualifiedSelfReference`                  | `Warning` | `semantic/java/construction.rs`                             | `compiler.warn.self.ref`                                                            |
-| `J24013` | `IllegalEnumStaticReference`              | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.illegal.enum.static.ref`                                              |
-| `J24014` | `SuperCallInObject`                       | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.no.superclass`                                                        |
+| Code     | Name                                      | Level     | Emitting module (`vlie-analysis`)                                                 | javac ref                                                                           |
+| -------- | ----------------------------------------- | --------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `J24001` | `IllegalFieldReference`                   | `Error`   | `hir/java/construction.rs`                                                        | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
+| `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`, `hir/java/construction.rs` | `compiler.err.cant.ref.before.ctor.called`                                          |
+| `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `vlie-analysis-hir-java/src/java/construction.rs`                                 | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
+| `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `hir/java/construction.rs`                                                        | `compiler.err.recursive.ctor.invocation`                                            |
+| `J24005` | `SuperCallInEnumConstructor`              | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.call.to.super.not.allowed.in.enum.ctor`                               |
+| `J24006` | `ReturnBeforeConstructorInvocation`       | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.return.before.superclass.initialized`                                 |
+| `J24007` | `ConstructorCallOutsideConstructor`       | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.call.must.only.appear.in.ctor`                                        |
+| `J24008` | `ConstructorCallNotAllowedHere`           | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.ctor.calls.not.allowed.here`                                          |
+| `J24009` | `RedundantConstructorInvocation`          | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.redundant.superclass.init`                                            |
+| `J24010` | `MissingExplicitConstructor`              | `Warning` | `module_graph/warnings.rs`                                                        | `compiler.warn.missing-explicit-ctor`                                               |
+| `J24011` | `PossibleThisEscape`                      | `Warning` | `hir/java/this_escape/`                                                           | `compiler.warn.possible.this.escape`, `compiler.warn.possible.this.escape.location` |
+| `J24012` | `QualifiedForwardReference`               | `Warning` | `hir/java/construction.rs`                                                        | `compiler.warn.forward.ref`                                                         |
+| `J24015` | `QualifiedSelfReference`                  | `Warning` | `hir/java/construction.rs`                                                        | `compiler.warn.self.ref`                                                            |
+| `J24013` | `IllegalEnumStaticReference`              | `Error`   | `hir/java/construction.rs`                                                        | `compiler.err.illegal.enum.static.ref`                                              |
+| `J24014` | `SuperCallInObject`                       | `Error`   | `vlie-analysis-declarations-java/src/construction.rs`                             | `compiler.err.no.superclass`                                                        |
 
 ### The constructor prologue
 
@@ -159,14 +165,20 @@ exception uses `field_constant` (REQ-6849, JLS 8.9.2).
 
 ### J24002 ReferenceBeforeConstructorCalled
 
-A `this`, `super`, qualified `this` of the class under construction,
-unqualified instance field read, instance method call, or unqualified
-inner-class creation in a constructor's prologue or explicit constructor
-invocation arguments fires `J24002` (REQ-5151, REQ-9752, REQ-6871, JLS
-8.8.7.1). Decided from statement order and resolution rather than a CFG
-fact. An unqualified reference to a private member of an enclosing
-instance does not read the instance under construction, because the
-private member is not inherited (JLS 8.2).
+A `this`, `super` (including `SuperInterface.super` for a direct or
+local superinterface), qualified `this` of the class under construction,
+unqualified instance field read, instance method call, unqualified named
+or anonymous inner-class creation, or target-attributed inner
+constructor reference (`OwnInner::new`, including non-static member
+classes of a local superclass) in a constructor's prologue, explicit
+constructor invocation qualifier, or actual arguments fires `J24002`
+(REQ-5151, REQ-9752, REQ-6871, JLS 8.8.7.1, 15.9.2, 15.13.1). Decided
+from statement order and resolution rather than a CFG fact. Block-local
+classes shadowing an inner class name, implicitly `static` member
+classes of an interface, constructor references that fail target-type
+attribution, and unqualified references to private members of an
+enclosing instance or superclass do not read the instance under
+construction (JLS 8.2).
 
 - Level: `Error` | Stage: semantic analysis and HIR analysis
   (`vlie-analysis`)
@@ -176,23 +188,31 @@ private member is not inherited (JLS 8.2).
 
 ### J24003 AssignInitializedFieldBeforeConstructor
 
-An assignment in a constructor prologue to an instance field that
-already carries a field initializer fires `J24003` (REQ-5152, REQ-9752,
-JLS 8.8.7.1).
+A simple assignment in an early construction context to an instance
+field of the class being constructed that already carries a field
+initializer fires `J24003` (REQ-5152, REQ-9752, JLS 8.8.7.1). The HIR
+check resolves the assignment target, including an explicit receiver of
+`this`, and reads the field's declaration. Local variables, parameters,
+static fields, and another instance's fields do not match. Bare compound
+writes and writes to inherited fields read the instance and report
+`J24002`; a `this`-qualified compound write reports the read at `this`
+and the initialized-field assignment at the selection.
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Error` | Stage: HIR analysis (`vlie-analysis-hir-java`)
 - javac ref: `compiler.err.cant.assign.initialized.before.ctor.called`
 - Message:
   `"Assignment to the initialized field 'n' may only appear after an explicit constructor invocation. Move it after 'super'/'this'."`
 
 ### J24004 RecursiveConstructorInvocation
 
-Walking the constructor-delegation graph (edges from each `this(...)`)
-in declaration order fires `J24004` once per cycle, at the `this(...)`
-that reaches a constructor already on the current walk path (REQ-5153,
-JLS 8.8.7); settled constructors are not re-reported on later walks.
+Walking the constructor-delegation graph (edges to the overload selected
+by each resolved `this(...)`, including in local classes, enums and
+records) in declaration order fires `J24004` once per cycle, at the
+`this(...)` that reaches a constructor already on the current walk path
+(REQ-5153, JLS 8.8.7); settled constructors are not re-reported on later
+walks.
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Error` | Stage: HIR analysis (`vlie-analysis-hir-java`)
 - javac ref: `compiler.err.recursive.ctor.invocation`
 - Message:
   `"Recursive constructor invocation — the 'this(...)' chain forms a cycle. Break the cycle so one constructor does not delegate back to itself."`
@@ -305,11 +325,16 @@ receivers, and non-public outer filtering), deferred lambdas and method
 references (producing `INDIRECT` references when their body or target
 would leak or return a tracked reference), return values of followed
 methods, arrays (`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and
-array `clone()`), `throw` expressions, and `super` calls and references
-(`super.m()`, `I.super.m()`, `C.super.m()` on the current class, and
-`super::m`); `super(...)` runs the class's own instance initializers
-without entering the superclass constructor, and an inner class's
-enclosing `Outer.super` qualifier is not treated as an outer-`this`
+array `clone()`), iterable enhanced `for` (propagating the result of
+`iterator()` to `hasNext()` and `next()`, with each operation reporting
+at the written iterable), `throw` expressions, and `super` calls and
+references (`super.m()`, `I.super.m()`, `C.super.m()` on the current
+class, and `super::m`); `super(...)` runs the class's own instance
+initializers without entering the superclass constructor. For a
+qualified superclass constructor invocation `outer.super(...)`,
+initializer analysis uses the references produced by evaluating the
+enclosing expression, as javac does. An inner class's enclosing
+`Outer.super` method qualifier is not treated as an outer-`this`
 reference. A leak is an instance call on a tracked reference declared
 outside scope (except `final` methods of `java.lang.Object`) or
 overridable, passing a tracked reference to an out-of-scope or
@@ -329,12 +354,17 @@ location per followed call.
 
 ### J24012 QualifiedForwardReference
 
-A field is read through a qualified name (`C.f`, `this.f` or `C.this.f`)
-by an initializer that runs before its declaration, which javac reports
-only under a hidden option (`REQ-5456`, `REQ-6809`).
+A field is read through a qualified selection by an initializer of its
+own class and initialization kind that runs before its declaration,
+which javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
+The same resolved initializer-order decision checks type receivers,
+value receivers, and `this`, with simple assignment targets exempt even
+when parenthesized. Each local or anonymous class has its own
+initializer context. A qualified reference that is an illegal enum
+forward reference reports `J24001` instead.
 
 - Level: `Warning` | Lint: `-XDuseBeforeDeclarationWarning` (default
-  off) | Stage: semantic analysis (`vlie-analysis`)
+  off) | Stage: HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.warn.forward.ref`
 - Message:
   `"'{0}' is read through a qualified name by an initializer that runs before its declaration, so it still has its default value here. Reorder the declarations, or read it later."`
@@ -345,7 +375,7 @@ A field is read through a qualified name by its own initializer, which
 javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
 
 - Level: `Warning` | Lint: `-XDuseBeforeDeclarationWarning` (default
-  off) | Stage: semantic analysis (`vlie-analysis`)
+  off) | Stage: HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.warn.self.ref`
 - Message:
   `"'{0}' is read through a qualified name by its own initializer, so it still has its default value here. Remove the read."`
@@ -353,9 +383,11 @@ javac reports only under a hidden option (`REQ-5456`, `REQ-6809`).
 ### J24013 IllegalEnumStaticReference
 
 An enum's constructor, instance initializer block, instance field
-initializer, or constant class body initializer reading a non-constant
-`static` field of the enum (including enum constants) by simple name or
-qualified through the enum's name fires `J24013` (REQ-5457, JLS 8.9.2).
+initializer, or constant class body initializer referencing a
+non-constant `static` field of the enum (including enum constants) by
+simple name or qualified selection fires `J24013` (REQ-5457, JLS 8.9.2).
+Both reads and writes count. The check reads resolved field identities,
+so a shadowing declaration affects only the references in its own scope.
 Methods, nested classes, and anonymous classes run later and are exempt;
 lambda bodies count; shadowing locals, parameters, and pattern bindings
 take precedence. The shared `field_constant` evaluator classifies each
@@ -366,7 +398,7 @@ constant variable. Qualified constant expressions resolve their type
 names in the enclosing body and class scopes. Enums declared inside
 bodies or local classes use the same test.
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Error` | Stage: HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.err.illegal.enum.static.ref`
 - Message:
   `"'{0}' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant."`
@@ -415,6 +447,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24003` | `assignment-before-this-call`                           | a constructor assigns an initialized field before `this(...)`                                                                                                                                                                                                                                                                |
 | `J24003` | `field-without-initializer`                             | near miss: the prologue assigns a field that has no initializer                                                                                                                                                                                                                                                              |
 | `J24003` | `assignment-after-super`                                | near miss: the assignment comes after `super()`                                                                                                                                                                                                                                                                              |
+| `J24003` | `assignment-to-other-binding-before-super`              | near miss: the prologue writes a local, parameter, another instance's field or a field inside a local class                                                                                                                                                                                                                  |
 | `J24004` | `self-invocation`                                       | a constructor calls `this()` on itself                                                                                                                                                                                                                                                                                       |
 | `J24004` | `two-constructor-cycle`                                 | two constructors call each other through `this(...)`                                                                                                                                                                                                                                                                         |
 | `J24004` | `three-constructor-cycle`                               | three constructors form a `this(...)` cycle                                                                                                                                                                                                                                                                                  |
@@ -426,7 +459,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24002` | `field-assignment-and-static-call-in-prologue`          | near miss: the prologue assigns `this.x` and calls a static method                                                                                                                                                                                                                                                           |
 | `J24002` | `qualified-this-of-class-under-construction`            | `Built.this` in the prologue of a `Built` constructor                                                                                                                                                                                                                                                                        |
 | `J24002` | `inner-class-creation`                                  | `new Inner()` of the class's own inner class in the prologue                                                                                                                                                                                                                                                                 |
+| `J24002` | `superinterface-and-inner-references`                   | superinterface `I.super` calls, inner constructor references, and local superclass inner creations in a constructor prologue, with shadowing local and static interface member near misses                                                                                                                                   |
 | `J24002` | `field-in-invocation-arguments`                         | `super(count)` and `this(count + 1)` read an instance field in the invocation's arguments                                                                                                                                                                                                                                    |
+| `J24002` | `qualified-super-invocation`                            | instance reads in the qualifier and actual arguments of a qualified superclass invocation                                                                                                                                                                                                                                    |
+| `J24002` | `record-constructor-delegation`                         | non-canonical record constructors read their own instance before delegating                                                                                                                                                                                                                                                  |
 | `J24002` | `inherited-instance-method`                             | the prologue calls an instance method the class inherits                                                                                                                                                                                                                                                                     |
 | `J24002` | `local-named-like-field`                                | near miss: a parameter and a local named like a field, a static method and a static nested class, in the prologue and the invocation's arguments                                                                                                                                                                             |
 | `J24002` | `enclosing-instance`                                    | near miss: an inner class's constructor reads `Outer.this` and a field through it in the prologue and passes `Outer.this` to `super(...)` (JLS 15.8.4)                                                                                                                                                                       |
@@ -460,7 +496,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24012` | `compiler-argument`                                     | the compilation passes `-XDuseBeforeDeclarationWarning` as a compiler argument, with no configuration, and a static field reads a later one (REQ-6809)                                                                                                                                                                       |
 | `J24012` | `no-compiler-argument`                                  | near miss: the same read in a compilation that passes another hidden option                                                                                                                                                                                                                                                  |
 | `J24013` | `constant-body-reads-a-constant`                        | a constant's class body's initializer reads a later constant                                                                                                                                                                                                                                                                 |
-| `J24013` | `constructor-reads-a-static-field`                      | the constructor increments a static field                                                                                                                                                                                                                                                                                    |
+| `J24013` | `constructor-reads-a-static-field`                      | the constructor increments or assigns a static field, reads it outside a shadowing declaration's scope, or selects it through a type or value receiver                                                                                                                                                                       |
 | `J24013` | `constructor-reads-a-non-constant-final-field`          | the constructor reads `static final` fields whose initializers are not constant expressions                                                                                                                                                                                                                                  |
 | `J24013` | `instance-field-initializer-reads-a-static-field`       | an instance field's initializer reads a static field                                                                                                                                                                                                                                                                         |
 | `J24013` | `lambda-in-an-instance-initializer`                     | a lambda in an instance initializer reads a constant                                                                                                                                                                                                                                                                         |
@@ -478,6 +514,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24011` | `suppressed`                                            | near miss: `@SuppressWarnings("this-escape")` on a constructor, which also silences the initializers only it runs, also when a prologue precedes the `this()` reaching it, on a field and on a class                                                                                                                         |
 | `J24011` | `package-not-exported`                                  | near miss: a public class in a package its named module doesn't export                                                                                                                                                                                                                                                       |
 | `J24011` | `local-assigned-before-use`                             | a local passed out after an `if` that assigns it `this`, in an `else if` after the assigning branch, in a later catch clause, after a reassignment of another value and, in a `for` and a `while` loop and in a `for` statement's init, before the assignment that a later pass makes                                        |
+| `J24011` | `enhanced-for-on-this`                                  | the constructor iterates over itself through a final iterator method returning its receiver, with overridable hasNext or next, and a near miss with both final                                                                                                                                                               |
 | `J24011` | `local-assigned-after-use`                              | near miss: a local passed out or called before it's assigned `this`, in the `then` branch when the `else` assigns it, in an earlier `switch` case or in the `try` block when a catch clause assigns it, a copy taken before the assignment, and the value of an assignment expression                                        |
 | `J24011` | `initializer-block`                                     | instance initializer blocks calling overridable methods or private helpers, directly, via the default constructor, and via `this(...)` into a private constructor, with near misses for static initializers, private calls, suppressed constructors, and final classes                                                       |
 | `J24011` | `class-creation`                                        | member, local, and anonymous class creations whose constructors, initializer blocks, invoked methods, or passed public inner instances leak `this`, with near misses for static nested classes, safe inner classes, and non-public inner or anonymous classes passed out                                                     |
@@ -490,6 +527,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24011` | `class-qualified-super`                                 | self-qualified `Sub.super.open()` and inner `Sub.this.open()`, with near misses for `Sub.super.fixed()` and an inner class's enclosing `Sub.super.open()`                                                                                                                                                                    |
 | `J24011` | `long-loop-propagation`                                 | a `while` loop propagating `this` through 70 reverse-ordered local assignments to fixed-point convergence                                                                                                                                                                                                                    |
 | `J24011` | `switch-and-throw`                                      | a `switch` expression returning or yielding `this` whose result escapes, and `throw this` in an exception subclass constructor, with near misses for unused or null `switch` results, pattern guards, and plain `throw`                                                                                                      |
+| `J24011` | `qualified-super-constructor`                           | a qualified superclass constructor invocation `outer.super(...)` whose qualifier expression leaks `this` or reads uninitialized state                                                                                                                                                                                        |
 
 ## Failure paths
 

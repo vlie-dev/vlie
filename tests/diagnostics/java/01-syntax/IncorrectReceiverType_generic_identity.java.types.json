@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"bc7c65fc6b154698",
+"files":["IncorrectReceiverType_generic_identity.java"],
+"records":[
+["5:20-24","e","Outer<'T>"],
+["7:30-34","e","Outer<'T>"],
+["10:37-41","e","Outer.Inner<'U>{Outer<'T>}"],
+["11:41-45","e","Outer.Inner<'U>{Outer<'T>}"],
+["13:38-42","e","Outer.Inner<'U>{Outer<'T>}"],
+["15:40-44","e","Outer.Inner<'U>{Outer<'T>}"],
+["16:48-52","e","Outer.Inner<'U>{Outer<'T>}"],
+["18:29-39","e","Outer<'T>"]
+],
+"known_differences":[
+["5:20-24","e",["Outer<'T>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["7:30-34","e",["Outer<'T>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["10:37-41","e",["Outer.Inner<'U>{Outer<'T>}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["11:41-45","e",["Outer.Inner<'U>{Outer<'T>}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["13:38-42","e",["Outer.Inner<'U>{Outer<'T>}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["15:40-44","e",["Outer.Inner<'U>{Outer<'T>}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["16:48-52","e",["Outer.Inner<'U>{Outer<'T>}"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."],
+["18:29-39","e",["Outer<'T>"],[],3801,"javac visits the declared receiver parameter name as a value node while HIR retains the receiver declaration without a written expression."]
+]
+}

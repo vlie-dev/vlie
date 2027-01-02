@@ -260,7 +260,10 @@ fn resolves(db: &dyn Db, file: SourceFile, type_ref: &TypeRef) -> bool {
                 }
                 pending.push(inner);
             }
-            TypeRef::Intersection(_) | TypeRef::TypeVariable { .. } | TypeRef::Error => {
+            TypeRef::ClassIdentity { .. }
+            | TypeRef::Intersection(_)
+            | TypeRef::TypeVariable { .. }
+            | TypeRef::Error => {
                 return false;
             }
         }

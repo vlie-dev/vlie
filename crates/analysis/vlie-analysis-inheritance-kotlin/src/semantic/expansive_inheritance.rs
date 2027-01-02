@@ -91,6 +91,7 @@ fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
         TypeRef::Wildcard { bound: None }
         | TypeRef::TypeVariable { .. }
         | TypeRef::Primitive(_)
+        | TypeRef::ClassIdentity { .. }
         | TypeRef::Error => {}
     }
 }

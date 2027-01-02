@@ -864,11 +864,19 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   `object` declaration's body, and `local_or_anon_members`,
   `local_or_anon_methods`, `local_or_anon_member_method`, and
   `local_or_anon_member_field` expose members in collector index order.
-  `local_class_item` and `local_or_anon_members` are plain helpers (not
-  standalone Salsa queries) that re-run the collector over one class
-  body behind the already-memoized `full_cst` and `function_body`
-  queries (cost proportional to one class body per lookup), and no
-  second `CstPtr`-based lookup mechanism exists beside them.
+  `local_or_anon_declared_callables` retains those indexes for explicit
+  methods and constructors and filters members synthesized with the
+  local class AST ID. `local_or_anon_declared_methods` projects methods
+  from that list. Semantic checks associate the indexes with written
+  syntax in the consuming context. `resolve_class_identity` reads an
+  absolute generated class reference by its exact package and declared
+  class path in the requested view, or uses the supplied declaration
+  owner for a declaring-class reference. `local_class_item` and
+  `local_or_anon_members` are plain helpers (not standalone Salsa
+  queries) that re-run the collector over one class body behind the
+  already-memoized `full_cst` and `function_body` queries (cost
+  proportional to one class body per lookup), and no second
+  `CstPtr`-based lookup mechanism exists beside them.
 - **Inner-member type parameters and helper alignment:**
   `vlie_hir_queries::local_anon_lookup` exposes `body_class_type_id`,
   `inner_method_owner_class`, `inner_method_type_params`,

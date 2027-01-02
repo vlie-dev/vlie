@@ -350,6 +350,13 @@ pub fn formatted_type(
         TypeRef::Annotated { inner, .. } => text(inner),
         TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", text(inner)),
         TypeRef::Intersection(parts) => parts.iter().map(&text).collect::<Vec<_>>().join(" & "),
+        TypeRef::ClassIdentity { identity, nullable } => {
+            let mut out = identity.display();
+            if kotlin && *nullable == vlie_type_model::Nullability::Nullable {
+                out.push('?');
+            }
+            out
+        }
         TypeRef::Error => "?".to_owned(),
     }
 }

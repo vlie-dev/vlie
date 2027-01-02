@@ -82,7 +82,9 @@ Because an array type's members belong to the scope of its element class
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/class_file_access.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_header.java,
@@ -124,10 +126,12 @@ MUST report K06013.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/class_file_access.rs,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_of_a_member_type.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_qualified_lexical_shadow_negative.java]
 
 When a bare or imported type reference, or a non-leading qualifier
 segment of a dotted name (such as `Hidden` in `a.Hidden.field`),
@@ -138,14 +142,16 @@ declaration or expression names a package-private top-level class of
 another package by its package-qualified name (`p.C`), the semantic
 analysis MUST report J04006 InaccessibleType at the name, because javac
 25 reports `compiler.err.not.def.public.cant.access` there (JLS 6.6.1).
-It MUST report J04006 at a single-type import of such a class as well,
-beside each use of the imported name. An import that goes through a
-member class that is private, or protected or package-private in another
-package, MUST report J04006 at that class, because javac reads an import
-from outside every class (`compiler.err.report.access`, JLS 6.6.1, 7.5).
-An on-demand import from a package-private top-level class of another
-package MUST report J03002 PackageDoesNotExist instead, as javac reads
-the class's name as a package.
+A class or type variable visible in the lexical scope can shadow the
+package qualifier (JLS 6.5.5). It MUST report J04006 at a single-type
+import of such a class as well, beside each use of the imported name. An
+import that goes through a member class that is private, or protected or
+package-private in another package, MUST report J04006 at that class,
+because javac reads an import from outside every class
+(`compiler.err.report.access`, JLS 6.6.1, 7.5). An on-demand import from
+a package-private top-level class of another package MUST report J03002
+PackageDoesNotExist instead, as javac reads the class's name as a
+package.
 
 ## REQ-4306
 
@@ -293,7 +299,8 @@ is reported in its place (REQ-9902).
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse.java,
+  [tests/crates/vlie-analysis-types-java-tests/tests/it/auxiliary.rs,
+  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse.java,
   tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation.java,
   tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation_negative.java]
 
@@ -316,7 +323,8 @@ whereas `interface S<Input> { Input next(); }` reports nothing for
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse.java,
   tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation.java,
-  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation_negative.java]
+  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_qualified_earlier_header.java]
 
 For an annotation on a non-local Java class declaration or a class named
 raw in its `extends` or `implements` clause, the semantic analysis MUST
@@ -343,7 +351,8 @@ auxiliary name when no earlier class in the same file names them.
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse.java,
   tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation.java,
-  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation_negative.java]
+  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_annotation_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/AuxiliaryClassUse_qualified_earlier_header.java]
 
 For each auxiliary class selected by a Java import statement's name, the
 semantic analysis MUST report J04007 AuxiliaryClassUse only when another

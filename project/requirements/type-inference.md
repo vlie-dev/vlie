@@ -1508,7 +1508,10 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-analysis-annotations-java-tests/tests/it/annotations.rs,
+  tests/crates/vlie-analysis-types-java-tests/tests/it/redundant.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_local_interfaces.java,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method

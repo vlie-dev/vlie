@@ -124,10 +124,12 @@ A serializable class's `serialVersionUID` field fires at its name once
 for each defect javac reports: not `static final` (`improper.SVUID`),
 not a constant variable — either not `final` or initialized by a
 non-constant expression — (`constant.SVUID`), and not of type `long`
-(`long.SVUID`) (REQ-5311). Level: Warning. Stage: semantic validator
-(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
-`compiler.warn.improper.SVUID`, `compiler.warn.constant.SVUID`,
-`compiler.warn.long.SVUID`. Message:
+(`long.SVUID`) (REQ-5311). The field type includes dimensions after its
+individual declarator, including declarations with several names. Local
+classes read the constant from the HIR field's own member identity.
+Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint:
+`serial` (off by default). javac ref: `compiler.warn.improper.SVUID`,
+`compiler.warn.constant.SVUID`, `compiler.warn.long.SVUID`. Message:
 `"The 'serialVersionUID' of '{0}' must be a 'static final long' constant. Fix its modifiers, type or value."`
 
 ### J31003 SerialMethodNotPrivate
@@ -155,8 +157,11 @@ default). javac ref: `compiler.warn.serial.method.static`,
 In a serializable class, a stream method (`writeObject`, `readObject`,
 `readObjectNoData`) returning other than `void`, or `writeReplace` or
 `readResolve` returning other than `Object`, fires at its name
-(REQ-5314). Level: Warning. Stage: semantic validator (`vlie-analysis`).
-Lint: `serial` (off by default). javac ref:
+(REQ-5314). The return type includes dimensions after the parameter
+list, and the bare `void` result is checked. Exact platform types are
+resolved in the declaring lexical scope, including local class names and
+type variables. Level: Warning. Stage: semantic validator
+(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
 `compiler.warn.serial.method.unexpected.return.type`. Message:
 `"Serialization ignores '{0}' with this return type. Return 'void' from a stream method and 'Object' from 'writeReplace' or 'readResolve'."`
 
@@ -166,8 +171,10 @@ In a serializable class, `writeObject` or `readObject` lacking a single
 parameter of its stream type (`ObjectOutputStream` or
 `ObjectInputStream`) fires at its name, and `readObjectNoData`,
 `writeReplace`, or `readResolve` declaring any parameter fires at the
-first parameter's name (REQ-5315). Level: Warning. Stage: semantic
-validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+first parameter's name (REQ-5315). Trailing dimensions and variable
+arity contribute to the parameter type. Explicit receivers do not
+contribute a value parameter. Level: Warning. Stage: semantic validator
+(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
 `compiler.warn.serial.method.one.arg`,
 `compiler.warn.serial.method.no.args`,
 `compiler.warn.serial.method.parameter.type`. Message:
@@ -178,7 +185,8 @@ validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
 In a serializable class, a `serialPersistentFields` field that is not
 `private static final` or not of type `ObjectStreamField[]` fires at its
 name (once per defect), and one initialized to `null` fires at the
-`null` literal (REQ-5316). Level: Warning. Stage: semantic validator
+`null` literal (REQ-5316). Its declared array type includes dimensions
+following the field name. Level: Warning. Stage: semantic validator
 (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
 `compiler.warn.improper.SPF`, `compiler.warn.OSF.array.SPF`,
 `compiler.warn.SPF.null.init`. Message:
@@ -230,10 +238,12 @@ A `serialPersistentFields` an interface never has read (`REQ-5317`).
 
 In an ordinary serializable or `Externalizable` class that declares no
 `serialPersistentFields`, a non-`transient` instance field whose type,
-array element type, or type variable's first bound (`Object` when
-unbounded) is not `Serializable` fires at each declarator name
-(REQ-5318). Level: Warning. Stage: semantic validator (`vlie-analysis`).
-Lint: `serial` (off by default). javac ref:
+array element type, or every upper bound of a type variable (`Object`
+when unbounded) fails to be `Serializable` fires at each declarator name
+(REQ-5318). Bounds resolve transitively in the declaring lexical scope,
+including method variables. A local class type uses its HIR identity.
+Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint:
+`serial` (off by default). javac ref:
 `compiler.warn.non.serializable.instance.field`,
 `compiler.warn.non.serializable.instance.field.array`. Message:
 `"This field of a serializable class has the type '{0}', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type."`
@@ -245,9 +255,10 @@ declares a checked exception that is not a subtype of what serialization
 expects: `IOException` for `writeObject`, `IOException` or
 `ClassNotFoundException` for `readObject`, and `ObjectStreamException`
 for the others. Fires once at the method's name, naming the first
-unexpected exception (REQ-5492). Level: Warning. Stage: semantic
-validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
-`compiler.warn.serial.method.unexpected.exception`. Message:
+unexpected exception (REQ-5492). A thrown type variable is checked using
+its resolved upper bounds and named as written. Level: Warning. Stage:
+semantic validator (`vlie-analysis`). Lint: `serial` (off by default).
+javac ref: `compiler.warn.serial.method.unexpected.exception`. Message:
 `"Serialization calls '{0}' expecting it to throw only '{1}', not '{2}'. Remove the exception, or catch it inside the method."`
 
 ### J31011 NonPrivateSerialMethodInInterface
@@ -278,11 +289,14 @@ type) declares a `private` no-argument constructor, or is a source inner
 member class with any no-argument constructor (including its default
 constructor), fires at the class's name (REQ-5690). Each superclass is
 visited at most once. A cycle without a non-serializable owner produces
-no constructor warning. Matches javac's `Check.checkCtorAccess`, which
-approximates accessibility by those constructors alone: a superclass
-with no no-argument constructor or with a package-private one in another
-package passes. Level: Warning. Stage: semantic validator
-(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+no constructor warning. A body-local superclass supplies its
+constructors from its own HIR declaration. Inner member classes of local
+or anonymous classes use their actual enclosing class identity. Matches
+javac's `Check.checkCtorAccess`, which approximates accessibility by
+those constructors alone: a superclass with no no-argument constructor
+or with a package-private one in another package passes. Level: Warning.
+Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by
+default). javac ref:
 `compiler.warn.serializable.missing.access.no.arg.ctor`. Message:
 `"Deserializing '{0}' needs a no-argument constructor of '{1}' it can access, and there is none. Add one that isn't private."`
 
@@ -290,7 +304,8 @@ package passes. Level: Warning. Stage: semantic validator
 
 An `Externalizable` class that declares at least one constructor but no
 `public` no-argument constructor fires at its name; a class declaring no
-explicit constructors is skipped (REQ-5496). Level: Warning. Stage:
+explicit constructors is skipped (REQ-5496). A receiver declaration is
+excluded from the constructor's value parameters. Level: Warning. Stage:
 semantic validator (`vlie-analysis`). Lint: `serial` (off by default).
 javac ref: `compiler.warn.externalizable.missing.public.no.arg.ctor`.
 Message:
@@ -355,29 +370,43 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J31003` | `private-or-any-access-method`                    | near miss: private stream methods, public `writeReplace` and protected `readResolve`, and a public `writeObject` in a class that doesn't serialize                                                                                                                            |
 | `J31004` | `static-or-abstract-serial-method`                | static `readObject`, `readObjectNoData` and `readResolve`, and an abstract `writeReplace`                                                                                                                                                                                     |
 | `J31005` | `unexpected-return-type`                          | `int` stream methods, a `String` `writeReplace` and a `readResolve` returning the class                                                                                                                                                                                       |
+| `J31005` | `array-return`                                    | a replacement method has dimensions trailing its parameter list                                                                                                                                                                                                               |
+| `J31005` | `type-variable-return`                            | `writeReplace` or `readResolve` returning a type variable rather than `java.lang.Object`                                                                                                                                                                                      |
+| `J31005` | `void-replacement`                                | `writeReplace` or `readResolve` declared `void` rather than returning `java.lang.Object`                                                                                                                                                                                      |
 | `J31006` | `wrong-parameters`                                | `writeObject(Object)`, `readObject`, `readObjectNoData(int)` and `writeReplace(int)`                                                                                                                                                                                          |
+| `J31006` | `array-parameter`                                 | the stream parameter is an array written with trailing dimensions or variable arity                                                                                                                                                                                           |
+| `J31006` | `type-variable-parameter`                         | `writeObject` or `readObject` whose parameter is a type variable bounded by `ObjectOutputStream` or `ObjectInputStream`                                                                                                                                                       |
 | `J31007` | `ineffective-serial-persistent-fields`            | a non-private field, an `Object` field initialized to `null`, reported twice, and a `null` array                                                                                                                                                                              |
 | `J31007` | `private-static-final-array`                      | near miss: a `private static final ObjectStreamField[]`, and the name in a class that doesn't serialize                                                                                                                                                                       |
+| `J31007` | `persistent-fields-array-shape`                   | the full array shape includes dimensions after the field name                                                                                                                                                                                                                 |
 | `J31008` | `member-ignored-by-enum-record-or-externalizable` | an enum's `serialVersionUID`, `readObject`, `writeReplace` and `serialPersistentFields`                                                                                                                                                                                       |
 | `J31017` | `member-ignored-by-enum-record-or-externalizable` | a record's `writeObject` and `serialPersistentFields`                                                                                                                                                                                                                         |
 | `J31018` | `member-ignored-by-enum-record-or-externalizable` | an `Externalizable` class's `writeObject` and `serialPersistentFields`                                                                                                                                                                                                        |
 | `J31008` | `member-effective-in-record-or-externalizable`    | near miss: a record's `serialVersionUID`, `writeReplace` and `readResolve`, an `Externalizable` class's `writeReplace`, and a record that doesn't serialize                                                                                                                   |
 | `J31009` | `non-serializable-field-type`                     | with `-Xlint:serial`, `Object`, interface, class, `List<String>`, unbounded type variable and two-dimensional array fields, two names in one declaration, a subclass's field and an `Externalizable` class's field                                                            |
 | `J31009` | `serializable-skipped-or-exempt-field`            | near miss: `String`, a `Serializable` interface, `ArrayList`, a `Serializable`-bounded type variable, `int` and `int[]` fields, `transient`, `static` and suppressed fields, a class declaring `serialPersistentFields`, a record, an enum and a class that doesn't serialize |
+| `J31009` | `local-field`                                     | a non-`transient` instance field of a non-serializable type declared on a body-local `Serializable` class                                                                                                                                                                     |
+| `J31009` | `nonserializable-bound`                           | a non-`transient` instance field typed by a type variable whose bounds are not `Serializable`                                                                                                                                                                                 |
 | `J31002` | `non-constant-initializer`                        | a `private static final long serialVersionUID` initialized by a method call                                                                                                                                                                                                   |
+| `J31002` | `uid-array-declarator`                            | a serialVersionUID has array dimensions following its own declarator                                                                                                                                                                                                          |
+| `J31002` | `local-nonconstant-uid`                           | a `serialVersionUID` on a body-local `Serializable` class initialized with a non-constant expression                                                                                                                                                                          |
 | `J31008` | `externalizable-enum-methods`                     | an `Externalizable` enum's `writeExternal` and `readExternal`                                                                                                                                                                                                                 |
 | `J31017` | `externalizable-record-methods`                   | an `Externalizable` record's `writeExternal` and `readExternal`                                                                                                                                                                                                               |
 | `J31019` | `interface-serial-persistent-fields`              | a serializable interface's `serialPersistentFields`                                                                                                                                                                                                                           |
 | `J31010` | `unexpected-checked-exception`                    | a `readResolve` declaring `ReflectiveOperationException` and a `writeObject` declaring `InterruptedException`                                                                                                                                                                 |
 | `J31010` | `expected-exceptions`                             | near miss: `readResolve` declaring `ObjectStreamException` and an unchecked exception, and `readObject` the two it may                                                                                                                                                        |
+| `J31010` | `type-variable-throws`                            | a serialization method whose `throws` clause lists an disallowed exception type variable                                                                                                                                                                                      |
 | `J31011` | `public-stream-method-in-interface`               | a serializable interface's public `readObject` and `writeObject`                                                                                                                                                                                                              |
 | `J31012` | `default-readresolve-in-interface`                | a serializable interface's default `readResolve`                                                                                                                                                                                                                              |
 | `J31013` | `private-super-no-arg-constructor`                | a serializable class whose non-serializable superclass's no-argument constructor is private                                                                                                                                                                                   |
 | `J31013` | `accessible-super-no-arg-constructor`             | near miss: a protected no-argument constructor, and a superclass declaring no constructor                                                                                                                                                                                     |
 | `J31013` | `inner-member-superclass`                         | a serializable class whose superclass is an inner member class with a public no-argument constructor, or with only its default one                                                                                                                                            |
 | `J31013` | `no-private-no-arg-constructor`                   | near miss: from another package, a superclass with only a protected one-parameter constructor, and one whose no-argument constructor is package-private                                                                                                                       |
+| `J31013` | `local-private-super-constructor`                 | a body-local `Serializable` class whose non-serializable local superclass declares only a `private` no-arg constructor                                                                                                                                                        |
+| `J31013` | `local-inner-super-constructor`                   | a `Serializable` class whose non-serializable inner superclass requires an enclosing instance rather than a no-arg constructor                                                                                                                                                |
 | `J31014` | `no-public-no-arg-constructor`                    | an `Externalizable` class with a public one-parameter and a package-private no-argument constructor                                                                                                                                                                           |
 | `J31014` | `public-no-arg-constructor`                       | near miss: an `Externalizable` class with a public no-argument constructor                                                                                                                                                                                                    |
+| `J31014` | `actual-value-parameter`                          | an `Externalizable` class whose only constructor takes a value parameter (even alongside an explicit `this` receiver parameter)                                                                                                                                               |
 | `J31015` | `protected-platform-member`                       | a serializable lambda of a subclass of `java.util.AbstractList` reads `modCount` and calls `removeRange`                                                                                                                                                                      |
 | `J31015` | `not-serializable-lambda`                         | near miss: the same read in a `Runnable` lambda, and a public method called in the serializable one                                                                                                                                                                           |
 | `J31016` | `package-private-field-in-anonymous-class`        | with `-XDwarnOnAccessToMembers`, a serializable anonymous class assigns a package-private field of its enclosing class                                                                                                                                                        |

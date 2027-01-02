@@ -240,6 +240,11 @@ pub fn api_type(ty: &TypeRef) -> api::Type {
                 nullable: nullness(*nullable),
             }
         }
+        TypeRef::ClassIdentity { identity, nullable } => api::Type::Class {
+            name: identity.display().into(),
+            args: Vec::new(),
+            nullable: nullness(*nullable),
+        },
         TypeRef::TypeVariable { name, nullable } => api::Type::Class {
             name: name.as_str().into(),
             args: Vec::new(),

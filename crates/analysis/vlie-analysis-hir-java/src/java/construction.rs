@@ -2,25 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Initialization and construction rules (theme `EJ24`) that read the
-//! resolutions inference records: field references in an initializer (J24001)
-//! and member uses in a constructor's early construction context (J24002).
+//! resolutions inference records: field references in an initializer
+//! (J24001, J24012, J24015), static enum references (J24013), member uses in a
+//! constructor's early construction context (J24002, J24003), recursive
+//! constructor delegation (J24004), and non-denotable enclosing types (J07018).
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember};
 use vlie_item_tree::{ClassKind, MemberItem, Modifiers};
-use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_declarations_java::construction::{
-    class_body, ctor_body, early_construction_context,
-};
-use vlie_analysis_hir_context::HirFileCheck;
-use vlie_analysis_semantic_context::semantic::SemanticContext;
+mod constructors;
+pub(super) use self::constructors::{EarlyInstanceMemberUseCheck, RecursiveConstructorCheck};
 
-/// J24001 for a field read before its declaration or in its own initializer.
-pub struct IllegalFieldReferenceCheck;
+/// Field reads before their declaration or in their own initializer:
+/// J24001 for illegal references, J24012 and J24015 for qualified reads
+/// with javac’s hidden warning option enabled.
+pub(super) struct IllegalFieldReferenceCheck;
 
 impl HirFileCheck for IllegalFieldReferenceCheck {
     fn name(&self) -> &'static str {
@@ -28,7 +31,11 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::IllegalFieldReference]
+        &[
+            DiagnosticKind::IllegalFieldReference,
+            DiagnosticKind::QualifiedForwardReference,
+            DiagnosticKind::QualifiedSelfReference,
+        ]
     }
 
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
@@ -66,7 +73,7 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                 };
                 if let Some(own) = inner_initializer_index(bodies, &members, step.member) {
                     initializer_forward_references(
-                        db,
+                        cx,
                         func,
                         &InitializerContext {
                             owner,
@@ -83,7 +90,7 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                 let fqn = vlie_declaration_index::compute_fqn(func.file(db), tree, loc);
                 let owner = TypeId::new(db, vlie_salsa::DeclOrigin::Source(func.file(db)), fqn);
                 initializer_forward_references(
-                    db,
+                    cx,
                     func,
                     &InitializerContext {
                         owner,
@@ -93,50 +100,6 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                     },
                     out,
                 );
-            }
-        }
-    }
-}
-
-/// J24002 for a use of the instance under construction in a constructor's
-/// early construction context that names one of its members.
-pub struct EarlyInstanceMemberUseCheck;
-
-impl HirFileCheck for EarlyInstanceMemberUseCheck {
-    fn name(&self) -> &'static str {
-        "EarlyInstanceMemberUseCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::ReferenceBeforeConstructorCalled]
-    }
-
-    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
-        for node in cx
-            .cst_root()
-            .descendants()
-            .filter(|n| matches!(n.kind(), SyntaxKind::CLASS_DECL | SyntaxKind::ENUM_DECL))
-        {
-            let Some(body) = class_body(&node) else {
-                continue;
-            };
-            let Some(class) =
-                vlie_analysis_semantic_context::semantic::common::declared_class(cx, &node)
-            else {
-                continue;
-            };
-            for ctor in body
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::CONSTRUCTOR_DECL)
-            {
-                let Some(block) = ctor_body(&ctor) else {
-                    continue;
-                };
-                let Some((_, early)) = early_construction_context(&block) else {
-                    continue;
-                };
-                let ranges: Vec<rowan::TextRange> = early.iter().map(|n| n.text_range()).collect();
-                early_instance_member_uses(cx, class, &block, &ranges, out);
             }
         }
     }
@@ -205,15 +168,24 @@ struct InitializerContext<'a, 'db> {
 
 /// JLS 8.3.3 and javac's `Attr.checkInit`: a resolved field of the same
 /// class and initialization kind must precede the initializer. Simple
-/// assignment targets are exempt; qualified references are errors only
-/// for static non-constant enum fields.
+/// assignment targets are exempt; qualified references are errors for
+/// static non-constant enum fields and optional warnings elsewhere.
 fn initializer_forward_references<'db>(
-    db: &'db dyn Db,
+    cx: &SemanticContext<'db>,
     func: FunctionLoc<'db>,
     context: &InitializerContext<'_, 'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     use vlie_hir_queries::{DefKind, Expr};
+    let db = cx.db();
+    let forward = cx.check_enabled(DiagnosticKind::QualifiedForwardReference);
+    let own_warning = cx.check_enabled(DiagnosticKind::QualifiedSelfReference);
+    if forward {
+        vlie_runtime::counters::record_check(DiagnosticKind::QualifiedForwardReference);
+    }
+    if own_warning {
+        vlie_runtime::counters::record_check(DiagnosticKind::QualifiedSelfReference);
+    }
     let &InitializerContext {
         owner,
         members,
@@ -226,7 +198,7 @@ fn initializer_forward_references<'db>(
     let bwsm = vlie_hir_queries::function_body(db, func);
     let body_base = vlie_hir_queries::body_base_offset(db, func);
     let inference = vlie_inference_bodies::inference(db, func);
-    let assigned: rustc_hash::FxHashSet<_> = bwsm
+    let assigned: FxHashSet<_> = bwsm
         .body
         .exprs
         .iter()
@@ -267,19 +239,25 @@ fn initializer_forward_references<'db>(
         if initializer_static(field) != Some(is_static) {
             continue;
         }
-        if !simple
-            && (kind != ClassKind::Enum
-                || !is_static
-                || vlie_name_resolution::constant::field_constant(
+        let diagnostic = if simple
+            || (kind == ClassKind::Enum
+                && is_static
+                && vlie_name_resolution::constant::field_constant(
                     db,
                     func.file(db),
                     owner,
                     member.index,
                 )
-                .is_some())
+                .is_none())
         {
+            DiagnosticKind::IllegalFieldReference
+        } else if member.index as usize == own && own_warning {
+            DiagnosticKind::QualifiedSelfReference
+        } else if member.index as usize > own && forward {
+            DiagnosticKind::QualifiedForwardReference
+        } else {
             continue;
-        }
+        };
         let Some(ptr) = bwsm.source_map.expr_source(id).and_then(|p| p.as_ref()) else {
             continue;
         };
@@ -296,214 +274,266 @@ fn initializer_forward_references<'db>(
         {
             continue;
         }
-        let range = ptr.file_range(body_base);
-        out.push(Diagnostic::with_args(
-            DiagnosticKind::IllegalFieldReference,
-            range,
-            [name],
-        ));
+        let range = if diagnostic == DiagnosticKind::IllegalFieldReference {
+            ptr.file_range(body_base)
+        } else {
+            vlie_hir_queries::body_sites(db, func)
+                .java
+                .member_selection_at(&id, body_base)
+                .unwrap_or_else(|| ptr.file_range(body_base))
+        };
+        out.push(Diagnostic::with_args(diagnostic, range, [name]));
     }
 }
 
-/// J24002 for each expression of the constructor whose body is `block`, lying
-/// in `ranges`, that uses the instance under construction through one of its
-/// members (JLS 8.8.7.1): a name read that resolves to an instance field of
-/// `class` or a supertype, an unqualified call that resolves to an instance
-/// method of one, and the creation of an inner class whose enclosing instance
-/// is the one under construction. A parameter or local named like a field is
-/// no such use, and assigning a field is J24003's concern.
-fn early_instance_member_uses<'db>(
-    cx: &SemanticContext<'db>,
-    class: vlie_salsa::TypeId<'db>,
-    block: &SyntaxNode,
-    ranges: &[rowan::TextRange],
-    out: &mut Vec<Diagnostic>,
-) {
-    use vlie_hir_queries::Expr;
-    let db = cx.db();
-    let Some(func) = cx.functions().into_iter().find(|f| {
-        let bwsm = vlie_hir_queries::function_body(db, *f);
-        bwsm.body
-            .body_expr
-            .and_then(|e| bwsm.source_map.expr_source(e).cloned().flatten())
-            .is_some_and(|p| {
-                p.file_range(vlie_hir_queries::body_base_offset(db, *f)) == block.text_range()
-            })
-    }) else {
-        return;
-    };
-    let bwsm = vlie_hir_queries::function_body(db, func);
-    let body_base = vlie_hir_queries::body_base_offset(db, func);
-    let inference = vlie_inference_bodies::inference(db, func);
-    let fim = cx.import_map();
-    let root = cx.cst_root();
-    let assigned: rustc_hash::FxHashSet<vlie_hir_queries::ExprId<'_>> = bwsm
-        .body
-        .exprs
-        .iter()
-        .filter_map(|(_, e)| match e {
-            Expr::Assign { target, .. } => Some(*target),
-            _ => None,
-        })
-        .collect();
-    let mut checker = vlie_inference_bodies::SubtypeChecker::new(db, cx.view());
-    let applied = |tid| {
-        vlie_type_model::Type::new(
-            db,
-            vlie_type_model::TypeKind::Applied {
-                base: tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            vlie_type_model::Nullability::NotNull,
-        )
-    };
-    // Whether `owner` is `class` or one of its supertypes, whose instance
-    // members are the instance under construction's.
-    let mut is_self = |owner: vlie_salsa::TypeId<'db>| {
-        owner == class || checker.is_subtype(applied(class), applied(owner))
-    };
-    // Whether `owner`'s member `index` is an instance field or method.
-    let is_instance_member = |owner: vlie_salsa::TypeId<'db>, index: u32, method: bool| {
-        if !matches!(
-            owner.origin(db),
-            vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
-        ) {
-            return false;
-        }
-        cx.type_decl(owner).member(db, index).is_some_and(|m| {
-            let kind_matches = if method {
-                matches!(
-                    m.kind,
-                    vlie_declaration_types::MemberDeclKind::Method { .. }
-                )
-            } else {
-                matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. })
-            };
-            kind_matches
-                && !m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-                // Private members are not inherited (JLS 8.2); a private
-                // member selected in an enclosing class uses that instance.
-                && (owner == class || m.visibility != vlie_item_tree::Visibility::Private)
-        })
-    };
-    for (expr_id, expr) in bwsm.body.exprs.iter() {
-        let Some(range) = bwsm
-            .source_map
-            .expr_source(expr_id)
-            .and_then(|p| p.as_ref())
-            .map(|p| p.file_range(body_base))
-        else {
-            continue;
-        };
-        if !ranges.iter().any(|r| r.contains_range(range)) {
-            continue;
-        }
-        let scope = bwsm
-            .scopes
-            .expr_scopes
-            .get(&expr_id)
-            .copied()
-            .unwrap_or(bwsm.scopes.root);
-        // The first token of `range` spelling `text`: a node's range starts at
-        // its leading trivia.
-        let token_range = |text: &str| {
-            let node = match root.covering_element(range) {
-                rowan::NodeOrToken::Node(n) => n,
-                rowan::NodeOrToken::Token(t) => t.parent()?,
-            };
-            node.descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .find(|t| t.text() == text && range.contains_range(t.text_range()))
-                .map(|t| t.text_range())
-        };
-        // An inner class created with no explicit outer instance takes the
-        // instance under construction as its enclosing one (JLS 15.9.2).
-        if let Expr::New {
-            type_ref,
-            outer: None,
-            ..
-        } = expr
+/// J24013 — an enum's instance initialization cannot reference static fields
+/// of that enum unless they are constant variables (JLS 8.9.2).
+pub(super) struct IllegalEnumStaticReferenceCheck;
+
+impl HirFileCheck for IllegalEnumStaticReferenceCheck {
+    fn name(&self) -> &'static str {
+        "IllegalEnumStaticReferenceCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::IllegalEnumStaticReference]
+    }
+
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
+        use vlie_hir_queries::{DefKind, Expr};
+        let db = cx.db();
+        let tree = vlie_item_tree::queries::item_tree(db, cx.file());
+        let mut targets = FxHashMap::default();
+        for func in cx
+            .functions()
+            .into_iter()
+            .chain(vlie_hir_queries::file_field_initializers(db, cx.file()))
         {
-            let created = cx.resolve_type_ref_at(block, type_ref);
-            let inner_of_this = created.is_some_and(|tid| {
-                let decl = cx.type_decl(tid);
-                decl.kind(db).is_class_like()
-                    && !decl
-                        .modifiers(db)
-                        .contains(vlie_item_tree::Modifiers::STATIC)
-                    && matches!(
-                        tid.origin(db),
-                        vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
-                    )
-                    && vlie_declaration_index::enclosing_class_type_id_in(db, cx.view(), tid)
-                        .is_some_and(&mut is_self)
-            });
-            if inner_of_this && let Some(at) = token_range("new") {
-                let name = match type_ref.unannotated() {
-                    vlie_item_tree::TypeRef::Named { name, .. } => SmolStr::new(name.as_str()),
-                    _ => SmolStr::new("new"),
-                };
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::ReferenceBeforeConstructorCalled,
-                    at,
-                    [name],
-                ));
-            }
-            continue;
-        }
-        let (name, method) = match expr {
-            Expr::Path(path) if path.segments.len() == 1 && !assigned.contains(&expr_id) => {
-                (path.segments[0].clone(), false)
-            }
-            Expr::Call {
-                receiver: None,
-                method_name,
-                ..
-            } => (method_name.clone(), true),
-            _ => continue,
-        };
-        // A call uses the method overload resolution selected, so a static
-        // overload beside an instance one of the name is no use of the
-        // instance (JLS 15.12.3), as error-prone's `this(canonicalName(..))`
-        // calls the static `canonicalName(String, BugPattern)`.
-        let (owner, member_index) = if method {
-            let Some(def) = inference.call_resolutions.get(expr_id) else {
+            let Some(owner) = enum_initializer_owner(db, tree, func) else {
                 continue;
             };
-            let vlie_hir_queries::DefKind::Function(member) = &def.kind else {
-                continue;
-            };
-            (member.owner, member.index)
-        } else {
-            let resolved = vlie_inference_bodies::resolve_name_in_body(
-                db,
-                &fim,
-                func,
-                &bwsm,
-                scope,
-                name.as_str(),
-                vlie_name_resolution::Namespace::Value,
-                &vlie_inference_bodies::InferredFacts,
-            );
-            let Some(&vlie_name_resolution::ResolvedName::Member {
-                owner,
-                member_index,
-            }) = resolved.first()
+            let Some(fields) = targets
+                .entry(owner)
+                .or_insert_with(|| enum_static_non_constants(db, tree, owner, func.file(db)))
             else {
                 continue;
             };
-            (owner, member_index)
-        };
-        if is_instance_member(owner, member_index, method)
-            && is_self(owner)
-            && let Some(at) = token_range(name.as_str())
+            if fields.is_empty() {
+                continue;
+            }
+            let body = vlie_hir_queries::function_body(db, func);
+            let base = vlie_hir_queries::body_base_offset(db, func);
+            let inference = vlie_inference_bodies::inference(db, func);
+            let sites = vlie_hir_queries::body_sites(db, func);
+            for (id, expr) in body.body.exprs.iter() {
+                let resolution = match expr {
+                    Expr::Path(_) => inference.path_resolutions.get(id),
+                    Expr::FieldAccess { .. } => inference.field_resolutions.get(id),
+                    _ => continue,
+                };
+                let Some(DefKind::Field(member)) = resolution.map(|def| def.kind) else {
+                    continue;
+                };
+                if member.owner != owner {
+                    continue;
+                }
+                let Some(name) = fields.get(&member.index) else {
+                    continue;
+                };
+                let Some(ptr) = body.source_map.expr_source(id).and_then(|p| p.as_ref()) else {
+                    continue;
+                };
+                // Annotation values of nested declarations belong to their
+                // own declaration context even when lowered in this body.
+                if body
+                    .body
+                    .local_classes
+                    .iter()
+                    .any(|class| class.declaration_site.contains_pointer_in_body(ptr))
+                {
+                    continue;
+                }
+                let range = sites
+                    .java
+                    .member_selection_at(&id, base)
+                    .unwrap_or_else(|| ptr.file_range(base));
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::IllegalEnumStaticReference,
+                    range,
+                    [name.clone()],
+                ));
+            }
+        }
+    }
+}
+
+/// The enum whose instance initialization `func` performs. A constant's
+/// own class body is included, but a different local or anonymous class,
+/// a static initializer and an ordinary method each have a separate context.
+fn enum_initializer_owner<'db>(
+    db: &'db dyn Db,
+    tree: &vlie_item_tree::ItemTree,
+    func: FunctionLoc<'db>,
+) -> Option<TypeId<'db>> {
+    let declaring = if let Some(step) = func.inner_step(db) {
+        let parent = func.parent(db);
+        let body = vlie_hir_queries::function_body(db, parent);
+        match step.member {
+            InnerMember::Field(_) | InnerMember::Initializer(_)
+                if !vlie_hir_queries::is_static_inner_member(db, func) => {}
+            InnerMember::Method(index)
+                if vlie_hir_queries::inner_method_info(&body.body, step.class, index)
+                    .is_some_and(|method| method.is_constructor()) => {}
+            _ => return None,
+        }
+        match step.class {
+            InnerClass::Local(index)
+                if body.body.local_classes.get(index as usize)?.kind == ClassKind::Enum =>
+            {
+                return vlie_hir_queries::inner_class_type_id(db, func);
+            }
+            InnerClass::Anonymous(index)
+                if body
+                    .body
+                    .anonymous_classes
+                    .get(index as usize)?
+                    .is_enum_constant_body() =>
+            {
+                parent
+            }
+            _ => return None,
+        }
+    } else {
+        let member = func.class_member(db, tree)?;
+        if !matches!(member, MemberItem::Constructor(_))
+            && initializer_static(member) != Some(false)
         {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::ReferenceBeforeConstructorCalled,
-                at,
-                [name],
-            ));
+            return None;
+        }
+        func
+    };
+    if declaring.inner_step(db).is_some() {
+        // Here the declaring body is the creation of a local enum constant.
+        return vlie_hir_queries::inner_class_type_id(db, declaring);
+    }
+    let loc = declaring.item_loc(db)?;
+    let class = vlie_declaration_index::navigate_class_item(tree, loc)?;
+    if class.kind != ClassKind::Enum {
+        return None;
+    }
+    let file = declaring.file(db);
+    Some(TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Source(file),
+        vlie_declaration_index::compute_fqn(file, tree, loc),
+    ))
+}
+
+/// The enum's static nonconstant fields, indexed by declaration identity.
+fn enum_static_non_constants<'db>(
+    db: &'db dyn Db,
+    tree: &vlie_item_tree::ItemTree,
+    owner: TypeId<'db>,
+    from: vlie_salsa::FileId,
+) -> Option<FxHashMap<u32, SmolStr>> {
+    let local_members;
+    let members = match owner.origin(db) {
+        vlie_salsa::DeclOrigin::Source(_) => {
+            let loc = vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path)?;
+            &vlie_declaration_index::navigate_class_item(tree, &loc)?.members
+        }
+        vlie_salsa::DeclOrigin::Local { .. } => {
+            local_members = vlie_hir_queries::local_or_anon_members(db, owner)?;
+            &local_members
+        }
+        _ => return None,
+    };
+    Some(
+        members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, member)| {
+                let name = match member {
+                    MemberItem::EnumConstant(constant) => &constant.name,
+                    MemberItem::Field(field)
+                        if field.modifiers.contains(Modifiers::STATIC)
+                            && vlie_name_resolution::constant::field_constant(
+                                db,
+                                from,
+                                owner,
+                                index as u32,
+                            )
+                            .is_none() =>
+                    {
+                        &field.name
+                    }
+                    _ => return None,
+                };
+                Some((index as u32, SmolStr::new(name.as_str())))
+            })
+            .collect(),
+    )
+}
+
+/// J07018: a qualified anonymous class extends a member class of the
+/// selected enclosing type. That instantiated enclosing type must be
+/// denotable, including its type arguments and its own enclosing types.
+pub(super) struct NonDenotableEnclosingTypeCheck;
+
+impl HirFileCheck for NonDenotableEnclosingTypeCheck {
+    fn name(&self) -> &'static str {
+        "NonDenotableEnclosingTypeCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::NonDenotableEnclosingType]
+    }
+
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
+        use vlie_hir_queries::Expr;
+        use vlie_type_model::TypeKind;
+        let db = cx.db();
+        for anonymous in vlie_analysis_semantic_context::semantic::anonymous_classes(cx) {
+            let Some(creation) = anonymous.creation else {
+                continue;
+            };
+            let body = vlie_hir_queries::function_body(db, anonymous.declaring);
+            let Expr::NewAnonymous { outer: Some(_), .. } = &body.body.exprs[creation] else {
+                continue;
+            };
+            let inference = vlie_inference_bodies::inference(db, anonymous.declaring);
+            let Some(created) = inference.expr_types.get(creation) else {
+                continue;
+            };
+            let TypeKind::Applied {
+                outer: Some(enclosing),
+                ..
+            } = created.kind(db)
+            else {
+                continue;
+            };
+            if enclosing.is_java_denotable(db, |_| None) {
+                continue;
+            }
+            let Some(qualifier) = anonymous
+                .declaration
+                .children_with_tokens()
+                .take_while(|element| element.kind() != SyntaxKind::NEW_KW)
+                .find_map(|element| element.into_node())
+            else {
+                continue;
+            };
+            let printer = vlie_inference_bodies::TypePrinter::new(db).with_kotlin_style(false);
+            out.push(
+                Diagnostic::with_args(
+                    DiagnosticKind::NonDenotableEnclosingType,
+                    qualifier.text_range(),
+                    [SmolStr::new(printer.display_type(*enclosing))],
+                )
+                .with_reported_at(
+                    vlie_parse_queries::positioning::javac_expression_position(&qualifier),
+                ),
+            );
         }
     }
 }

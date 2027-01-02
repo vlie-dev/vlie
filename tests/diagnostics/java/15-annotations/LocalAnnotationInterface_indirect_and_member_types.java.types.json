@@ -1,0 +1,21 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e194e994f60efc13",
+"files":["LocalAnnotationInterface_indirect_and_member_types.java"],
+"records":[
+["8:20-11:6","e","a(java.lang.Object)"],
+["8:20-11:6","s","f(;;:void)"],
+["8:20-11:6","x","java.lang.Object"],
+["32:7-35:6","e","a(E)"],
+["32:7-35:6","s","f(;;:void)"],
+["32:7-35:6","x","E"]
+],
+"known_differences":[
+["14:27-28","e",[],["Local.Choice"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
+["32:5-6","e",[],["a(E)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["32:7-35:6","e",["a(E)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["32:7-35:6","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["32:7-35:6","x",["E"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}
