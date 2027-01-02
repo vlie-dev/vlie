@@ -22,23 +22,48 @@ use std::path::{Path, PathBuf};
 
 /// Locate the Kotlin standard-library JAR, or `None` if unavailable.
 pub fn detect_kotlin_stdlib() -> Option<PathBuf> {
+    let override_jar = std::env::var_os("KOTLIN_STDLIB").map(PathBuf::from);
+    let kotlin_home = std::env::var_os("KOTLIN_HOME").map(PathBuf::from);
+    let kotlinc = find_on_path("kotlinc");
+    let default_roots = [
+        Path::new("/opt"),
+        Path::new("/usr/local"),
+        Path::new("/usr/share"),
+        Path::new("/usr/lib"),
+    ];
+    detect_kotlin_stdlib_in(
+        override_jar.as_deref(),
+        kotlin_home.as_deref(),
+        kotlinc.as_deref(),
+        &default_roots,
+    )
+}
+
+/// Locate the Kotlin standard-library JAR using explicit discovery inputs:
+/// an override JAR path, a `KOTLIN_HOME` directory, a `kotlinc` binary path,
+/// and fallback install roots searched up to depth 4.
+pub fn detect_kotlin_stdlib_in(
+    override_jar: Option<&Path>,
+    kotlin_home: Option<&Path>,
+    kotlinc_on_path: Option<&Path>,
+    search_roots: &[&Path],
+) -> Option<PathBuf> {
     // 1. Explicit override.
-    if let Some(path) = std::env::var_os("KOTLIN_STDLIB") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Some(path);
-        }
+    if let Some(path) = override_jar
+        && path.is_file()
+    {
+        return Some(path.to_path_buf());
     }
 
     // 2. $KOTLIN_HOME/lib.
-    if let Some(home) = std::env::var_os("KOTLIN_HOME")
-        && let Some(jar) = stdlib_in_dir(&PathBuf::from(home).join("lib"))
+    if let Some(home) = kotlin_home
+        && let Some(jar) = stdlib_in_dir(&home.join("lib"))
     {
         return Some(jar);
     }
 
     // 3. `kotlinc` on PATH → <home>/bin/kotlinc, stdlib at <home>/lib.
-    if let Some(kotlinc) = find_on_path("kotlinc")
+    if let Some(kotlinc) = kotlinc_on_path
         && let Some(lib) = kotlinc
             .parent()
             .and_then(Path::parent)
@@ -49,8 +74,8 @@ pub fn detect_kotlin_stdlib() -> Option<PathBuf> {
     }
 
     // 4. Bounded search of common roots.
-    for root in ["/opt", "/usr/local", "/usr/share", "/usr/lib"] {
-        if let Some(jar) = search_stdlib(Path::new(root), 4) {
+    for root in search_roots {
+        if let Some(jar) = search_stdlib(root, 4) {
             return Some(jar);
         }
     }
@@ -66,7 +91,7 @@ pub fn open_kotlin_stdlib(path: &Path) -> Option<std::fs::File> {
 }
 
 /// Filesystem availability of a JVM Kotlin standard-library JAR.
-#[derive(Copy, Clone, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum StdlibAvailability {
     /// A readable ZIP with a readable `kotlin.Unit` class.
     Readable,
@@ -118,39 +143,51 @@ pub fn inspect_kotlin_stdlib(path: &Path) -> StdlibAvailability {
     }
 }
 
-/// True for a Kotlin stdlib JAR file name we want (the main artifact, not its
-/// `-sources`/`-javadoc` companions or the `-common`/`-js` variants).
-pub fn is_stdlib_jar(name: &str) -> bool {
-    if !name.starts_with("kotlin-stdlib") || !name.ends_with(".jar") {
-        return false;
+/// Validated numeric version components of a Kotlin stdlib JAR filename.
+///
+/// Accepts `kotlin-stdlib.jar` (empty component list) and
+/// `kotlin-stdlib-<n>(.<n>)*\.jar` where every component parses as a `u64`
+/// from ASCII digits (rejecting empty segments, signs, suffixes like
+/// `-sources`/`-common`/`-js`/`-jdk8`, and overflowing decimal numbers).
+fn parse_stdlib_version(name: &str) -> Option<Vec<u64>> {
+    let stem = name.strip_prefix("kotlin-stdlib")?.strip_suffix(".jar")?;
+    if stem.is_empty() {
+        return Some(Vec::new());
     }
-    let stem = &name["kotlin-stdlib".len()..name.len() - ".jar".len()];
-    // Accept "kotlin-stdlib" and "kotlin-stdlib-<version>"; reject
-    // "kotlin-stdlib-sources", "-common", "-js", "-jdk7/8" add-on artifacts.
-    // Accept "kotlin-stdlib" (empty stem) or "kotlin-stdlib-<version>" where the
-    // version is only digits and dots — this rejects "-sources", "-common",
-    // "-js", "-jdk7/8", and versioned companions like "-2.0.21-sources".
-    stem.is_empty()
-        || stem
-            .strip_prefix('-')
-            .map(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
-            .unwrap_or(false)
+    let rest = stem.strip_prefix('-')?;
+    if rest.is_empty() {
+        return None;
+    }
+    rest.split('.')
+        .map(|seg| {
+            (!seg.is_empty() && seg.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| seg.parse::<u64>().ok())
+                .flatten()
+        })
+        .collect()
 }
 
-/// The first Kotlin stdlib JAR directly inside `dir`, if any.
+/// True for a Kotlin stdlib JAR file name we want (the main artifact, not its
+/// `-sources`/`-javadoc` companions, `-common`/`-js`/`-jdk7`/`-jdk8` variants,
+/// or malformed/overflowing version strings).
+pub fn is_stdlib_jar(name: &str) -> bool {
+    parse_stdlib_version(name).is_some()
+}
+
+/// The preferred Kotlin stdlib JAR directly inside `dir`, if any.
 fn stdlib_in_dir(dir: &Path) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
-    entries
+    let mut candidates: Vec<(Vec<u64>, PathBuf)> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(is_stdlib_jar)
-                    .unwrap_or(false)
+        .filter(|p| p.is_file())
+        .filter_map(|p| {
+            let version = p.file_name()?.to_str().and_then(parse_stdlib_version)?;
+            Some((version, p))
         })
-        .min()
+        .collect();
+    candidates.sort_by(|(va, a), (vb, b)| vb.cmp(va).then_with(|| a.cmp(b)));
+    candidates.into_iter().next().map(|(_, p)| p)
 }
 
 /// Recursively search `dir` (up to `depth` levels) for a Kotlin stdlib JAR.
@@ -161,12 +198,15 @@ fn search_stdlib(dir: &Path, depth: usize) -> Option<PathBuf> {
     if depth == 0 {
         return None;
     }
-    let entries = std::fs::read_dir(dir).ok()?;
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.is_dir()
-            && let Some(jar) = search_stdlib(&path, depth - 1)
-        {
+    let mut subdirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    subdirs.sort();
+    for path in subdirs {
+        if let Some(jar) = search_stdlib(&path, depth - 1) {
             return Some(jar);
         }
     }

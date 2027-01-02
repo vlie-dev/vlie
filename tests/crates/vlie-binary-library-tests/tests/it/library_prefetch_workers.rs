@@ -110,32 +110,88 @@ fn shared_prefetch_uses_only_admitted_workers() {
 
 #[test]
 fn replacement_does_not_stack_workers_that_have_vacated_but_not_exited() {
+    // 1. Hold seat vacation (`active_workers() == 0`) and handle completion
+    // (`worker_handles() == 1`) independently at the `PrefetchExecutor` port:
+    // a vacated-but-unfinished worker must still count against the cap and
+    // reserve its seat index until its handle reports finished.
+    let executor = Arc::new(vlie_test_mocks::ControlledPrefetchExecutor::new());
     let log = Arc::new(Log::default());
-    let worker_log = log.clone();
-    let mut prefetch = Prefetch::with_warm(move |archive| {
-        worker_log.enter(archive);
-        worker_log.leave();
-    });
-    // A shared worker vacated its seat under the state lock but has
-    // not sent its completion yet. Its handle still occupies a slot.
-    let (finished, pending) = tokio::sync::oneshot::channel();
-    prefetch.test_reserve_worker(0, pending);
+    let worker_log = Arc::clone(&log);
+    let mut prefetch = Prefetch::with_executor(
+        move |archive| {
+            worker_log.enter(archive);
+            worker_log.leave();
+        },
+        Arc::clone(&executor) as Arc<dyn vlie_library_index::prefetch::PrefetchExecutor>,
+    );
+
     prefetch.replace(entries("a", 1), 1);
-    assert_eq!(prefetch.worker_handles(), 1);
-    assert!(log.warmed().is_empty());
-
-    // Raising the cap can fill the next seat even though the
-    // first worker's handle still reserves seat zero.
-    prefetch.replace(entries("extra", 2), 2);
-    assert_eq!(prefetch.worker_handles(), 2);
-    assert_eq!(prefetch.test_join_last_worker(), Some(1));
-    assert_eq!(log.warmed(), paths("extra", 2));
+    executor.wait_until_vacated(0);
+    // Worker 0 has vacated its seat (`active == 0`), yet its handle is still unfinished.
     assert_eq!(alive(&prefetch), 0);
+    assert_eq!(prefetch.worker_handles(), 1);
+    assert_eq!(executor.spawned_seats(), vec![0]);
 
-    finished.send(Ok(())).unwrap();
+    // Replacing at cap 1 while handle 0 is unfinished must NOT spawn a 2nd worker.
     prefetch.replace(entries("b", 1), 1);
+    assert_eq!(prefetch.worker_handles(), 1);
+    assert_eq!(executor.spawned_seats(), vec![0]);
+
+    // Raising the cap to 2 spawns seat 1 without reusing seat 0's unfinished handle.
+    prefetch.replace(entries("c", 2), 2);
+    assert_eq!(prefetch.worker_handles(), 2);
+    assert_eq!(executor.spawned_seats(), vec![0, 1]);
+    executor.wait_until_vacated(1);
+
+    // Once handle 0 finishes, replacing at cap 1 prunes handle 0 and keeps only handle 1.
+    executor.mark_finished(0);
+    prefetch.replace(entries("d", 1), 1);
+    assert_eq!(prefetch.worker_handles(), 1);
+    assert_eq!(executor.spawned_seats(), vec![0, 1]);
+
+    // Releasing handle 1 allows a fresh worker to drain `d`.
+    executor.mark_finished(1);
+    prefetch.replace(entries("d", 1), 1);
+    assert_eq!(prefetch.worker_handles(), 1);
+    assert_eq!(executor.spawned_seats(), vec![0, 1, 0]);
+    executor.wait_until_vacated(2);
+    executor.mark_finished(2);
     prefetch.join();
-    assert_eq!(log.warmed(), [paths("extra", 2), paths("b", 1)].concat());
+    let warmed = log.warmed();
+    assert!(warmed.contains(&PathBuf::from("a0.jar")));
+    assert!(warmed.contains(&PathBuf::from("c0.jar")));
+    assert!(warmed.contains(&PathBuf::from("d0.jar")));
+
+    // 2. Shared scheduler: a submitted worker whose closure has not finished
+    // reserves its seat so replacing at cap 1 does not stack a second handle,
+    // while raising the cap to 2 reserves seat 1.
+    let scheduler = Scheduler::new(1, 2).unwrap();
+    let (block_entered_tx, block_entered_rx) = mpsc::channel();
+    let (block_release_tx, block_release_rx) = mpsc::channel::<()>();
+    let blocker = scheduler.submit(Lane::Interactive, move || {
+        let _ = block_entered_tx.send(());
+        let _ = block_release_rx.recv();
+    });
+    block_entered_rx.recv().unwrap();
+    let _entered = scheduler.enter(Lane::Interactive);
+    let shared_log = Arc::new(Log::default());
+    let shared_worker_log = Arc::clone(&shared_log);
+    let mut shared_prefetch = Prefetch::with_warm(move |archive| {
+        shared_worker_log.enter(archive);
+        shared_worker_log.leave();
+    });
+    shared_prefetch.replace(entries("s", 1), 1);
+    assert_eq!(shared_prefetch.worker_handles(), 1);
+    shared_prefetch.replace(entries("t", 1), 1);
+    assert_eq!(shared_prefetch.worker_handles(), 1);
+    shared_prefetch.replace(entries("u", 2), 2);
+    assert_eq!(shared_prefetch.worker_handles(), 2);
+    drop(block_release_tx);
+    blocker.blocking_recv().unwrap().unwrap();
+    shared_prefetch.join();
+    let mut shared_warmed = shared_log.warmed();
+    shared_warmed.sort();
+    assert_eq!(shared_warmed, paths("u", 2));
 }
 
 /// REQ-3121: the pool is `min(4, jobs, archives)` threads, never zero.
@@ -262,24 +318,20 @@ fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_un
         let _ = entered_tx.send(());
         let _ = gate.lock().recv();
     });
-    let shared = prefetch.test_lease_observer();
 
     prefetch.replace(Vec::new(), 1);
-    assert!(!shared());
     assert!(vlie_store::Store::live_reader(&cache_dir).is_none());
 
     prefetch.replace(entries("warm", 4), 1);
     entered_rx.recv().unwrap();
     let live_reader = vlie_store::Store::live_reader(&cache_dir)
         .expect("active prefetch worker must hold the library store open");
-    assert!(shared());
     let weak = Arc::downgrade(live_reader.store());
     drop(live_reader);
 
     prefetch.cancel();
     drop(release_tx);
     prefetch.join();
-    assert!(!shared());
     assert!(
         weak.upgrade().is_none(),
         "library store must retire once cancelled prefetch worker exits"
@@ -291,11 +343,9 @@ fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_un
         let _ = panic_entered_tx.send(());
         std::panic::resume_unwind(Box::new("simulated prefetch unwind"));
     });
-    let panicking_shared = panicking.test_lease_observer();
     panicking.replace(entries("bad", 1), 1);
     panic_entered_rx.recv().unwrap();
     panicking.join();
-    assert!(!panicking_shared());
     assert!(
         vlie_store::Store::live_reader(&cache_dir).is_none(),
         "unwinding prefetch worker must not leak its library cache lease"

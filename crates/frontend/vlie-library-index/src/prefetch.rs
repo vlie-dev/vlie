@@ -163,6 +163,25 @@ fn work(shared: &Shared, index: usize) {
     }
 }
 
+/// Handle for one spawned prefetch worker task.
+pub trait PrefetchWorkerHandle: Send {
+    /// Whether the worker task has completed.
+    fn is_finished(&mut self) -> bool;
+
+    /// Wait until the worker task finishes.
+    fn join(self: Box<Self>);
+}
+
+/// Execution port for spawning prefetch worker closures.
+pub trait PrefetchExecutor: Send + Sync {
+    /// Spawn a prefetch worker for `seat`, returning `None` if unavailable.
+    fn spawn(
+        &self,
+        seat: usize,
+        task: Box<dyn FnOnce() + Send>,
+    ) -> Option<Box<dyn PrefetchWorkerHandle>>;
+}
+
 /// A pool warming archive indexes in the background.
 ///
 /// Dropping it cancels it without waiting: workers claim no further archive,
@@ -173,6 +192,7 @@ pub struct Prefetch {
     shared: Arc<Shared>,
     // A vacated seat is unavailable until its worker handle has finished.
     workers: Vec<(usize, Worker)>,
+    executor: Option<Arc<dyn PrefetchExecutor>>,
 }
 
 enum Worker {
@@ -182,6 +202,7 @@ enum Worker {
         // The pool and a joining worker compete for the same admission.
         admission: Arc<Mutex<Option<tokio::sync::OwnedSemaphorePermit>>>,
     },
+    Custom(Box<dyn PrefetchWorkerHandle>),
 }
 
 impl Worker {
@@ -194,6 +215,7 @@ impl Worker {
                 worker.try_recv(),
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty)
             ),
+            Self::Custom(worker) => worker.is_finished(),
         }
     }
 
@@ -203,6 +225,7 @@ impl Worker {
             Self::Shared {
                 completion: worker, ..
             } => drop(worker.blocking_recv()),
+            Self::Custom(worker) => worker.join(),
         }
     }
 }
@@ -235,37 +258,6 @@ impl Prefetch {
         self.workers.iter_mut().all(|(_, worker)| worker.finished())
     }
 
-    /// Reserve a seat with an unfinished shared worker to arrange a retirement test.
-    #[cfg(feature = "test-utils")]
-    pub fn test_reserve_worker(
-        &mut self,
-        seat: usize,
-        completion: tokio::sync::oneshot::Receiver<std::thread::Result<()>>,
-    ) {
-        self.workers.push((
-            seat,
-            Worker::Shared {
-                completion,
-                admission: Arc::default(),
-            },
-        ));
-    }
-
-    /// Remove and join the last worker in a controlled retirement schedule.
-    #[cfg(feature = "test-utils")]
-    pub fn test_join_last_worker(&mut self) -> Option<usize> {
-        let (seat, worker) = self.workers.pop()?;
-        worker.join();
-        Some(seat)
-    }
-
-    /// Observe the cache lease past consumption of a prefetch handle.
-    #[cfg(feature = "test-utils")]
-    pub fn test_lease_observer(&self) -> impl Fn() -> bool + use<> {
-        let shared = Arc::clone(&self.shared);
-        move || shared.state.lock().library_lease.is_some()
-    }
-
     /// An idle pool that runs `warm` on each archive, so a caller's tests can
     /// observe and stall its workers.
     pub fn with_warm(warm: impl Fn(&JarEntry) + Send + Sync + 'static) -> Self {
@@ -284,6 +276,23 @@ impl Prefetch {
                 warm: Box::new(warm),
             }),
             workers: Vec::new(),
+            executor: None,
+        }
+    }
+
+    /// An idle prefetch pool driven by an explicit [`PrefetchExecutor`] port.
+    pub fn with_executor(
+        warm: impl Fn(&JarEntry) + Send + Sync + 'static,
+        executor: Arc<dyn PrefetchExecutor>,
+    ) -> Self {
+        Prefetch {
+            shared: Arc::new(Shared {
+                state: Mutex::default(),
+                cache_dir: None,
+                warm: Box::new(warm),
+            }),
+            workers: Vec::new(),
+            executor: Some(executor),
         }
     }
 
@@ -338,7 +347,11 @@ impl Prefetch {
             let shared = Arc::clone(&self.shared);
             // A prefetch thread that will not spawn is not worth failing the
             // run over: the demand path does the same work.
-            let worker = if let Some((scheduler, _)) = Scheduler::current() {
+            let worker = if let Some(executor) = &self.executor {
+                executor
+                    .spawn(index, Box::new(move || work(&shared, index)))
+                    .map(Worker::Custom)
+            } else if let Some((scheduler, _)) = Scheduler::current() {
                 let (pool, _) = scheduler.background();
                 // Prefetch is optional. Leave the demand path to warm any
                 // archive when there is no background capacity now.

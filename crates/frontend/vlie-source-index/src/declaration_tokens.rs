@@ -26,6 +26,7 @@ pub fn for_each_declaration_token(
             SyntaxKind::PACKAGE_DECL
                 | SyntaxKind::KT_PACKAGE_DIRECTIVE
                 | SyntaxKind::IMPORT_DECL
+                | SyntaxKind::IMPORT_MODULE_DECL
                 | SyntaxKind::KT_IMPORT_DIRECTIVE
                 | SyntaxKind::NAME
                 | SyntaxKind::KT_NAME

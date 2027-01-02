@@ -33,7 +33,6 @@ vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
-vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }

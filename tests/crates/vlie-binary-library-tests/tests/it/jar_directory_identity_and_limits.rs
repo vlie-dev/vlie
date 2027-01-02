@@ -1,23 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cell::RefCell;
 use std::fs::File;
-use std::io::{Cursor, Write};
-use std::path::PathBuf;
-use std::rc::Rc;
+use std::io::{BufReader, Cursor, Write};
+use std::path::Path;
 use vlie_binary_archives::jar::*;
+use vlie_binary_archives::verified::{IO_CHUNK_BYTES, VerifiedFile};
 use vlie_binary_declarations::ClassStub;
 use vlie_core::ContentHash;
 use zip::ZipArchive;
 
-fn rewrite_during_parse(rewrites: &RefCell<Vec<(PathBuf, Vec<u8>)>>) {
-    if let Some((path, bytes)) = rewrites.borrow_mut().pop() {
-        let modified = path.metadata().unwrap().modified().unwrap();
-        let mut file = File::options().write(true).open(&path).unwrap();
-        file.write_all(&bytes).unwrap();
-        file.set_modified(modified).unwrap();
-    }
+fn overwrite_restoring_mtime(path: &Path, bytes: &[u8]) {
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let mut file = File::options().write(true).open(path).unwrap();
+    file.write_all(bytes).unwrap();
+    file.set_modified(modified).unwrap();
 }
 
 fn check_directory_identity(extended: bool) {
@@ -34,6 +31,7 @@ fn check_directory_identity(extended: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("input.jar");
     let original = jar("a/A.class");
+    let replacement = jar("b/B.class");
     let identity = ContentHash::of_archive_bytes(&original);
     assert_eq!(identity == ContentHash::of_bytes(&original), extended);
     std::fs::write(&path, &original).unwrap();
@@ -41,23 +39,27 @@ fn check_directory_identity(extended: bool) {
     assert_eq!(hash, Some(identity));
     assert!(archive.index_for_name("a/A.class").is_some());
 
-    // Restore the original before the parser's caller checks the stamp.
-    let rewrites = Rc::new(RefCell::new(vec![
-        (path.clone(), original),
-        (path.clone(), jar("b/B.class")),
-    ]));
-    let queued = Rc::clone(&rewrites);
-    drop(ARCHIVE_PARSE_HOOK.replace(Some(Box::new(move || rewrite_during_parse(&queued)))));
-    let result = open_archive_identified(&path);
-    drop(ARCHIVE_PARSE_HOOK.replace(None));
-    assert!(rewrites.borrow().is_empty());
-    if let Ok((archive, Some(hash))) = result {
-        assert_ne!(
-            (hash, archive.index_for_name("b/B.class").is_some()),
-            (identity, true),
-            "the temporary directory was published under the original identity"
-        );
-    }
+    // Capture the verified reader for `original`, then tamper with the file in
+    // place while restoring `mtime`. Reading the central directory through the
+    // verified handle must reject the tampered blocks (never exposing `b/B.class`
+    // under `original`'s identity).
+    let (reader, captured_hash, directory) =
+        VerifiedFile::capture(File::open(&path).unwrap()).unwrap();
+    assert_eq!(captured_hash, identity);
+    assert_eq!(directory.is_some(), !extended);
+    overwrite_restoring_mtime(&path, &replacement);
+    let parsed = ZipArchive::new(BufReader::with_capacity(IO_CHUNK_BYTES, reader));
+    assert!(
+        parsed.is_err(),
+        "tampered ZIP bytes must be rejected by block verification even with restored mtime"
+    );
+
+    // Restoring the original bytes lets a fresh verified capture succeed cleanly.
+    overwrite_restoring_mtime(&path, &original);
+    let (archive, hash) = open_archive_identified(&path).unwrap();
+    assert_eq!(hash, Some(identity));
+    assert!(archive.index_for_name("a/A.class").is_some());
+    assert!(archive.index_for_name("b/B.class").is_none());
 }
 
 #[test]

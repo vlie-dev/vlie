@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_binary_archives::jimage::{Stamp, StampSource};
 use vlie_compiler_options::PathProbe;
 use vlie_core::{ContentHash, ProcessOutput, ProcessRequest, ProcessRunner};
 use vlie_extension_abi::{
@@ -23,6 +24,11 @@ use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
 pub use vlie_salsa::TestDb;
+
+mod library_ports;
+pub use library_ports::{
+    ControlledPrefetchExecutor, CountingClasspathIo, MemorySharedArtifacts, ScriptedStampSource,
+};
 
 #[cfg(feature = "script")]
 mod script;
@@ -206,6 +212,18 @@ impl ExtensionHost for MockExtensionHost {
             .get(&key)
             .cloned()
             .unwrap_or_else(|| Err(PluginFailure::NotLoaded(id.into()).into()))
+    }
+}
+
+/// [`StampSource`] substitute simulating a platform or filesystem that supplies
+/// no reliable [`vlie_core::FileStamp`], forcing content verification even
+/// for settled files.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct UnreliableStampSource;
+
+impl StampSource for UnreliableStampSource {
+    fn stamp(&self, meta: &std::fs::Metadata) -> Stamp {
+        (meta.len(), meta.modified().ok(), None)
     }
 }
 

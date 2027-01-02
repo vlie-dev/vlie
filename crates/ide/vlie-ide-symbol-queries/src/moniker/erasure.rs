@@ -31,17 +31,19 @@ pub fn kotlin_function_descriptor(arity: usize, out: &mut String) {
 /// `kotlin.jvm.functions.FunctionK`, `kotlin.FunctionN`, or
 /// `kotlin.coroutines.SuspendFunctionK`), or `None` for any other type.
 pub fn named_kotlin_function_arity(package: &str, simple: &str) -> Option<usize> {
+    use vlie_binary_declarations::kotlin_model::parse_canonical_arity;
     match package {
         "kotlin" | "kotlin.jvm.functions" => {
             if simple == "FunctionN" {
                 return Some(MAX_FUNCTION_ARITY + 1);
             }
-            simple.strip_prefix("Function")?.parse::<usize>().ok()
+            simple
+                .strip_prefix("Function")
+                .and_then(parse_canonical_arity)
         }
         "kotlin.coroutines" => simple
-            .strip_prefix("SuspendFunction")?
-            .parse::<usize>()
-            .ok()
+            .strip_prefix("SuspendFunction")
+            .and_then(parse_canonical_arity)
             .map(|arity| arity.saturating_add(1)),
         _ => None,
     }

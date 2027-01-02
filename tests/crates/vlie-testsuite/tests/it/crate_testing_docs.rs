@@ -84,6 +84,7 @@ const REQUIRED: &[&str] = &[
     "vlie-ide-workspace-indexes",
     "vlie-store",
     "vlie-binary-archives",
+    "vlie-binary-declarations",
     "vlie-class-file",
     "vlie-library-index",
     "vlie-metadata-kotlin",
@@ -303,6 +304,19 @@ fn check_test_cell(
         } else {
             Err(format!(
                 "`{test}` is not a directory below a gold root ({GOLD_ROOTS:?})"
+            ))
+        };
+    }
+    if test.starts_with("fuzz/fuzz_targets/") && test.ends_with(".rs") && !test.contains("..") {
+        let file = workspace.join(test);
+        let source = std::fs::read_to_string(&file)
+            .map_err(|error| format!("`{}` cannot be read: {error}", file.display()))?;
+        return if source.contains("fuzz_target!(") {
+            Ok(())
+        } else {
+            Err(format!(
+                "`{}` holds no `fuzz_target!` macro",
+                file.display()
             ))
         };
     }
@@ -677,6 +691,30 @@ pub fn f() {}
         assert_eq!(
             check_crate("scratch", scratch.path(), workspace_root(), false).len(),
             1
+        );
+    }
+
+    #[test]
+    fn a_fuzz_target_path_is_verified() {
+        let scratch = Scratch::new(LEXER);
+        let lib = scratch.path().join("src/lib.rs");
+        assert!(
+            check_test_cell(
+                scratch.path(),
+                &lib,
+                workspace_root(),
+                "fuzz/fuzz_targets/class_reader.rs"
+            )
+            .is_ok()
+        );
+        assert!(
+            check_test_cell(
+                scratch.path(),
+                &lib,
+                workspace_root(),
+                "fuzz/fuzz_targets/no_such_target.rs"
+            )
+            .is_err()
         );
     }
 

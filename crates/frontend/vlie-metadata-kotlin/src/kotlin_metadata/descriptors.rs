@@ -11,7 +11,7 @@ use smol_str::SmolStr;
 
 /// Consume one JVM field, parameter, or return descriptor token from `s`,
 /// returning `(token, rest)`.
-fn next_descriptor_token(s: &str) -> Option<(&str, &str)> {
+pub(super) fn next_descriptor_token(s: &str) -> Option<(&str, &str)> {
     let bytes = s.as_bytes();
     let mut i = 0;
     while bytes.get(i) == Some(&b'[') {
@@ -20,21 +20,19 @@ fn next_descriptor_token(s: &str) -> Option<(&str, &str)> {
     match *bytes.get(i)? {
         b'L' => {
             let semi = s[i + 1..].find(';')?;
+            if semi == 0 {
+                return None;
+            }
             let end = i + 1 + semi + 1;
             Some((&s[..end], &s[end..]))
         }
-        b'Z' | b'B' | b'C' | b'S' | b'I' | b'J' | b'F' | b'D' | b'V' => {
+        b'Z' | b'B' | b'C' | b'S' | b'I' | b'J' | b'F' | b'D' => {
             let end = i + 1;
             Some((&s[..end], &s[end..]))
         }
+        b'V' if i == 0 => Some((&s[..1], &s[1..])),
         _ => None,
     }
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Descriptor parses on this thread.
-    pub static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A descriptor's shape retains every token except relocatable package
@@ -49,9 +47,7 @@ pub struct MethodDescriptor {
 }
 
 /// Parse the structural descriptor and relocation slots of one JVM method.
-pub fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
-    #[cfg(feature = "test-utils")]
-    PARSES.set(PARSES.get() + 1);
+fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
     // A JVM descriptor fits a CONSTANT_Utf8 and has at most 255
     // parameter slots. Metadata can supply a much larger string.
     if desc.len() > usize::from(u16::MAX) {
@@ -149,7 +145,9 @@ pub struct RelocationMap {
 }
 
 impl RelocationMap {
-    pub(super) fn method(&mut self, desc: &SmolStr) -> Option<Rc<MethodDescriptor>> {
+    /// Parses `desc` once and returns the cached [`MethodDescriptor`] handle
+    /// for subsequent lookups within the same class.
+    pub fn method(&mut self, desc: &SmolStr) -> Option<Rc<MethodDescriptor>> {
         self.methods
             .entry(desc.clone())
             .or_insert_with(|| parse_method_descriptor(desc).map(Rc::new))

@@ -2,7 +2,7 @@
 id: SPC-0740
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5870,
@@ -91,7 +91,7 @@ flowchart LR
  MMEMO --> MCI["MergedClassIndex (first copy + later_copies + packages)"]
  MCI --> VIEW["vlie-declaration-index ClassView / ClassViewKey"]
  VIEW --> STUB["lookup_class_stub(jar, class_path)"]
- STUB --> LMDB_STUB["vlie-store Table::Stubs (rkyv, v90)"]
+ STUB --> LMDB_STUB["vlie-store Table::Stubs (rkyv, v94)"]
  STUB --> PARSE["parse_class_from_bytes"]
 ```
 
@@ -211,7 +211,7 @@ Per-archive indexing (`cached_jar_class_index`) uses a two-layer cache:
   map-wide mutex during builds serializes unrelated archives behind a
   slow jimage build. Single-flight per-archive indexing is a hard
   precondition for both the parallel analysis driver (`SPC-0130`) and
-  background prefetching (`vlie_stubs::prefetch_archives`).
+  background prefetching (`vlie_library_index::prefetch_archives`).
 - **Panic, lifecycle, and reversal conditions:** A panic during a build
   releases the per-key lock and leaves the result uninitialized. A
   transient result is returned to its builder alone; it never becomes
@@ -433,28 +433,31 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   `jdk_release_view(jdk_image, release)` checks for `lib/ct.sym` beside
   the runtime image and returns it when `ct.sym` contains classes for
   `release` (`javac --release N` behavior, excluding private and
-  package-private members). For a `--release N` compilation, bootstrap
-  checks the detected host JDK's `ct.sym` first and then the
-  compilation's toolchain JDK's `ct.sym` when the host `ct.sym` lacks
-  `N`, unless `--enable-preview` targets the compiling JDK itself (in
-  which case `javac` reads the runtime image). An unrestricted
-  compilation (no `--release`), a `--enable-preview` compilation
-  targeting its compiling JDK, or a `--release N` compilation whose
-  `ct.sym` lacks `N` selects its toolchain JDK's runtime image
-  (`lib/modules` or JDK 8 `rt.jar`) when its feature version differs
-  from the detected host JDK's or is unknown. It selects the detected
-  host JDK's full runtime image (`release: None`) when no toolchain is
-  specified or its feature version is known to match the host. An
-  unreadable toolchain image warns and falls back as specified in
-  SPC-0150. Platform selection is independent of any release-filtered
-  sibling or workspace default view. Neither a `ct.sym` release view nor
-  the detected host JDK's runtime image is passed as `--system` (only an
-  alternate toolchain runtime image is). `bootstrap::scan_classpath`
-  aggregates the workspace default JDK view across all modeled roots
-  (keeping the runtime image whenever any Java compilation is
-  unrestricted or enables preview on its compiling JDK) and registers
-  every compilation's selected `PlatformArchive` in the classpath pool
-  so `ClassView` isolates each compilation's platform.
+  package-private members). Both `ct.sym` and `lib/modules` indexing
+  share the same anonymous and local inner-class filter, omitting any
+  class with a digit-prefixed `$` segment (including nested classes such
+  as `Outer$1$Inner`). For a `--release N` compilation, bootstrap checks
+  the detected host JDK's `ct.sym` first and then the compilation's
+  toolchain JDK's `ct.sym` when the host `ct.sym` lacks `N`, unless
+  `--enable-preview` targets the compiling JDK itself (in which case
+  `javac` reads the runtime image). An unrestricted compilation (no
+  `--release`), a `--enable-preview` compilation targeting its compiling
+  JDK, or a `--release N` compilation whose `ct.sym` lacks `N` selects
+  its toolchain JDK's runtime image (`lib/modules` or JDK 8 `rt.jar`)
+  when its feature version differs from the detected host JDK's or is
+  unknown. It selects the detected host JDK's full runtime image
+  (`release: None`) when no toolchain is specified or its feature
+  version is known to match the host. An unreadable toolchain image
+  warns and falls back as specified in SPC-0150. Platform selection is
+  independent of any release-filtered sibling or workspace default view.
+  Neither a `ct.sym` release view nor the detected host JDK's runtime
+  image is passed as `--system` (only an alternate toolchain runtime
+  image is). `bootstrap::scan_classpath` aggregates the workspace
+  default JDK view across all modeled roots (keeping the runtime image
+  whenever any Java compilation is unrestricted or enables preview on
+  its compiling JDK) and registers every compilation's selected
+  `PlatformArchive` in the classpath pool so `ClassView` isolates each
+  compilation's platform.
 - **Release filtering.** `classpath_type_id_from` excludes, for a file
   whose target versions request `--release N` from a platform that
   serves a newer API, the JDK classes `jdk_has_class_at` finds absent at
@@ -464,38 +467,38 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   that release (`REQ-7931`). A source level alone does not restrict
   platform APIs.
 - **JDK module descriptors.**
-  `vlie_stubs::jdk_module_descriptors_for_file` selects each file's JDK
-  module descriptors from its compilation's `PlatformArchive` first,
-  then `--release` `ct.sym` (at Java 9+; empty below Java 9), then the
-  workspace default JDK entry. The selection reads pool entries only: a
-  `--release` view is a `ct.sym` the pool holds (the bootstrap adds one
-  at each release a compilation names), preferring the entry at that
-  release beside the compilation's runtime image, else any pool `ct.sym`
-  whose descriptors at the release are non-empty, else the runtime image
-  or workspace default; no query probes the file system for a `ct.sym`
-  the pool doesn't hold. The selected archive's `JarId` therefore
-  carries the hash of that archive's own `ClasspathInput` pool entry, so
-  replacing a runtime image or a `ct.sym` in place, each recorded with a
-  new hash, re-reads its descriptors. The descriptor fingerprint uses
-  `JDK_MODULES_SCHEMA_VERSION = 7`; the process memo retains 64 lists.
-  The list is admitted only when its opened image or signature archive
-  matches the scanned digest and every selected descriptor is readable.
-  A descriptor must declare the valid Java module name of its directory.
-  Overlapping signature groups for one release and module are ambiguous.
-  A partially decoded list excludes ambiguous and invalid modules,
-  retains healthy siblings and stays transient.
-  `jdk_module_descriptors_for_release` shares the archive query with the
-  file reader and uses the workspace platform for callers without a
-  file. The selection feeds `vlie-declaration-index`'s
+  `vlie_library_index::jdk_module_descriptors_for_file` selects each
+  file's JDK module descriptors from its compilation's `PlatformArchive`
+  first, then `--release` `ct.sym` (at Java 9+; empty below Java 9),
+  then the workspace default JDK entry. The selection reads pool entries
+  only: a `--release` view is a `ct.sym` the pool holds (the bootstrap
+  adds one at each release a compilation names), preferring the entry at
+  that release beside the compilation's runtime image, else any pool
+  `ct.sym` whose descriptors at the release are non-empty, else the
+  runtime image or workspace default; no query probes the file system
+  for a `ct.sym` the pool doesn't hold. The selected archive's `JarId`
+  therefore carries the hash of that archive's own `ClasspathInput` pool
+  entry, so replacing a runtime image or a `ct.sym` in place, each
+  recorded with a new hash, re-reads its descriptors. The descriptor
+  fingerprint uses `JDK_MODULES_SCHEMA_VERSION = 7`; the process memo
+  retains 64 lists. The list is admitted only when its opened image or
+  signature archive matches the scanned digest and every selected
+  descriptor is readable. A descriptor must declare the valid Java
+  module name of its directory. Overlapping signature groups for one
+  release and module are ambiguous. A partially decoded list excludes
+  ambiguous and invalid modules, retains healthy siblings and stays
+  transient. `jdk_module_descriptors_for_release` shares the archive
+  query with the file reader and uses the workspace platform for callers
+  without a file. The selection feeds `vlie-declaration-index`'s
   `jdk_module_import_packages` and `is_internal_proprietary` queries as
   well as `vlie-analysis`'s per-compilation module graph (`SPC-0630`).
 - **Classpath-first supertype resolution.** Bytecode supertypes resolve
   against the classpath before falling back to workspace source so a
   compiled library does not collide with newer sources in the same tree.
 - **Zero-config JDK detection (`REQ-8623`).**
-  `vlie_stubs::jdk::detect_jdk` checks `$JAVA_HOME`, then macOS
-  `/usr/libexec/java_home`, then the standard install directories, and
-  last the `java` launcher on `PATH`. The directories are
+  `vlie_binary_archives::jdk::detect_jdk` checks `$JAVA_HOME`, then
+  macOS `/usr/libexec/java_home`, then the standard install directories,
+  and last the `java` launcher on `PATH`. The directories are
   `/Library/Java/JavaVirtualMachines` on macOS, `/usr/lib/jvm` and
   `/usr/java` on Linux, and on Windows the `Java`, `Eclipse Adoptium`,
   `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, and `Semeru`
@@ -516,12 +519,12 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
 
 ### Archive reading and class directories
 
-- **ZIP archive repair.** `vlie_stubs::jar::open_archive` opens JARs
-  using `zip::ZipArchive`. If `zip` rejects an archive due to stale CRC
-  checksums in Info-ZIP Unicode Path (`0x7075`) or Unicode Comment
-  (`0x6375`) extra fields (which `java.util.zip` ignores), Vlie copies
-  the archive into memory, retags those extra-field header IDs to an
-  unassigned tag, and re-opens it.
+- **ZIP archive repair.** `vlie_binary_archives::jar::open_archive`
+  opens JARs using `zip::ZipArchive`. If `zip` rejects an archive due to
+  stale CRC checksums in Info-ZIP Unicode Path (`0x7075`) or Unicode
+  Comment (`0x6375`) extra fields (which `java.util.zip` ignores), Vlie
+  copies the archive into memory, retags those extra-field header IDs to
+  an unassigned tag, and re-opens it.
 - **Class directories (`REQ-3107`, `REQ-3108`, `REQ-3109`).** Any
   classpath entry that is a directory on disk is supported alongside
   JARs. `JarEntry` intentionally omits an `Archive`/`Directory`
@@ -588,14 +591,14 @@ retirement markers from earlier retirements, and the writer drops its
 publisher leases when the transaction finishes or fails.
 
 `vlie_workspace::scan_classpath` opens the shared library store via
-`vlie_stubs::open_stub_cache`, carries the resulting `LibraryCacheLease`
-in `ClasspathScan`, and `apply_classpath` attaches it to `VlieDatabase`
-(cloned onto Salsa snapshots and copied across `rebuild_into`).
-Query-time lookups in `disk_cache` and `symbol_cache` acquire a
-short-lived `ReaderLease` for each read. Dropping a database and its
-snapshots releases the session lease so idle library environments retire
-once no session, prefetch worker, reader, or publisher lease remains
-(`SPC-0175`).
+`vlie_library_index::open_stub_cache`, carries the resulting
+`LibraryCacheLease` in `ClasspathScan`, and `apply_classpath` attaches
+it to `VlieDatabase` (cloned onto Salsa snapshots and copied across
+`rebuild_into`). Query-time lookups in `disk_cache` and `symbol_cache`
+acquire a short-lived `ReaderLease` for each read. Dropping a database
+and its snapshots releases the session lease so idle library
+environments retire once no session, prefetch worker, reader, or
+publisher lease remains (`SPC-0175`).
 
 The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 `default_cache_dir(None)`: `$XDG_CACHE_HOME/vlie/stubs` when
@@ -605,16 +608,16 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 94` (`disk_cache.rs`)                                                  |
-| `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 31` (`queries.rs`) |
+| `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 32` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
 | `Table::DeclIndex` | 16-byte archive hash, marker `kotlin\0\0`, presence schema 1, index schema, stub format, release, source set                                        | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`)                                             |
 
-- The wire snapshot in `disk_cache::tests::wire_snapshot` pairs the
-  storage versions with the `xxh3_64` hash of a representative archived
-  class stub and archive index (`REQ-3526`). Both failure variants of
-  `UnreadableClass` retain their kind and reason through storage in
-  `Table::Stubs`.
+- The wire snapshot in `library_disk_cache_contract.rs::wire_snapshot`
+  pairs the storage versions with the `xxh3_64` hash of a representative
+  archived class stub and archive index (`REQ-3526`). Both failure
+  variants of `UnreadableClass` retain their kind and reason through
+  storage in `Table::Stubs`.
 
 - **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`,
   `REQ-7380`).** Each stub or index write commits in a single LMDB write
@@ -663,7 +666,9 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   set as well as content and schema versions; a negative result at one
   release cannot exclude facades at another.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` prunes
-  obsolete archives. `library_cache_status`, `clear_library_cache`, and
+  obsolete archive stubs and indexes while preserving cached JDK module
+  descriptors (`jdk_modules:*`) in `Table::DeclIndex`.
+  `library_cache_status`, `clear_library_cache`, and
   `compact_library_cache` delegate explicit maintenance of the shared
   library environment to `vlie-store` (SPC-0175).
 - A classpath scan updates the archive registry so writes for retired
@@ -696,14 +701,16 @@ in `SPC-0730`):
   `read_notes.major` and `read_notes.minor` without making a version
   verdict so `Table::Stubs` stores a single stub per class file
   regardless of which compiling JDK reads it. At use time,
-  `ReadNotes::version_rejected` compares against
-  `TargetVersions::java_compiler` (`N`): versions `< (45, 3)`,
-  `> N + 45`, or `(N + 45, 0xFFFF)` are rejected,
-  `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and
-  `major == 0` (`ct.sym` synthetic stubs, whose host headers `read_stub`
-  zeroes) skips version rejection. Parseable class files also carry
-  semantic read notes (`bad_constant_value`, `method_in_old_interface`,
-  `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
+  `ClassStub::rejected_at` compares `read_notes.major` and
+  `read_notes.minor` against `TargetVersions::java_compiler` (`N`,
+  `REQ-6040`): `major == 0` (`ct.sym` synthetic stubs, whose host
+  headers `read_stub` zeroes) skips version rejection; versions from
+  `(45, 3)` through major `N + 44` are accepted; major `N + 45` is
+  accepted with `J33048` only when `minor != 0xFFFF` (not preview); and
+  versions `< (45, 3)`, `> N + 45`, or `(N + 45, 0xFFFF)` are rejected.
+  Parseable class files also carry semantic read notes
+  (`bad_constant_value`, `method_in_old_interface`, `invalid_utf8`) in
+  `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
   `vlie_def::classpath_class_unloadable` reuses the Salsa-memoized,
   disk-cached `lookup_class_stub` rather than running a fresh
@@ -719,7 +726,7 @@ in `SPC-0730`):
 
 ### Prefetching
 
-`vlie_stubs::Prefetch` and `prefetch_archives`
+`vlie_library_index::Prefetch` and `prefetch_archives`
 (`crates/frontend/vlie-library-index/src/prefetch.rs`) warm per-archive
 indexes in classpath order without holding a Salsa database handle, a
 snapshot, or any syntax node; workers receive owned `JarEntry` values:
@@ -805,7 +812,7 @@ snapshot, or any syntax node; workers receive owned `JarEntry` values:
 
 `lookup_class_stub` is declared
 `#[salsa::tracked(lru = 2048, returns(clone))]`, and
-`vlie_stubs::set_memo_capacity` resizes the cap through
+`vlie_library_index::set_memo_capacity` resizes the cap through
 `MemoBudget::capacity(2048, 64)` to `max(2048, 64 * workers) * scale`
 (`SPC-0120`); evicted stubs reload from the persistent LMDB cache. Stub
 and JDK module descriptor disk writes are queued to the background

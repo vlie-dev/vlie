@@ -93,12 +93,6 @@ pub fn open_archive_identified(
     open_archive_impl(File::open(path)?, true)
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Observe the phases immediately before and after archive parsing.
-    pub static ARCHIVE_PARSE_HOOK: std::cell::RefCell<Option<Box<dyn FnMut()>>> = const { std::cell::RefCell::new(None) };
-}
-
 /// Read the archive and, when requested, identify the very bytes read by
 /// its central-directory parser. The CRC of each entry is checked against
 /// that directory by the zip reader when the entry is consumed.
@@ -123,19 +117,7 @@ fn open_archive_impl(
         let reader = JarBytes::Verified(BufReader::with_capacity(IO_CHUNK_BYTES, reader));
         (reader, Some(hash), directory)
     };
-    #[cfg(feature = "test-utils")]
-    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| {
-        if let Some(hook) = hook {
-            hook();
-        }
-    });
     let parsed = ZipArchive::new(reader);
-    #[cfg(feature = "test-utils")]
-    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| {
-        if let Some(hook) = hook {
-            hook();
-        }
-    });
     match parsed {
         Ok(archive) => {
             let stamp_changed = match settled {
@@ -921,10 +903,6 @@ impl JarClassIndex {
         Ok(out)
     }
 
-    pub fn get(&self, fqn: &str) -> Option<&ClassEntry> {
-        self.index.get(fqn)
-    }
-
     pub fn class_path_for(&self, fqn: &str) -> Option<&str> {
         self.index.get(fqn).map(|e| e.path.as_str())
     }
@@ -1071,28 +1049,15 @@ impl JarClassIndex {
                 continue;
             };
             let simple = stem.rsplit('/').next().unwrap_or(stem);
-            // `module-info` and `package-info` are no classes, and a digit
-            // after the last `$` marks an anonymous or local class no source
-            // can name.
-            let anonymous = simple.rsplit('$').next().is_some_and(|last| {
-                simple.contains('$') && last.starts_with(|c: char| c.is_ascii_digit())
-            });
+            // `module-info` and `package-info` are no classes, and an
+            // anonymous/local `$`-segment starting with a digit (`Outer$1`,
+            // `Outer$1$Inner`) cannot be named from source.
+            let anonymous = crate::jdk::is_anonymous_or_local_simple_name(simple);
             if simple == "module-info" || simple == "package-info" || anonymous {
                 continue;
             }
             index.insert(stem.replace('/', "."), name);
         }
         Ok(index)
-    }
-
-    /// Whether any indexed class lives in `package` or one of its subpackages —
-    /// i.e. some FQN begins with `package.`. Used to decide whether a package
-    /// physically exists on the classpath (`import p.*` → J03002).
-    pub fn has_package(&self, package: &str) -> bool {
-        if package.is_empty() {
-            return !self.index.is_empty();
-        }
-        let prefix = format!("{package}.");
-        self.index.keys().any(|fqn| fqn.starts_with(&prefix))
     }
 }

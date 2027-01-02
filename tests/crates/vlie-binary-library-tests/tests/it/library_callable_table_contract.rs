@@ -183,29 +183,45 @@ fn a_malformed_table_is_not_intact() {
     assert!(table.is_intact());
     assert!(LibraryCallables::default().is_intact());
     assert!(sample().is_intact());
+    let wire = serde_json::to_value(&table).unwrap();
     for (what, tear) in [
         (
             "facades",
-            (|t| t.unchecked_facades().clear()) as fn(&mut LibraryCallables),
+            (|v| v["facades"].as_array_mut().unwrap().clear()) as fn(&mut serde_json::Value),
         ),
-        ("receivers", |t| t.unchecked_receivers().clear()),
-        ("entries", |t| t.unchecked_entries().clear()),
-        ("receiver order", |t| t.unchecked_receivers().reverse()),
-        ("a repeated receiver", |t| {
-            t.unchecked_receivers()[1] = t.unchecked_receivers()[0].clone();
+        ("receivers", |v| {
+            v["receivers"].as_array_mut().unwrap().clear();
         }),
-        ("entry order", |t| t.unchecked_entries().reverse()),
-        ("extension order", |t| t.unchecked_extensions().reverse()),
-        ("a plain declaration", |t| t.unchecked_extensions()[1] = 2),
-        ("a missing extension", |t| {
-            t.unchecked_extensions().truncate(1);
+        ("entries", |v| {
+            v["entries"].as_array_mut().unwrap().clear();
         }),
-        ("a repeated extension", |t| {
-            t.unchecked_extensions()[1] = t.unchecked_extensions()[0];
+        ("receiver order", |v| {
+            v["receivers"].as_array_mut().unwrap().reverse();
+        }),
+        ("a repeated receiver", |v| {
+            let receivers = v["receivers"].as_array_mut().unwrap();
+            receivers[1] = receivers[0].clone();
+        }),
+        ("entry order", |v| {
+            v["entries"].as_array_mut().unwrap().reverse();
+        }),
+        ("extension order", |v| {
+            v["extensions"].as_array_mut().unwrap().reverse();
+        }),
+        ("a plain declaration", |v| {
+            v["extensions"].as_array_mut().unwrap()[1] = serde_json::json!(2);
+        }),
+        ("a missing extension", |v| {
+            v["extensions"].as_array_mut().unwrap().truncate(1);
+        }),
+        ("a repeated extension", |v| {
+            let extensions = v["extensions"].as_array_mut().unwrap();
+            extensions[1] = extensions[0].clone();
         }),
     ] {
-        let mut torn = table.clone();
-        tear(&mut torn);
+        let mut torn_wire = wire.clone();
+        tear(&mut torn_wire);
+        let torn: LibraryCallables = serde_json::from_value(torn_wire).unwrap();
         assert!(!torn.is_intact(), "{what}: {torn:?}");
     }
 }
@@ -213,25 +229,38 @@ fn a_malformed_table_is_not_intact() {
 /// A table with every kind of entry, for the test that pins the stored
 /// layout.
 pub fn sample() -> LibraryCallables {
-    let entry = |name: &str, kind, receiver| Entry {
-        name: name.into(),
-        facade: 0,
-        kind,
-        index: 1,
-        receiver,
-        internal: false,
-    };
-    LibraryCallables::from_unchecked_parts(
-        vec![Facade {
-            class: "jvm.FooKt".into(),
-            package: "p".into(),
-        }],
-        vec![ANY_RECEIVER.into()],
-        vec![
-            entry("a", LibraryCallableKind::Function, Some(0)),
-            entry("b", LibraryCallableKind::Property, None),
-            entry("c", LibraryCallableKind::TypeAlias, None),
+    serde_json::from_value(serde_json::json!({
+        "facades": [
+            { "class": "jvm.FooKt", "package": "p" }
         ],
-        vec![0],
-    )
+        "receivers": [ANY_RECEIVER],
+        "entries": [
+            {
+                "name": "a",
+                "facade": 0,
+                "kind": "Function",
+                "index": 1,
+                "receiver": 0,
+                "internal": false
+            },
+            {
+                "name": "b",
+                "facade": 0,
+                "kind": "Property",
+                "index": 1,
+                "receiver": null,
+                "internal": false
+            },
+            {
+                "name": "c",
+                "facade": 0,
+                "kind": "TypeAlias",
+                "index": 1,
+                "receiver": null,
+                "internal": false
+            }
+        ],
+        "extensions": [0]
+    }))
+    .unwrap()
 }

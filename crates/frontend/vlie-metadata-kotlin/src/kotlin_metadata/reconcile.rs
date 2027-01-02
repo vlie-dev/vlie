@@ -98,13 +98,10 @@ fn unboxed_member_signature(
     func: &KotlinFunction,
 ) -> Option<JvmMemberSignature> {
     let parameters = implementation.jvm_descriptor.strip_prefix('(')?;
-    let element = parameters.trim_start_matches('[');
-    let end = if element.starts_with('L') {
-        element.find(';')? + 1
-    } else {
-        1
-    };
-    let rest = element.get(end..)?;
+    let (first, rest) = super::descriptors::next_descriptor_token(parameters)?;
+    if first == "V" || !rest.contains(')') {
+        return None;
+    }
     Some(JvmMemberSignature {
         name: func.name.clone(),
         desc: smol_str::format_smolstr!("({rest}"),
@@ -331,7 +328,7 @@ fn find_member_fallback(
             .into_iter()
             .flatten()
             .copied()
-            .filter(open)
+            .filter(|i| open(i) && members[*i].signature.param_types.len() == lookup.arity)
             .collect();
         let mut pending = Vec::new();
         for (i, actual) in candidates.methods.matching(&sig.name, &meta) {
@@ -921,16 +918,20 @@ fn add_property(
         .field
         .as_ref()
         .map_or(prop.name.as_str(), |f| f.name.as_str());
-    let exact_field = candidates.named(field_name).find(|&i| {
-        let m = &stub.members[i];
-        !claimed[i]
-            && matches!(m.kind, MemberKind::Field { .. })
-            && prop
-                .jvm
-                .field
-                .as_ref()
-                .is_none_or(|f| m.jvm_descriptor.is_empty() || m.jvm_descriptor == f.desc)
-    });
+    let exact_field = if prop.jvm.field.is_some() || prop.receiver.is_none() {
+        candidates.named(field_name).find(|&i| {
+            let m = &stub.members[i];
+            !claimed[i]
+                && matches!(m.kind, MemberKind::Field { .. })
+                && prop
+                    .jvm
+                    .field
+                    .as_ref()
+                    .is_none_or(|f| m.jvm_descriptor.is_empty() || m.jvm_descriptor == f.desc)
+        })
+    } else {
+        None
+    };
     let backing_field = if let Some(i) = exact_field {
         relocations.record_exact_field(&stub.members[i].jvm_descriptor);
         Some(i)
@@ -1000,6 +1001,19 @@ fn add_property(
             (m.signature.return_type.clone(), m.deprecation)
         },
     );
+    let leading_nullability: Vec<MemberNullability> = if !prop.context_parameters.is_empty() {
+        prop.context_parameters
+            .iter()
+            .map(|p| type_nullability(&p.ty))
+            .chain(prop.receiver.iter().map(type_nullability))
+            .collect()
+    } else {
+        prop.context_receivers
+            .iter()
+            .chain(prop.receiver.iter())
+            .map(type_nullability)
+            .collect()
+    };
     for (slot, role) in [
         (getter, KotlinPropertyRole::Getter),
         (setter, KotlinPropertyRole::Setter),
@@ -1010,9 +1024,20 @@ fn add_property(
             let ty = type_nullability(&prop.return_type);
             let member = &mut stub.members[i];
             match role {
+                KotlinPropertyRole::Getter => {
+                    member.nullability = ty;
+                    let param_count = member.signature.param_types.len();
+                    if param_count > 0 && leading_nullability.len() == param_count {
+                        member.param_nullability = leading_nullability.clone();
+                    }
+                }
                 KotlinPropertyRole::Setter => {
                     if let Some(last) = member.signature.param_types.len().checked_sub(1) {
-                        let mut params = vec![MemberNullability::Unknown; last];
+                        let mut params = if leading_nullability.len() == last {
+                            leading_nullability.clone()
+                        } else {
+                            vec![MemberNullability::Unknown; last]
+                        };
                         params.push(ty);
                         member.param_nullability = params;
                     }

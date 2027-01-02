@@ -157,7 +157,7 @@ pub fn parse_kotlin_module_with_budget(
         be_u32(bytes, at).ok_or(ProtoError::Truncated)?;
         at += 4;
     }
-    let body = bytes.get(at..).ok_or(ProtoError::Truncated)?;
+    let body = &bytes[at..];
     let mut parts_msgs = Vec::new();
     let mut jvm_packages: Vec<SmolStr> = Vec::new();
     let mut r = Reader::new(body);

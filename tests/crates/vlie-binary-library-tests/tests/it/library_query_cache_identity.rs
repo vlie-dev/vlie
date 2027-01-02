@@ -113,10 +113,24 @@ fn generated_class_hash_skips_directory_snapshot_and_caches_the_stub() {
     std::fs::write(tmp.path().join(&class), &bytes).unwrap();
     let hash = *ContentHash::of_bytes(&bytes).as_bytes();
     let path = tmp.path().to_string_lossy();
-    SNAPSHOT_READS.set(0);
+    let io = vlie_test_mocks::CountingClasspathIo::new();
+    let mut direct_reader = ClassReader::new_with_io(tmp.path(), hash, &io);
+    assert_eq!(direct_reader.read(&class).unwrap(), bytes);
+    assert!(direct_reader.is_current());
+    assert_eq!(
+        io.snapshot_calls(),
+        0,
+        "generated class hash must verify via file digest without scanning the directory"
+    );
     let stub = load_class_stub_cached(&path, hash, &class).unwrap();
+    // Adding an unrelated file in the directory does not invalidate the
+    // generated class's individual content digest or trigger a directory scan.
+    std::fs::write(tmp.path().join("Unrelated.class"), b"corrupt bytes").unwrap();
+    let mut second_reader = ClassReader::new_with_io(tmp.path(), hash, &io);
+    assert_eq!(second_reader.read(&class).unwrap(), bytes);
+    assert!(second_reader.is_current());
+    assert_eq!(io.snapshot_calls(), 0);
     let again = load_class_stub_cached(&path, hash, &class).unwrap();
-    assert_eq!(SNAPSHOT_READS.get(), 0);
     assert!(Arc::ptr_eq(&stub, &again));
 }
 
@@ -130,17 +144,26 @@ fn stale_directory_reads_verify_one_tree_without_publishing() {
     }
     let hash = *vlie_runtime::hash_classpath_entry(root).unwrap().as_bytes();
     std::fs::write(root.join(names[0]), b"replacement").unwrap();
-    SNAPSHOT_READS.set(0);
+    let io = vlie_test_mocks::CountingClasspathIo::new();
     for name in names {
-        let mut reader = ClassReader::new(root, hash);
+        let mut reader = ClassReader::new_with_io(root, hash, &io);
         reader.read(name).unwrap();
         assert!(!reader.is_current());
     }
-    assert_eq!(SNAPSHOT_READS.get(), 1);
+    assert_eq!(
+        io.snapshot_calls(),
+        1,
+        "stale directory reads of unchanged replacement files must share one tree verification"
+    );
     std::fs::write(root.join(names[0]), root.as_os_str().as_encoded_bytes()).unwrap();
-    let mut reader = ClassReader::new(root, hash);
+    let mut reader = ClassReader::new_with_io(root, hash, &io);
     reader.read(names[0]).unwrap();
     assert!(reader.is_current());
+    assert_eq!(
+        io.snapshot_calls(),
+        2,
+        "restored probe hash must trigger a fresh directory verification"
+    );
 }
 
 // Observe the decoder and archive-reader events across the worker threads
@@ -158,36 +181,39 @@ fn install_decode_observer() {
     });
 }
 
-static DECODE_EVENTS: parking_lot::Mutex<FxHashMap<String, usize>> =
+static DECODE_EVENTS: parking_lot::Mutex<FxHashMap<(&'static str, String), usize>> =
     parking_lot::Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
 
 struct DecodeObserver;
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DecodeObserver {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        let field = match event.metadata().target() {
-            "vlie_class_file::decode" => "hash",
-            _ => return,
-        };
-        struct Visitor<'a>(&'a str);
-        impl tracing::field::Visit for Visitor<'_> {
+        if event.metadata().target() != "vlie_class_file::decode" {
+            return;
+        }
+        struct Visitor;
+        impl tracing::field::Visit for Visitor {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                if field.name() == self.0 {
+                if field.name() == "hash" {
                     *DECODE_EVENTS
                         .lock()
-                        .entry(format!("{value:?}"))
+                        .entry(("vlie_class_file::decode", format!("{value:?}")))
                         .or_default() += 1;
                 }
             }
         }
-        event.record(&mut Visitor(field));
+        event.record(&mut Visitor);
     }
 }
 
 fn parse_count(bytes: &[u8]) -> usize {
     install_decode_observer();
     let hash = ContentHash::of_bytes(bytes).to_string();
-    DECODE_EVENTS.lock().get(&hash).copied().unwrap_or_default()
+    DECODE_EVENTS
+        .lock()
+        .get(&("vlie_class_file::decode", hash))
+        .copied()
+        .unwrap_or_default()
 }
 
 #[test]
@@ -304,19 +330,32 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         std::fs::write(&path, &bytes).unwrap();
         *vlie_core::ContentHash::of_archive_bytes(&bytes).as_bytes()
     };
+    let io = vlie_test_mocks::CountingClasspathIo::new();
     let entry = JarEntry::at_release(path.clone(), write("One"), 8);
-    FALLBACK_HASH_LOOKUPS.set(0);
     for release in [7, 8] {
-        assert_eq!(jdk_has_class_at(&entry, &[], release, "p.One"), Some(true));
         assert_eq!(
-            jdk_has_class_at(&image, std::slice::from_ref(&entry), release, "p.One"),
+            jdk_has_class_at_with_io(&entry, &[], release, "p.One", &io),
+            Some(true)
+        );
+        assert_eq!(
+            jdk_has_class_at_with_io(&image, std::slice::from_ref(&entry), release, "p.One", &io),
             Some(true)
         );
     }
-    assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 0);
-    assert_eq!(jdk_release_view(&image.path, 7).as_ref(), Some(&path));
-    assert_eq!(jdk_has_class_at(&image, &[], 8, "p.One"), Some(true));
-    assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 2);
+    assert_eq!(
+        io.hash_calls(),
+        0,
+        "classpath-provided ct.sym hash must bypass fallback open-archive hashing"
+    );
+    assert_eq!(
+        jdk_release_view_with_io(&image.path, 7, &io).as_ref(),
+        Some(&path)
+    );
+    assert_eq!(
+        jdk_has_class_at_with_io(&image, &[], 8, "p.One", &io),
+        Some(true)
+    );
+    assert_eq!(io.hash_calls(), 2);
     let modified = path.metadata().unwrap().modified().unwrap();
     let size = path.metadata().unwrap().len();
     write("Two");
@@ -327,8 +366,11 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .unwrap()
         .set_modified(modified + std::time::Duration::from_secs(10))
         .unwrap();
-    assert_eq!(jdk_has_class_at(&image, &[], 8, "p.Two"), Some(true));
-    assert_eq!(FALLBACK_HASH_LOOKUPS.get(), 3);
+    assert_eq!(
+        jdk_has_class_at_with_io(&image, &[], 8, "p.Two", &io),
+        Some(true)
+    );
+    assert_eq!(io.hash_calls(), 3);
     // Equal size and restored mtime: only the change time moves, within
     // one clock tick of the previous write.
     write("Six");
@@ -339,8 +381,14 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .set_modified(modified + std::time::Duration::from_secs(10))
         .unwrap();
     assert_eq!(path.metadata().unwrap().len(), size);
-    assert_eq!(jdk_has_class_at(&image, &[], 8, "p.Two"), Some(false));
-    assert_eq!(jdk_has_class_at(&image, &[], 8, "p.Six"), Some(true));
+    assert_eq!(
+        jdk_has_class_at_with_io(&image, &[], 8, "p.Two", &io),
+        Some(false)
+    );
+    assert_eq!(
+        jdk_has_class_at_with_io(&image, &[], 8, "p.Six", &io),
+        Some(true)
+    );
     write("Replacement");
     File::options()
         .write(true)
@@ -348,9 +396,12 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .unwrap()
         .set_modified(modified + std::time::Duration::from_secs(10))
         .unwrap();
-    assert_eq!(jdk_has_class_at(&image, &[], 8, "p.One"), Some(false));
     assert_eq!(
-        jdk_has_class_at(&image, &[], 8, "p.Replacement"),
+        jdk_has_class_at_with_io(&image, &[], 8, "p.One", &io),
+        Some(false)
+    );
+    assert_eq!(
+        jdk_has_class_at_with_io(&image, &[], 8, "p.Replacement", &io),
         Some(true)
     );
 }

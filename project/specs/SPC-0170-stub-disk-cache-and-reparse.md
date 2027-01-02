@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1155,
@@ -53,7 +53,7 @@ is owned by `vlie-runtime::fs`.
 
 `default_cache_dir(Some(root))` places the LMDB stub cache under
 `<root>/.vlie/cache/stubs`. Without a project root,
-`vlie_runtime::user_cache_dir` uses an absolute `XDG_CACHE_HOME` when
+`vlie_core::user_cache_dir` uses an absolute `XDG_CACHE_HOME` when
 supplied. Windows falls back to `LOCALAPPDATA`, then
 `USERPROFILE/.cache`. Other platforms use `HOME/.cache`. Empty and
 relative environment paths are ignored. The final fallback is
@@ -61,13 +61,13 @@ relative environment paths are ignored. The final fallback is
 cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 (`STORE_FORMAT_VERSION = 3`).
 
-| Surface                                                                   | Owning module                    | Role                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                              |
-| `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-library-index::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
-| `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
-| `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-library-index::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
-| `prefetch_archives` / `Prefetch::replace`                                 | `vlie-library-index::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
+| Surface                                                                   | Owning module                    | Role                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                                         |
+| `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-library-index::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                                 |
+| `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                    |
+| `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-library-index::disk_cache` | Drops stubs and archive indexes whose hash is absent from `valid_hashes` while keeping `jdk_modules:*` descriptors (REQ-1155), or clears the current store format under exclusive maintenance locks (SPC-0175). |
+| `prefetch_archives` / `Prefetch::replace`                                 | `vlie-library-index::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers.            |
 
 ### Incremental reparse API (`vlie-parse-queries::parser::reparse` and `vlie-parse-queries::queries`)
 
@@ -120,7 +120,7 @@ replacement is visible but its durability is uncertain.
   archive and release. A class entry stores its selected path. The
   lookup reads that entry through the archive reader's byte limit. The
   index is keyed by the archive's 16-byte content hash, the big-endian
-  `--release` when set, `INDEX_SCHEMA_VERSION = 31` and the stub table's
+  `--release` when set, `INDEX_SCHEMA_VERSION = 32` and the stub table's
   `CACHE_FORMAT_VERSION`.
 - `Table::DeclIndex` also stores one rkyv-encoded `LibrarySymbolIndex`
   per archive, release and source set, under a key that follows the

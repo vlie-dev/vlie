@@ -181,7 +181,9 @@ fn reflection_or_function_class_target<'db>(
                     kind: TargetKind::BaseReflection(BaseReflectionKind::KotlinFunction),
                 });
             }
-            let arity = name.strip_prefix("Function")?.parse::<usize>().ok()?;
+            let arity = name
+                .strip_prefix("Function")
+                .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)?;
             let (params, ret) = split_fn_args(arity)?;
             Some(ExpectedCallable {
                 params: Some(params),
@@ -194,9 +196,8 @@ fn reflection_or_function_class_target<'db>(
         }
         "kotlin.coroutines" => {
             let arity = name
-                .strip_prefix("SuspendFunction")?
-                .parse::<usize>()
-                .ok()?;
+                .strip_prefix("SuspendFunction")
+                .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)?;
             let (params, ret) = split_fn_args(arity)?;
             Some(ExpectedCallable {
                 params: Some(params),
@@ -227,7 +228,7 @@ fn reflection_or_function_class_target<'db>(
             }
             if let Some(arity) = name
                 .strip_prefix("KFunction")
-                .and_then(|n| n.parse::<usize>().ok())
+                .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
             {
                 let (params, ret) = split_fn_args(arity)?;
                 return Some(ExpectedCallable {
@@ -241,7 +242,7 @@ fn reflection_or_function_class_target<'db>(
             }
             if let Some(arity) = name
                 .strip_prefix("KSuspendFunction")
-                .and_then(|n| n.parse::<usize>().ok())
+                .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
             {
                 let (params, ret) = split_fn_args(arity)?;
                 return Some(ExpectedCallable {

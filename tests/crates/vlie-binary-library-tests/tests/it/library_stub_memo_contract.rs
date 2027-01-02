@@ -53,17 +53,21 @@ fn only_cold_archives_leave_the_stub_memo() {
         let stub = load_class_stub_cached(&path, hash, class_path).unwrap();
         memo.insert(hash, class_path, decoded(stub));
     }
+    let after_insert = Instant::now();
     let hour = Duration::from_secs(3600);
-    let now = Instant::now();
-    assert_eq!(memo.evict_cold(hour, now), 0);
+    assert_eq!(memo.evict_cold(hour, after_insert), 0);
     assert_eq!(memo.size(), 3);
-    // A read an hour later keeps the whole archive.
-    let idx = StubMemo::shard_index(&hash, "memo/cold/A.class");
-    memo.test_shard(idx)
-        .lock()
-        .test_record_read(hash, now + hour);
-    assert_eq!(memo.evict_cold(hour, now + hour), 0);
-    assert_eq!(memo.evict_cold(hour, now + hour + hour), 3);
+    // Advance real time so a subsequent read of one class updates its shard's
+    // timestamp past `after_insert`, keeping the entire archive warm at
+    // `after_insert + hour` even though the other shards are cold by then.
+    while Instant::now().saturating_duration_since(after_insert) < Duration::from_millis(15) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(memo.get(hash, "memo/cold/A.class").is_some());
+    let after_read = Instant::now();
+    assert_eq!(memo.evict_cold(hour, after_insert + hour), 0);
+    assert_eq!(memo.size(), 3);
+    assert_eq!(memo.evict_cold(hour, after_read + hour), 3);
     assert_eq!(memo.size(), 0);
 }
 
@@ -99,20 +103,67 @@ fn stub_memo_compaction_preserves_flights_and_clears_both_generations() {
     let path = "A.class";
     let index = StubMemo::shard_index(&jar, path);
     let flight = memo.flight(jar, path);
-    {
-        let mut shard = memo.test_shard(index).lock();
-        for name in ["A.class", "B.class", "C.class"] {
-            let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(name))));
-            shard.insert_with_cap(jar, name, stub, 2);
+    // Populate 257 entries hashing to `index` via the public API so the shard
+    // rotates its 256-entry current generation into `previous`, filling both
+    // generations.
+    let mut inserted = 0usize;
+    for n in 0u32.. {
+        let candidate = if inserted == 0 {
+            path.to_owned()
+        } else {
+            format!("Rot{n}.class")
+        };
+        if StubMemo::shard_index(&jar, &candidate) != index {
+            continue;
+        }
+        let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(&candidate))));
+        memo.insert(jar, &candidate, stub);
+        inserted += 1;
+        if inserted == 257 {
+            break;
         }
     }
-    assert_eq!(memo.size(), 3);
+    assert_eq!(memo.size(), 257);
     memo.clear();
     assert_eq!(memo.size(), 0);
     assert!(memo.get(jar, path).is_none());
     assert!(flight.shares_lock(&memo.flight(jar, path)));
     drop(flight);
-    assert!(memo.test_shard(index).lock().flight_count() == 0);
+    // Verify `FlightRegistry` (`Registration::drop`) removes dead `Weak` entries
+    // and drops the retained key both on normal drop and during unwinding.
+    let registry: FlightRegistry<Arc<str>> = FlightRegistry::new();
+    let key: Arc<str> = Arc::from("A.class");
+    let first = registry.flight(Arc::clone(&key));
+    let second = registry.flight(Arc::clone(&key));
+    assert!(first.shares_lock(&second));
+    assert_eq!(registry.len(), 1);
+    drop(first);
+    assert_eq!(
+        registry.len(),
+        1,
+        "entry stays live while second caller holds flight"
+    );
+    drop(second);
+    assert!(
+        registry.is_empty(),
+        "expired flight entry must be removed on drop"
+    );
+    assert_eq!(
+        Arc::strong_count(&key),
+        1,
+        "key must not leak in flight registry"
+    );
+    let unwind_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _unwinding = registry.flight(Arc::clone(&key));
+        assert_eq!(registry.len(), 1);
+        panic!("simulated decoder unwind");
+    }));
+    assert!(unwind_result.is_err());
+    assert!(
+        registry.is_empty(),
+        "expired flight entry must be removed on unwind"
+    );
+    assert_eq!(Arc::strong_count(&key), 1);
 }
 
 #[test]
@@ -128,7 +179,8 @@ fn a_read_time_leaves_with_the_last_entry_of_its_archive() {
 }
 
 /// A read of a shard the eviction has yet to reach keeps the archive's
-/// entries in the shards it looked at before.
+/// entries in the shards it looked at before, and concurrent eviction is
+/// all-or-nothing across shards.
 #[test]
 fn a_read_during_an_eviction_keeps_the_whole_archive() {
     let memo = StubMemo::new();
@@ -145,18 +197,68 @@ fn a_read_during_an_eviction_keeps_the_whole_archive() {
         let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(path))));
         memo.insert(jar, path, stub);
     }
+    let after_insert = Instant::now();
     let hour = Duration::from_secs(3600);
-    let now = Instant::now() + hour;
-    std::thread::scope(|scope| {
-        let mut reading = memo.test_shard(last).lock();
-        let eviction = scope.spawn(|| memo.evict_cold(hour, now));
-        // The eviction holds the first shard while it waits for the last.
-        while memo.test_shard(0).try_lock().is_some() {
-            std::thread::yield_now();
-        }
-        reading.test_record_read(jar, now);
-        drop(reading);
-        assert_eq!(eviction.join().unwrap(), 0);
-    });
+    while Instant::now().saturating_duration_since(after_insert) < Duration::from_millis(15) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Reading only the entry in the last shard refreshes the archive across
+    // all shards, including shard 0.
+    assert!(memo.get(jar, &last_path).is_some());
+    assert_eq!(memo.evict_cold(hour, after_insert + hour), 0);
     assert_eq!(memo.size(), 2);
+
+    // Channel-synchronized concurrent reads and eviction at `t_cold + hour`:
+    // if the reader hits shard `last` before eviction reaches it, `evict_cold`
+    // must keep the whole archive (`evicted == 0`); if eviction runs first,
+    // both shards leave atomically (`evicted == 2`) and the reader observes `None`.
+    // Channel closure guarantees the reader exits immediately even if an assertion panics.
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<bool>();
+    std::thread::scope(|scope| {
+        let memo_ref = &memo;
+        let last_ref = &last_path;
+        let reader = scope.spawn(move || {
+            while go_rx.recv().is_ok() {
+                let hit = memo_ref.get(jar, last_ref).is_some();
+                if done_tx.send(hit).is_err() {
+                    break;
+                }
+            }
+        });
+        for _ in 0..32 {
+            if memo.size() == 0 {
+                for path in [&first_path, &last_path] {
+                    let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(path))));
+                    memo.insert(jar, path, stub);
+                }
+            }
+            let t_cold = Instant::now();
+            while Instant::now() <= t_cold {
+                std::thread::yield_now();
+            }
+            go_tx.send(()).unwrap();
+            let evicted = memo.evict_cold(hour, t_cold + hour);
+            let hit = done_rx.recv().unwrap();
+            assert!(evicted == 0 || evicted == 2, "partial eviction: {evicted}");
+            assert_eq!(memo.size(), 2 - evicted, "partial memo size after eviction");
+            assert!(
+                !(hit && evicted == 2),
+                "a read refreshing shard {last} before eviction must keep the whole archive"
+            );
+        }
+        drop(go_tx);
+        reader.join().unwrap();
+    });
+    if memo.size() == 0 {
+        for path in [&first_path, &last_path] {
+            let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(path))));
+            memo.insert(jar, path, stub);
+        }
+    }
+    assert_eq!(
+        memo.evict_cold(hour, Instant::now() + hour + Duration::from_secs(1)),
+        2
+    );
+    assert_eq!(memo.size(), 0);
 }

@@ -281,16 +281,18 @@ MUST change and the queries downstream of it re-run.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  [tests/crates/vlie-binary-library-tests/tests/it/binary_kotlin_model.rs,
   tests/crates/vlie-binary-library-tests/tests/it/fragment_name_budget.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_reconcile_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs]
 
 A Kotlin property read from a library class file MUST reach the
 declaration model as a property, related to its getter, its setter and

@@ -228,11 +228,12 @@ impl<'d> JvmNames<'d> {
                     if range == 0 {
                         continue;
                     }
-                    let at = u32::try_from(records.len()).map_err(|_| ProtoError::TooDeep)?;
                     let range = usize::try_from(range).unwrap_or(usize::MAX);
                     if by_index.len().saturating_add(range) > MAX_STRING_RECORDS {
                         return Err(ProtoError::TooDeep);
                     }
+                    // Each record adds at least one entry to `by_index`, bounded by `MAX_STRING_RECORDS`.
+                    let at = records.len() as u32;
                     by_index.extend(std::iter::repeat_n(at, range));
                     records.push(record);
                 }
@@ -301,11 +302,10 @@ impl<'d> JvmNames<'d> {
             .get(i)
             .and_then(|r| self.records.get(*r as usize));
         let source = record
-            .and_then(|r| r.string.as_deref())
-            .or_else(|| {
-                PREDEFINED_STRINGS
-                    .get(record?.predefined? as usize)
-                    .copied()
+            .and_then(|r| {
+                r.string
+                    .as_deref()
+                    .or_else(|| PREDEFINED_STRINGS.get(r.predefined? as usize).copied())
             })
             .or_else(|| self.strings.get(i).map(String::as_str))?;
         // Ranges share a source. Each distinct index can scan the entire
@@ -449,15 +449,15 @@ pub fn decode_payload(meta: &MetadataAnnotation) -> Result<Payload, ProtoError> 
             let names = JvmNames::parse(types, &meta.data2)?;
             let ctx = Ctx::new(&names, Flavor::Jvm);
             let rest = r.rest();
-            let payload = if meta.kind == 1 {
-                Payload::Class(Box::new(ctx.decode_class(rest)?))
+            let result = if meta.kind == 1 {
+                ctx.decode_class(rest).map(|c| Payload::Class(Box::new(c)))
             } else {
-                Payload::Package(ctx.decode_package(rest)?)
+                ctx.decode_package(rest).map(Payload::Package)
             };
             if names.resolved_bytes() > MAX_RESOLVED_NAME_BYTES {
                 return Err(ProtoError::NamesTooLarge);
             }
-            Ok(payload)
+            result
         }
         4 => Ok(Payload::MultifileFacade(
             meta.data1
@@ -516,7 +516,6 @@ pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClass
     }
 }
 
-/// Read `@Metadata` into `stub`: the class-level Kotlin facts, and each
 /// Read `@Metadata` into `stub`, also passing the JVM methods the structural
 /// class-file reader discarded (`ACC_SYNTHETIC` or `ACC_BRIDGE`) so
 /// reconciliation never pairs their metadata onto a visible sibling or

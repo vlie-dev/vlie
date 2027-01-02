@@ -17,6 +17,7 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }

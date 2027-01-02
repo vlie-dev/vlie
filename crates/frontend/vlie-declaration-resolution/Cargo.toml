@@ -26,6 +26,7 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-declaration-index = { path = "../vlie-declaration-index" }
 vlie-declaration-types = { path = "../vlie-declaration-types" }
 vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
 vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
 vlie-metadata-kotlin = { path = "../vlie-metadata-kotlin" }
 vlie-hir-queries = { path = "../vlie-hir-queries" }

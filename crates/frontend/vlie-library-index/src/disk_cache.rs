@@ -274,7 +274,8 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
         .write(|w| {
             for table in [Table::Stubs, Table::DeclIndex] {
                 w.retain(table, |key| {
-                    key.get(..16).is_some_and(|hash| valid.contains(hash))
+                    (table == Table::DeclIndex && key.starts_with(b"jdk_modules:"))
+                        || key.get(..16).is_some_and(|hash| valid.contains(hash))
                 })?;
             }
             Ok(())
@@ -426,26 +427,6 @@ pub fn default_cache_dir(project_root: Option<&Path>) -> PathBuf {
     if let Some(root) = project_root {
         root.join(".vlie").join("cache").join("stubs")
     } else {
-        xdg_cache_dir()
+        vlie_core::user_cache_dir().join("stubs")
     }
-}
-
-#[cfg(not(feature = "test-utils"))]
-fn xdg_cache_dir() -> PathBuf {
-    vlie_core::user_cache_dir().join("stubs")
-}
-
-#[cfg(feature = "test-utils")]
-fn xdg_cache_dir() -> PathBuf {
-    use std::sync::OnceLock;
-    static TEST_CACHE_DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
-    TEST_CACHE_DIR
-        .get_or_init(|| {
-            tempfile::Builder::new()
-                .prefix("vlie-stubs-test-")
-                .tempdir()
-                .expect("create isolated stub cache tempdir")
-        })
-        .path()
-        .join("stubs")
 }

@@ -473,9 +473,10 @@ report it where its user reads warnings rather than silently drop it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
@@ -487,11 +488,14 @@ slot.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  crates/frontend/vlie-class-file/src/signature.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_class_model.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
-  crates/frontend/vlie-class-file/src/signature.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/jvm_signature_grammar.rs]
 
 The class file parser MUST extract generic type information from the JVM
 `Signature` attribute and round-trip real JDK class files. It MUST

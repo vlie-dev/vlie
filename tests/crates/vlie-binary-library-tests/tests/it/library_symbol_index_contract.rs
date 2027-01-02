@@ -193,11 +193,17 @@ fn a_stored_index_is_verified_before_it_is_served() {
     let stub = ClassStub::new("p.A".into());
     let index = LibrarySymbolIndex::build([(library_class_name("p.A").unwrap(), Some(&stub))]);
     assert_eq!(index.clone().verified().as_ref(), Some(&index));
-    let mut torn = index.clone();
-    let len = torn.unchecked_names().len();
-    torn.unchecked_names().truncate(len / 2);
+
+    let wire = serde_json::to_value(&index).unwrap();
+    let mut torn_wire = wire.clone();
+    let names = torn_wire["names"].as_array_mut().unwrap();
+    let half = names.len() / 2;
+    names.truncate(half);
+    let torn: LibrarySymbolIndex = serde_json::from_value(torn_wire).unwrap();
     assert!(torn.verified().is_none());
-    let mut overrun = index;
-    overrun.unchecked_entries().clear();
+
+    let mut overrun_wire = wire;
+    overrun_wire["entries"].as_array_mut().unwrap().clear();
+    let overrun: LibrarySymbolIndex = serde_json::from_value(overrun_wire).unwrap();
     assert!(overrun.verified().is_none());
 }

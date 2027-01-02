@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-0734,
@@ -281,8 +281,8 @@ pub struct SymbolId {
   intact: every position names one of its rows, its receivers and
   declarations are in search order, and its extension rows list each
   extension once; one that fails is a miss and is built again.
-  `vlie_stubs::index_builds` counts the class indexes and symbol indexes
-  a process built from archives, and a process that starts on an
+  `vlie_library_index::index_builds` counts the class indexes and symbol
+  indexes a process built from archives, and a process that starts on an
   unchanged classpath over a warm library cache builds none of either.
 - **Searching the libraries**: For `SearchScope::WorkspaceAndDeps`,
   `ranked_symbols` runs the subsequence automaton over each classpath
@@ -425,20 +425,20 @@ start from.
   builds the name tables without reparsing. The receiver tables load the
   trees of the files that declare extensions, when an extension lookup
   first asks.
-- **Receiver key (`vlie_stubs::receiver_key`)**: The receiver type's
-  class as source spells it, dotted, without type arguments and
-  nullability: `kotlin.String`, `kotlin.collections.Map.Entry`,
-  `kotlin.Function1`, `kotlin.coroutines.SuspendFunction0`. A typealias
-  counts as the class it expands to. One function gives the key in both
-  kinds of table and in every lookup. A JVM class that Kotlin maps has
-  the key of the Kotlin type, the read-only one for a collection:
-  `java.lang.String` is `kotlin.String`, `java.lang.Integer` is
-  `kotlin.Int`, `java.util.List` is `kotlin.collections.List` and
-  `kotlin.jvm.functions.Function1` is `kotlin.Function1`. A receiver
-  that is a type parameter has the key `kotlin.Any`, whatever its bound,
-  so generic extensions such as `let` are in one bucket with those on
-  `Any`. A workspace extension whose receiver names no class has no key
-  and is found by name only.
+- **Receiver key (`vlie_metadata_kotlin::kotlin_names::receiver_key`)**:
+  The receiver type's class as source spells it, dotted, without type
+  arguments and nullability: `kotlin.String`,
+  `kotlin.collections.Map.Entry`, `kotlin.Function1`,
+  `kotlin.coroutines.SuspendFunction0`. A typealias counts as the class
+  it expands to. One function gives the key in both kinds of table and
+  in every lookup. A JVM class that Kotlin maps has the key of the
+  Kotlin type, the read-only one for a collection: `java.lang.String` is
+  `kotlin.String`, `java.lang.Integer` is `kotlin.Int`, `java.util.List`
+  is `kotlin.collections.List` and `kotlin.jvm.functions.Function1` is
+  `kotlin.Function1`. A receiver that is a type parameter has the key
+  `kotlin.Any`, whatever its bound, so generic extensions such as `let`
+  are in one bucket with those on `Any`. A workspace extension whose
+  receiver names no class has no key and is found by name only.
 - **Service query (`kotlin_callables`)**: Reads both kinds of table for
   one asking file, by name (`Name`), by receiver type (`Receiver`), by
   both (`Extension`), or by package (`Packages`), which reads each
@@ -559,8 +559,9 @@ from the file's content alone:
   body) has no edge, because finding one takes a full parse, which
   background indexing of a closed file does not run (`REQ-1007`). Its
   supertypes are among the `spelled` names, so the closure fingerprint
-  covers them. A supertype spelled through a Kotlin import alias is
-  listed by both names.
+  covers them. A supertype spelled through a Kotlin import alias with a
+  different spelling is listed by both names; a same-name alias
+  (`import p.A as A`) is not duplicated.
 - **`links`** (`DeclarationLinks`) holds sorted 32-bit name hashes: the
   simple names of the types and type aliases the file declares, nested
   ones included, its Kotlin facade, its Kotlin top-level functions and
@@ -661,11 +662,11 @@ file's own text (`SPC-0290`).
   string-template token contributes its identifier without the dollar
   prefix or backticks. A Kotlin operator token contributes the name of
   every function it can call by convention
-  (`vlie_resolve::operator_functions`): `+` contributes `plus` and
-  `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[` contributes
-  `get` and `set`, and `in` contributes `contains`. A Kotlin construct
-  that calls functions without an operator contributes them too: `for`
-  contributes `iterator`, `hasNext` and `next`, the word `by`
+  (`vlie_name_resolution::operator_functions`): `+` contributes `plus`
+  and `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[`
+  contributes `get` and `set`, and `in` contributes `contains`. A Kotlin
+  construct that calls functions without an operator contributes them
+  too: `for` contributes `iterator`, `hasNext` and `next`, the word `by`
   contributes `getValue`, `setValue` and `provideDelegate`, and `(` or
   `{` contributes `invoke`. A `(` or `[` after `val`, `var`, `{`, `(` or
   `,` may open a destructuring declaration, and stands for every

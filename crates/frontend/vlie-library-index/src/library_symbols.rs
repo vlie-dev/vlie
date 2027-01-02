@@ -258,7 +258,6 @@ pub(crate) fn class_entries(
 /// An archive's declarations and the FST over their names.
 #[derive(
     Clone,
-    Default,
     PartialEq,
     Eq,
     serde::Serialize,
@@ -277,6 +276,16 @@ pub struct LibrarySymbolIndex {
     callables: LibraryCallables,
 }
 
+impl Default for LibrarySymbolIndex {
+    fn default() -> Self {
+        Self {
+            names: MapBuilder::memory().into_inner().unwrap_or_default(),
+            entries: Vec::new(),
+            callables: LibraryCallables::default(),
+        }
+    }
+}
+
 impl std::fmt::Debug for LibrarySymbolIndex {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LibrarySymbolIndex")
@@ -287,18 +296,6 @@ impl std::fmt::Debug for LibrarySymbolIndex {
 }
 
 impl LibrarySymbolIndex {
-    /// Simulate a damaged archived FST for the integrity check.
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_names(&mut self) -> &mut Vec<u8> {
-        &mut self.names
-    }
-
-    /// Simulate damaged archived declarations for the integrity check.
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_entries(&mut self) -> &mut Vec<LibrarySymbolEntry> {
-        &mut self.entries
-    }
-
     /// The index of `classes`, each a class's names with its stub when one
     /// could be read.
     pub fn build<'a>(

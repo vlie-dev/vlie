@@ -37,24 +37,12 @@ pub struct StubMemoShard {
     current_len: usize,
     /// When a stub of each archive in the memo was last read or decoded.
     used: FxHashMap<[u8; 16], Instant>,
-    flights: FxHashMap<([u8; 16], SmolStr), Weak<Mutex<()>>>,
 }
 
 impl StubMemoShard {
     /// Observe the archive use times retained by the memo.
     pub fn use_times(&self) -> &FxHashMap<[u8; 16], Instant> {
         &self.used
-    }
-
-    /// Advance an archive's read time in a controlled eviction schedule.
-    #[cfg(feature = "test-utils")]
-    pub fn test_record_read(&mut self, hash: [u8; 16], when: Instant) {
-        self.used.insert(hash, when);
-    }
-
-    /// Number of active decode registrations.
-    pub fn flight_count(&self) -> usize {
-        self.flights.len()
     }
 
     pub fn get(&mut self, jar_hash: [u8; 16], path_str: &str) -> Option<Decoded> {
@@ -107,14 +95,68 @@ impl StubMemoShard {
     }
 }
 
-/// Fields drop in declaration order. Release the strong reference before
-/// checking the weak entry, including when several callers unwind at once.
-pub struct Flight<'a> {
-    lock: Arc<Mutex<()>>,
-    _registration: Registration<'a>,
+/// Per-key single-flight lock registry that removes each entry as soon as
+/// its last [`Flight`] drops, including during unwinding.
+pub struct FlightRegistry<K: Eq + std::hash::Hash> {
+    entries: Mutex<FxHashMap<K, Weak<Mutex<()>>>>,
 }
 
-impl Flight<'_> {
+impl<K: Eq + std::hash::Hash> Default for FlightRegistry<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K: Eq + std::hash::Hash> FlightRegistry<K> {
+    /// Create an empty single-flight registry.
+    pub fn new() -> Self {
+        Self {
+            entries: Mutex::new(FxHashMap::default()),
+        }
+    }
+
+    /// Number of currently tracked flight keys.
+    pub fn len(&self) -> usize {
+        self.entries.lock().len()
+    }
+
+    /// Whether no flight keys are currently tracked.
+    pub fn is_empty(&self) -> bool {
+        self.entries.lock().is_empty()
+    }
+
+    /// Acquire or share the single-flight lock for `key`.
+    pub fn flight(&self, key: K) -> Flight<'_, K>
+    where
+        K: Clone,
+    {
+        let lock = {
+            let mut held = self.entries.lock();
+            let entry = held.entry(key.clone()).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(Mutex::new(()));
+                *entry = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        Flight {
+            lock,
+            _registration: Registration {
+                entries: &self.entries,
+                key,
+            },
+        }
+    }
+}
+
+/// Fields drop in declaration order. Release the strong reference before
+/// checking the weak entry, including when several callers unwind at once.
+pub struct Flight<'a, K: Eq + std::hash::Hash = ([u8; 16], SmolStr)> {
+    lock: Arc<Mutex<()>>,
+    _registration: Registration<'a, K>,
+}
+
+impl<K: Eq + std::hash::Hash> Flight<'_, K> {
     /// Whether two callers share the same in-flight decode lock.
     pub fn shares_lock(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.lock, &other.lock)
@@ -125,21 +167,20 @@ impl Flight<'_> {
     }
 }
 
-struct Registration<'a> {
-    shard: &'a Mutex<StubMemoShard>,
-    key: ([u8; 16], SmolStr),
+struct Registration<'a, K: Eq + std::hash::Hash> {
+    entries: &'a Mutex<FxHashMap<K, Weak<Mutex<()>>>>,
+    key: K,
 }
 
-impl Drop for Registration<'_> {
+impl<K: Eq + std::hash::Hash> Drop for Registration<'_, K> {
     fn drop(&mut self) {
-        let mut shard = self.shard.lock();
+        let mut entries = self.entries.lock();
         // Another caller may have already installed a new lock for this key.
-        if shard
-            .flights
+        if entries
             .get(&self.key)
             .is_some_and(|weak| weak.strong_count() == 0)
         {
-            shard.flights.remove(&self.key);
+            entries.remove(&self.key);
         }
     }
 }
@@ -148,6 +189,7 @@ impl Drop for Registration<'_> {
 /// `(jar_hash, class_path)` — the same immutable content key as the disk cache.
 pub struct StubMemo {
     shards: [Mutex<StubMemoShard>; STUB_MEMO_SHARDS],
+    flights: [FlightRegistry<([u8; 16], SmolStr)>; STUB_MEMO_SHARDS],
 }
 
 impl Default for StubMemo {
@@ -157,15 +199,10 @@ impl Default for StubMemo {
 }
 
 impl StubMemo {
-    /// Access one shard to arrange deterministic concurrent eviction tests.
-    #[cfg(feature = "test-utils")]
-    pub fn test_shard(&self, index: usize) -> &Mutex<StubMemoShard> {
-        &self.shards[index]
-    }
-
     pub fn new() -> Self {
         Self {
             shards: std::array::from_fn(|_| Mutex::new(StubMemoShard::default())),
+            flights: std::array::from_fn(|_| FlightRegistry::new()),
         }
     }
 
@@ -185,21 +222,8 @@ impl StubMemo {
     /// One lock per class being decoded, held independently of the shard's
     /// bounded memo. Weak entries expire even if a decoder unwinds.
     pub fn flight(&self, jar_hash: [u8; 16], path_str: &str) -> Flight<'_> {
-        let shard = &self.shards[Self::shard_index(&jar_hash, path_str)];
-        let key = (jar_hash, SmolStr::new(path_str));
-        let lock = {
-            let mut held = shard.lock();
-            let entry = held.flights.entry(key.clone()).or_default();
-            entry.upgrade().unwrap_or_else(|| {
-                let lock = Arc::new(Mutex::new(()));
-                *entry = Arc::downgrade(&lock);
-                lock
-            })
-        };
-        Flight {
-            lock,
-            _registration: Registration { shard, key },
-        }
+        let idx = Self::shard_index(&jar_hash, path_str);
+        self.flights[idx].flight((jar_hash, SmolStr::new(path_str)))
     }
 
     pub fn insert(&self, jar_hash: [u8; 16], path_str: &str, decoded: Decoded) {
