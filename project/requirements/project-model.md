@@ -133,7 +133,7 @@ the refusal; on the CLI, this refusal exits with code 2.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
@@ -156,7 +156,9 @@ root, whether reached through `..` or a symbolic link.
 Vlie MUST support granting workspace trust without executing a build
 tool. Vlie MUST ignore a trust list inside the workspace and reject
 grants and revocations there, including when a symbolic link followed by
-a parent directory component resolves into the workspace.
+a parent directory component resolves into the workspace. These checks
+MUST follow dangling symbolic links at their parent-resolved locations.
+Listing MUST reject a parent component after a missing directory.
 
 Recording consent per workspace—keyed by its canonical resolved root
 path—and sharing it across non-editor surfaces allows automated callers

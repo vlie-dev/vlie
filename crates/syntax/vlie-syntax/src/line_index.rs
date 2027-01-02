@@ -92,29 +92,6 @@ impl LineIndex {
             .map_or(byte_col, |before| before.encode_utf16().count() as u32)
     }
 
-    /// Convert UTF-16 column (from LSP request) to byte column.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `line >= self.line_count()`.
-    pub fn from_utf16_col(&self, source: &str, line: u32, utf16_col: u32) -> u32 {
-        let line_start = self.line_starts[line as usize] as usize;
-        let line_text = &source[line_start..];
-        let mut byte_offset = 0u32;
-        let mut utf16_offset = 0u32;
-        for ch in line_text.chars() {
-            if ch == '\n' || ch == '\r' {
-                break;
-            }
-            if utf16_offset >= utf16_col {
-                break;
-            }
-            utf16_offset += ch.len_utf16() as u32;
-            byte_offset += ch.len_utf8() as u32;
-        }
-        byte_offset
-    }
-
     /// Convert a UTF-16 column to a byte column within `line`, returning `None`
     /// when `line` is out of range or `utf16_col` lies past the line's end
     /// (excluding `\r` and `\n`). A column inside a surrogate pair clamps to

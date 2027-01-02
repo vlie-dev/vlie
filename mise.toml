@@ -63,7 +63,7 @@ java = "temurin-27.0.1.1+4"
 # The reference kotlinc, read from `tests/oracle/reference.toml`, so the
 # oracle, the gold run and the grammars' corpus compile run the compiler that
 # records the gold verdicts.
-kotlin = { version = "{{ read_file(path=config_root ~ '/tests/oracle/reference.toml') | split(pat='[kotlinc]\n') | last | split(pat='\"') | nth(n=1) }}", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
+kotlin = { version = "{{ read_toml(path=config_root ~ '/tests/oracle/reference.toml')['kotlinc']['version'] }}", asset_pattern = "kotlin-compiler-*.zip", bin_path = "kotlinc/bin" }
 # Pinned for every part: the extension's scripts run as TypeScript, which
 # needs Node.js 22.18 or later, and the grammars and CI run the same version.
 node = "26.14.0"

@@ -86,7 +86,7 @@ impl WatchScope {
 /// ancestor canonicalized, so a target that is created after the watch starts,
 /// or named relative to the current directory, still matches.
 fn canonical_target(path: &Path) -> PathBuf {
-    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let absolute = vlie_core::absolute_target_path(path).unwrap_or_else(|_| path.to_path_buf());
     Vfs::canonical_path(&absolute)
 }
 

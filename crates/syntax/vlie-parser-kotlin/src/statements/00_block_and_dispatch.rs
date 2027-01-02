@@ -220,7 +220,7 @@ fn starts_operand(p: &Parser) -> bool {
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_LITERAL
+            | SyntaxKind::INTERPOLATION_PREFIX
             | SyntaxKind::STRING_TEMPLATE_START
             | SyntaxKind::L_PAREN
     )

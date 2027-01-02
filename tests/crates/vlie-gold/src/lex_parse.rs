@@ -52,7 +52,12 @@ pub fn run(
 /// # Panics
 /// Panics if token lengths do not reconstruct the source or a nonsynthetic
 /// token is empty.
-pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> String {
+pub fn lexer_section(
+    content: &str,
+    language: Language,
+    label: Option<&str>,
+    fixture: &str,
+) -> String {
     let lex = match language {
         Language::Java => vlie_parse_queries::token_stream(content),
         Language::Kotlin | Language::KotlinScript => {
@@ -60,7 +65,7 @@ pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> 
         }
         _ => return format_header("Lexer", label),
     };
-    let mut output = format_lexer_section(&lex, content, label);
+    let mut output = format_lexer_section(&lex, content, label, label.unwrap_or(fixture));
     if !lex.diagnostics.is_empty() {
         output.push_str(&format_header("Lexer diagnostics", label));
         for diagnostic in &lex.diagnostics {
@@ -133,7 +138,7 @@ pub fn cst_layer(writer: &GoldWriter) -> String {
             let _ = writeln!(output, "\n## {heading}");
             let root = result.cst();
             assert_eq!(root.text().to_string(), fixture.content);
-            output.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(&root));
+            output.push_str(&debug_tree(&root));
             let _ = writeln!(
                 output,
                 "\n## {heading} diagnostics (count: {})",
@@ -191,7 +196,7 @@ fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>,
     let cst = parse.tree().syntax().clone();
     (
         diags,
-        format_lexer_section(&lex, content, label),
+        format_lexer_section(&lex, content, label, label.unwrap_or(path)),
         format_cst_section(&cst, label),
     )
 }
@@ -226,35 +231,78 @@ fn run_kotlin(
     diags.extend_from_slice(&analysis_diags);
     (
         diags,
-        format_lexer_section(&lex, content, label),
+        format_lexer_section(&lex, content, label, label.unwrap_or(path)),
         format_cst_section(&root, label),
     )
 }
 
 /// One aligned row per token. A section is checked for losslessness as it is
 /// written (REQ-8931).
-fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> String {
+fn format_lexer_section(
+    lex: &LexOutput,
+    content: &str,
+    label: Option<&str>,
+    fixture: &str,
+) -> String {
     let mut s = format_header("Lexer", label);
     let mut offset = 0usize;
     for token in &lex.tokens {
         let len = token.len as usize;
-        assert!(len > 0, "the lexer must advance at byte {offset}");
-        let text = content[offset..offset + len]
+        assert!(
+            len > 0,
+            "the lexer must advance at byte {offset} ({fixture})"
+        );
+        let end = offset
+            .checked_add(len)
+            .filter(|&end| end <= content.len() && content.is_char_boundary(end))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the lexer produced an out-of-bounds or non-UTF-8-boundary token at byte {offset}..+{len} ({fixture})"
+                )
+            });
+        let text = content[offset..end]
             .replace('\n', "\\n")
             .replace('\r', "\\r")
             .replace('\t', "\\t");
         let kind = format!("{:?}", token.kind);
         let _ = writeln!(s, "{kind:<24} {:>5}  \"{text}\"", token.len);
-        offset += len;
+        offset = end;
     }
-    assert_eq!(offset, content.len(), "the lexer must keep every byte");
+    assert_eq!(
+        offset,
+        content.len(),
+        "the lexer must keep every byte ({fixture})"
+    );
     s
 }
 
 fn format_cst_section(cst: &vlie_parse_queries::SyntaxNode, label: Option<&str>) -> String {
     let mut s = format_header("CST", label);
-    s.push_str(&vlie_parse_queries::parser::test_utils::debug_tree(cst));
+    s.push_str(&debug_tree(cst));
     s
+}
+
+/// Format a syntax tree as an indented S-expression string for gold dumps.
+fn debug_tree(node: &vlie_parse_queries::SyntaxNode) -> String {
+    let mut buf = String::new();
+    debug_tree_recursive(node, &mut buf, 0);
+    buf
+}
+
+fn debug_tree_recursive(node: &vlie_parse_queries::SyntaxNode, buf: &mut String, indent: usize) {
+    let padding = "  ".repeat(indent);
+    let _ = writeln!(buf, "{}{:?}", padding, node.kind());
+    for child in node.children_with_tokens() {
+        match child {
+            rowan::NodeOrToken::Node(n) => {
+                debug_tree_recursive(&n, buf, indent + 1);
+            }
+            rowan::NodeOrToken::Token(t) => {
+                let text = t.text();
+                let _ = writeln!(buf, "{}  {:?} {:?}", padding, t.kind(), text);
+            }
+        }
+    }
 }
 
 fn format_header(section: &str, label: Option<&str>) -> String {

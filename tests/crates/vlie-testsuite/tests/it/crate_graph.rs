@@ -1051,12 +1051,14 @@ fn client_dependency_violations(graph: &BTreeMap<String, Vec<String>>) -> Vec<St
             &[
                 "vlie-agent-setup",
                 "vlie-config",
+                "vlie-core",
                 "vlie-ipc",
                 "vlie-release-check",
             ],
         ),
         ("vlie-agent-setup", &["vlie-ipc"]),
         ("vlie-config", &["vlie-core"]),
+        ("vlie-core", &[]),
         ("vlie-ipc", &[]),
     ];
     let mut violations = Vec::new();
@@ -1091,12 +1093,14 @@ fn client_dependency_check_rejects_forbidden_dependencies() {
             vec![
                 "vlie-agent-setup".to_owned(),
                 "vlie-config".to_owned(),
+                "vlie-core".to_owned(),
                 "vlie-ipc".to_owned(),
                 "vlie-release-check".to_owned(),
             ],
         ),
         ("vlie-agent-setup".to_owned(), vec!["vlie-ipc".to_owned()]),
         ("vlie-config".to_owned(), vec!["vlie-core".to_owned()]),
+        ("vlie-core".to_owned(), vec![]),
         ("vlie-ipc".to_owned(), vec![]),
     ]);
     assert!(client_dependency_violations(&graph).is_empty());

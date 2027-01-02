@@ -349,7 +349,7 @@ descriptor with peer-SID verification on Windows named pipes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
@@ -366,7 +366,9 @@ session.
 A Unix domain socket file can outlive the process that created it after
 a crash or forced kill, so a client that trusts the file's presence
 alone would hang or fail instead of detecting the stale endpoint,
-cleaning it up, and starting a live daemon.
+cleaning it up, and starting a live daemon. A named Unix listener MUST
+release its address lock when dropped, even while a child process is
+starting.
 
 ## REQ-0772
 
@@ -392,10 +394,10 @@ binary's cache and corrupt concurrent writes from a running process.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+- tests: [tests/crates/vlie-core-tests/tests/file_lock.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]

@@ -162,6 +162,56 @@ fn watch_coverage_missing_import_normalizes_parent_components() {
     );
 }
 
+/// Imports follow a directory link before its parent, and watch missing
+/// names relative to that same physical directory.
+#[test]
+fn imports_follow_link_parents_before_normalizing_missing_suffixes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let real = root.join("real");
+    let child = real.join("child");
+    std::fs::create_dir_all(&child).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&child, root.join("link")).unwrap();
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(tmp.path().join("link"))
+            .arg(tmp.path().join("real").join("child"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let src = root.join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::write(
+        src.join("lombok.config"),
+        "import ../link/../existing.properties\nimport ../link/../missing/sub/../new.properties\n",
+    )
+    .unwrap();
+    let existing = real.join("existing.properties");
+    std::fs::write(&existing, "from = real\n").unwrap();
+    std::fs::write(root.join("existing.properties"), "from = wrong\n").unwrap();
+    let missing = real.join("missing").join("new.properties");
+    let names = ConfigNames::from_keywords(BTreeMap::from([(
+        SmolStr::new("lombok.config"),
+        Some("import".into()),
+    )]));
+    let config = read_extension_config(&root, &names);
+    assert_eq!(config.imported.len(), 1);
+    assert_eq!(config.imported[0].text.as_ref(), "from = real\n");
+    let watched = BTreeSet::from([src.join("lombok.config"), existing, missing.clone()]);
+    assert_eq!(config.watched_paths(), watched);
+
+    std::fs::create_dir_all(missing.parent().unwrap()).unwrap();
+    std::fs::write(missing, "from = created\n").unwrap();
+    let recovered = read_extension_config(&root, &names);
+    assert_eq!(recovered.watched_paths(), watched);
+    assert_eq!(recovered.imported.len(), 2);
+    assert_eq!(recovered.imported[1].text.as_ref(), "from = created\n");
+}
+
 /// REQ-1498: an import line names a file relative to its own, an
 /// absolute one, one through an environment variable and an archive's
 /// entry; each is read once, a cycle ends, and a missing file is skipped.

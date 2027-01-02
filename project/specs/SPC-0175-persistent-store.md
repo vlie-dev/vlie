@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-1162,
@@ -139,18 +139,21 @@ registry entry `Closing`, closes the LMDB mapping and its borrowing
 table handles before releasing `RecoveryLease`, and removes the entry
 from the registry while waking any thread waiting to reopen that path. A
 failed open or write drops any temporary lease on error or unwind and
-leaves no lease or registry entry behind. Retiring closed idle handles
-releases their `RecoveryLease`, allowing repository-group retention and
-explicit maintenance within the same process to prune or replace idle
-stores while leaving live environments and stores of other format
-versions intact. The project-local `.vlie/cache/index` and the stores in
-`<cache>/index` keyed by a project directory are not read. A successful
-open removes the recognized unused LMDB format directories of both that
-belong to the project, and each index directory once empty. It leaves a
-store in `<cache>/index` until no build has opened or written it for a
-week, because a build of an earlier format may run beside this one and
-still use it (REQ-0772). Redirected paths, open formats and unrelated
-files are preserved. No entries are copied.
+leaves no lease or registry entry behind. Recovery, maintenance,
+retention, and publisher liveness locks explicitly unlock on release,
+including when a forked child awaiting exec has inherited a descriptor.
+Retiring closed idle handles releases their `RecoveryLease`, allowing
+repository-group retention and explicit maintenance within the same
+process to prune or replace idle stores while leaving live environments
+and stores of other format versions intact. The project-local
+`.vlie/cache/index` and the stores in `<cache>/index` keyed by a project
+directory are not read. A successful open removes the recognized unused
+LMDB format directories of both that belong to the project, and each
+index directory once empty. It leaves a store in `<cache>/index` until
+no build has opened or written it for a week, because a build of an
+earlier format may run beside this one and still use it (REQ-0772).
+Redirected paths, open formats and unrelated files are preserved. No
+entries are copied.
 
 `vlie doctor` reports both environment directories and the sum of
 regular-file sizes without opening LMDB. It skips nested symbolic links

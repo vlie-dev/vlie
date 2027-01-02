@@ -101,7 +101,10 @@ impl KtDriver<'_, '_> {
     /// keyword on the next line starts a statement: the member isn't typed yet.
     fn at_selector_expr(&self) -> bool {
         match self.p.current() {
-            SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::STRING_TEMPLATE_START => true,
+            SyntaxKind::L_BRACE
+            | SyntaxKind::L_PAREN
+            | SyntaxKind::INTERPOLATION_PREFIX
+            | SyntaxKind::STRING_TEMPLATE_START => true,
             SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW => {
                 !self.p.has_newline_before_nth(0)
             }
@@ -149,12 +152,15 @@ impl KtDriver<'_, '_> {
             SyntaxKind::KT_DOT_EXPR
         };
         let mut lhs = m.complete(self.p, kind);
-        if self.p.at(SyntaxKind::LT) && types::try_parse_type_arguments(self.p) {
+        if !self.p.at_newline_boundary()
+            && self.p.at(SyntaxKind::LT)
+            && types::try_parse_type_arguments(self.p)
+        {
             let m_inner = lhs.precede(self.p);
             types::parse_type_arg_list(self.p);
             lhs = m_inner.complete(self.p, SyntaxKind::KT_CALL_EXPR);
             let trailing_follows = !self.p.at_newline_boundary() && self.at_trailing_lambda();
-            if self.p.at(SyntaxKind::L_PAREN) {
+            if !self.p.at_newline_boundary() && self.p.at(SyntaxKind::L_PAREN) {
                 let m_outer = lhs.precede(self.p);
                 self.tasks.push(KtTask::PostfixDotCallFinish { m_outer });
                 self.tasks.push(KtTask::ValueArgList);

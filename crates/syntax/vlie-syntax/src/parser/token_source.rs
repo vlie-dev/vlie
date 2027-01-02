@@ -91,12 +91,12 @@ impl<'t> TokenSource<'t> {
     ///
     /// Lookahead asks this for each annotation it passes, and annotations
     /// nest, so the answers come from one pass over the file.
-    pub fn closing_paren(&self, pos: usize) -> Option<usize> {
+    pub(crate) fn closing_paren(&self, pos: usize) -> Option<usize> {
         self.closer(&self.closers().parens, pos)
     }
 
     /// Like [`Self::closing_paren`], for the `}` of a `{`.
-    pub fn closing_brace(&self, pos: usize) -> Option<usize> {
+    pub(crate) fn closing_brace(&self, pos: usize) -> Option<usize> {
         self.closer(&self.closers().braces, pos)
     }
 
@@ -133,13 +133,13 @@ impl<'t> TokenSource<'t> {
     }
 
     /// Position after the last token the parser sees.
-    pub fn end(&self) -> usize {
+    pub(crate) fn end(&self) -> usize {
         self.end
     }
 
     /// Kind of the meaningful token at `pos`. Returns EOF if past end.
     #[inline]
-    pub fn kind_at(&self, pos: usize) -> SyntaxKind {
+    pub(crate) fn kind_at(&self, pos: usize) -> SyntaxKind {
         KIND_READS.with(|reads| {
             if let Some(count) = reads.get() {
                 reads.set(Some(count.saturating_add(1)));
@@ -152,7 +152,7 @@ impl<'t> TokenSource<'t> {
     }
 
     /// Text of the meaningful token at `pos`.
-    pub fn text_at(&self, pos: usize) -> &'t str {
+    pub(crate) fn text_at(&self, pos: usize) -> &'t str {
         if pos >= self.end {
             return "";
         }
@@ -182,7 +182,7 @@ impl<'t> TokenSource<'t> {
 
     /// Raw index for meaningful token at `pos`.
     #[inline]
-    pub fn raw_index(&self, pos: usize) -> usize {
+    pub(crate) fn raw_index(&self, pos: usize) -> usize {
         if pos >= self.meaningful.len() {
             return self.raw.len();
         }
@@ -190,7 +190,7 @@ impl<'t> TokenSource<'t> {
     }
 
     /// Byte range of the meaningful token at `pos`, or `None` past the end.
-    pub fn range_at(&self, pos: usize) -> Option<(u32, u32)> {
+    pub(crate) fn range_at(&self, pos: usize) -> Option<(u32, u32)> {
         let raw_idx = *self.meaningful.get(pos)? as usize;
         let start = self.offsets[raw_idx];
         Some((start, start + self.raw[raw_idx].len))
@@ -199,7 +199,7 @@ impl<'t> TokenSource<'t> {
     /// Check if there is any trivia (whitespace, comments, newlines) between
     /// meaningful tokens at `pos` and `pos+1`. Returns `true` when they are
     /// adjacent in the raw stream with no trivia in between.
-    pub fn adjacent(&self, pos: usize) -> bool {
+    pub(crate) fn adjacent(&self, pos: usize) -> bool {
         if pos + 1 >= self.meaningful.len() {
             return false;
         }
@@ -211,7 +211,7 @@ impl<'t> TokenSource<'t> {
     /// Whether a line ends between the meaningful tokens at `pos-1` and `pos`.
     /// Used by the Kotlin parser. The line end is a `NEWLINE` token, or the
     /// `STRING_TEMPLATE_END` of a string that its line leaves unclosed.
-    pub fn has_newline_before(&self, pos: usize) -> bool {
+    pub(crate) fn has_newline_before(&self, pos: usize) -> bool {
         if pos == 0 || pos >= self.meaningful.len() {
             return false;
         }
@@ -227,13 +227,13 @@ impl<'t> TokenSource<'t> {
 
     /// Total number of raw tokens.
     #[inline]
-    pub fn raw_len(&self) -> usize {
+    pub(crate) fn raw_len(&self) -> usize {
         self.raw.len()
     }
 
     /// Kind of a raw token at the given raw index.
     #[inline]
-    pub fn raw_kind(&self, raw_idx: usize) -> SyntaxKind {
+    pub(crate) fn raw_kind(&self, raw_idx: usize) -> SyntaxKind {
         if raw_idx >= self.raw.len() {
             SyntaxKind::EOF
         } else {
@@ -242,7 +242,7 @@ impl<'t> TokenSource<'t> {
     }
 
     /// Text of a raw token at the given raw index.
-    pub fn raw_text(&self, raw_idx: usize) -> &'t str {
+    pub(crate) fn raw_text(&self, raw_idx: usize) -> &'t str {
         if raw_idx >= self.raw.len() {
             return "";
         }
@@ -254,7 +254,7 @@ impl<'t> TokenSource<'t> {
     /// Byte offset of a raw token at the given raw index, or the end of the
     /// token stream when `raw_idx >= self.raw.len()`.
     #[inline]
-    pub fn raw_offset(&self, raw_idx: usize) -> u32 {
+    pub(crate) fn raw_offset(&self, raw_idx: usize) -> u32 {
         if let Some(&offset) = self.offsets.get(raw_idx) {
             offset
         } else {

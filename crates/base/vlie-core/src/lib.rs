@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Pure foundational types, FileId, ContentHash, Language, language
-//! versions, JLS character tables, and ProcessRunner.
+//! Foundational types, path resolution, language tables, ProcessRunner,
+//! and owned OS file lock guards.
 //!
-//! Foundational pure types shared across Vlie crates: file identities,
+//! Foundational types and utilities shared across Vlie crates: file identities,
 //! logical paths, Java/Kotlin language versions and feature tables, Java
 //! identifier character classes, nullability models, KMP metadata, and the
-//! external process port.
+//! external process port and file lock guards.
 //!
 //! # Testing
 //!
@@ -39,9 +39,11 @@
 //! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/file_identity.rs::a_hash_reads_back_from_hexadecimal_digits_alone` |
 //! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_stamp_settling.rs::a_change_time_out_of_range_never_settles` |
 //! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `tests/crates/vlie-core-tests/tests/user_config_paths.rs::user_config_dir_ignores_empty_and_relative_values` |
+//! | Owned file locks release shared and exclusive locks while another descriptor retains the open file description. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-core-tests/tests/file_lock.rs::file_lock_releases_shared_open_file_description` |
 
 pub mod config_defaults;
 mod file_id;
+mod file_lock;
 mod generated;
 mod import_order;
 mod indent;
@@ -69,6 +71,7 @@ pub use file_id::{
     ContentHash, FileId, FileIdAllocator, FileStamp, FileTable, SERVICE_DESCRIPTOR_PREFIX,
     SnapshotIdentityError, SnapshotIdentityNamespace, classpath_service_name,
 };
+pub use file_lock::OwnedFileLock;
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
 pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
@@ -95,9 +98,10 @@ pub use kotlin_features::{
 pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
 pub use language::{Language, is_java_module_info_path};
 pub use path::{
-    Backslash, RootSpelling, below_logical_root, canonical_target, configured_user_cache_dir,
-    join_path, logical_path, path_from_bytes, path_from_logical, replace_root,
-    repo_group_cache_dir, require_under, user_cache_dir,
+    Backslash, RootSpelling, absolute_target_path, below_logical_root, canonical_existing_target,
+    canonical_target, configured_user_cache_dir, is_path_name, join_path, join_target_path,
+    logical_path, path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir,
+    require_under, resolve_target_parents, user_cache_dir,
 };
 pub use process::{OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
 pub use spelling::closest_name;

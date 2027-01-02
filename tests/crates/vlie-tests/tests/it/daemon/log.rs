@@ -239,7 +239,7 @@ fn the_log_relay_runs_as_long_as_the_daemon() {
     assert_checked(&check(home.vlie(), project.path()));
 
     let relays = || {
-        let mut left = left_by(starter.id(), &home.run_dir());
+        let mut left = left_by(&starter, &home.run_dir());
         left.retain(|&process| process != daemon);
         left
     };

@@ -158,7 +158,6 @@ impl JavaDriver<'_, '_> {
                         .push(JavaTask::LocalVarDecl { expect_semi: true });
                 } else if expressions::is_expr_start(self.p.current())
                     || lookahead::is_primitive_or_void(self.p.current())
-                    || self.p.at(SyntaxKind::VOID_KW)
                     || (self.p.at(SyntaxKind::LT) && lookahead::type_args_ahead(self.p))
                 {
                     self.tasks.push(JavaTask::ExprStmt);
@@ -467,10 +466,7 @@ impl JavaDriver<'_, '_> {
                     .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
                 self.step_for_body(*state);
             } else {
-                self.tasks.push(JavaTask::ForUpdateLoop {
-                    state,
-                    first: false,
-                });
+                self.tasks.push(JavaTask::ForUpdateLoop { state });
                 self.push_operand(0);
             }
         } else {
@@ -478,12 +474,9 @@ impl JavaDriver<'_, '_> {
         }
     }
 
-    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) {
-            self.tasks.push(JavaTask::ForUpdateLoop {
-                state,
-                first: false,
-            });
+    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>) {
+        if self.p.eat(SyntaxKind::COMMA) {
+            self.tasks.push(JavaTask::ForUpdateLoop { state });
             self.push_operand(0);
         } else {
             self.step_for_body(*state);

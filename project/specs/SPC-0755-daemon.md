@@ -199,19 +199,20 @@ without allocating another record-sized buffer. When a file can't be
 renamed, the current one is emptied instead.
 
 Every writer adds a record under an exclusive lock on `<log>.writers`,
-opens the file that has the log's name then, and rotates it there. The
-writers are the daemon, its workers, and a relay, `vlied --log-relay`,
-which `vlied --background` starts and whose input is the daemon's
-standard error. What is written there outside the logging subscriber,
-such as the runtime's message for a stack overflow, therefore rotates
-too, and the relay outlives a daemon that aborts to write it. The daemon
-and the relay hold the two ends of one pipe, so the relay doesn't depend
-on the process that started them. No process a daemon starts inherits
-the daemon's own standard streams, so the relay ends with the daemon
-even when a build tool outlives it. If the relay can't start, standard
-error is appended to the file that was current when the daemon started,
-outside the limit, and the log says so. A foreground daemon writes no
-file and logs to its standard error.
+opens the file that has the log's name then, and rotates it there.
+Shared reader and exclusive writer guards explicitly unlock on release,
+including while a child awaits exec. The writers are the daemon, its
+workers, and a relay, `vlied --log-relay`, which `vlied --background`
+starts and whose input is the daemon's standard error. What is written
+there outside the logging subscriber, such as the runtime's message for
+a stack overflow, therefore rotates too, and the relay outlives a daemon
+that aborts to write it. The daemon and the relay hold the two ends of
+one pipe, so the relay doesn't depend on the process that started them.
+No process a daemon starts inherits the daemon's own standard streams,
+so the relay ends with the daemon even when a build tool outlives it. If
+the relay can't start, standard error is appended to the file that was
+current when the daemon started, outside the limit, and the log says so.
+A foreground daemon writes no file and logs to its standard error.
 
 Records have the engine subscriber's timestamped, target-labeled human
 format by default. A foreground daemon requesting JSON formats its own
@@ -278,10 +279,12 @@ An address is UTF-8 text and has one of three forms:
   same ownership and sticky-bit rules as the local transport. It holds
   an exclusive lock on a user-owned regular file at the socket path with
   `.vlied.lock` appended, from before probing for a stale socket until
-  closing the listener. The lock file cannot be a symbolic link or
-  accessible by group or others. The lock file persists across restarts
-  so different builds cannot race to replace the same named socket. It
-  works through a socket bind-mounted into a container.
+  closing the listener. The lock guard explicitly unlocks the file on
+  release, including if a child awaiting exec inherited its descriptor.
+  The lock file cannot be a symbolic link or accessible by group or
+  others. The lock file persists across restarts so different builds
+  cannot race to replace the same named socket. It works through a
+  socket bind-mounted into a container.
 - `npipe://\\.\pipe\name`, a local named pipe, on Windows. The pipe
   prefix is case insensitive, and the name is a single nonempty
   component.
@@ -366,9 +369,13 @@ canonical workspace root and accepts request paths under that root or
 its authorized mapped library directories. Writes and LSP workspace
 folder attachments stay under the workspace root. Path translation
 resolves symlinks and refuses a name outside those roots, a name with an
-unresolved symlink, or a path with `..` after a missing directory. The
-worker authorizes each file as it opens it, independently of path
-translation.
+unresolved symlink, or a path with `..` after a missing directory.
+`vlie_core::canonical_target` resolves each parent component through the
+existing directory it follows, including through symlinks on Windows.
+Joining relative targets to a verbatim Windows root preserves the parent
+components until resolution. Only plain missing suffix names are then
+appended to the canonical existing ancestor. The worker authorizes each
+file as it opens it, independently of path translation.
 
 The attached root is the command's workspace argument, or the client's
 working directory for LSP and formatting. The daemon uses its existing

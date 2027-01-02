@@ -13,14 +13,6 @@ use crate::{declarations, expressions, lookahead, types};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax::parser::marker::Marker;
 
-/// What a pattern past its modifiers turned out to be.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum PatternShape {
-    Declaring,
-    BareType,
-    Missing,
-}
-
 pub(super) enum JavaPatternTask {
     /// Parse a primary pattern.
     Primary { bare_type: bool },
@@ -41,11 +33,7 @@ pub(super) enum JavaPatternTask {
     /// Complete the separately recognized annotated bare type.
     FinishBareType { m: Marker },
     /// Continue comma-separated record pattern arguments.
-    RecordArgLoop {
-        m: Marker,
-        _depth: DepthGuard,
-        first: bool,
-    },
+    RecordArgLoop { m: Marker, _depth: DepthGuard },
     /// Parse comma-separated switch `case` labels.
     CaseLabels { first: bool },
     /// Parse one switch `case` label (pattern or constant expression).
@@ -81,14 +69,9 @@ impl JavaDriver<'_, '_> {
         match task {
             JavaPatternTask::Primary { bare_type } => self.step_pattern_primary(bare_type),
             JavaPatternTask::FinishParen { m, _depth } => {
-                let bare = self.last_pattern.is_some_and(|(_, b, _)| b);
                 self.p
                     .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                self.last_pattern = Some((
-                    m.complete(self.p, SyntaxKind::TYPE_PATTERN),
-                    bare,
-                    PatternShape::Declaring,
-                ));
+                m.complete(self.p, SyntaxKind::TYPE_PATTERN);
             }
             JavaPatternTask::ModLoop {
                 pat_m,
@@ -103,28 +86,16 @@ impl JavaDriver<'_, '_> {
                 self.step_pattern_after_type(m, modified, bare_type);
             }
             JavaPatternTask::FinishBareType { m } => {
-                self.last_pattern = Some((
-                    m.complete(self.p, SyntaxKind::TYPE_PATTERN),
-                    true,
-                    PatternShape::BareType,
-                ));
+                m.complete(self.p, SyntaxKind::TYPE_PATTERN);
             }
-            JavaPatternTask::RecordArgLoop { m, _depth, first } => {
-                if !first && self.p.eat(SyntaxKind::COMMA) {
-                    self.push_pat(JavaPatternTask::RecordArgLoop {
-                        m,
-                        _depth,
-                        first: false,
-                    });
+            JavaPatternTask::RecordArgLoop { m, _depth } => {
+                if self.p.eat(SyntaxKind::COMMA) {
+                    self.push_pat(JavaPatternTask::RecordArgLoop { m, _depth });
                     self.push_pat(JavaPatternTask::Primary { bare_type: false });
                 } else {
                     self.p
                         .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                    self.last_pattern = Some((
-                        m.complete(self.p, SyntaxKind::RECORD_PATTERN),
-                        false,
-                        PatternShape::Declaring,
-                    ));
+                    m.complete(self.p, SyntaxKind::RECORD_PATTERN);
                 }
             }
             JavaPatternTask::CaseLabels { first } => {
@@ -157,8 +128,7 @@ impl JavaDriver<'_, '_> {
     fn step_pattern_primary(&mut self, bare_type: bool) {
         if self.p.at(SyntaxKind::L_PAREN) {
             let Some(_depth) = vlie_runtime::depth::enter() else {
-                let err = self.p.depth_exceeded(DiagnosticKind::JInternalLimit);
-                self.last_pattern = Some((err, false, PatternShape::Missing));
+                self.p.depth_exceeded(DiagnosticKind::JInternalLimit);
                 return;
             };
             let m = self.p.start();
@@ -168,14 +138,10 @@ impl JavaDriver<'_, '_> {
             self.push_pat(JavaPatternTask::Primary { bare_type: false });
             return;
         }
-        if self.p.at_ident("_") {
+        if self.p.at_ident("_") && !lookahead::continues_type_name(self.p) {
             let m = self.p.start();
             self.p.bump();
-            self.last_pattern = Some((
-                m.complete(self.p, SyntaxKind::UNNAMED_PATTERN),
-                false,
-                PatternShape::Declaring,
-            ));
+            m.complete(self.p, SyntaxKind::UNNAMED_PATTERN);
             return;
         }
         if bare_type && lookahead::annotated_bare_type_ahead(self.p) {
@@ -213,11 +179,7 @@ impl JavaDriver<'_, '_> {
     fn continue_pattern_after_mods(&mut self, m: Marker, modified: bool, bare_type: bool) {
         if modified && self.p.at_ident("_") && !lookahead::continues_type_name(self.p) {
             self.p.bump();
-            self.last_pattern = Some((
-                m.complete(self.p, SyntaxKind::UNNAMED_PATTERN),
-                false,
-                PatternShape::Declaring,
-            ));
+            m.complete(self.p, SyntaxKind::UNNAMED_PATTERN);
             return;
         }
         self.push_pat(JavaPatternTask::AfterType {
@@ -233,11 +195,7 @@ impl JavaDriver<'_, '_> {
             if self.p.at(SyntaxKind::L_PAREN) {
                 let Some(_depth) = vlie_runtime::depth::enter() else {
                     self.p.depth_exceeded(DiagnosticKind::JInternalLimit);
-                    self.last_pattern = Some((
-                        m.complete(self.p, SyntaxKind::RECORD_PATTERN),
-                        false,
-                        PatternShape::Declaring,
-                    ));
+                    m.complete(self.p, SyntaxKind::RECORD_PATTERN);
                     return;
                 };
                 self.p
@@ -245,17 +203,9 @@ impl JavaDriver<'_, '_> {
                 if self.p.at(SyntaxKind::R_PAREN) {
                     self.p
                         .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                    self.last_pattern = Some((
-                        m.complete(self.p, SyntaxKind::RECORD_PATTERN),
-                        false,
-                        PatternShape::Declaring,
-                    ));
+                    m.complete(self.p, SyntaxKind::RECORD_PATTERN);
                 } else {
-                    self.push_pat(JavaPatternTask::RecordArgLoop {
-                        m,
-                        _depth,
-                        first: false,
-                    });
+                    self.push_pat(JavaPatternTask::RecordArgLoop { m, _depth });
                     self.push_pat(JavaPatternTask::Primary { bare_type: false });
                 }
             } else if self.p.at(SyntaxKind::IDENT) {
@@ -267,22 +217,13 @@ impl JavaDriver<'_, '_> {
                     types::parse_dimensions(self.p);
                     error.complete(self.p, SyntaxKind::ERROR);
                 }
-                self.last_pattern = Some((
-                    m.complete(self.p, SyntaxKind::TYPE_PATTERN),
-                    false,
-                    PatternShape::Declaring,
-                ));
+                m.complete(self.p, SyntaxKind::TYPE_PATTERN);
             } else {
                 if !bare_type && !self.p.at_end() {
                     self.p
                         .missing_token_diagnostic(DiagnosticKind::JExpectedIdent);
                 }
-                let bare = bare_type && !modified;
-                self.last_pattern = Some((
-                    m.complete(self.p, SyntaxKind::TYPE_PATTERN),
-                    bare,
-                    PatternShape::BareType,
-                ));
+                m.complete(self.p, SyntaxKind::TYPE_PATTERN);
             }
         } else {
             if modified || expressions::ends_expr(self.p.current()) || self.p.at_end() {
@@ -291,11 +232,7 @@ impl JavaDriver<'_, '_> {
                 self.p
                     .error_and_bump_diagnostic(DiagnosticKind::JExpectedType);
             }
-            self.last_pattern = Some((
-                m.complete(self.p, SyntaxKind::TYPE_PATTERN),
-                false,
-                PatternShape::Missing,
-            ));
+            m.complete(self.p, SyntaxKind::TYPE_PATTERN);
         }
     }
 

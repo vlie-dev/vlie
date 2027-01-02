@@ -386,7 +386,11 @@ fn parse_qualified_name(p: &mut Parser, stop_idents: &[&str]) {
         } else {
             // After dot, we expect an identifier (member name)
             p.error_diagnostic(DiagnosticKind::JExpectedMemberName);
-            if !p.at_end() {
+            if !p.at_end()
+                && !p.at(SyntaxKind::SEMICOLON)
+                && !p.at(SyntaxKind::R_BRACE)
+                && !p.at(SyntaxKind::COMMA)
+            {
                 p.bump_any();
             }
             break;

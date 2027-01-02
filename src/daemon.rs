@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use vlie_core::OwnedFileLock;
 use vlie_ipc::{DIRECTORY_VAR, TOKEN_FILE_VAR, TOKEN_VAR};
 use vlie_ipc::{Endpoint, Message, Token};
 
@@ -522,15 +523,13 @@ pub fn log_generation(path: &Path, generation: usize) -> PathBuf {
 }
 
 /// Locks the log at `path` against every other writer, to add to it or
-/// rotate it. The lock ends when the returned file drops.
+/// rotate it. The lock ends when the returned guard drops.
 ///
 /// # Errors
 ///
 /// Fails when the lock file beside the log can't be opened or locked.
-pub fn lock_log(path: &Path) -> io::Result<File> {
-    let lock = open_log_lock(path)?;
-    lock.lock()?;
-    Ok(lock)
+pub fn lock_log(path: &Path) -> io::Result<OwnedFileLock> {
+    OwnedFileLock::lock(open_log_lock(path)?)
 }
 
 /// Locks the log at `path` against rotation, to read its files as one.
@@ -539,12 +538,9 @@ pub fn lock_log(path: &Path) -> io::Result<File> {
 /// # Errors
 ///
 /// Fails when the lock file beside the log can't be opened or locked.
-pub fn share_log(path: &Path) -> io::Result<Option<File>> {
+pub fn share_log(path: &Path) -> io::Result<Option<OwnedFileLock>> {
     match open_log_lock(path) {
-        Ok(lock) => {
-            lock.lock_shared()?;
-            Ok(Some(lock))
-        }
+        Ok(lock) => OwnedFileLock::lock_shared(lock).map(Some),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }

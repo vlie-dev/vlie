@@ -7,6 +7,7 @@
 //! After any edit, an incremental reparse either declines or equals a full
 //! parse of the edited text.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -101,6 +102,53 @@ const JAVA_FRAGMENTS: &[&str] = &[
     "class A { ",
     "void f() { ",
     "int y = ",
+    // Remaining Java keywords (0x0400..=0x04FF)
+    "abstract ",
+    "boolean ",
+    "break ",
+    "byte ",
+    "char ",
+    "const ",
+    "continue ",
+    "double ",
+    "float ",
+    "goto ",
+    "long ",
+    "native ",
+    "private ",
+    "protected ",
+    "short ",
+    "strictfp ",
+    "transient ",
+    "volatile ",
+    // Remaining Java operators (0x0300..=0x03FF)
+    "-",
+    "*",
+    "/",
+    "%",
+    "^",
+    "~",
+    "!",
+    "--",
+    "&&",
+    "||",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "<<",
+    ">>",
+    ">>>",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "&=",
+    "|=",
+    "^=",
+    "<<=",
+    ">>=",
+    ">>>=",
 ];
 
 const MODULE_FRAGMENTS: &[&str] = &[
@@ -203,10 +251,72 @@ const KOTLIN_FRAGMENTS: &[&str] = &[
     "constructor(",
     "suspend ",
     "out ",
+    // Remaining Kotlin hard keywords (0x0500..=0x05FF)
+    "break ",
+    "continue ",
+    "false ",
+    "interface ",
+    "null ",
+    "super ",
+    "this ",
+    "true ",
+    "typeof ",
+    "as? ",
+    // Remaining Kotlin delimiters and operators (0x0200..=0x027F, 0x0300..=0x03FF)
+    "#",
+    ";;",
+    "-",
+    "/",
+    "%",
+    "|",
+    "^",
+    "~",
+    "!",
+    "++",
+    "--",
+    "&&",
+    "||",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "=>",
+    "!!",
+    "?:",
+    "===",
+    "!==",
+    "?.",
+    "..",
+    "..<",
+    "...",
 ];
 
 fn soup(fragments: &'static [&'static str]) -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(fragments), 0..60).prop_map(|parts| parts.concat())
+}
+
+const UTF8_MIX_DELIMITERS: &[char] = &[
+    '\0', '\t', '\n', '\r', ' ', '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-',
+    '.', '/', '0', '1', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', '{', '|',
+    '}', '~',
+];
+
+/// Arbitrary UTF-8 scalar values mixed with ASCII delimiters so both multi-byte
+/// characters and punctuation-heavy recovery paths are exercised (`REQ-8930`).
+fn mixed_utf8_input() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            2 => any::<char>(),
+            3 => prop::sample::select(UTF8_MIX_DELIMITERS),
+        ],
+        0..160,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
 }
 
 /// Whether recovery left an `ERROR` node with nothing reported, by the parser
@@ -240,7 +350,7 @@ proptest! {
     }
 
     #[test]
-    fn java_parse_keeps_every_byte_of_any_ascii_input(input in "[\\x00-\\x7f]{0,200}") {
+    fn java_parse_keeps_every_byte_of_any_ascii_input(input in mixed_utf8_input()) {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             let parse = parse_java(&input, mode);
             prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
@@ -262,7 +372,7 @@ proptest! {
     }
 
     #[test]
-    fn kotlin_parse_keeps_every_byte_of_any_ascii_input(input in "[\\x00-\\x7f]{0,200}") {
+    fn kotlin_parse_keeps_every_byte_of_any_ascii_input(input in mixed_utf8_input()) {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             let parse = parse_kotlin(&input, mode);
             prop_assert_eq!(parse.tree().syntax().text().to_string(), input.clone());
@@ -494,4 +604,115 @@ fn generated_edits_reach_the_incremental_reparse() {
             "{language:?}: only {reparsed:?} Full and Diet reparses"
         );
     }
+}
+
+/// Ensures the canonical Java and Kotlin token-soup vocabularies cover every
+/// defined keyword, operator, and delimiter token kind emitted by each lexer,
+/// so adding a new `SyntaxKind` automatically requires updating the soup.
+#[test]
+fn canonical_token_soup_covers_every_java_and_kotlin_keyword_and_operator() {
+    // Operators reserved for Scala or Groovy lexers, never emitted by Java or Kotlin.
+    const NON_JAVA_OR_KOTLIN_OPERATORS: &[SyntaxKind] = &[
+        SyntaxKind::LEFT_ARROW,
+        SyntaxKind::SPACESHIP,
+        SyntaxKind::SPREAD_DOT,
+        SyntaxKind::METHOD_PTR,
+        SyntaxKind::FIND,
+        SyntaxKind::MATCH,
+        SyntaxKind::POWER,
+        SyntaxKind::QUESTION_EQ,
+        SyntaxKind::QUESTION_BRACKET,
+        SyntaxKind::POWER_EQ,
+        SyntaxKind::LT_COLON,
+        SyntaxKind::GT_COLON,
+    ];
+    // Operators emitted by the Java lexer only (Kotlin lexes shifts/bitwise-assign as distinct tokens).
+    const JAVA_ONLY_OPERATORS: &[SyntaxKind] = &[
+        SyntaxKind::LT_LT,
+        SyntaxKind::GT_GT,
+        SyntaxKind::GT_GT_GT,
+        SyntaxKind::AMP_EQ,
+        SyntaxKind::PIPE_EQ,
+        SyntaxKind::CARET_EQ,
+        SyntaxKind::LT_LT_EQ,
+        SyntaxKind::GT_GT_EQ,
+        SyntaxKind::GT_GT_GT_EQ,
+    ];
+    // Operators emitted by the Kotlin lexer only.
+    const KOTLIN_ONLY_OPERATORS: &[SyntaxKind] = &[
+        SyntaxKind::FAT_ARROW,
+        SyntaxKind::BANG_BANG,
+        SyntaxKind::ELVIS,
+        SyntaxKind::EQ_EQ_EQ,
+        SyntaxKind::BANG_EQ_EQ,
+        SyntaxKind::SAFE_DOT,
+        SyntaxKind::RANGE,
+        SyntaxKind::RANGE_UNTIL,
+    ];
+    // Delimiters in 0x0200..=0x027F emitted by Kotlin only.
+    const KOTLIN_ONLY_DELIMITERS: &[SyntaxKind] = &[SyntaxKind::HASH, SyntaxKind::DOUBLE_SEMICOLON];
+
+    let java_kinds: BTreeSet<SyntaxKind> = JAVA_FRAGMENTS
+        .iter()
+        .flat_map(|frag| java::token_stream(frag).tokens.into_iter().map(|t| t.kind))
+        .collect();
+    let kotlin_kinds: BTreeSet<SyntaxKind> = KOTLIN_FRAGMENTS
+        .iter()
+        .flat_map(|frag| {
+            kotlin::token_stream(frag)
+                .tokens
+                .into_iter()
+                .map(|t| t.kind)
+        })
+        .collect();
+
+    let kinds_in = |range: std::ops::RangeInclusive<u16>| range.filter_map(SyntaxKind::from_raw);
+
+    let mut missing_java = Vec::new();
+    for kind in kinds_in(0x0400..=0x04FF) {
+        if !java_kinds.contains(&kind) {
+            missing_java.push(kind);
+        }
+    }
+    for kind in kinds_in(0x0200..=0x027F) {
+        if !KOTLIN_ONLY_DELIMITERS.contains(&kind) && !java_kinds.contains(&kind) {
+            missing_java.push(kind);
+        }
+    }
+    for kind in kinds_in(0x0300..=0x03FF) {
+        if !NON_JAVA_OR_KOTLIN_OPERATORS.contains(&kind)
+            && !KOTLIN_ONLY_OPERATORS.contains(&kind)
+            && !java_kinds.contains(&kind)
+        {
+            missing_java.push(kind);
+        }
+    }
+    assert!(
+        missing_java.is_empty(),
+        "JAVA_FRAGMENTS is missing Java keyword/delimiter/operator kinds: {missing_java:?}"
+    );
+
+    let mut missing_kotlin = Vec::new();
+    for kind in kinds_in(0x0500..=0x05FF) {
+        if !kotlin_kinds.contains(&kind) {
+            missing_kotlin.push(kind);
+        }
+    }
+    for kind in kinds_in(0x0200..=0x027F) {
+        if !kotlin_kinds.contains(&kind) {
+            missing_kotlin.push(kind);
+        }
+    }
+    for kind in kinds_in(0x0300..=0x03FF) {
+        if !NON_JAVA_OR_KOTLIN_OPERATORS.contains(&kind)
+            && !JAVA_ONLY_OPERATORS.contains(&kind)
+            && !kotlin_kinds.contains(&kind)
+        {
+            missing_kotlin.push(kind);
+        }
+    }
+    assert!(
+        missing_kotlin.is_empty(),
+        "KOTLIN_FRAGMENTS is missing Kotlin keyword/delimiter/operator kinds: {missing_kotlin:?}"
+    );
 }

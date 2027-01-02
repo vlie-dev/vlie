@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Pure foundational types, FileId, ContentHash, Language, language versions, JLS character tables, and ProcessRunner."
+description = "Foundational types, path resolution, language tables, ProcessRunner, and owned OS file lock guards."
 
 [lints]
 workspace = true

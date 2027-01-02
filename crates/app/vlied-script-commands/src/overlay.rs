@@ -95,7 +95,7 @@ fn source_path(path: &Path) -> bool {
 }
 
 fn validate_target(root: &Path, path: &Path) -> io::Result<PathBuf> {
-    let target = canonical_target(&root.join(path))?;
+    let target = canonical_target(&vlie_core::join_target_path(root, path))?;
     require_under(&target, std::iter::once(root))?;
     if !source_path(path) || !source_path(&target) || (target.exists() && !target.is_file()) {
         return Err(invalid("overlay target must be a .java or .kt file"));

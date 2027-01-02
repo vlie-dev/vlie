@@ -5,9 +5,9 @@
 //! user-level cache and configuration directories.
 
 use std::borrow::Cow;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use smol_str::SmolStr;
 
@@ -357,6 +357,130 @@ fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
     out
 }
 
+/// Join a path to a base for later filesystem resolution, preserving parent
+/// components even on Windows verbatim paths. Relative path separators are
+/// converted to native separators under verbatim bases.
+pub fn join_target_path(base: &Path, sub: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+        if let Some(Component::Prefix(prefix)) = base.components().next()
+            && prefix.kind().is_verbatim()
+            && !matches!(sub.components().next(), Some(Component::Prefix(_)))
+            && !sub.as_os_str().is_empty()
+        {
+            let start = if sub.has_root() {
+                prefix.as_os_str()
+            } else {
+                base.as_os_str()
+            };
+            let mut joined: Vec<u16> = start.encode_wide().collect();
+            let separator = u16::from(b'\\');
+            if sub.has_root() && joined.last() != Some(&separator) {
+                joined.push(separator);
+            }
+            for part in sub
+                .components()
+                .filter(|part| matches!(part, Component::Normal(_) | Component::ParentDir))
+            {
+                if joined.last() != Some(&separator) {
+                    joined.push(separator);
+                }
+                joined.extend(part.as_os_str().encode_wide());
+            }
+            return PathBuf::from(OsString::from_wide(&joined));
+        }
+    }
+    base.join(sub)
+}
+
+/// Make a target path absolute without resolving its parent components.
+///
+/// # Errors
+/// Returns a filesystem error if the current directory cannot be determined.
+pub fn absolute_target_path(path: &Path) -> io::Result<PathBuf> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let mut components = path.components();
+        if let Some(Component::Prefix(prefix)) = components.next() {
+            // Resolve a drive-relative path's base directory alone, before
+            // joining its remaining components.
+            let base = std::path::absolute(Path::new(prefix.as_os_str()))?;
+            return Ok(join_target_path(&base, components.as_path()));
+        }
+    }
+    Ok(join_target_path(&std::env::current_dir()?, path))
+}
+
+/// Canonicalize an existing path, resolving symlinks before following each
+/// parent component on every platform.
+///
+/// # Errors
+/// Returns a filesystem error, including `NotFound` if a directory
+/// preceding a parent component is missing.
+pub fn canonical_existing_target(path: &Path) -> io::Result<PathBuf> {
+    resolve_target_parents(path)?.canonicalize()
+}
+
+/// Resolve each parent component through the existing directory it follows.
+/// In particular, Win32 normalizes ordinary dot segments before looking up
+/// the file and verbatim paths bypass that normalization entirely. Returns
+/// the spelling with its remaining suffix intact, even if that suffix is
+/// missing or ends in a dangling symbolic link.
+///
+/// # Errors
+/// Returns a filesystem error if a directory preceding a parent component
+/// cannot be resolved, or rejects an invalid path component.
+pub fn resolve_target_parents(path: &Path) -> io::Result<Cow<'_, Path>> {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return Ok(Cow::Borrowed(path));
+    }
+    let path = if path.is_absolute() {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(absolute_target_path(path)?)
+    };
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unresolved path {}", path.display()),
+        )
+    };
+    let mut resolved = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                let directory = resolved.canonicalize()?;
+                if !directory.metadata()?.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotADirectory,
+                        format!("unresolved path {}", path.display()),
+                    ));
+                }
+                resolved = directory;
+                resolved.pop();
+            }
+            Component::CurDir => {}
+            Component::Normal(name) if is_path_name(name) => resolved.push(name),
+            Component::Normal(_) => return Err(invalid()),
+            other => resolved.push(other.as_os_str()),
+        }
+    }
+    Ok(Cow::Owned(resolved))
+}
+
+/// A normal component interpreted alone must still be a single name. On
+/// Windows, a drive-like name may otherwise replace the entire PathBuf.
+pub fn is_path_name(name: &OsStr) -> bool {
+    Path::new(name)
+        .components()
+        .eq(std::iter::once(Component::Normal(name)))
+}
+
 /// Resolve the name of a target even if the final file or directory has yet
 /// to be created. Existing symbolic links, including dangling links, must
 /// resolve successfully.
@@ -374,7 +498,20 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
             format!("invalid absolute path {}", path.display()),
         ));
     }
-    let mut existing = path;
+    let resolved = resolve_target_parents(path).map_err(|error| {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ) {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("unresolved path {}", path.display()),
+            )
+        } else {
+            error
+        }
+    })?;
+    let mut existing = resolved.as_ref();
     let mut missing = Vec::new();
     loop {
         match existing.canonicalize() {
@@ -388,14 +525,20 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
                     Err(error) => return Err(error),
                     Ok(_) => return Err(error),
                 }
-                // A missing directory could become a symlink, so a following
-                // `..` has no known target.
+                // Only plain, missing suffix names may be appended after
+                // the existing prefix has resolved.
                 let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         format!("unresolved path {}", path.display()),
                     ));
                 };
+                if !is_path_name(name) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid path component in {}", path.display()),
+                    ));
+                }
                 missing.push(name);
                 existing = parent;
             }

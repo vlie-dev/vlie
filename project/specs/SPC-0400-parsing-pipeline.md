@@ -10,10 +10,10 @@ states: [REQ-1525, REQ-9000, REQ-6215]
 
 ## Status
 
-| Attribute      | Value                                                                                                                                                                                                                                                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented (Java and Kotlin)** — Java and Kotlin lexers, event parsers, lossless Rowan CST, generated typed AST wrappers, Salsa parse queries, and CST validators are live                                                                                                                                                                        |
-| Owning crates  | `vlie-syntax` (`lexer/`, `token_cache/`, `analysis/`), `vlie-parse-queries` (`src/parser.rs`, `src/queries.rs`), `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-syntax-check-java`, `vlie-syntax-check-kotlin`, `vlie-ast-java` (`src/`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/`), `vlie-runtime` (`depth.rs`) |
+| Attribute      | Value                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented (Java and Kotlin)** — Java and Kotlin lexers, event parsers, lossless Rowan CST, generated typed AST wrappers, Salsa parse queries, and CST validators are live                                                                                                                                                                                                                           |
+| Owning crates  | `vlie-syntax-kind` (`syntax_kind/`), `vlie-lexing` (`lexer/`, `token_cache/`), `vlie-syntax` (`parser/`, `analysis/`, `line_index.rs`, `positioning.rs`), `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-syntax-check-java`, `vlie-syntax-check-kotlin`, `vlie-ast-java`, `vlie-ast-kotlin`, `vlie-parse-queries` (`src/parser.rs`, `src/queries.rs`), `vlie-diagnostics`, `vlie-runtime` (`depth.rs`) |
 
 ## Scope
 
@@ -30,17 +30,17 @@ outputs.
 
 ### Child specifications
 
-| Spec       | Subsystem                                           | Owning modules                                                                                                                        |
-| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/syntax/vlie-lexing/src/lexer/`, `crates/syntax/vlie-syntax/src/line_index.rs`                                                 |
-| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/syntax/vlie-lexing/src/token_cache/`                                                                                          |
-| `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/syntax/vlie-parse-queries/src/parser/`                                                                                        |
-| `SPC-0440` | Parser error recovery and budgets                   | `crates/syntax/vlie-syntax/src/parser/core.rs`, `parser/java/recovery.rs`                                                             |
-| `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/syntax/vlie-syntax/src/parser/tree_sink.rs`, `vlie-syntax-kind/src/syntax_kind/`                                              |
-| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/syntax/vlie-ast-java/src/`                                                                                                    |
-| `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/syntax/vlie-parse-queries/src/queries.rs`                                                                                     |
-| `SPC-0480` | CST validator (syntax analysis)                     | `crates/syntax/vlie-syntax/src/analysis/`, `crates/syntax/vlie-syntax-check-java/src/`, `crates/syntax/vlie-syntax-check-kotlin/src/` |
-| `SPC-0490` | Language-version gates in the CST validator         | `crates/syntax/vlie-syntax-check-java/src/version_gates.rs`, `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`            |
+| Spec       | Subsystem                                           | Owning modules                                                                                                                                                            |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/syntax/vlie-lexing/src/lexer/`, `crates/syntax/vlie-syntax/src/line_index.rs`                                                                                     |
+| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/syntax/vlie-lexing/src/token_cache/`                                                                                                                              |
+| `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/syntax/vlie-syntax/src/parser/`, `crates/syntax/vlie-parser-java/src/`, `crates/syntax/vlie-parser-kotlin/src/`, `crates/syntax/vlie-parse-queries/src/parser.rs` |
+| `SPC-0440` | Parser error recovery and budgets                   | `crates/syntax/vlie-syntax/src/parser/core/`, `crates/syntax/vlie-parser-java/src/recovery.rs`                                                                            |
+| `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/syntax/vlie-syntax/src/parser/tree_sink.rs`, `crates/syntax/vlie-syntax-kind/src/syntax_kind/`                                                                    |
+| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/syntax/vlie-ast-java/src/`, `crates/syntax/vlie-ast-kotlin/src/`                                                                                                  |
+| `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/syntax/vlie-parse-queries/src/queries.rs`                                                                                                                         |
+| `SPC-0480` | CST validator (syntax analysis)                     | `crates/syntax/vlie-syntax/src/analysis/`, `crates/syntax/vlie-syntax-check-java/src/`, `crates/syntax/vlie-syntax-check-kotlin/src/`                                     |
+| `SPC-0490` | Language-version gates in the CST validator         | `crates/syntax/vlie-syntax-check-java/src/version_gates.rs`, `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`                                                |
 
 ## Boundary
 
@@ -93,13 +93,13 @@ same variant table so gaps between hex-aligned blocks return `None`.
 | `0x0000–0x00FF` | Trivia, special/meta tokens, diet stubs, synthetics | `WHITESPACE`..`ERROR`, `BLOCK_STUB`, `EXPRESSION_BODY_STUB`, plus unused `INDENT`/`OUTDENT`/`SIGNIFICANT_NEWLINE` |
 | `0x0100–0x01FF` | Literals (`is_literal`)                             | Shared Java/Kotlin literals and string-template tokens, plus unused Groovy/Clojure literal kinds                  |
 | `0x0200–0x02FF` | Identifiers, delimiters, and structural punctuation | `IDENT`..`DOUBLE_SEMICOLON`, plus unused Clojure reader-macro tokens (`0x0280–0x028C`)                            |
-| `0x0300–0x03FF` | Shared operators (`is_operator`)                    | Java/Kotlin operators, plus unused Scala/Groovy operators                                                         |
+| `0x0300–0x03FF` | Shared operators                                    | Java/Kotlin operators, plus unused Scala/Groovy operators                                                         |
 | `0x0400–0x04FF` | Java keywords                                       | `ABSTRACT_KW` (`0x0400`)..`WHILE_KW` (`0x0431`)                                                                   |
 | `0x0500–0x05FF` | Kotlin hard keywords                                | `KT_AS_KW` (`0x0500`)..`KT_AS_SAFE_KW` (`0x051C`)                                                                 |
 | `0x0600–0x06FF` | Scala keywords                                      | `SC_ABSTRACT_KW`..`SC_YIELD_KW` (declared; no Scala frontend)                                                     |
 | `0x0700–0x07FF` | Groovy keywords                                     | `GR_AS_KW`..`GR_WHILE_KW` (declared; no Groovy frontend)                                                          |
 | `0x0800–0x08FF` | Clojure special tokens                              | Reserved empty block (included in `is_keyword` range `0x0400..=0x08FF`)                                           |
-| `0x1000–0x1FFF` | Java composite nodes                                | `SOURCE_FILE` (`0x1000`)..`MODULE_BODY` (`0x1099`); `is_java_node` checks `0x1000..=0x1FFF`                       |
+| `0x1000–0x1FFF` | Java composite nodes                                | `SOURCE_FILE` (`0x1000`)..`MODULE_BODY` (`0x1099`)                                                                |
 | `0x2000–0x2FFF` | Kotlin composite nodes                              | `KT_SOURCE_FILE` (`0x2000`)..`KT_BACKING_FIELD` (`0x20B0`); `is_kotlin_node` checks `0x2000..=0x2FFF`             |
 | `0x3000–0x5FFF` | Scala, Groovy, and Clojure composite nodes          | Reserved comments only; no variants defined                                                                       |
 
@@ -114,8 +114,8 @@ intentionally have distinct `SyntaxKind` variants (`CLASS_KW` vs.
 
 Each language's keywords and composite nodes sit in a disjoint
 hex-aligned range that no other language uses (`REQ-9000`), preventing
-discriminant collisions and making language membership (`is_java_node`,
-`is_kotlin_node`) a single O(1) range comparison. Because all languages
+discriminant collisions and making Kotlin node membership
+(`is_kotlin_node`) a single O(1) range comparison. Because all languages
 share one enum, every Kotlin keyword and composite node carries a `KT_`
 prefix so unprefixed Kotlin spec names never collide with Java composite
 kinds defined at `0x1000`, making language membership unambiguous at
@@ -135,10 +135,11 @@ Classification helpers in
 - `is_trivia`: matches `WHITESPACE`, `NEWLINE`, `LINE_COMMENT`,
   `BLOCK_COMMENT`, and `DOC_COMMENT` (not `BOM` or `SHEBANG`).
 - `is_literal`: `0x0100..=0x01FF`.
-- `is_operator`: `0x0300..=0x03FF`.
 - `is_keyword`: `0x0400..=0x08FF`.
-- `is_java_node` / `is_kotlin_node`: `0x1000..=0x1FFF` and
-  `0x2000..=0x2FFF`, the full reserved blocks.
+- `is_kotlin_node`: `0x2000..=0x2FFF`, the full reserved Kotlin
+  composite block.
+- `owns_type_param_list`: matches Java and Kotlin declaration kinds that
+  can carry a type-parameter list.
 
 ### Diagnostic phases
 

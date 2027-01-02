@@ -48,10 +48,10 @@ entry.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-vfs-tests/tests/it/public_api/canonical_path.rs,
+- tests: [tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/canonical_path.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 

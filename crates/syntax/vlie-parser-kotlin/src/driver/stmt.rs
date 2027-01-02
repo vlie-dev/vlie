@@ -158,10 +158,7 @@ impl KtDriver<'_, '_> {
     /// Parse the body of a loop, or of a branch of `if` or `when`. The caller
     /// leaves out an empty body, `;`.
     pub(super) fn step_body(&mut self, kind: DiagnosticKind) {
-        if !matches!(
-            kind,
-            DiagnosticKind::KUnexpectedInWhenEntry | DiagnosticKind::KUnexpectedInWhenBody
-        ) {
+        if kind != DiagnosticKind::KUnexpectedInWhenBody {
             if statements::declaration_on_new_line(self.p).is_some() {
                 self.last_expr = None;
                 self.missing_expr(kind);
@@ -271,7 +268,6 @@ impl KtDriver<'_, '_> {
         state.bm.complete(self.p, SyntaxKind::KT_BLOCK);
         self.p.context_error_code = Some(DiagnosticKind::KExpectedRBrace);
         self.p.kt_expect(SyntaxKind::R_BRACE);
-        self.p.context_error_code = None;
         let cm = state.m.complete(self.p, SyntaxKind::KT_LAMBDA_EXPR);
         self.p.context_error_code = state.saved_ctx;
         self.last_expr = Some(cm);

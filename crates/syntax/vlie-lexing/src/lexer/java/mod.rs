@@ -49,7 +49,7 @@ pub fn token_stream(input: &str) -> LexOutput {
 
 /// Lex a Java source slice (an incremental window) into a
 /// `LexOutput` without counting a full-file lex in `FILES_LEXED`.
-pub fn lex_slice(input: &str) -> LexOutput {
+pub(crate) fn lex_slice(input: &str) -> LexOutput {
     use vlie_runtime::counters::AnalysisPhase;
     vlie_runtime::phase_spans::phase_span(AnalysisPhase::Lexing, || {
         let output = lex(input);
@@ -59,14 +59,14 @@ pub fn lex_slice(input: &str) -> LexOutput {
 }
 
 /// Record one full Java lexer run that produced `tokens` tokens.
-pub fn record_lexed_run(tokens: u64) {
+pub(crate) fn record_lexed_run(tokens: u64) {
     crate::counters::FILES_LEXED.incr();
     record_lexed_window(tokens);
 }
 
 /// Record an incremental Java lexer window that produced `tokens` tokens
 /// without counting a full-file lex.
-pub fn record_lexed_window(tokens: u64) {
+pub(crate) fn record_lexed_window(tokens: u64) {
     crate::counters::TOKENS_LEXED.add(tokens);
     vlie_runtime::counters::record_stage(CODES, tokens);
 }
@@ -128,7 +128,7 @@ pub fn lexer_faults(diagnostics: &[vlie_diagnostics::Diagnostic]) -> Vec<LexerFa
 }
 
 /// Incremental Java lexer that restarts from any clean [`JavaLexerState`].
-pub struct JavaIncrementalLexer<'a> {
+pub(crate) struct JavaIncrementalLexer<'a> {
     source_tail: &'a str,
     base_offset: u32,
     cursor: JavaCursor<'a>,
@@ -138,7 +138,7 @@ pub struct JavaIncrementalLexer<'a> {
 impl<'a> JavaIncrementalLexer<'a> {
     /// Start lexing `source_tail`, which begins at `base_offset` in the full
     /// file, from `start_state`.
-    pub fn new(source_tail: &'a str, base_offset: u32, start_state: JavaLexerState) -> Self {
+    pub(crate) fn new(source_tail: &'a str, base_offset: u32, start_state: JavaLexerState) -> Self {
         Self {
             source_tail,
             base_offset,
@@ -148,7 +148,7 @@ impl<'a> JavaIncrementalLexer<'a> {
     }
 
     /// Start lexing a full file from offset 0.
-    pub fn new_full(input: &'a str) -> Self {
+    pub(crate) fn new_full(input: &'a str) -> Self {
         Self {
             source_tail: input,
             base_offset: 0,
@@ -158,22 +158,22 @@ impl<'a> JavaIncrementalLexer<'a> {
     }
 
     /// Absolute byte offset in the full file at the next token boundary.
-    pub fn current_offset(&self) -> u32 {
+    pub(crate) fn current_offset(&self) -> u32 {
         self.cursor.current_byte_offset()
     }
 
     /// Complete Java lexer restart state at the next token boundary.
-    pub fn state(&self) -> JavaLexerState {
+    pub(crate) fn state(&self) -> JavaLexerState {
         self.cursor.current_state()
     }
 
     /// Returns `true` when the cursor has reached the end of the source tail.
-    pub fn is_eof(&self) -> bool {
-        !self.cursor.has_remaining()
+    pub(crate) fn is_eof(&self) -> bool {
+        self.cursor.is_eof()
     }
 
     /// Lex the next token, returning `(token, absolute_byte_offset)`.
-    pub fn next_token(&mut self) -> Option<(Token, u32)> {
+    pub(crate) fn next_token(&mut self) -> Option<(Token, u32)> {
         self.next_token_with(lex_java_token, cfg!(debug_assertions))
     }
 
@@ -182,7 +182,7 @@ impl<'a> JavaIncrementalLexer<'a> {
         mut dispatch: impl FnMut(&mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>),
         assert_advance: bool,
     ) -> Option<(Token, u32)> {
-        if !self.cursor.has_remaining() {
+        if self.cursor.is_eof() {
             return None;
         }
         let offset = self.cursor.current_byte_offset();
@@ -247,7 +247,7 @@ impl<'a> JavaIncrementalLexer<'a> {
     /// `JavaCursor::decode_one` recorded; the literal lexers report none of
     /// their own. It is reported at the first character that breaks it, as
     /// javac does, the one after the hex digits the escape did have.
-    pub fn into_diagnostics_before(
+    pub(crate) fn into_diagnostics_before(
         mut self,
         stop_offset: u32,
     ) -> Vec<vlie_diagnostics::Diagnostic> {
@@ -272,7 +272,7 @@ impl<'a> JavaIncrementalLexer<'a> {
     }
 
     /// Finalize all diagnostics through EOF.
-    pub fn finish(self) -> Vec<vlie_diagnostics::Diagnostic> {
+    pub(crate) fn finish(self) -> Vec<vlie_diagnostics::Diagnostic> {
         let total_len = self.base_offset + self.source_tail.len() as u32;
         self.into_diagnostics_before(total_len)
     }

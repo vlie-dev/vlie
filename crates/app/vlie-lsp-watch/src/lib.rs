@@ -38,29 +38,22 @@ pub fn is_published_model(path: &Path) -> bool {
     path.ends_with(".vlie/project.json")
 }
 
-/// Canonicalizes a path's deepest existing ancestor directory after lexically
-/// normalizing `.` and `..`, keeping any missing trailing directories and the
-/// final file name intact so missing or symlinked target files compare and
-/// watch consistently.
+/// Canonicalize a watched target's directory using VFS path identity. Keep
+/// the final file name so changes to a symlinked file itself remain visible.
 pub fn canonical_target_path(path: &Path) -> PathBuf {
-    let lexical = vlie_sync_dispatch::normalize_path(path);
-    let mut tail = Vec::new();
-    let mut current = lexical.as_path();
-    while !current.is_dir() {
-        let Some(name) = current.file_name() else {
-            return lexical;
-        };
-        tail.push(name.to_os_string());
-        let Some(parent) = current.parent() else {
-            return lexical;
-        };
-        current = parent;
+    let absolute = vlie_core::absolute_target_path(path).unwrap_or_else(|_| path.to_path_buf());
+    let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
+        return Vfs::canonical_path(&absolute);
+    };
+    if !vlie_core::is_path_name(name) {
+        return absolute;
     }
-    let mut result = Vfs::canonical_path(current);
-    for segment in tail.into_iter().rev() {
-        result.push(segment);
+    let target = Vfs::canonical_path(parent).join(name);
+    if target.is_dir() {
+        Vfs::canonical_path(&target)
+    } else {
+        target
     }
-    result
 }
 
 /// Whether the server's watcher passes on an event at `path`: a source, a

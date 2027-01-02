@@ -516,11 +516,11 @@ impl JavaDriver<'_, '_> {
     ) {
         loop {
             decl_m.complete_unless_empty(self.p, decl_start, SyntaxKind::DECLARATOR);
-            if state.more_declarators && self.p.eat(SyntaxKind::COMMA) {
+            if self.p.eat(SyntaxKind::COMMA) {
                 let d = self.p.start();
                 let start = self.p.current_pos();
                 declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
-                declarations::parse_extra_dims_public(self.p);
+                declarations::parse_extra_dims(self.p);
                 if self.p.eat(SyntaxKind::EQ) {
                     self.tasks.push(JavaTask::LocalVarNextDeclarator {
                         decl_m: d,
@@ -558,11 +558,7 @@ impl JavaDriver<'_, '_> {
             types::parse_type(self.p);
             let decl_m = self.p.start();
             let decl_start = self.p.current_pos();
-            let state = Box::new(LocalVarState {
-                m,
-                expect_semi,
-                more_declarators: true,
-            });
+            let state = Box::new(LocalVarState { m, expect_semi });
             if self.p.eat(SyntaxKind::EQ) {
                 self.tasks.push(JavaTask::LocalVarNextDeclarator {
                     decl_m,
@@ -604,12 +600,8 @@ impl JavaDriver<'_, '_> {
         let decl_m = self.p.start();
         let decl_start = self.p.current_pos();
         declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
-        declarations::parse_extra_dims_public(self.p);
-        let state = Box::new(LocalVarState {
-            m,
-            expect_semi,
-            more_declarators: true,
-        });
+        declarations::parse_extra_dims(self.p);
+        let state = Box::new(LocalVarState { m, expect_semi });
         if self.p.eat(SyntaxKind::EQ) {
             self.tasks.push(JavaTask::LocalVarNextDeclarator {
                 decl_m,
@@ -651,7 +643,7 @@ impl JavaDriver<'_, '_> {
                 .error_found_at(DiagnosticKind::JMissingTypeInDeclaration, at);
             let decl = self.p.start();
             declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
-            declarations::parse_extra_dims_public(self.p);
+            declarations::parse_extra_dims(self.p);
             if self.p.eat(SyntaxKind::EQ) {
                 self.tasks.push(JavaTask::CompleteNode {
                     m,
@@ -694,7 +686,7 @@ impl JavaDriver<'_, '_> {
         let decl_m = self.p.start();
         let decl_start = self.p.current_pos();
         declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
-        declarations::parse_extra_dims_public(self.p);
+        declarations::parse_extra_dims(self.p);
         if self.p.eat(SyntaxKind::EQ) {
             self.tasks.push(JavaTask::ResourceVarFinish {
                 m,

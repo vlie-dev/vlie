@@ -122,7 +122,12 @@ pub(crate) fn parse_array_dims(p: &mut Parser, base: CompletedMarker) -> Complet
     m.complete(p, SyntaxKind::ARRAY_TYPE)
 }
 
-/// Whether an annotation is followed by brackets.
+/// Whether the annotations at the cursor directly precede an empty `[]` array
+/// dimension pair.
 pub(crate) fn is_array_annotation_prefix(p: &Parser) -> bool {
-    crate::lookahead::annotated_bracket_ahead(p)
+    crate::lookahead::annotations_end(p, 0).is_some_and(|after| {
+        after > 0
+            && p.nth(after) == SyntaxKind::L_BRACKET
+            && p.nth(after + 1) == SyntaxKind::R_BRACKET
+    })
 }

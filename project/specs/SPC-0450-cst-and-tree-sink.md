@@ -157,9 +157,7 @@ nodes; see `SPC-0470`).
   (`crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs`) generates
   `SyntaxKind::from_raw(u16) -> Option<SyntaxKind>` from the enum
   declaration so unassigned raw values fail explicitly in
-  `VlieLang::kind_from_raw`. The same declaration generates
-  `SyntaxKind::name` and `SyntaxKind::from_name` for exact,
-  case-sensitive event-stream names. Unknown names return `None`.
+  `VlieLang::kind_from_raw`.
 - **Hex-aligned ranges (`REQ-8002`, `REQ-8054`)**:
 
 | Hex range       | Contents                                                                                                                |
@@ -167,9 +165,9 @@ nodes; see `SPC-0470`).
 | `0x0000–0x00FF` | Trivia, `EOF`, `ERROR`, synthetic tokens (`BLOCK_STUB = 0x0023`, `EXPRESSION_BODY_STUB = 0x0024`)                       |
 | `0x0100–0x01FF` | Shared literals (`is_literal`)                                                                                          |
 | `0x0200–0x02FF` | Identifiers, delimiters, punctuation                                                                                    |
-| `0x0300–0x03FF` | Shared operators (`is_operator`)                                                                                        |
+| `0x0300–0x03FF` | Shared operators                                                                                                        |
 | `0x0400–0x08FF` | Per-language keywords (`is_keyword`): Java `0x04xx`, Kotlin `0x05xx`, Scala `0x06xx`, Groovy `0x07xx`, Clojure `0x08xx` |
-| `0x1000–0x1FFF` | Java composite nodes (`is_java_node`)                                                                                   |
+| `0x1000–0x1FFF` | Java composite nodes                                                                                                    |
 | `0x2000–0x2FFF` | Kotlin `KT_`-prefixed composite nodes (`is_kotlin_node`)                                                                |
 
 Every Java and Kotlin composite `SyntaxKind` variant carries a doc
@@ -179,10 +177,10 @@ comment (`REQ-8053`).
 `vlie-syntax-kind` (rather than per-crate discriminants) to avoid
 explicit cross-crate conversion layers between lexer, parser, and AST
 consumers, while hex-aligned per-language ranges prevent collisions and
-make language membership (`is_java_node`, `is_kotlin_node`) a single
-O(1) range comparison. Adding a `SyntaxKind` variant for any language
-recompiles every crate matching on `SyntaxKind`, and each language is
-bounded by its reserved hex block.
+make Kotlin node membership (`is_kotlin_node`) a single O(1) range
+comparison. Adding a `SyntaxKind` variant for any language recompiles
+every crate matching on `SyntaxKind`, and each language is bounded by
+its reserved hex block.
 
 Every Kotlin composite `SyntaxKind` (and Kotlin keyword) carries a `KT_`
 prefix because unprefixed Kotlin grammar names collide with Java

@@ -23,7 +23,8 @@ pub(crate) fn modifiers_end(p: &Parser, at: usize) -> Option<usize> {
 /// never ends as the error.
 fn scan_modifiers(p: &Parser, at: usize) -> Result<usize, usize> {
     let cursor = p.current_pos();
-    if let Some(found) = p.scans.modifiers.0.borrow().get(&(cursor + at)) {
+    let view_end = p.token_view_end();
+    if let Some(found) = p.scans.modifiers.0.borrow().get(&(cursor + at, view_end)) {
         return found.map(|end| end - cursor).map_err(|end| end - cursor);
     }
     let mut later = Vec::new();
@@ -57,7 +58,11 @@ fn scan_modifiers(p: &Parser, at: usize) -> Result<usize, usize> {
     if !later.is_empty() {
         let absolute = found.map(|end| cursor + end).map_err(|end| cursor + end);
         let mut memo = p.scans.modifiers.0.borrow_mut();
-        memo.extend(later.into_iter().map(|position| (position, absolute)));
+        memo.extend(
+            later
+                .into_iter()
+                .map(|position| ((position, view_end), absolute)),
+        );
     }
     found
 }

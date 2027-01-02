@@ -29,12 +29,12 @@ pub struct NewlineState {
 
 impl<'t> Parser<'t> {
     /// Disable newline significance (entering `()`, `[]`, `<>`).
-    pub fn disable_newlines(&mut self) {
+    fn disable_newlines(&mut self) {
         self.newline_depth += 1;
     }
 
     /// Re-enable newline significance (leaving `()`, `[]`, `<>`).
-    pub fn enable_newlines(&mut self) {
+    fn enable_newlines(&mut self) {
         debug_assert!(self.newline_depth > 0, "enable_newlines: already at 0");
         self.newline_depth -= 1;
     }

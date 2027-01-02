@@ -42,7 +42,7 @@ pub enum PrepareError {
 /// Resolve existing ancestors and symbolic links, including for create targets.
 pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareError> {
     let root = root.canonicalize()?;
-    let target = canonical_target(&root.join(candidate))?;
+    let target = canonical_target(&vlie_core::join_target_path(&root, candidate))?;
     require_under(&target, [&*root])?;
     if target == root {
         return Err(PrepareError::RootTarget);

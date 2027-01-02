@@ -763,7 +763,7 @@ impl ImportTarget {
             Some((archive, entry)) if !entry.is_empty() => (archive, Some(entry.to_string())),
             _ => (expanded.as_str(), None),
         };
-        let disk = vlie_core::join_path(dir, Path::new(disk));
+        let disk = vlie_core::join_target_path(dir, Path::new(disk));
         // A confined worker records in `watched_paths` only a name its grants
         // reach without a link, and resolves nothing afterwards. Reading the
         // import authorizes its own handle.
@@ -773,7 +773,7 @@ impl ImportTarget {
                 .map_err(|e| format!("can't read {}: {e}", disk.display()))?;
             return Ok(ImportTarget { disk, entry });
         }
-        let disk = match std::fs::canonicalize(&disk) {
+        let disk = match vlie_core::canonical_existing_target(&disk) {
             Ok(canonical) => canonical,
             // A missing import has no text to deliver, but its path must
             // remain visible to the watcher so creation can be observed.
@@ -783,7 +783,9 @@ impl ImportTarget {
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
                 ) =>
             {
-                vlie_vfs::Vfs::canonical_path(&vlie_project_model::normalize_path(&disk))
+                let absolute = vlie_core::absolute_target_path(&disk)
+                    .map_err(|e| format!("can't read {}: {e}", disk.display()))?;
+                vlie_vfs::Vfs::canonical_path(&absolute)
             }
             Err(error) => return Err(format!("can't read {}: {error}", disk.display())),
         };

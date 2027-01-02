@@ -161,13 +161,12 @@ impl Vfs {
     /// file through a symlinked directory, as `/var` names `/private/var` on
     /// macOS.
     pub fn canonical_path(path: &Path) -> PathBuf {
-        if let Ok(found) = path.canonicalize() {
+        if let Ok(found) = vlie_core::canonical_existing_target(path) {
             return found;
         }
         let (resolved, collapsed_parent) = canonicalize_longest_ancestor(path);
         if collapsed_parent {
-            resolved
-                .canonicalize()
+            vlie_core::canonical_existing_target(&resolved)
                 .unwrap_or_else(|_| canonicalize_longest_ancestor(&resolved).0)
         } else {
             resolved
@@ -179,33 +178,38 @@ impl Vfs {
 /// canonicalizes, then lexically normalize any remaining `.` and `..` suffix
 /// components onto that canonical base.
 fn canonicalize_longest_ancestor(path: &Path) -> (PathBuf, bool) {
-    let mut comps: Vec<Component<'_>> = path.components().collect();
+    let mut comps = path.components();
     let mut tail: Vec<Component<'_>> = Vec::new();
     let mut had_parent = false;
-    while let Some(comp) = comps.pop() {
+    loop {
+        let prefix = comps.as_path();
+        let Some(comp) = comps.next_back() else {
+            break;
+        };
         match comp {
             Component::RootDir | Component::Prefix(_) => {
-                comps.push(comp);
-                break;
+                return (
+                    append_normalized(prefix.to_path_buf(), tail.into_iter().rev()),
+                    had_parent,
+                );
             }
             Component::CurDir => {}
             Component::ParentDir => {
                 had_parent = true;
                 tail.push(comp);
             }
-            Component::Normal(_) => {
-                tail.push(comp);
-            }
+            Component::Normal(name) if vlie_core::is_path_name(name) => tail.push(comp),
+            Component::Normal(_) => return (path.to_path_buf(), false),
         }
-        if comps.is_empty() {
+        let prefix = comps.as_path();
+        if prefix.as_os_str().is_empty() {
             break;
         }
-        let prefix: PathBuf = comps.iter().collect();
-        if let Ok(found) = prefix.canonicalize() {
+        if let Ok(found) = vlie_core::canonical_existing_target(prefix) {
             return (append_normalized(found, tail.into_iter().rev()), had_parent);
         }
     }
-    let base: PathBuf = comps.into_iter().collect();
+    let base = comps.as_path().to_path_buf();
     (append_normalized(base, tail.into_iter().rev()), had_parent)
 }
 

@@ -38,7 +38,7 @@ pub(crate) fn parse_foreach_header_before_iterable(p: &mut Parser) {
     }
     crate::declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
     if p.at(SyntaxKind::AT) {
-        crate::declarations::parse_extra_dims_public(p);
+        crate::declarations::parse_extra_dims(p);
     }
     while p.at(SyntaxKind::L_BRACKET) {
         p.bump();

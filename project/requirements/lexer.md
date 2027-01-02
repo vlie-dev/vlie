@@ -60,9 +60,12 @@ diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/java/lex_contextual_keywords.java,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_tokens.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/java/lex_contextual_keywords.java,
   tests/layers/lexer/kotlin/lex_soft_keywords.kt]
 
 The lexer MUST classify Java contextual keywords (`var`, `record`,
@@ -73,10 +76,11 @@ The lexer MUST classify Java contextual keywords (`var`, `record`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/core_and_edits.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
   tests/layers/lexer/java/lex_unicode_escapes.java]
 
 Each Java token length MUST count the original source bytes, including
@@ -139,10 +143,11 @@ When a character cannot begin any token, the lexer MUST emit it as an
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/core_and_edits.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
   tests/layers/lexer/java/lex_unicode_escapes.java]
 
 The Java lexer MUST decode `\uXXXX` escapes, including forms with
@@ -153,10 +158,11 @@ section 3.3 specifies.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/layers/lexer/java/lex_backslash_pairing_prevents_escape.java,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/core_and_edits.rs,
+  tests/layers/lexer/java/lex_backslash_pairing_prevents_escape.java,
   tests/layers/lexer/java/lex_unicode_escapes.java]
 
 When two literal backslashes are consecutive, the Java lexer MUST treat
@@ -167,9 +173,12 @@ JDK-8269150.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/java/lex_text_block_close.java]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/core_and_edits.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexing_api/java_tokens.rs,
+  tests/layers/lexer/java/lex_text_block_close.java]
 
 The Java lexer MUST close a text block at the first `"""` after the
 opening delimiter, as JLS section 3.10.6 specifies.
@@ -178,9 +187,11 @@ opening delimiter, as JLS section 3.10.6 specifies.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/kotlin/lex_comments.kt]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/kotlin/lex_comments.kt]
 
 The Kotlin lexer MUST lex a nested block comment such as
 `/* outer /* inner */ */` as one `BLOCK_COMMENT` token.
@@ -200,9 +211,11 @@ The Java lexer MUST NOT nest block comments, so the first `*/` closes a
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/kotlin/lex_shebang.kt]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/kotlin/lex_shebang.kt]
 
 When a Kotlin file starts with `#!`, the Kotlin lexer MUST emit the rest
 of the first line as one `SHEBANG` token.
@@ -211,9 +224,11 @@ of the first line as one `SHEBANG` token.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/kotlin/lex_unexpected_characters.kt]
 
 When a `$` appears in Kotlin code outside a string template, the Kotlin
 lexer MUST emit it as an `ERROR` token rather than as part of an
@@ -223,9 +238,11 @@ identifier.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/kotlin/expr_multi_dollar_interp.kt,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/kotlin/expr_multi_dollar_interp.kt,
   tests/layers/lexer/kotlin/lex_interpolation_dollars.kt]
 
 When a Kotlin string carries an interpolation prefix of N `$`
@@ -250,10 +267,11 @@ Kotlin), so a keyword of one language never matches in the other.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/token_cache_details.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When the incremental re-lex path of `TokenCache` fails, `TokenCache`
@@ -264,10 +282,11 @@ stream.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/token_cache_details.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches a string, text-block, or template token,
@@ -277,10 +296,11 @@ When an edit touches a string, text-block, or template token,
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/token_cache_details.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches more than half of the cached tokens,
@@ -290,10 +310,11 @@ When an edit touches more than half of the cached tokens,
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/token_cache_details.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 `TokenCache::edit` MUST return `Trivial` only when a re-lex of the
@@ -305,9 +326,11 @@ an insertion of non-trivia text MUST NOT be classified `Trivial`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/lexer/kotlin/lex_numeric_shapes.kt]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_tokens.rs,
+  tests/layers/lexer/kotlin/lex_numeric_shapes.kt]
 
 The Kotlin lexer MUST NOT interpret a decimal literal with a leading
 zero as octal.
@@ -327,9 +350,10 @@ KB file in under 0.5 ms.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
-- tests: [tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/reserved_ranges.rs,
+  tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 The token kinds of different languages in `SyntaxKind` MUST NOT collide,
 which the hex-aligned range per language guarantees.

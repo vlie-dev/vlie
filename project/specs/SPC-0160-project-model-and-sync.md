@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-7930,
@@ -353,18 +353,22 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   and the filesystem location of the directory and file against the
   canonical workspace root. Relative paths start at the current
   directory. The filesystem resolves symbolic links before a following
-  `..`. For a missing path Vlie resolves the longest existing ancestor
-  and appends only missing names. If it cannot resolve the location
-  safely, lookup grants no trust and mutations return an error. The list
-  and lock are opened as regular files from the checked canonical
-  directory without following substituted links. A confined worker
-  cannot read, list, grant, or revoke user trust, and its sync gate
-  refuses even explicit client trust.
+  `..`, including under Windows verbatim roots. A parent component after
+  a missing directory is refused. For a missing path Vlie resolves the
+  longest existing ancestor and appends only missing names. Dangling
+  symbolic links are inspected at their parent-resolved location and
+  followed to check their targets against the workspace. If Vlie cannot
+  resolve the location safely, lookup grants no trust and mutations
+  return an error. The list and lock are opened as regular files from
+  the checked canonical directory without following substituted links. A
+  confined worker cannot read, list, grant, or revoke user trust, and
+  its sync gate refuses even explicit client trust.
 - **Listing and revocation.** Listing (`list_trusted_workspaces`) reads
   the configured list without deciding trust for any root. A missing
-  configuration directory or file gives an empty list. An unreadable or
-  malformed file returns an error. Revocation with no known
-  configuration directory fails with `TrustError::NoConfigDir`.
+  configuration directory or file gives an empty list. A parent
+  component after a missing directory, or an unreadable or malformed
+  file, returns an error. Revocation with no known configuration
+  directory fails with `TrustError::NoConfigDir`.
 - **Root identity**: Lookups canonicalize the queried workspace root
   (following symbolic links), strip Windows verbatim prefixes (`\\?\`
   and `\\?\UNC\`), and compare case-folded when probing a case-flipped

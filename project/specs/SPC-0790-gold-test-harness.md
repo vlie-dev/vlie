@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-0518,
@@ -648,8 +648,10 @@ language versions are Java 8 and Kotlin 2.0.
   `language-version:` and `api-version:` selects its compiler. A
   fixture's `kotlin-compiler:` names another release in place of these,
   whose own language version applies where the fixture states none.
-- `mise.toml` and CI read the default Kotlin version from the file. The
-  JDK pin of `mise.toml` repeats the default javac version.
+- `mise.toml` and CI read the default Kotlin version from the file. Mise
+  parses the TOML and reads `kotlinc.version`, accepting both LF and
+  CRLF line endings. The JDK pin of `mise.toml` repeats the default
+  javac version.
 
 The verdict tool, the oracle and the diagnostics harness read the pins
 through `vlie_core::ReferencePins`, which selects the compiler of a
@@ -1116,13 +1118,15 @@ The edit sequence covers:
   counts and per-code check executions on `tests/counting/` against
   `counts.txt`.
 - **Property tests on CI (`REQ-9441`):**
-- Java and Kotlin lexer lossless property tests
-  (`prop_lossless_with_error_any_ascii` in
+- Java and Kotlin lexer lossless property tests over arbitrary UTF-8
+  mixed with ASCII delimiters (`prop_lossless_with_error_any_ascii` in
   `tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs`
   and `prop_kt_lossless_with_error_any_ascii` in
-  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`).
+  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`),
+  paired with fixture-identifying losslessness checks in
+  `tests/crates/vlie-gold/src/lex_parse.rs` (`REQ-8931`).
 - Java and Kotlin parser lossless/no-panic property tests over arbitrary
-  ASCII and token soup
+  UTF-8 mixed with ASCII delimiters and canonical token soup
   (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`).
 - Class-file reader panic-freedom property tests over arbitrary and
   mutated bytes

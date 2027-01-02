@@ -208,13 +208,11 @@ fn touches_string_or_template_token(
     new_source: &str,
     edit: NormalizedEdit,
 ) -> bool {
-    let language = snapshot.language();
     let old_bytes = &snapshot.source().as_bytes()[edit.old_start as usize..edit.old_end as usize];
     let new_bytes = &new_source.as_bytes()[edit.new_start as usize..edit.new_end as usize];
-    let pure_outer_ws = (old_bytes.is_empty()
-        || is_horizontal_whitespace_bytes(language, old_bytes))
+    let pure_outer_ws = (old_bytes.is_empty() || is_horizontal_whitespace_bytes(old_bytes))
         && !new_bytes.is_empty()
-        && is_horizontal_whitespace_bytes(language, new_bytes);
+        && is_horizontal_whitespace_bytes(new_bytes);
 
     let offsets = snapshot.offsets();
     let tokens = snapshot.tokens();
@@ -251,9 +249,6 @@ fn touches_string_or_template_token(
 fn exceeds_half_tokens(snapshot: &TokenSnapshot, edit: NormalizedEdit) -> bool {
     let offsets = snapshot.offsets();
     let total = snapshot.tokens().len();
-    if total == 0 {
-        return false;
-    }
     let affected = if edit.old_start == edit.old_end {
         1
     } else {
@@ -306,8 +301,8 @@ fn is_plain_ident_or_keyword(kind: SyntaxKind) -> bool {
     (kind == SyntaxKind::IDENT || kind.is_keyword()) && kind != SyntaxKind::KT_AS_SAFE_KW
 }
 
-fn is_horizontal_whitespace_bytes(language: Language, bytes: &[u8]) -> bool {
-    is_supported_language(language) && bytes.iter().all(|&b| matches!(b, b' ' | b'\t' | 0x0C))
+fn is_horizontal_whitespace_bytes(bytes: &[u8]) -> bool {
+    bytes.iter().all(|&b| matches!(b, b' ' | b'\t' | 0x0C))
 }
 
 /// Re-lex a single edited token in place when boundary isolation is provable,
@@ -331,7 +326,7 @@ fn try_single_token_fast_path(
         let inserted = &new_source.as_bytes()[edit.new_start as usize..edit.new_end as usize];
         let prev_kind = tokens[start_idx - 1].kind;
         let attaches_to_prev = (prev_kind == SyntaxKind::WHITESPACE
-            && is_horizontal_whitespace_bytes(snapshot.language(), inserted))
+            && is_horizontal_whitespace_bytes(inserted))
             || (prev_kind == SyntaxKind::LINE_COMMENT
                 && !inserted.iter().any(|&b| b == b'\n' || b == b'\r'));
         if attaches_to_prev {
@@ -482,8 +477,8 @@ fn is_isolated_single_token_edit(ctx: &SingleTokenContext<'_>) -> bool {
                 && ctx.tokens[ctx.start_idx + 1].kind == SyntaxKind::WHITESPACE;
             !left_ws
                 && !right_ws
-                && is_horizontal_whitespace_bytes(ctx.language, ctx.old_text.as_bytes())
-                && is_horizontal_whitespace_bytes(ctx.language, ctx.new_text.as_bytes())
+                && is_horizontal_whitespace_bytes(ctx.old_text.as_bytes())
+                && is_horizontal_whitespace_bytes(ctx.new_text.as_bytes())
         }
         SyntaxKind::LINE_COMMENT => {
             ctx.edit.old_start >= ctx.tok_start.saturating_add(2)

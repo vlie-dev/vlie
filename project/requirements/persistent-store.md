@@ -268,12 +268,15 @@ run in cache-read-only mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When the process recorded in the cache lock file is no longer alive, the
-lock MUST be treated as stale.
+lock MUST be treated as stale. Releasing a cache lock MUST also release
+its OS lock when a child process has inherited its descriptor before
+exec.
 
 ## REQ-9895
 
@@ -325,6 +328,7 @@ path identify the same files.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
