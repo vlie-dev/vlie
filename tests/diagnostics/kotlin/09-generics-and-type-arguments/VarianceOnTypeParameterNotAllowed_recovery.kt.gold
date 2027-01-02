@@ -13,6 +13,6 @@ fun recoveredDeclaration() {
 
 ## Diagnostics
   (count: 3)
-K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  3:6..3:9      "out"
-K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  6:6..6:8      "in"
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function, property, or typealias. Declaration-site variance can only be used on classes and interfaces.  3:6..3:9      "out"
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function, property, or typealias. Declaration-site variance can only be used on classes and interfaces.  6:6..6:8      "in"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:22..10:28  ""text""

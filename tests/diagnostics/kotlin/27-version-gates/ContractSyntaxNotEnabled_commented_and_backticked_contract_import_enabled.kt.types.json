@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"13f55bf180d0c37d",
+"files":["ContractSyntaxNotEnabled_commented_and_backticked_contract_import_enabled.kt"],
+"records":[
+["8:86-10:2","e",":bottom"],
+["9:5-25","e",":bottom"],
+["9:12-17","e","kotlin.Any?"],
+["9:12-25","e","kotlin.Boolean!"],
+["9:12-25","x","kotlin.Boolean!"],
+["9:21-25","e",":bottom?"]
+]
+}

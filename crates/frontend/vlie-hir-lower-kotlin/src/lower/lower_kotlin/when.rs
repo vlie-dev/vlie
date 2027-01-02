@@ -45,11 +45,10 @@ pub(super) fn is_used_as_expression(node: &SyntaxNode) -> bool {
             SyntaxKind::KT_IF_EXPR if parent.children().next().as_ref() == Some(&value) => {
                 return true;
             }
-            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT => {
-                return parent.children().last().as_ref() != Some(&value);
-            }
-            SyntaxKind::KT_DO_WHILE_STMT => {
-                return parent.children().last().as_ref() == Some(&value);
+            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT => {
+                return vlie_parse_queries::ast::kotlin::loops::is_loop_header_expr(
+                    &parent, &value,
+                );
             }
             SyntaxKind::KT_WHEN_EXPR if value.kind() != SyntaxKind::KT_WHEN_ENTRY => {
                 return true;

@@ -93,6 +93,17 @@
 //! | Integer magnitudes and suffixes obey signed and unsigned 64-bit bounds in every radix | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::every_integer_radix_agrees_at_the_signed_and_unsigned_64_bit_boundary` |
 //! | Every short when entry sequence reports the unconditional else positions | pure data structure or algorithm | REQ-6652, REQ-6653 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::all_short_when_entry_sequences_report_each_unconditional_else_in_source_order` |
 //! | Concurrent property checks retain all their independent anchors | pure data structure or algorithm | REQ-5665, REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::concurrent_property_rules_keep_their_own_diagnostic_anchors` |
+//! | Assignments in value-required positions and wrapped LHS expressions are flagged | pure data structure or algorithm | REQ-5615, REQ-5616 | `tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs::assignment_in_expression_context_and_wrapped_lhs_cover_compound_and_nested_cases` |
+//! | Empty-body loops still require values for conditions and iterables | pure data structure or algorithm | REQ-6654 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::empty_body_loops_still_require_a_value_for_conditions_and_iterables` |
+//! | Anonymous function parameters reject val, var, noinline, and crossinline | pure data structure or algorithm | REQ-5678, REQ-5679 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::val_or_var_on_parameter_covers_anonymous_functions_and_excludes_other_lists` |
+//! | Typealias type parameters reject declaration-site variance in every scope | pure data structure or algorithm | REQ-6004 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::variance_on_type_parameter_rejects_functions_properties_and_typealiases` |
+//! | Contract import detection handles comments and backticked identifiers | pure data structure or algorithm | REQ-6883 | `tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs::contract_import_matching_handles_comments_and_backticks` |
+//! | Data class checks report exact parameter and member conflict arguments | pure data structure or algorithm | REQ-6256, REQ-6271 | `tests/crates/vlie-syntax-check-kotlin-tests/src/data_class.rs::data_class_copy_conflict_matches_normalized_written_types` |
+//! | Enum class checks cover arity intervals, visibility, type parameters, and super delegation | pure data structure or algorithm | REQ-6258, REQ-6261, REQ-6277 | `tests/crates/vlie-syntax-check-kotlin-tests/src/enum_class.rs::enum_entry_arity_merges_and_dedups_overlapping_constructor_intervals` |
+//! | Functional interfaces enforce single abstract method, property, generic, and default rules | pure data structure or algorithm | REQ-6257, REQ-6265, REQ-6266, REQ-6267 | `tests/crates/vlie-syntax-check-kotlin-tests/src/fun_interface.rs::fun_interface_abstract_property_distinguishes_concrete_implementations` |
+//! | Annotation classes reject body members, explicit supertypes, and local scopes | pure data structure or algorithm | REQ-6259, REQ-6262, REQ-6269 | `tests/crates/vlie-syntax-check-kotlin-tests/src/annotation_class.rs::local_annotation_class_detects_all_executable_scopes_and_nested_local_classes` |
+//! | Value and legacy inline classes enforce finality, non-inner, parameter, and storage rules | pure data structure or algorithm | REQ-6260, REQ-6270, REQ-6272, REQ-6273, REQ-6274 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs::value_class_invalid_member_distinguishes_backing_fields_delegates_and_computed_props` |
+//! | Full check dispatch is deterministic, independent, panic-free, and matches Kotlin scripts | pure data structure or algorithm | REQ-1862, REQ-1863, REQ-7605 | `tests/crates/vlie-syntax-check-kotlin-tests/src/pipeline_contracts.rs::full_check_dispatch_is_deterministic_and_matches_union_of_individual_checks` |
 //!
 //! Type-dependent exhaustiveness and non-local inline jumps are guarded by
 //! flow-analysis tests because those decisions require resolved types.
@@ -159,19 +170,10 @@ fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool {
         // `if (cond) node else ...` — condition (first child) requires a value;
         // then/else branches (later children) do not.
         SyntaxKind::KT_IF_EXPR => parent.children().next().as_ref() == Some(&current),
-        // `while (cond) node` — condition is first child, body is last.
-        SyntaxKind::KT_WHILE_STMT => parent.children().last().as_ref() != Some(&current),
-        // `do node while (cond)` — body is first child, condition is last.
-        SyntaxKind::KT_DO_WHILE_STMT => parent.children().next().as_ref() != Some(&current),
-        // `for (x in node) node` — iterable requires a value; body does not.
-        // Body is whichever non-KT_PARAM child comes last.
-        SyntaxKind::KT_FOR_STMT => {
-            parent
-                .children()
-                .filter(|c| c.kind() != SyntaxKind::KT_PARAM)
-                .last()
-                .as_ref()
-                != Some(&current)
+        // Loop conditions (`while`, `do-while`) and iterables (`for`) require
+        // values; loop bodies do not.
+        SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT | SyntaxKind::KT_FOR_STMT => {
+            vlie_ast_kotlin::loops::is_loop_header_expr(&parent, &current)
         }
         _ => true,
     }
@@ -246,10 +248,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     class_object::MultipleCompanionObjects,
                     &[SyntaxKind::KT_CLASS_BODY],
                 ),
-                kind_scoped_check_with_default_context(
-                    class_object::ObjectDeclCheck,
-                    &[SyntaxKind::KT_OBJECT_DECL],
-                ),
+                kind_scoped_check(class_object::ObjectDeclCheck, &[SyntaxKind::KT_OBJECT_DECL]),
                 kind_scoped_check(
                     class_object::InitBlockContextCheck,
                     &[SyntaxKind::KT_INIT_BLOCK],

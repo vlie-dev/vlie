@@ -1,0 +1,143 @@
+## Source
+fun emptyBodyLoops(flag: Boolean, xs: List<Int>, pairs: List<Pair<Int, Int>>) {
+    while (when (flag) { true -> false; false -> false });
+    do while (when (flag) { true -> false; false -> false })
+    for (x in when (flag) { true -> xs; false -> xs });
+    for ((a, b) in when (flag) { true -> pairs; false -> pairs });
+    while (flag) when (flag) { true -> Unit; false -> Unit }
+    do when (flag) { true -> Unit; false -> Unit } while (flag)
+    for (x in xs) when (flag) { true -> Unit; false -> Unit }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "emptyBodyLoops",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "flag",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Boolean",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "xs",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "List",
+                            ),
+                            type_args: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "pairs",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "List",
+                            ),
+                            type_args: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Pair",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

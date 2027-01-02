@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1273,
@@ -108,7 +108,10 @@ pub fn run_enabled_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileI
   built-in registry for `Language::Java`, one registry for
   `Language::Kotlin` and `Language::KotlinScript`, and `&[]` for other
   languages. In a script a statement's parent may be `KT_SOURCE_FILE`,
-  where its value isn't required.
+  where its value isn't required. Loop headers distinguish conditions
+  and iterables from loop bodies through
+  `vlie_ast_kotlin::loops::is_loop_header_expr` so empty-body loops
+  still require a value in the header.
 - `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers
   never treat a node as its own ancestor.
 - `codes` lets `run_enabled_checks` skip checks when every diagnostic
@@ -331,7 +334,9 @@ than separate syntax-analysis checks.
   `LocalVariableWithTypeParameters`, `ValOrVarOnParameter`,
   `InlineParameterModifierWithoutInline`.
 - **Classes, objects, enums, data/value/annotation/fun interfaces** (26
-  checks in `class_object`): `MultipleCompanionObjects` (`K14001`),
+  checks in `class_object.rs` and its submodules `annotation_class.rs`,
+  `data_class.rs`, `enum_class.rs`, `fun_interface.rs`, and
+  `value_class.rs`): `MultipleCompanionObjects` (`K14001`),
   `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`),
   `ClassDeclCheck` (`K14003`, `K14004`),
   `ConstructorInObjectOrInterface`, `DataClassInvalidParameter`,

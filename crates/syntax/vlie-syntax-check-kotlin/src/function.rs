@@ -122,14 +122,15 @@ impl SyntaxCheck for FunDeclCheck {
     }
 }
 
-/// K02028 — `val`/`var` on a function or secondary-constructor value parameter.
+/// K02028 — `val`/`var` on a function, anonymous-function, or
+/// secondary-constructor value parameter.
 ///
 /// Dispatched on `KT_PARAM`. Scoped to parameters of a `KT_PARAM_LIST` belonging
-/// to a `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR`, so it does not overlap the
-/// parser diagnostics that already flag `val`/`var` in for-loop headers, `catch`
-/// clauses, and function types (those parameters are not in such a list). Primary
-/// constructor parameters use `KT_CLASS_PARAM`, where `val`/`var` is valid, and
-/// are therefore never seen here.
+/// to a `KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`, or `KT_SECONDARY_CONSTRUCTOR`,
+/// so it does not overlap the parser diagnostics that already flag `val`/`var`
+/// in for-loop headers, `catch` clauses, and function types (those parameters
+/// are not in such a list). Primary constructor parameters use `KT_CLASS_PARAM`,
+/// where `val`/`var` is valid, and are therefore never seen here.
 pub(super) struct ValOrVarOnParameter;
 
 impl SyntaxCheck for ValOrVarOnParameter {
@@ -163,7 +164,9 @@ impl SyntaxCheck for ValOrVarOnParameter {
             .map(|owner| {
                 matches!(
                     owner.kind(),
-                    SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                    SyntaxKind::KT_FUN_DECL
+                        | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                        | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
                 )
             })
             .unwrap_or(false);
@@ -183,19 +186,6 @@ impl SyntaxCheck for ValOrVarOnParameter {
 }
 
 pub(super) struct MultipleVarargParameters;
-
-fn param_has_vararg_modifier(param: &SyntaxNode) -> bool {
-    param
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .any(|ml| {
-            ml.children_with_tokens().any(|e| {
-                e.into_token()
-                    .map(|t| t.kind() == SyntaxKind::IDENT && t.text() == "vararg")
-                    .unwrap_or(false)
-            })
-        })
-}
 
 impl SyntaxCheck for MultipleVarargParameters {
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -234,7 +224,7 @@ impl SyntaxCheck for MultipleVarargParameters {
             .children()
             .filter(|c| matches!(c.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM))
         {
-            if param_has_vararg_modifier(&param) {
+            if has_modifier(&param, "vararg") {
                 if seen_vararg {
                     out.push(Diagnostic::new(
                         DiagnosticKind::KMultipleVarargParameters,
@@ -369,11 +359,13 @@ impl SyntaxCheck for VarianceOnTypeParameter {
             return;
         };
         // Attribute the type parameter to its nearest declaration ancestor.
-        // Variance is legal on class/interface declarations, illegal on function
-        // and property declarations.
+        // Variance is legal on class/interface declarations, illegal on function,
+        // property, and typealias declarations.
         for ancestor in parent_map.ancestors(node) {
             match ancestor.kind() {
-                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL => {
+                SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::KT_TYPEALIAS_DECL => {
                     out.push(Diagnostic::new(
                         DiagnosticKind::KVarianceOnTypeParameterNotAllowed,
                         range,
@@ -475,17 +467,22 @@ impl SyntaxCheck for InlineParameterModifierWithoutInline {
         if node.kind() != SyntaxKind::KT_PARAM {
             return;
         }
-        // The parameter must sit in a function's value parameter list.
+        // The parameter must sit in a named or anonymous function's value parameter list.
         let fun = node
             .parent()
             .filter(|p| p.kind() == SyntaxKind::KT_PARAM_LIST)
             .and_then(|list| list.parent())
-            .filter(|owner| owner.kind() == SyntaxKind::KT_FUN_DECL);
+            .filter(|owner| {
+                matches!(
+                    owner.kind(),
+                    SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                )
+            });
         let Some(fun) = fun else {
             return;
         };
-        // On an `inline` function the modifier is legal.
-        if has_modifier(&fun, "inline") {
+        // On an `inline` function the modifier is legal; anonymous functions are never `inline`.
+        if fun.kind() == SyntaxKind::KT_FUN_DECL && has_modifier(&fun, "inline") {
             return;
         }
         for kw in node

@@ -77,16 +77,19 @@ isn't `inner`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_recovery.kt,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_invariant-typealias-type-parameter.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_recovery.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_typealias-recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_variance-on-extension-property-type-parameter.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_variance-on-function-type-parameter.kt]
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_variance-on-function-type-parameter.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnTypeParameterNotAllowed_variance-on-typealias-type-parameter.kt]
 
 When an in or out variance modifier appears on a type parameter whose
-nearest declaration is a Kotlin function or property, the syntax
-analysis MUST report K09004 VarianceOnTypeParameterNotAllowed.
+nearest declaration is a Kotlin function, property, or typealias, the
+syntax analysis MUST report K09004 VarianceOnTypeParameterNotAllowed.
 
 ## REQ-6005
 

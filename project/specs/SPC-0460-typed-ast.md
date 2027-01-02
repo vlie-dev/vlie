@@ -64,7 +64,7 @@ accessors and traits are public API for user customizations.
     `ExprStmt::constructor_invocation`, and
     `Block::explicit_constructor_invocation`.
   - `crates/syntax/vlie-ast-kotlin/src/lib.rs` re-exports `generated::*`
-    and exports `labels` and `make`.
+    and exports `labels`, `loops`, and `make`.
 - **Parse entry point roots**: all Java parse entry points in
   `crates/syntax/vlie-syntax/src/parser/mod.rs` (`parse_java`,
   `parse_java_at`, `parse_java_module`, `parse_java_type`,

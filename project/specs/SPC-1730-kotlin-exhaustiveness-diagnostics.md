@@ -272,12 +272,16 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22004` | `expression-body`               | fires       | An empty `when` as an expression body.                                                                                                     |
 | `K22004` | `initializer`                   | fires       | An empty `when` as a property initializer.                                                                                                 |
 | `K22004` | `if-branch`                     | fires       | An empty `when` as a branch of an `if` whose value is used.                                                                                |
+| `K22004` | `empty-body-loop-headers`       | fires       | An empty `when` in empty-body `while`, `do`-`while`, and `for` loop headers.                                                               |
 | `K22004` | `statement`                     | near-miss   | An empty `when` statement, with and without a subject.                                                                                     |
 | `K22004` | `lambda-tail`                   | near-miss   | An empty `when` last in a `Unit` lambda.                                                                                                   |
+| `K22004` | `loop-bodies`                   | near-miss   | An empty `when` as the body of `while`, `do`-`while`, and `for` loops.                                                                     |
+| `K22004` | `recovered-loop-bodies`         | near-miss   | An empty `when` body after a missing `(` or unclosed assignment header in `while` and `for` loops.                                         |
 | `K22004` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
 | `K22004` | -                               | gate        | the rule is the same at every language level                                                                                               |
 | `K22004` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
 | `K22004` | `recovery`                      | recovery    | A later type error is still reported.                                                                                                      |
+| `K22004` | `empty-body-loop-recovery`      | recovery    | A later type error is still reported after an empty-body loop header error.                                                                |
 | `K22005` | `destructuring-subject`         | `fires`     | A destructuring declaration as the subject.                                                                                                |
 | `K22005` | `var-subject`                   | fires       | A `var` subject variable.                                                                                                                  |
 | `K22005` | `delegated-subject`             | fires       | A delegated subject variable.                                                                                                              |
@@ -309,6 +313,9 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22006` | `approximated-statement`        | fires       | A local, a branch, an argument or an operator approximates a captured type for each compiler.                                              |
 | `K22006` | `declared-subject`              | fires       | A subject that the `when` declares has the type of its declaration to cover.                                                               |
 | `K22006` | `nested-when-in-statement-when` | fires       | A `when` used as the subject or a branch condition of an outer statement `when` is evaluated as an expression and requires exhaustiveness. |
+| `K22006` | `empty-body-loop-headers`       | fires       | A non-exhaustive `when` in empty-body `while`, `do`-`while`, and `for` loop headers.                                                       |
+| `K22006` | `loop-bodies`                   | near-miss   | A non-exhaustive `when` over an `Int` as a `while`, `do`-`while`, or `for` loop body.                                                      |
+| `K22006` | `recovered-loop-bodies`         | near-miss   | A non-exhaustive `when` body after a missing `(` or unclosed assignment header in `while` and `for` loops.                                 |
 | `K22007` | `guard-without-subject`         | fires       | A guard in a subjectless `when`.                                                                                                           |
 | `K22007` | `else-guard-without-subject`    | fires       | An `else if` entry in a subjectless `when`.                                                                                                |
 | `K22007` | `comma-without-subject`         | fires       | Comma-separated conditions without a subject.                                                                                              |

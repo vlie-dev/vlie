@@ -334,3 +334,278 @@ fn reified_type_parameter_and_inline_value_parameter_ownership() {
         super::assert_ranges(source, code, expected);
     }
 }
+
+#[test]
+fn abstract_function_with_expression_body_and_scope_boundaries() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        (
+            "abstract class C { abstract fun f() = 1 }",
+            &["abstract fun f() = 1"][..],
+        ),
+        (
+            "interface I { abstract fun f() {} }",
+            &["abstract fun f() {}"],
+        ),
+        (
+            "sealed class S { abstract fun f() = 0 }",
+            &["abstract fun f() = 0"],
+        ),
+        ("abstract class C { abstract fun f(): Int }", &[]),
+        ("class C { fun f() = 1 }", &[]),
+    ] {
+        super::assert_ranges(source, D::KAbstractFunctionWithBody, expected);
+    }
+
+    for (source, expected) in [
+        ("abstract fun topLevel()", &["abstract fun topLevel()"][..]),
+        ("object O { abstract fun f() }", &["abstract fun f()"]),
+        ("val o = object { abstract fun f() }", &["abstract fun f()"]),
+        (
+            "fun outer() { abstract fun local() }",
+            &["abstract fun local()"],
+        ),
+        (
+            "class C { companion object { abstract fun f() } }",
+            &["abstract fun f()"],
+        ),
+        ("sealed class S { abstract fun f() }", &[]),
+        ("interface I { abstract fun f() }", &[]),
+        ("abstract class C { abstract fun f() }", &[]),
+        (
+            "enum class E { A { override fun f() {} }; abstract fun f() }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, D::KAbstractFunctionInNonAbstractClass, expected);
+    }
+}
+
+#[test]
+fn external_function_body_rejects_blocks_and_non_defined_externally_expressions() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("external fun f() {}", &["external fun f() {}"][..]),
+        ("external fun f() = 42", &["external fun f() = 42"]),
+        (
+            "external fun f() = (definedExternally)",
+            &["external fun f() = (definedExternally)"],
+        ),
+        (
+            "external fun f() = kotlin.js.definedExternally",
+            &["external fun f() = kotlin.js.definedExternally"],
+        ),
+        (
+            "external fun f() = definedExternally()",
+            &["external fun f() = definedExternally()"],
+        ),
+        ("external fun f()", &[]),
+        ("external fun f(): Int = definedExternally", &[]),
+        (
+            "class C { external fun f(): String = definedExternally }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, D::KExternalFunctionWithBody, expected);
+    }
+}
+
+#[test]
+fn val_or_var_on_parameter_covers_anonymous_functions_and_excludes_other_lists() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("fun f(val a: Int, var b: String) {}", &["val", "var"][..]),
+        (
+            "class C { constructor(val a: Int, var b: String) {} }",
+            &["val", "var"],
+        ),
+        // Anonymous functions also own KT_PARAM_LIST > KT_PARAM.
+        ("val g = fun(val x: Int) {}", &["val"]),
+        ("val g = fun(var x: Int, val y: String) {}", &["var", "val"]),
+        ("val g = fun(x: Int) {}", &[]),
+        // Primary constructor parameters are KT_CLASS_PARAM, where val/var is legal.
+        ("class C(val a: Int, var b: String)", &[]),
+        // Lambdas, function types, for-loops, and catch clauses do not double-report here.
+        ("val l: (Int) -> Int = { x -> x }", &[]),
+        ("fun f() { for (x in xs) {} }", &[]),
+        ("fun f() { try {} catch (e: Exception) {} }", &[]),
+    ] {
+        super::assert_ranges(source, D::KValOrVarOnParameter, expected);
+    }
+}
+
+#[test]
+fn inline_parameter_modifiers_cover_anonymous_functions_and_multiple_modifiers() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        (
+            "fun f(noinline a: () -> Unit, crossinline b: () -> Unit) {}",
+            &["noinline", "crossinline"][..],
+        ),
+        (
+            "fun f(noinline crossinline a: () -> Unit) {}",
+            &["noinline", "crossinline"],
+        ),
+        // Anonymous functions cannot be `inline`, so both modifiers are rejected.
+        ("val g = fun(noinline a: () -> Unit) {}", &["noinline"]),
+        (
+            "val g = fun(crossinline a: () -> Unit) {}",
+            &["crossinline"],
+        ),
+        (
+            "val g = fun(noinline a: () -> Unit, crossinline b: () -> Unit) {}",
+            &["noinline", "crossinline"],
+        ),
+        // Legal on inline functions and ignored on non-function parameter owners.
+        (
+            "inline fun f(noinline a: () -> Unit, crossinline b: () -> Unit) {}",
+            &[],
+        ),
+        ("class C(noinline val f: () -> Unit)", &[]),
+        ("context(noinline f: () -> Unit) fun g() {}", &[]),
+    ] {
+        super::assert_ranges(source, D::KInlineParameterModifierWithoutInline, expected);
+    }
+}
+
+#[test]
+fn multiple_vararg_parameters_reports_every_vararg_after_the_first() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        (
+            "fun f(vararg a: Int, b: String, vararg c: Long, vararg d: Byte) {}",
+            &["vararg c: Long", "vararg d: Byte"][..],
+        ),
+        (
+            "val g = fun(vararg a: Int, vararg b: String) {}",
+            &["vararg b: String"],
+        ),
+        (
+            "class C(vararg val a: Int, vararg val b: Int, vararg val c: Int)",
+            &["vararg val b: Int", "vararg val c: Int"],
+        ),
+        (
+            "class C { constructor(vararg a: Int, vararg b: Int) {} }",
+            &["vararg b: Int"],
+        ),
+        // Separate parameter lists (e.g. outer and nested function) stay independent.
+        (
+            "fun outer(vararg a: Int) { fun inner(vararg b: Int) {} }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, D::KMultipleVarargParameters, expected);
+    }
+}
+
+#[test]
+fn reified_without_inline_respects_nested_function_and_type_boundaries() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        // Nested non-inline inside an inline function still fails.
+        (
+            "inline fun outer() { fun <reified T> inner() {} }",
+            &["reified"][..],
+        ),
+        // Nested inline inside a non-inline function succeeds.
+        ("fun outer() { inline fun <reified T> inner() {} }", &[]),
+        // Type boundaries stop the search even when enclosed by a non-inline function.
+        ("fun outer() { class Local<reified T> }", &[]),
+        (
+            "fun outer() { object O { inline fun <reified T> ok() {} } }",
+            &[],
+        ),
+        // Multiple reified type params on one non-inline function report each token.
+        (
+            "fun <reified A, B, reified C> f() {}",
+            &["reified", "reified"],
+        ),
+    ] {
+        super::assert_ranges(source, D::KReifiedWithoutInline, expected);
+    }
+}
+
+#[test]
+fn variance_on_type_parameter_rejects_functions_properties_and_typealiases() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("fun <in A, out B, C> f() {}", &["in", "out"][..]),
+        ("val <in T> List<T>.lastItem: Int get() = 0", &["in"]),
+        ("var <out T> T.ext: Int get() = 0\nset(v) {}", &["out"]),
+        // Type aliases cannot declare declaration-site variance in any scope.
+        ("typealias Producer<out T> = () -> T", &["out"]),
+        ("typealias Consumer<in T> = (T) -> Unit", &["in"]),
+        ("typealias BiMap<in A, out B> = (A) -> B", &["in", "out"]),
+        (
+            "class Container { typealias Nested<out T> = List<T> }",
+            &["out"],
+        ),
+        ("fun f() { typealias Local<in T> = (T) -> Unit }", &["in"]),
+        // Classes and interfaces (including local classes) permit variance.
+        ("class Box<out T>", &[]),
+        ("interface Sink<in T>", &[]),
+        ("fun <T> outer() { class Local<in A, out B> }", &[]),
+        ("typealias Plain<T> = List<T>", &[]),
+    ] {
+        super::assert_ranges(source, D::KVarianceOnTypeParameterNotAllowed, expected);
+    }
+}
+
+#[test]
+fn local_variable_with_type_parameters_covers_all_block_containers() {
+    use DiagnosticKind as D;
+    for (source, expected) in [
+        ("fun f() { val <T> x = 1 }", &["<T>"][..]),
+        ("fun f() { var <A, B> y = 2 }", &["<A, B>"]),
+        ("class C { init { val <T> x = 1 } }", &["<T>"]),
+        ("val p: Int get() { val <T> x = 1; return x }", &["<T>"]),
+        ("fun f() { run { val <T> x = 1 } }", &["<T>"]),
+        // Extension properties at top level or class body are legal.
+        ("val <T> List<T>.head: T get() = this[0]", &[]),
+        ("class C { val <T> List<T>.head: T get() = this[0] }", &[]),
+        ("fun f() { val x = 1 }", &[]),
+    ] {
+        super::assert_ranges(source, D::KLocalVariableWithTypeParameters, expected);
+    }
+}
+
+#[test]
+fn function_checks_apply_in_kotlin_scripts() {
+    use DiagnosticKind as D;
+    super::assert_script_ranges(
+        "abstract fun f() {}",
+        D::KAbstractFunctionWithBody,
+        &["abstract fun f() {}"],
+    );
+    super::assert_script_ranges(
+        "external fun f() = 1",
+        D::KExternalFunctionWithBody,
+        &["external fun f() = 1"],
+    );
+    super::assert_script_ranges("fun f(val x: Int) {}", D::KValOrVarOnParameter, &["val"]);
+    super::assert_script_ranges(
+        "fun f(vararg a: Int, vararg b: Int) {}",
+        D::KMultipleVarargParameters,
+        &["vararg b: Int"],
+    );
+    super::assert_script_ranges(
+        "fun <reified T> f() {}",
+        D::KReifiedWithoutInline,
+        &["reified"],
+    );
+    super::assert_script_ranges(
+        "typealias Bad<out T> = List<T>",
+        D::KVarianceOnTypeParameterNotAllowed,
+        &["out"],
+    );
+    super::assert_script_ranges(
+        "fun f() { val <T> x = 1 }",
+        D::KLocalVariableWithTypeParameters,
+        &["<T>"],
+    );
+    super::assert_script_ranges(
+        "fun f(noinline x: () -> Unit) {}",
+        D::KInlineParameterModifierWithoutInline,
+        &["noinline"],
+    );
+}

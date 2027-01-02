@@ -10,8 +10,11 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs]
 
 When a Kotlin class body declares more than one companion object, the
 syntax analysis MUST report K14001 MultipleCompanionObjects at each
@@ -36,8 +39,11 @@ declared directly inside an interface body, at any Kotlin target.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/enum_class.rs]
 
 When a Kotlin enum class carries an abstract or open modifier, the
 syntax analysis MUST report K14003 AbstractOrOpenModifierOnEnum.
@@ -46,8 +52,11 @@ syntax analysis MUST report K14003 AbstractOrOpenModifierOnEnum.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/data_class.rs]
 
 When a Kotlin data class has no primary constructor with at least one
 parameter, the syntax analysis MUST report K14004
@@ -70,10 +79,11 @@ ConstructorInObjectOrInterface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/data_class.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin data class primary-constructor parameter is vararg or is
@@ -96,6 +106,7 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/fun_interface.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
@@ -110,8 +121,11 @@ including a redeclaration as abstract.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/enum_class.rs]
 
 When a Kotlin enum class declares type parameters, the syntax analysis
 MUST report K14008 TypeParametersInEnum.
@@ -120,8 +134,11 @@ MUST report K14008 TypeParametersInEnum.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/annotation_class.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin annotation class body declares a function or property, the
 syntax analysis MUST report K14009 AnnotationClassMember at each such
@@ -134,7 +151,8 @@ member.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassNonPropertyAndVarParamsAreFlagged.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassNonPropertyAndVarParamsAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassWrongParameterCountIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueAndInlineClassOpenValParamIsFlagged.kt,
@@ -150,10 +168,10 @@ report K14010 ValueClassInvalidParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/enum_class.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin enum class constructor carries a public, protected, or
 internal modifier, the syntax analysis MUST report K14011
@@ -163,10 +181,11 @@ NonPrivateConstructorInEnum.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/annotation_class.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin annotation class lists any explicit supertype, the syntax
 analysis MUST report K14012 AnnotationClassSupertype.
@@ -188,8 +207,11 @@ NonPrivateOrProtectedConstructorInSealed.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs]
 
 When a named or companion Kotlin object declaration declares type
 parameters, the syntax analysis MUST report K14014
@@ -199,10 +221,11 @@ TypeParametersInObject.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/fun_interface.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a Kotlin fun interface declares an abstract property, the syntax
 analysis MUST report K14015 FunInterfaceAbstractProperty at that
@@ -212,10 +235,11 @@ property.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/fun_interface.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When the abstract method of a Kotlin fun interface declares type
 parameters, the syntax analysis MUST report K14016
@@ -225,10 +249,11 @@ FunInterfaceAbstractMethodWithTypeParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/fun_interface.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When a parameter of the abstract method of a Kotlin fun interface has a
 default value, the syntax analysis MUST report K14017
@@ -252,8 +277,11 @@ ClassInSupertypeForEnum.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/annotation_class.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs]
 
 When a Kotlin annotation class is declared inside a block or lambda, the
 syntax analysis MUST report K14019 LocalAnnotationClass.
@@ -262,10 +290,11 @@ syntax analysis MUST report K14019 LocalAnnotationClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt]
 
 When a Kotlin value or inline class is declared inside a block or
@@ -275,10 +304,11 @@ lambda, the syntax analysis MUST report K14020 LocalValueClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/data_class.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_component.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_copy.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_leading_zero.kt,
@@ -303,6 +333,7 @@ element type.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassOpenAndAbstractAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_abstract.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_open.kt]
@@ -314,10 +345,11 @@ modifier, the syntax analysis MUST report K14022 ValueClassNotFinal.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt]
 
 When a Kotlin value or inline class carries the inner modifier, the
@@ -327,10 +359,11 @@ syntax analysis MUST report K14023 InnerValueClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/value_class.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_init_block.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_initializer.kt,
@@ -377,10 +410,10 @@ K14026 ValueClassIllegalSupertype.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/enum_class.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructor.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructors_only.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_too_few_arguments.kt,

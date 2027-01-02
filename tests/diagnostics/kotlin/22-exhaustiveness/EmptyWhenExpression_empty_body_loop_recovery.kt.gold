@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=f7ebe2e6bf7c60ea CONDITION_TYPE_MISMATCH@3:12 NO_ELSE_IN_WHEN@3:12 INITIALIZER_TYPE_MISMATCH@5:18
+fun f(n: Int) {
+    while (when (n) {});
+        // ^^^^^^^^^^^ K22004 empty-body-loop-recovery
+    val bad: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K22004    KEmptyWhenExpression                 Add at least one branch, or an 'else' branch, to this 'when'.  3:12..3:23    "when (n) {}"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:20..5:26    ""text""

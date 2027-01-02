@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4b7c4937d1f409b1",
+"files":["ValOrVarOnParameter_val_or_var_on_anonymous_function_parameter.kt"],
+"records":[
+["2:5-6","d","f(;kotlin.Int!,kotlin.String!;kotlin.Unit!)!"],
+["2:9-7:2","e","f(;kotlin.Int!,kotlin.String!;kotlin.Unit!)!"],
+["2:40-7:2","e","kotlin.Unit!"],
+["5:9-10","d","kotlin.Int!"],
+["5:13-14","e","kotlin.Int!"],
+["6:9-10","d","kotlin.String!"],
+["6:13-14","e","kotlin.String!"]
+]
+}

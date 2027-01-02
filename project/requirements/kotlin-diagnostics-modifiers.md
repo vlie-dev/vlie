@@ -367,23 +367,30 @@ PropertyInitializerError.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_continues_after_anonymous_fun_val_param.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_plain_anonymous_function_parameter.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_on_function_parameter.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_or_var_on_anonymous_function_parameter.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_var_on_secondary_constructor_parameter.kt]
 
-When a Kotlin function or secondary-constructor parameter carries val or
-var, the syntax analysis MUST report K02028 ValOrVarOnParameter.
+When a Kotlin function, anonymous-function, or secondary-constructor
+parameter carries val or var, the syntax analysis MUST report K02028
+ValOrVarOnParameter.
 
 ## REQ-5679
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InlineParameterModifierWithoutInline_plain_anonymous_function_param.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InlineParameterModifierWithoutInline_continues_after_anonymous_fun_modifier.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InlineParameterModifierWithoutInline_anonymous_function_params.kt,
   tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs]
 
 When noinline or crossinline marks a value parameter of a Kotlin

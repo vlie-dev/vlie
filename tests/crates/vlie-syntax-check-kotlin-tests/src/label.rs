@@ -282,3 +282,231 @@ fn unlabeled_partial_cst_does_not_create_a_duplicate_label() {
         &["loop"],
     );
 }
+
+#[test]
+fn duplicate_label_handles_triple_nesting_anonymous_functions_and_lambda_boundaries() {
+    for (source, expected) in [
+        (
+            "fun f() { a@ while (true) { a@ while (true) { a@ while (true) {} } } }",
+            &["a", "a"][..],
+        ),
+        (
+            "val g = fun() { dup@ while (true) { dup@ for (i in xs) {} } }",
+            &["dup"],
+        ),
+        // Labeled lambdas stop the walk and do not clash with outer labels.
+        (
+            "fun f() { tag@ while (true) { run tag@{ tag@ while (true) {} } } }",
+            &[],
+        ),
+        // A nested function resets the scope; duplicate inside the nested function is
+        // still reported independently by its own visit.
+        (
+            "fun outer() { a@ while (true) { fun inner() { a@ while (true) { a@ while (true) {} } } } }",
+            &["a"],
+        ),
+        // Sequential blocks reusing the same label name are legal.
+        (
+            "fun f() { a@ while (true) { b@ while (true) {} }; a@ while (true) { b@ while (true) {} } }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, DiagnosticKind::KDuplicateLabel, expected);
+    }
+}
+
+#[test]
+fn loop_jump_target_covers_annotated_labels_nested_loops_and_boundaries() {
+    use DiagnosticKind as D;
+
+    for (source, expected) in [
+        // Annotated labeled loop resolves properly for both break and continue.
+        (
+            "fun f() { outer@ @Ann while (true) { inner@ for (i in xs) { break@outer; continue@inner } } }",
+            &[][..],
+        ),
+        // Do-while allows both break and continue in body and condition.
+        (
+            "fun f() { loop@ do { continue@loop } while (break@loop) }",
+            &[],
+        ),
+        // While condition and for iterable are outside their own loop,
+        // but can still target an enclosing outer loop.
+        ("fun f() { while (true) { while (break) {} } }", &[]),
+        (
+            "fun f() { outer@ while (true) { for (x in continue@outer) {} } }",
+            &[],
+        ),
+        (
+            "fun f() { for (x in break) {} }",
+            &[(D::KBreakOutsideLoop, "break")][..],
+        ),
+        (
+            "fun f() { while (continue) {} }",
+            &[(D::KContinueOutsideLoop, "continue")],
+        ),
+        // Crossing class body, object literal body, getter, setter, anonymous fun, or nested fun.
+        (
+            "fun f() { while (true) { class Local { init { break } } } }",
+            &[(D::KNonLocalBreakInNonInlineLambda, "break")],
+        ),
+        (
+            "fun f() { while (true) { val o = object { init { continue } } } }",
+            &[(D::KNonLocalContinueInNonInlineLambda, "continue")],
+        ),
+        (
+            "fun f() { loop@ while (true) { fun g() { break@loop; continue@loop } } }",
+            &[
+                (D::KNonLocalBreakInNonInlineLambda, "break@loop"),
+                (D::KNonLocalContinueInNonInlineLambda, "continue@loop"),
+            ],
+        ),
+        // Object literal supertype constructor argument is outside KT_CLASS_BODY, so it can target the loop.
+        (
+            "fun f() { while (true) { val o = object : Base(break) {} } }",
+            &[],
+        ),
+        // Crossing a lambda stays silent here (flow analysis decides inline vs non-inline).
+        (
+            "fun f() { loop@ while (true) { run { break@loop; continue@loop } } }",
+            &[],
+        ),
+        // Non-loop labels on if, when, call, and across nested fun report KNotALoopLabel.
+        (
+            "fun f() { while (true) { tag@ if (true) { break@tag } } }",
+            &[(D::KNotALoopLabel, "break@tag")],
+        ),
+        (
+            "fun f() { tag@ when (x) { else -> while (true) { continue@tag } } }",
+            &[(D::KNotALoopLabel, "continue@tag")],
+        ),
+        (
+            "fun f() { block@ run { fun g() { while (true) { break@block } } } }",
+            &[(D::KNotALoopLabel, "break@block")],
+        ),
+        // Undefined label inside a loop reports KUndefinedLabel for both break and continue.
+        (
+            "fun f() { while (true) { continue@nope } }",
+            &[(D::KUndefinedLabel, "continue@nope")],
+        ),
+        // Outside any loop, even a labeled jump reports OutsideLoop.
+        (
+            "fun f() { break@nope; continue@nope }",
+            &[
+                (D::KBreakOutsideLoop, "break@nope"),
+                (D::KContinueOutsideLoop, "continue@nope"),
+            ],
+        ),
+    ] {
+        let diagnostics = check_kotlin(source, "KLoopJumpTarget");
+        let actual: Vec<_> = diagnostics
+            .iter()
+            .map(|d| (d.kind, source[d.range].trim()))
+            .collect();
+        assert_eq!(actual, expected, "{source}");
+    }
+}
+
+#[test]
+fn return_label_target_distinguishes_function_and_non_function_labels() {
+    for (source, expected) in [
+        // Non-function labeled targets: do-while, if, when, call.
+        (
+            "fun f() { loop@ do { return@loop } while (false) }",
+            &["@loop"][..],
+        ),
+        ("fun f() { tag@ if (true) { return@tag } }", &["@tag"]),
+        (
+            "fun f() { tag@ when (x) { else -> return@tag } }",
+            &["@tag"],
+        ),
+        ("fun f() { tag@ run { return@tag } }", &["@tag"]),
+        // Valid function targets: named fun, labeled lambda, labeled anonymous fun,
+        // annotated/parenthesized labeled lambda, and implicit call label.
+        ("fun f() { return@f }", &[]),
+        ("fun f() { val g = tag@ fun() { return@tag } }", &[]),
+        ("fun f() { run (tag@ { return@tag }) }", &[]),
+        ("fun f() { run { return@run } }", &[]),
+        ("fun f() { xs.filter { return@filter true } }", &[]),
+        // Outer function across nested fun is OuterFunction, not NotAFunction.
+        ("fun outer() { fun inner() { return@outer } }", &[]),
+        // Unlabeled return, break, continue, and unknown label are ignored by this check.
+        ("fun f() { while (true) { break; continue }; return }", &[]),
+        ("fun f() { return@unknown }", &[]),
+    ] {
+        super::assert_ranges(source, "KReturnLabelTarget", expected);
+    }
+}
+
+#[test]
+fn label_checks_apply_in_kotlin_scripts() {
+    super::assert_script_ranges(
+        "fun f() { a@ while (true) { a@ while (true) {} } }",
+        DiagnosticKind::KDuplicateLabel,
+        &["a"],
+    );
+    super::assert_script_ranges("break", DiagnosticKind::KBreakOutsideLoop, &["break"]);
+    super::assert_script_ranges(
+        "continue",
+        DiagnosticKind::KContinueOutsideLoop,
+        &["continue"],
+    );
+    super::assert_script_ranges(
+        "loop@ while (true) { return@loop }",
+        DiagnosticKind::KNotAFunctionLabel,
+        &["@loop"],
+    );
+}
+
+#[test]
+fn nested_loops_backticked_labels_and_active_scope_pop_order() {
+    use DiagnosticKind as D;
+
+    // Popping an inner label must keep outer active labels alive for subsequent duplicates.
+    super::assert_ranges(
+        "fun f() { outer@ while (true) { inner@ while (true) {}; outer@ for (i in xs) {} } }",
+        D::KDuplicateLabel,
+        &["outer"],
+    );
+
+    // Backticked duplicate labels are compared by their unquoted identifier name.
+    super::assert_ranges(
+        "fun f() { `my loop`@ while (true) { `my loop`@ while (true) {} } }",
+        D::KDuplicateLabel,
+        &["`my loop`"],
+    );
+
+    // Triple-nested loops targeting outermost, middle, and innermost loops with both break and continue.
+    for (source, expected) in [
+        (
+            "fun f() { a@ while (true) { b@ for (i in xs) { c@ do { break@a; continue@b; break@c } while (continue@a) } } }",
+            &[][..],
+        ),
+        // Backticked loop label resolved for break/continue.
+        (
+            "fun f() { `outer loop`@ while (true) { break@`outer loop` } }",
+            &[],
+        ),
+        // Backticked loop label rejected for return@.
+        (
+            "fun f() { `outer loop`@ while (true) { return@`outer loop` } }",
+            &[],
+        ),
+    ] {
+        super::assert_ranges(source, "KLoopJumpTarget", expected);
+    }
+
+    // Backticked non-function label triggers KNotAFunctionLabel on return@.
+    super::assert_ranges(
+        "fun f() { `outer loop`@ while (true) { return@`outer loop` } }",
+        D::KNotAFunctionLabel,
+        &["@`outer loop`"],
+    );
+
+    // Shadowing a loop label with an inner labeled lambda lets `return@same` target the lambda.
+    super::assert_ranges(
+        "fun f() { same@ while (true) { run same@{ return@same } } }",
+        D::KNotAFunctionLabel,
+        &[],
+    );
+}

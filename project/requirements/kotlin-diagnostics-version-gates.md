@@ -295,7 +295,7 @@ compiler options enable `-Xcollection-literals`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs,
@@ -303,9 +303,12 @@ compiler options enable `-Xcollection-literals`.
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/ContractClausesAreClean.kt,
   tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_body_contract.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_commented_and_backticked_contract_import.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_commented_and_backticked_contract_import_enabled.kt,
   tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_contract_clause_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_feature_enabled.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_no_contract_import.kt]
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_no_contract_import.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_non_contract_import_near_miss.kt]
 
 When a Kotlin function or accessor has a `contract [...]` clause in a
 file that imports from `kotlin.contracts`, the syntax analysis MUST
