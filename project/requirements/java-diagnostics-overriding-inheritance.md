@@ -85,7 +85,8 @@ argument substitution and method type parameter renaming (JLS 8.4.5,
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess_002.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess_003.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideWeakerAccess_003.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_private_and_static_own_method.java]
 
 When a method of a class or an interface has a lower visibility rank
 than the method it overrides, whether a source supertype or a class-file
@@ -161,6 +162,7 @@ NameClashSameErasure.
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_one_parameterized_interface.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_private_and_static_own_method.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_intersection_types.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
 
@@ -374,7 +376,8 @@ reports `compiler.err.incompatible.diff.ret.same.type` for it.
   [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_declaration_site_wildcards_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_final_arg_no_wildcard.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_cross_owner_type_variable_bound.java]
 
 When a Java method and an inherited method of the same name and kind
 (instance or static) have equal declared parameter erasures, the
@@ -463,7 +466,8 @@ report nothing.
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_interface_static.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_package_private_in_another_package.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideStaticMismatch_package_private_in_another_package.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritsUnrelatedDefaults_private_and_static_own_method.java]
 
 An instance method that overrides a static method of a supertype, or a
 static method that hides an instance method of one, MUST fire J13013
@@ -502,7 +506,8 @@ explicit `@Override` on a static method, which overrides nothing (JLS
   [tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
   tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_kotlin-delegation.java,
   tests/diagnostics/java/07-context-and-receivers/AbstractMemberAccessedDirectly_lombok-delegation.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_distinct_substituted_signatures.java]
+  tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_distinct_substituted_signatures.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_package_private_across_foreign_package.java]
 
 When a class that isn't abstract, whether named, local, anonymous or an
 enum constant's class body, leaves an abstract method of itself or of

@@ -44,6 +44,7 @@
 //! | Foreground stub decodes advance decode timing while background decodes are excluded. | concurrency or cancellation | — | `tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs::measure_decode_charges_foreground_and_skips_background` |
 //! | Symbol and reference cache reads verify integrity and key by release and source set. | pure data structure or algorithm | REQ-1322, REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::symbol_cache_references_kotlin_presence_and_verification` |
 //! | Library symbol names, kinds, and callables filter internal packages and classify every declaration kind. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs::library_symbols_and_callables_cover_filters_receivers_and_default_verification` |
+//! | `MemoryClasspathReader` and `DirectoryClasspathReader` satisfy the `ClasspathReader` port contract for archive listing, stub decoding, and service providers. | port contract or isolated crate boundary | REQ-3108 | `tests/crates/vlie-test-mocks-tests/tests/it/classpath_port.rs::classpath_reader_contract_holds_for_memory_and_directory_adapter` |
 
 mod cache_lifecycle;
 /// Cache writer component.
@@ -85,11 +86,11 @@ pub use library_symbols::{
 pub use prefetch::{Prefetch, prefetch_archives};
 pub use proprietary::jdk_proprietary_packages;
 pub use queries::{
-    ClassLocation, IndexBuilds, MergedClassIndex, archive_service_providers, classpath_class_index,
-    classpath_class_references, classpath_jar_indexes, has_kotlin_metadata, index_builds,
-    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
-    jar_services, jar_symbol_index, jdk_has_class_at, jdk_release_view, lookup_class_stub,
-    service_providers, set_memo_capacity,
+    ClassLocation, DirectoryClasspathReader, IndexBuilds, MergedClassIndex,
+    archive_service_providers, classpath_class_index, classpath_class_references,
+    classpath_jar_indexes, has_kotlin_metadata, index_builds, jar_callable_index, jar_class_index,
+    jar_class_references, jar_module, jar_module_name, jar_services, jar_symbol_index,
+    jdk_has_class_at, jdk_release_view, lookup_class_stub, service_providers, set_memo_capacity,
 };
 pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 pub use timing::stub_decode_elapsed;

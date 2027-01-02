@@ -189,6 +189,7 @@ interface no type parameters, and javac 25 rejects them with
 - tests:
   [tests/diagnostics/java/15-annotations/FunctionalInterfaceSubstitutedDefault.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation.java,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_cross_interface_generic_sam_mismatch.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_distinct_substituted_signatures.java]
 

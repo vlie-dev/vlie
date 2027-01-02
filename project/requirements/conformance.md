@@ -1361,7 +1361,7 @@ every expression whose type is parameterized with a wildcard, so that
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_lub_glb.rs,
   tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
@@ -1634,8 +1634,8 @@ whether the class declares that constructor or gets a default one.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 Vlie MUST treat a Java type as a subtype of a type variable that isn't

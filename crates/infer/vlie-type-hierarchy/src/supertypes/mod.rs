@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_declaration_index::{ClassViewKey, type_decl_in};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{Type, TypeArg, TypeKind};
@@ -634,6 +634,7 @@ pub(super) fn enclosing_class_tid<'db>(
         top_level,
         nesting: nesting.into(),
     };
+    vlie_declaration_index::navigate_class_item(tree, &loc)?;
     Some(TypeId::new(
         db,
         DeclOrigin::Source(file),
@@ -831,6 +832,267 @@ fn implicit_superclass<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'d
 /// `current_args` are the type arguments the *subtype* supplied for this
 /// local class's own type parameters, threaded down by
 /// [`collect_supertypes`].
+/// Substitute `owner`'s type parameters in `ty` with `current_args`,
+/// preserving wildcard variance (`Covariant`, `Contravariant`, `Star`) in
+/// type-argument positions and occurrence nullability, iteratively over the
+/// type DAG without a fixed nesting depth limit.
+fn substitute_owner_type_args<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    ty: Type<'db>,
+    current_args: &[TypeArg<'db>],
+) -> Type<'db> {
+    if current_args.is_empty() || !ty.has_type_param(db) {
+        return ty;
+    }
+    let mut mapped: FxHashMap<Type<'db>, Type<'db>> = FxHashMap::default();
+    let mut stack: Vec<(Type<'db>, bool)> = vec![(ty, false)];
+    let is_owner_param = |t: Type<'db>| -> Option<u16> {
+        match t.kind(db) {
+            TypeKind::TypeParam {
+                owner: tp_owner,
+                index,
+            } if *tp_owner == owner && !t.is_capture_placeholder_of(db, owner) => Some(*index),
+            _ => None,
+        }
+    };
+    while let Some((cur, expanded)) = stack.pop() {
+        if mapped.contains_key(&cur) {
+            continue;
+        }
+        // O(1) bitflag prune: a node with no descendant type parameter can
+        // never change under substitution (no repeated subtree walks).
+        if !cur.has_type_param(db) {
+            mapped.insert(cur, cur);
+            continue;
+        }
+        if !expanded {
+            stack.push((cur, true));
+            let mut push = |child: Type<'db>| {
+                if !mapped.contains_key(&child) {
+                    stack.push((child, false));
+                }
+            };
+            if let Some(ew) = cur.warning_enhancement(db) {
+                push(ew.ty);
+            }
+            match cur.kind(db) {
+                TypeKind::Applied { args, outer, .. } => {
+                    for arg in args.iter() {
+                        if let Some(inner) = arg.inner()
+                            && is_owner_param(inner).is_none()
+                        {
+                            push(inner);
+                        }
+                    }
+                    if let Some(o) = outer {
+                        push(*o);
+                    }
+                }
+                TypeKind::Array(elem) => push(*elem),
+                TypeKind::Intersection(parts) => {
+                    for &p in parts.iter() {
+                        push(p);
+                    }
+                }
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    ..
+                } => {
+                    if let Some(r) = receiver {
+                        push(*r);
+                    }
+                    for &p in params.iter() {
+                        push(p);
+                    }
+                    push(*ret);
+                }
+                TypeKind::Flexible { lower, upper } => {
+                    push(*lower);
+                    push(*upper);
+                }
+                captured @ TypeKind::Captured { .. } => {
+                    for bound in captured.capture_bounds() {
+                        if !bound.is_capture_placeholder_of(db, owner) {
+                            push(bound);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let get = |t: Type<'db>| mapped.get(&t).copied().unwrap_or(t);
+        let nullability = cur.nullability(db);
+        let warning = cur
+            .warning_enhancement(db)
+            .map(|ew| vlie_type_model::WarningEnhancement {
+                ty: get(ew.ty),
+                origin: ew.origin,
+            });
+        let result = match cur.kind(db) {
+            TypeKind::TypeParam { .. } => match is_owner_param(cur) {
+                Some(index) => {
+                    let leaf = match current_args.get(index as usize) {
+                        Some(TypeArg::Invariant(t) | TypeArg::Covariant(t)) => {
+                            apply_occurrence_nullability(db, *t, nullability)
+                        }
+                        Some(TypeArg::Contravariant(_) | TypeArg::Star) => {
+                            apply_occurrence_nullability(db, object_type(db, view), nullability)
+                        }
+                        None => cur,
+                    };
+                    match warning {
+                        Some(ew) => leaf.with_warning_enhancement(db, ew.ty, ew.origin),
+                        None => leaf,
+                    }
+                }
+                None => match warning {
+                    Some(ew) => cur.with_warning_enhancement(db, ew.ty, ew.origin),
+                    None => cur,
+                },
+            },
+            TypeKind::Applied { base, args, outer } => {
+                let new_args: Box<[TypeArg<'db>]> = args
+                    .iter()
+                    .map(|arg| match arg {
+                        TypeArg::Invariant(t) => match is_owner_param(*t) {
+                            Some(index) => {
+                                let occ = t.nullability(db);
+                                match current_args.get(index as usize) {
+                                    Some(TypeArg::Invariant(inner)) => TypeArg::Invariant(
+                                        apply_occurrence_nullability(db, *inner, occ),
+                                    ),
+                                    Some(TypeArg::Covariant(inner)) => TypeArg::Covariant(
+                                        apply_occurrence_nullability(db, *inner, occ),
+                                    ),
+                                    Some(TypeArg::Contravariant(inner)) => TypeArg::Contravariant(
+                                        apply_occurrence_nullability(db, *inner, occ),
+                                    ),
+                                    Some(TypeArg::Star) => TypeArg::Star,
+                                    None => TypeArg::Invariant(*t),
+                                }
+                            }
+                            None => TypeArg::Invariant(get(*t)),
+                        },
+                        TypeArg::Covariant(t) => match is_owner_param(*t) {
+                            Some(index) => {
+                                let occ = t.nullability(db);
+                                match current_args.get(index as usize) {
+                                    Some(TypeArg::Invariant(inner) | TypeArg::Covariant(inner)) => {
+                                        TypeArg::Covariant(apply_occurrence_nullability(
+                                            db, *inner, occ,
+                                        ))
+                                    }
+                                    Some(TypeArg::Contravariant(_) | TypeArg::Star) => {
+                                        TypeArg::Star
+                                    }
+                                    None => TypeArg::Covariant(*t),
+                                }
+                            }
+                            None => TypeArg::Covariant(get(*t)),
+                        },
+                        TypeArg::Contravariant(t) => match is_owner_param(*t) {
+                            Some(index) => {
+                                let occ = t.nullability(db);
+                                match current_args.get(index as usize) {
+                                    Some(
+                                        TypeArg::Invariant(inner) | TypeArg::Contravariant(inner),
+                                    ) => TypeArg::Contravariant(apply_occurrence_nullability(
+                                        db, *inner, occ,
+                                    )),
+                                    Some(TypeArg::Covariant(_) | TypeArg::Star) => TypeArg::Star,
+                                    None => TypeArg::Contravariant(*t),
+                                }
+                            }
+                            None => TypeArg::Contravariant(get(*t)),
+                        },
+                        TypeArg::Star => TypeArg::Star,
+                    })
+                    .collect();
+                Type::new_with_warning(
+                    db,
+                    TypeKind::Applied {
+                        base: *base,
+                        args: new_args,
+                        outer: outer.map(get),
+                    },
+                    nullability,
+                    warning,
+                )
+            }
+            TypeKind::Array(elem) => {
+                Type::new_with_warning(db, TypeKind::Array(get(*elem)), nullability, warning)
+            }
+            TypeKind::Intersection(parts) => Type::new_with_warning(
+                db,
+                TypeKind::Intersection(parts.iter().map(|&p| get(p)).collect()),
+                nullability,
+                warning,
+            ),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            } => Type::new_with_warning(
+                db,
+                TypeKind::Function {
+                    receiver: receiver.map(get),
+                    params: params.iter().map(|&p| get(p)).collect(),
+                    ret: get(*ret),
+                    suspend: *suspend,
+                },
+                nullability,
+                warning,
+            ),
+            TypeKind::Flexible { lower, upper } => Type::new_with_warning(
+                db,
+                TypeKind::Flexible {
+                    lower: get(*lower),
+                    upper: get(*upper),
+                },
+                nullability,
+                warning,
+            ),
+            captured @ TypeKind::Captured { .. } => {
+                let kind = captured.map_capture_bounds(|bound| {
+                    if bound.is_capture_placeholder_of(db, owner) {
+                        bound
+                    } else {
+                        get(bound)
+                    }
+                });
+                Type::new_with_warning(db, kind, nullability, warning)
+            }
+            _ => cur,
+        };
+        mapped.insert(cur, result);
+    }
+    mapped.get(&ty).copied().unwrap_or(ty)
+}
+
+fn apply_occurrence_nullability<'db>(
+    db: &'db dyn Db,
+    replacement: Type<'db>,
+    occurrence: vlie_type_model::Nullability,
+) -> Type<'db> {
+    use vlie_type_model::Nullability;
+    match occurrence {
+        Nullability::Nullable => replacement.or_null(db),
+        Nullability::Unknown
+            if replacement.nullability(db) != Nullability::Nullable
+                || matches!(replacement.kind(db), TypeKind::InferVar { .. }) =>
+        {
+            replacement.with_platform_occurrence(db)
+        }
+        _ => replacement,
+    }
+}
+
 pub(super) fn local_supertypes<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
@@ -853,13 +1115,6 @@ pub(super) fn local_supertypes<'db>(
         .enumerate()
         .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
-    let solved: Vec<Type<'db>> = current_args
-        .iter()
-        .map(|a| match a {
-            TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => *t,
-            TypeArg::Star => object_type(db, view),
-        })
-        .collect();
     let local_lookup = |name: &str| -> Option<BodyTypeName<'db>> {
         header_scope_name(db, view, &fim, tid, name).map(SignatureTypeName::body_type_name)
     };
@@ -874,7 +1129,7 @@ pub(super) fn local_supertypes<'db>(
             enclosing_ctx,
             Some(&local_lookup),
         );
-        vlie_type_views::owner_subst::substitute_owner_type_params(db, tid, resolved, &solved, None)
+        substitute_owner_type_args(db, view, tid, resolved, current_args)
     };
     let resolve_for_base = |tr: &vlie_item_tree::TypeRef, target: TypeId<'db>| -> Type<'db> {
         let resolved = resolve_written_args_for_base(
@@ -887,7 +1142,7 @@ pub(super) fn local_supertypes<'db>(
             enclosing_ctx,
             Some(&local_lookup),
         );
-        vlie_type_views::owner_subst::substitute_owner_type_params(db, tid, resolved, &solved, None)
+        substitute_owner_type_args(db, view, tid, resolved, current_args)
     };
     let enum_supertype = |sup: TypeId<'db>| {
         let self_ty = Type::new(
@@ -1069,7 +1324,7 @@ pub enum SignatureScope {
 
 impl SignatureScope {
     /// The scope a type written at `place` is read in.
-    pub fn of(place: vlie_hir_queries::BodyClassSignaturePlace) -> Self {
+    pub(crate) fn of(place: vlie_hir_queries::BodyClassSignaturePlace) -> Self {
         match place {
             vlie_hir_queries::BodyClassSignaturePlace::TypeParameterBound
             | vlie_hir_queries::BodyClassSignaturePlace::SupertypeClause => SignatureScope::Header,
@@ -1330,23 +1585,23 @@ fn members_scope_name<'db>(
         if includes
             && let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name)
         {
-            return Some(SignatureTypeName::TypeVariable { owner: c, index });
+            return Some(match declared_nested_type_in(db, view, c, name) {
+                Some(tid) => SignatureTypeName::Class(tid),
+                None => SignatureTypeName::TypeVariable { owner: c, index },
+            });
         }
-        let tid = nested_type_in(db, view, c, name)?;
+        if let Some(tid) = declared_nested_type_in(db, view, c, name) {
+            return Some(SignatureTypeName::Class(tid));
+        }
         // A member type the named class inherits from two supertypes is
-        // ambiguous there, as the class-scope lookup reads it.
-        let ambiguous = declared_nested_type_in(db, view, c, name).is_none()
-            && vlie_name_resolution::enclosing_member_type_is_ambiguous(
-                db,
-                fim,
-                &c.fqn(db).class_path,
-                name,
-            );
-        Some(if ambiguous {
-            SignatureTypeName::Ambiguous(tid)
-        } else {
-            SignatureTypeName::Class(tid)
-        })
+        // ambiguous there (JLS 8.5), while `nested_type_in` returns `None`
+        // for ambiguous lookups.
+        let inherited = vlie_name_resolution::inherited_nested_types_in(db, view, c, name);
+        match inherited.as_slice() {
+            [(tid, _)] => Some(SignatureTypeName::Class(*tid)),
+            [(tid, _), _, ..] => Some(SignatureTypeName::Ambiguous(*tid)),
+            [] => None,
+        }
     })
 }
 
@@ -1486,6 +1741,7 @@ pub fn body_scope_name<'db>(
     if let Some(found) = local {
         return Some(BodyTypeName::Class(found));
     }
+    let mut parameters = parameters;
     let mut class = inner_class_of(db, func);
     while let Some(current) = class.filter(|c| vlie_hir_queries::is_local_or_anonymous(db, *c)) {
         let own = vlie_hir_queries::class_type_params(db, view, current);
@@ -1512,6 +1768,27 @@ pub fn body_scope_name<'db>(
                 return Some(BodyTypeName::Class(found));
             }
         }
+        parameters = if parameters == vlie_declaration_index::TypeParameterScope::Captured
+            && matches!(current.origin_ref(db), DeclOrigin::Local { .. })
+            && declared_in_body(db, current).is_none()
+            && vlie_hir_queries::local_class_item(db, current).is_some_and(|cls| {
+                let is_kotlin = match current.origin_ref(db) {
+                    DeclOrigin::Local { file, .. } => db
+                        .lookup_file(*file)
+                        .is_some_and(|sf| sf.language(db).is_kotlin()),
+                    _ => false,
+                };
+                if is_kotlin {
+                    !cls.modifiers.contains(vlie_item_tree::Modifiers::INNER)
+                } else {
+                    cls.kind != vlie_item_tree::ClassKind::Class
+                        || cls.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+                }
+            }) {
+            parameters.without_capture()
+        } else {
+            parameters.outside(db, view, current)
+        };
         class = lexically_enclosing_class(db, current);
     }
     None

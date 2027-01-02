@@ -23,12 +23,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-metadata-kotlin` (`kotlin_builtins.rs`), `vlie-class-file` (`nullability.rs`), `vlie-declaration-index` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-name-resolution` (`hierarchy.rs`: `kotlin_side`), `vlie-type-views` (`kotlin_view.rs`), `vlie-type-overrides` (`java_nullability/`), `vlie-type-relations` (`subtype_checker/mod.rs`), `vlie-inference-constraints` (`constraints/mod.rs`) |
-| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates and modules | `vlie-core` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-metadata-kotlin` (`kotlin_builtins.rs`), `vlie-class-file` (`nullability.rs`), `vlie-declaration-index` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-name-resolution` (`hierarchy.rs`: `kotlin_side`), `vlie-type-views` (`java_view.rs`, `kotlin_view.rs`, `platform_reading.rs`), `vlie-type-nullability-java` (`lib.rs`, `inherited.rs`, `source.rs`, `source_scopes.rs`), `vlie-type-relations` (`subtype_checker/mod.rs`), `vlie-inference-constraints` (`constraints/mod.rs`) |
+| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Classpath `.kotlin_builtins` decoding, the synthesized function classes,
 the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
@@ -59,14 +59,14 @@ It is a child of `SPC-0500`. General Kotlin-to-Java source projection
   (classpath-less fallback), `jvm_mapped_name`, `kotlin_mapped_name`,
   `kotlin_inherited_name`, and `same_mapped_type`.
 - **`vlie-declaration-index::jvm_projection`** and
-  **`vlie-inference-bodies::java_view`**: Consume `jvm_mapped_name` when
+  **`vlie-type-views::java_view`**: Consume `jvm_mapped_name` when
   projecting Kotlin declarations and inferred types to Java callers.
-- **`vlie-inference-bodies::subtype_checker`** and
-  **`vlie-inference-bodies::infer::constraints::reduce_structural`**:
+- **`vlie-type-relations::subtype_checker`** and
+  **`vlie-inference-constraints::constraints::reduce_structural`**:
   Consume `same_mapped_type` for nominal identity and generic constraint
   decomposition.
-- **`vlie-inference-bodies::kotlin_view`**: Builds each language's value
-  types and reads a Java type as the Kotlin type it stands for.
+- **`vlie-type-views::kotlin_view`**: Builds each language's value types
+  and reads a Java type as the Kotlin type it stands for.
 
 ## Behaviour
 
@@ -104,13 +104,13 @@ from Java names.
   compilation's class view. Across compilations with differing standard
   library visibility (such as a common source set without
   `.kotlin_builtins` read from a refining JVM, JS, or Wasm view),
-  `vlie_def::canonical_in_view` and
-  `vlie_inference_bodies::platform_reading::canonicalize_type_in_view`
-  map Kotlin builtin identities to the identity the consuming
-  compilation sees (`SPC-0720`); for nested builtin members such as
-  `Int.Companion` and `Map.Entry`, the mapping applies when the reading
-  compilation declares that nested member, while a reader without a
-  standard library keeps the incoming identity.
+  `vlie_declaration_index::canonical_in_view` and
+  `vlie_type_views::platform_reading::canonicalize_type_in_view` map
+  Kotlin builtin identities to the identity the consuming compilation
+  sees (`SPC-0720`); for nested builtin members such as `Int.Companion`
+  and `Map.Entry`, the mapping applies when the reading compilation
+  declares that nested member, while a reader without a standard library
+  keeps the incoming identity.
 - `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
   open/abstract modality (`open` on `Any` and `Throwable`, `abstract` on
   `Number` and `Enum`), supertypes with their type arguments, and type
@@ -524,24 +524,31 @@ class files share the rules that follow:
   argument and array element is a position of its own, whatever the type
   around it states.
 
-`vlie_inference_bodies::java_nullability` applies the resulting mode to
-both Java source signatures (`enhance_java_member_signature`,
+`vlie_type_nullability_java` applies the resulting mode to both Java
+source signatures (`enhance_java_member_signature`,
 `enhance_java_field_type`) and bytecode stubs
 (`DeclProvider::java_member_nullability_info`): `strict` updates the
 type directly, `ignore` leaves it flexible, and `warn` keeps the
 flexible type for inference while attaching a `WarningEnhancement`
-(`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`). In a strict
-`@NullMarked` scope an unannotated type variable is as null as its type
-argument, so `identity<String>(null)` is rejected where a platform
-variable would accept it. A written Java source bound that excludes null
-requires `T & Any`, as do explicit `@NonNull` and non-null JSR-305
-defaults. A bare `T` stays `T` when no bound is written or all written
-bounds are nullable. In warning mode, an explicit non-null qualifier
-applies to the warning projection alone.
+(`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`). An implicit
+Java source record accessor inherits type-use annotations from its
+record component alongside the enclosing record scope defaults
+(declaration-only annotations are written onto the accessor in compiled
+bytecode by `javac`). In a strict `@NullMarked` scope an unannotated
+type variable is as null as its type argument, so
+`identity<String>(null)` is rejected where a platform variable would
+accept it. A written Java source bound that excludes null requires
+`T & Any`, as do explicit `@NonNull` and non-null JSR-305 defaults. A
+bare `T` stays `T` when no bound is written or all written bounds are
+nullable. In warning mode, an explicit non-null qualifier applies to the
+warning projection alone.
 
-`vlie_inference_bodies::java_null_marked` says whether a Java class in
-source or a class file is in a `@NullMarked` scope, whatever the mode,
-for the code that writes an override of its members (`SPC-0300`).
+`vlie_type_nullability_java::java_null_marked` says whether a Java class
+in source or a class file is in a `@NullMarked` scope (including
+memberless bytecode interfaces and classes with conflicting same-scope
+`@NullMarked` and `@NullUnmarked` annotations resolving to unmarked),
+whatever the mode, for the code that writes an override of its members
+(`SPC-0300`).
 
 Direct `@Nonnull(when = When.UNKNOWN)` and JSpecify
 `@NullnessUnspecified` keep Java parameters, fields and method results

@@ -36,13 +36,13 @@ pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<
 }
 
 /// The named direct subtypes, without reading any function bodies.
-pub fn workspace_named_subtypes_of<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+fn workspace_named_subtypes_of<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     workspace_named_subtypes_in_view(db, ClassViewKey::POOL, tid)
 }
 
 /// The named direct subtypes whose supertype canonicalizes to `tid` in `view`,
 /// without reading any function bodies.
-pub fn workspace_named_subtypes_in_view<'db>(
+pub(super) fn workspace_named_subtypes_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
@@ -117,12 +117,13 @@ fn body_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[TypeId<'db>]> {
 /// the list equal doesn't run its readers again.
 #[salsa::tracked(returns(clone))]
 fn body_subtype_files<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[SourceFile]> {
-    let Some(name) = tid.fqn(db).class_path.last().cloned() else {
+    let fqn = tid.fqn(db);
+    let Some(name) = fqn.class_path.last().cloned() else {
         return Arc::from([]);
     };
+    let spelled = workspace_spelled_subtypes(db);
     // A body can name the supertype through a Kotlin typealias declared in
     // another file, so a file that spells an alias of the name is read too.
-    let spelled = workspace_spelled_subtypes(db);
     let names = spellings_through_aliases(&spelled, name);
     spelled
         .sources

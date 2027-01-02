@@ -112,7 +112,7 @@ pub(super) fn delegated_members<'db>(
 
 /// Whether `class` implements the interface member `declaration`, an owner
 /// and an index, by delegation.
-pub fn delegates_member<'db>(
+pub(crate) fn delegates_member<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,

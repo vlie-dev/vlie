@@ -303,6 +303,76 @@ fn namespace_mismatch_falls_through_to_next_step() {
 }
 
 #[test]
+fn creator_captured_variable_precedes_creator_local_class_in_java_value_and_both_namespaces() {
+    let (mut db, sf) = TestDb::single_java(
+        "class Base {}\n\
+         class Host {\n\
+             void m() {\n\
+                 class V {}\n\
+                 class OnlyType {}\n\
+                 int V = 1;\n\
+                 new Base() {\n\
+                     void run() {\n\
+                         int x = V;\n\
+                         V v = new V();\n\
+                         OnlyType o = null;\n\
+                     }\n\
+                 };\n\
+             }\n\
+         }\n",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let map = file_import_map(db, sf);
+    let run = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .find(|&f| {
+            f.inner_step(db).is_some()
+                && vlie_hir_queries::inner_member_item(db, f).is_some_and(|m| {
+                    matches!(m, vlie_item_tree::MemberItem::Method(m) if m.name.as_str() == "run")
+                })
+        })
+        .expect("run");
+    let bws = function_body(db, run);
+
+    // JLS 6.5.2: an unqualified expression (`Namespace::Both`) or value lookup
+    // resolves to the captured local variable `int V = 1` ahead of `class V {}`.
+    let both_v = resolve_name_in_body(db, &map, run, &bws, bws.scopes.root, "V", Namespace::Both);
+    assert!(
+        matches!(both_v.as_slice(), [ResolvedName::Captured { .. }]),
+        "Namespace::Both for V must pick captured variable over local class, got {both_v:?}"
+    );
+    let val_v = resolve_name_in_body(db, &map, run, &bws, bws.scopes.root, "V", Namespace::Value);
+    assert!(
+        matches!(val_v.as_slice(), [ResolvedName::Captured { .. }]),
+        "Namespace::Value for V must pick captured variable, got {val_v:?}"
+    );
+
+    // `Namespace::Type` resolves `V` to the creator's local class `class V {}`.
+    let type_v = resolve_name_in_body(db, &map, run, &bws, bws.scopes.root, "V", Namespace::Type);
+    assert!(
+        matches!(type_v.as_slice(), [ResolvedName::Type(_)]),
+        "Namespace::Type for V must resolve creator local class, got {type_v:?}"
+    );
+
+    // When no captured variable shares the name, `Namespace::Both` falls through
+    // to the creator's local class.
+    let both_only = resolve_name_in_body(
+        db,
+        &map,
+        run,
+        &bws,
+        bws.scopes.root,
+        "OnlyType",
+        Namespace::Both,
+    );
+    assert!(
+        matches!(both_only.as_slice(), [ResolvedName::Type(_)]),
+        "Namespace::Both for OnlyType must resolve creator local class, got {both_only:?}"
+    );
+}
+
+#[test]
 fn step7_implicit_import_namespace_does_not_panic_on_miss() {
     // `String` is not in the workspace index (no bytecode bridge yet), so
     // the implicit java.lang.* star import cannot resolve it — but the

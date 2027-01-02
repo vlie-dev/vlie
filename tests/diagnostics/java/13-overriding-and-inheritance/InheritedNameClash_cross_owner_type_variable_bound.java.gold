@@ -1,0 +1,15 @@
+## Source
+//! tests: J13023 cross-owner-type-variable-bound
+//! verdict: javac 27.0.1.1 reject h=4416d1489d10eae3 compiler.err.name.clash.same.erasure.no.override@8:24
+class Base {
+    void m(Number n) {}
+}
+
+class Sub<A extends Number> extends Base {
+    <B extends A> void m(B b) {}
+    //~^ J13023 cross-owner-type-variable-bound
+}
+
+## Diagnostics
+  (count: 1)
+J13023    InheritedNameClash                   'm' has the same erasure as the 'm' it inherits from 'Base' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  8:24..8:25    "m"

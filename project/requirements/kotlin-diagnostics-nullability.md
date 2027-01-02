@@ -16,10 +16,12 @@ revised: 2026-12-31
   [tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_unknown-result.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeMismatch_java_record_implicit_accessor.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_recovery.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-member-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-call-to-non-null.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_java-not-null-type-variable.kt,
+  tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_legacy_jspecify_null_marked.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable

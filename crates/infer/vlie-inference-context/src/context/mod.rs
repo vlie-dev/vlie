@@ -11,10 +11,10 @@ pub use detached::is_subtype_in_scope;
 pub use fixup::{branch_result_is_postponed, ground, switch_results};
 pub use vlie_type_hierarchy::type_resolve::{
     BodyTypeName, EnclosingTypeParams, LocalTypeLookup, class_type, enclosing_type_of,
-    enclosing_type_of_ref, primitive_type, resolve_classfile_type_ref, resolve_signature_type_arg,
-    resolve_type_ref_impl, resolve_type_ref_with_optional_type_params_scoped,
-    resolve_type_ref_with_owner, resolve_type_ref_with_type_params,
-    resolve_type_ref_with_type_params_scoped, substitute_enclosing, type_args_as_types,
+    enclosing_type_of_ref, primitive_type, resolve_classfile_type_ref, resolve_type_ref_impl,
+    resolve_type_ref_with_optional_type_params_scoped, resolve_type_ref_with_owner,
+    resolve_type_ref_with_type_params, resolve_type_ref_with_type_params_scoped,
+    substitute_enclosing, type_args_as_types,
 };
 pub use vlie_type_views::owner_subst::{rename_owner_type_params, substitute_owner_type_params};
 pub use vlie_type_views::platform_reading::canonicalize_type_in_view;

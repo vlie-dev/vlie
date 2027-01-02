@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"0b026294192a8b76",
+"files":["IncompatibleTypes_cross_interface_generic_sam_negative.java"],
+"records":[
+["16:23-24","d","java.lang.String"],
+["16:23-18:10","e","ValidSam"],
+["16:23-18:10","s","f(;java.lang.String;:void)"],
+["16:23-18:10","x","ValidSam"],
+["17:21-22","e","java.lang.String"],
+["17:21-31","e",":int"],
+["17:21-31","s","f(;;:int)"],
+["17:21-31","x",":int"]
+]
+}

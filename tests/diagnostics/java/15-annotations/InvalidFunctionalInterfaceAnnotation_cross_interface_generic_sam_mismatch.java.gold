@@ -1,0 +1,18 @@
+## Source
+//! tests: J15011 cross-interface-generic-sam-incompatible-parameter-types
+//! verdict: javac 27.0.1.1 reject h=972484399a563a5a compiler.err.bad.functional.intf.anno.1(compiler.misc.not.a.functional.intf.1,-)@9:1 compiler.err.name.clash.same.erasure.no.override@11:10
+import java.util.List;
+
+interface I1 {
+    void accept(List<String> xs);
+}
+
+@FunctionalInterface //~ J15011 cross-interface-generic-sam-incompatible-parameter-types
+interface NotSam extends I1 {
+    void accept(List<Integer> xs); //~ J13023 instance-method-same-erasure-no-override
+}
+
+## Diagnostics
+  (count: 2)
+J15011    InvalidFunctionalInterfaceAnnotation  'NotSam' is annotated '@FunctionalInterface' but is no functional interface. Give the interface exactly one abstract method, or remove the annotation.  9:1..9:21     "@FunctionalInterface"
+J13023    InheritedNameClash                   'accept' has the same erasure as the 'accept' it inherits from 'I1' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  11:10..11:16  "accept"

@@ -48,7 +48,7 @@ pub(super) enum Shape {
 
 /// Closurekey.
 #[salsa::interned(debug)]
-pub struct ClosureKey<'db> {
+struct ClosureKey<'db> {
     #[returns(clone)]
     view: ClassViewKey<'db>,
     #[returns(clone)]
@@ -83,7 +83,7 @@ impl<'db> InheritedMethodClosure<'db> {
             .map_or(&[], Vec::as_slice)
     }
 
-    pub fn reaches(&self, owner: TypeId<'db>, target: TypeId<'db>) -> bool {
+    pub(crate) fn reaches(&self, owner: TypeId<'db>, target: TypeId<'db>) -> bool {
         if owner == target {
             return true;
         }
@@ -283,15 +283,16 @@ fn compute_inherited_methods<'db>(
         // 9.2), so an interface's `finalize()` overrides nothing.
         let object_seen_by_interface =
             class_is_interface && t != class && t.is(db, WellKnownType::JavaLangObject);
-        let same_package = t == class || package_of(t) == package;
+        let inherits_package_private = t == class || package_of(t) == package;
         // JLS 8.4.8: a private method is never inherited, a static
         // interface method neither, and a package-private one only within
-        // its package.
+        // its package (even when an intermediate superclass lives in
+        // another package, matching javac).
         methods.extend(own.into_iter().filter(|m| {
             t == class
                 || !(m.visibility == Visibility::Private
                     || shape == Shape::Interface && m.is_static
-                    || m.visibility == Visibility::PackagePrivate && !same_package
+                    || m.visibility == Visibility::PackagePrivate && !inherits_package_private
                     || object_seen_by_interface && m.visibility != Visibility::Public)
         }));
     }

@@ -110,7 +110,6 @@ MUST be unknown.
 - verification: behavioural
 - tests: [tests/crates/vlie-core-tests/tests/java_nullability.rs,
   tests/crates/vlie-core-tests/tests/kotlinc_changes.rs,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConflictingModifiers_inline_value_before_compiler_2_1_20.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/DuplicateSuspendModifier_type_before_compiler_2_2.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_update_before_compiler_2_0_10.kt,
@@ -143,6 +142,7 @@ MUST be unknown.
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_expression_in_compiler_2_1_10.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_type_parameter_statement_before_compiler_2_1_20.kt,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
+  tests/crates/vlie-type-relations-tests/tests/it/functional.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs]
 
 A diagnostic that kotlinc reports from one of its releases on, at an

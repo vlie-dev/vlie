@@ -521,22 +521,44 @@ pub fn delegated_interfaces<'db>(
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
-    let item = match owner.origin(db) {
-        DeclOrigin::Source(_) => source_class(db, view.declared(), owner),
-        DeclOrigin::Local { .. } => vlie_hir_queries::local_class_item(db, owner),
-        _ => None,
-    };
-    item.map_or_else(Vec::new, |item| {
-        item.delegates
-            .iter()
-            .filter_map(|delegate| {
-                vlie_name_resolution::resolve_type_ref_in_class_in(
-                    db,
-                    view.declared(),
-                    owner,
-                    delegate,
-                )
-            })
-            .collect()
-    })
+    let view = view.declared();
+    match owner.origin(db) {
+        DeclOrigin::Source(_) => source_class(db, view, owner).map_or_else(Vec::new, |item| {
+            item.delegates
+                .iter()
+                .filter_map(|delegate| {
+                    vlie_name_resolution::resolve_type_ref_in_class_in(db, view, owner, delegate)
+                })
+                .collect()
+        }),
+        DeclOrigin::Local { file, .. } => {
+            let Some(item) = vlie_hir_queries::local_class_item(db, owner) else {
+                return Vec::new();
+            };
+            let Some(sf) = db.lookup_file(file) else {
+                return Vec::new();
+            };
+            let fim = vlie_name_resolution::file_import_map(db, sf);
+            item.delegates
+                .iter()
+                .filter_map(|delegate| {
+                    let ty = vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner(
+                        db,
+                        &fim,
+                        delegate,
+                        Some(owner),
+                    );
+                    match ty.kind(db) {
+                        TypeKind::Applied { base, .. }
+                            if !matches!(base.origin_ref(db), DeclOrigin::Error) =>
+                        {
+                            Some(vlie_declaration_index::canonical_in_view(db, view, *base))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
 }

@@ -10,7 +10,6 @@ mod prelude {
     pub use rustc_hash::FxHashSet;
     pub use smallvec::SmallVec;
     pub use std::sync::Arc;
-    pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_declaration_index::ClassViewKey;
     pub use vlie_diagnostics::DiagnosticKind;
     pub use vlie_hir_queries::{BindingId, Expr, ExprId, InnerClass};
@@ -19,48 +18,30 @@ mod prelude {
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
     pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
-    pub use vlie_item_tree::Variance;
-    pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
-    pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
-    pub use vlie_type_hierarchy::supertypes;
-    pub use vlie_type_model::{
-        CaptureSite, InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind,
-    };
-    pub use vlie_type_nullability_java::{Flexibility, VariableBounds};
-    pub use vlie_type_relations::functional::{
-        self, FunctionalShape, SamRule, functional_shape, is_functional_interface,
-    };
-    pub use vlie_type_relations::subtype_checker::SubtypeChecker;
+    pub use vlie_salsa::{Db, TypeId, WellKnownType};
+    pub use vlie_type_hierarchy::kotlin_nullability::definitely_non_null;
+    pub use vlie_type_model::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 }
 
 mod infer_compat {
     pub use vlie_inference_bodies::*;
     pub mod context {
         pub use vlie_inference_context::context::*;
-        pub use vlie_type_hierarchy::type_resolve::enclosing_class_type_param;
     }
     pub use vlie_inference_interface::body_inference_hooks::{
         first_stage_inference, inference_cyclic,
     };
+    pub use vlie_test_mocks::capture_fixtures;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
-    pub use vlie_type_views::capture_fixtures;
-    pub use vlie_type_views::platform_reading;
 
     pub mod kotlin_view {
-        pub use vlie_type_hierarchy::kotlin_nullability::{
-            definitely_non_null, holds_null, non_null,
-        };
+        pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, holds_null};
         pub use vlie_type_views::kotlin_view::*;
     }
 
     pub mod supertypes {
-        pub use vlie_type_hierarchy::supertypes::raw::type_arg_from_supertype_arg;
         pub use vlie_type_hierarchy::supertypes::*;
-    }
-
-    pub mod java_nullability {
-        pub use vlie_type_nullability_java::*;
     }
 
     pub mod refinements {
@@ -156,20 +137,12 @@ mod infer_compat {
     }
 }
 
-#[path = "restored/context.rs"]
-mod context;
-#[path = "restored/java_nullability.rs"]
-mod java_nullability;
 #[path = "restored/java_nullability_checks.rs"]
 mod java_nullability_checks;
-#[path = "restored/kotlin_view.rs"]
-mod kotlin_view;
 #[path = "restored/refinements.rs"]
 mod refinements;
 #[path = "restored/refinements_join.rs"]
 mod refinements_join;
-#[path = "restored/subtype_checker.rs"]
-mod subtype_checker;
 #[path = "restored/supertypes.rs"]
 mod supertypes;
 #[path = "restored/walk.rs"]

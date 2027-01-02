@@ -23,6 +23,7 @@ test = false
 parking_lot = { workspace = true }
 semver = "1"
 serde_json = { workspace = true }
+smol_str = { workspace = true }
 tempfile = "3"
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
@@ -36,6 +37,7 @@ vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
 vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }

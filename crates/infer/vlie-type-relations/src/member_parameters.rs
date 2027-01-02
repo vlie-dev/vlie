@@ -173,7 +173,8 @@ pub fn resolve_kotlin_member_type_ref<'db>(
     let class_names = reading.class_names();
     let ty = reading.resolve_declared(type_ref, &class_names, &method_names, method_owner);
     let ty = vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty);
-    (!mentions_error(db, ty)).then_some(ty)
+    (!ty.has_infer_var(db) && vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty))
+        .then_some(ty)
 }
 
 /// Identifies a source member declaration for cross-hierarchy type adaptation.
@@ -321,7 +322,7 @@ pub fn clash_parameters<'db>(
 }
 
 /// Clash parameters in view.
-pub fn clash_parameters_in_view<'db>(
+pub(crate) fn clash_parameters_in_view<'db>(
     db: &'db dyn Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     class: TypeId<'db>,
@@ -1424,6 +1425,18 @@ fn canonical_erased_name_owned(
         {
             return format!("{primitive:?}[]");
         }
+        if let Some(arity) = dotted.strip_prefix("kotlin.Function")
+            && !arity.is_empty()
+            && arity.bytes().all(|b| b.is_ascii_digit())
+        {
+            return format!("kotlin.jvm.functions.Function{arity}");
+        }
+        if let Some(arity) = dotted
+            .strip_prefix("kotlin.coroutines.SuspendFunction")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            return format!("kotlin.jvm.functions.Function{}", arity + 1);
+        }
         let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, platform);
         if mapped != dotted {
             return mapped.to_owned();
@@ -1606,6 +1619,7 @@ fn erase_peeling_arrays<'db>(
     let mut array_nullabilities = Vec::new();
     let mut unwrap_depth = 0usize;
     let mut seen_captures: Vec<Type<'db>> = Vec::new();
+    let mut seen_params: Vec<(TypeId<'db>, u16)> = Vec::new();
 
     // Erasure changes the class a type names, not its nullness: a Java
     // return read with the platform nullness erases to one that has it, so
@@ -1623,27 +1637,75 @@ fn erase_peeling_arrays<'db>(
                 cur = *element;
             }
             TypeKind::TypeParam { owner, index } => {
-                let erased = match vlie_type_hierarchy::declared_bounds::type_param_bound_classes(
+                if let Some(bounds) =
+                    vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
+                        db, view, *owner, *index,
+                    )
+                {
+                    if let Some(&first) = bounds.first() {
+                        let leftmost = match first.kind(db) {
+                            TypeKind::Intersection(parts) => {
+                                parts.first().copied().unwrap_or(first)
+                            }
+                            _ => first,
+                        };
+                        if seen_params.contains(&(*owner, *index))
+                            || seen_params.len() >= MAX_UNWRAP_DEPTH
+                        {
+                            return None;
+                        }
+                        seen_params.push((*owner, *index));
+                        cur = leftmost.with_top_nullability(db, nullability);
+                        continue;
+                    }
+                    let top = vlie_declaration_index::resolve_type_id_in_view(
+                        db,
+                        view,
+                        "java.lang",
+                        "Object",
+                    )
+                    .or_else(|| {
+                        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Any")
+                    })?;
+                    break applied(top);
+                }
+                if let Some(bound) = vlie_type_hierarchy::declared_bounds::type_param_bound_classes(
                     db, view, *owner, *index,
                 )
                 .first()
                 {
-                    Some(bound) => applied(*bound),
-                    None if vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(
-                        db, view, *owner, *index,
-                    )
-                    .is_empty() =>
+                    break applied(*bound);
+                }
+                let siblings = vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(
+                    db, view, *owner, *index,
+                );
+                if let Some(&sibling) = siblings.first() {
+                    if seen_params.contains(&(*owner, *index))
+                        || seen_params.len() >= MAX_UNWRAP_DEPTH
                     {
-                        applied(vlie_declaration_index::resolve_type_id_in_view(
-                            db,
-                            view,
-                            "java.lang",
-                            "Object",
-                        )?)
+                        return None;
                     }
-                    None => return None,
-                };
-                break erased;
+                    seen_params.push((*owner, *index));
+                    cur = Type::new(
+                        db,
+                        TypeKind::TypeParam {
+                            owner: *owner,
+                            index: sibling,
+                        },
+                        nullability,
+                    );
+                } else {
+                    let top = vlie_declaration_index::resolve_type_id_in_view(
+                        db,
+                        view,
+                        "java.lang",
+                        "Object",
+                    )
+                    .or_else(|| {
+                        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Any")
+                    })?;
+                    break applied(top);
+                }
             }
             TypeKind::Primitive(_) => break cur.with_nullability_stripped(db),
             TypeKind::Flexible { lower, .. } => {
@@ -1679,6 +1741,13 @@ fn erase_peeling_arrays<'db>(
                 } else {
                     upper
                 };
+            }
+            TypeKind::Function { .. } => {
+                let fn_cls = vlie_type_views::function_class::function_class(db, view, cur)?;
+                let TypeKind::Applied { base, .. } = fn_cls.kind(db) else {
+                    return None;
+                };
+                break applied(*base);
             }
             _ => return None,
         }

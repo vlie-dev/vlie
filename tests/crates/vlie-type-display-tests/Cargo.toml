@@ -1,0 +1,20 @@
+[package]
+name = "vlie-type-display-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public unit tests for human-readable type rendering and structured type parts."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["type-fixtures"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

@@ -40,12 +40,12 @@ NOT shadow an inherited overload that genuinely matches the call.
 - verification: behavioural
 - tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-type-hierarchy-tests/tests/it/type_resolve.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_nested_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
-  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java]
 
 A simple type name written inside a nested class MUST resolve against
 that class's own nested types, then each lexically enclosing class's

@@ -27,13 +27,13 @@ packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
 [[group]]
 name = "Inference: Java and shared types"
 package = "vlie-inference-tests"
-modules = ["java_*", "type_*", "castability", "known_subtypes", "member_parameters", "override_*", "platform_reading", "constraint_bounds", "constraint_substitution", "declared_bounds", "inference_table", "inference_query_cycles", "subtype_spellings", "@root"]
-targets = ["restored"]
+modules = ["java_*", "constraint_bounds", "constraint_substitution", "inference_table", "inference_query_cycles", "@root"]
+targets = ["arity_ladder", "restored"]
 
 [[group]]
 name = "Inference: Kotlin and bodies"
 package = "vlie-inference-tests"
-modules = ["kotlin_*", "body_*", "companion_*", "dataframe_*", "flow_*", "inline_argument", "refinements", "delegate_type_methods", "postponed_receiver_constraints", "captured_write_scan"]
+modules = ["kotlin_*", "body_*", "companion_*", "dataframe_*", "flow_*", "refinements", "postponed_receiver_constraints", "captured_write_scan"]
 
 [[group]]
 name = "Inference: Flow attribution and branch coverage"
@@ -53,7 +53,7 @@ packages = ["vlie-inference-call-completion-tests"]
 
 [[group]]
 name = "Types"
-packages = ["vlie-type-tests"]
+packages = ["vlie-type-tests", "vlie-inference-interface-tests", "vlie-type-display-tests", "vlie-type-views-tests", "vlie-type-hierarchy-tests", "vlie-type-relations-tests", "vlie-type-overrides-tests", "vlie-type-nullability-java-tests"]
 
 [[group]]
 name = "IDE: Code actions and edits"

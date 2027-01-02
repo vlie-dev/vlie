@@ -69,7 +69,7 @@ are implemented.
 
 ## Override table
 
-`vlie_inference_bodies::override_table` is a Salsa query over one class
+`vlie_type_overrides::override_table` is a Salsa query over one class
 and a Kotlin class view. `KotlinOverrideRulesCheck`, the data class
 facets (`SPC-1650`), the `fun interface` count, the cycle check and the
 `super` call check read it, and none of them walks supertypes itself.
@@ -115,16 +115,18 @@ the table, with Kotlin qualifiers already substituted through the owner
   stays flexible. Kotlin types also agree on nullability; a Java or
   platform type accepts either. A predefined definitely non-null Java
   signature component remains distinct from a Kotlin type variable whose
-  bounds admit null, including nested generic arguments. An unannotated
-  Java platform variable matches the definitely non-null occurrence of
-  the same variable so its override inherits that qualifier. Types that
-  differ in nullability, a classifier or an argument's classifier make
-  two signatures, also when their JVM erasures agree. `<S> set(S)` and
-  `<S : Any> set(S)` so are two functions. Upper bounds are read from
-  source or from the class file's metadata, take the type arguments that
-  the class gives the supertype, and match in any order. Modeled Kotlin
-  builtin classifiers and their arguments are known for signature
-  comparisons even without a standard library in the reader's classpath.
+  bounds admit null, including nested generic arguments, enclosing
+  types, function types, and flexible arrays. An unannotated Java
+  platform variable or a non-null-bounded Kotlin type variable matches
+  the definitely non-null occurrence of the same variable so its
+  override inherits that qualifier. Types that differ in nullability, a
+  classifier or an argument's classifier make two signatures, also when
+  their JVM erasures agree. `<S> set(S)` and `<S : Any> set(S)` so are
+  two functions. Upper bounds are read from source or from the class
+  file's metadata, take the type arguments that the class gives the
+  supertype, and match in any order. Modeled Kotlin builtin classifiers
+  and their arguments are known for signature comparisons even without a
+  standard library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
   way the model can't decide, such as a projection alone. A failed

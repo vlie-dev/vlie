@@ -18,7 +18,7 @@ use crate::supertypes::direct_supertypes;
 
 pub mod workspace;
 
-pub use workspace::workspace_named_subtypes_in_view;
+use workspace::workspace_named_subtypes_in_view;
 pub use workspace::{file_named_types, warm_subtypes, workspace_subtypes};
 
 /// The named subclasses of a sealed type available in a Kotlin compilation.

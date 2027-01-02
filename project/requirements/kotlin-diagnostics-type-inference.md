@@ -249,6 +249,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-type-relations-tests/tests/it/subtype_checker.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
   tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
@@ -267,7 +268,6 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/NullableLambdaResultOfJavaCallIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_capture_approximation.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,

@@ -197,25 +197,50 @@ pub fn bound_is_erroneous<'db>(
     owner: TypeId<'db>,
     bounds: &[Type<'db>],
 ) -> bool {
-    is_declared_in_java_source(db, owner)
-        && bounds
-            .iter()
-            .flat_map(|bound| match bound.kind(db) {
-                TypeKind::Intersection(parts) => parts.to_vec(),
-                _ => vec![*bound],
-            })
-            .skip(1)
-            .any(|part| match part.kind(db) {
-                TypeKind::Applied { base, .. } => matches!(
+    if !is_declared_in_java_source(db, owner) {
+        return false;
+    }
+    let parts: Vec<Type<'db>> = bounds
+        .iter()
+        .flat_map(|bound| match bound.kind(db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![*bound],
+        })
+        .collect();
+    if parts.len() <= 1 {
+        return false;
+    }
+    // JLS 4.4: `TypeBound` is either a single `TypeVariable` or a
+    // `ClassOrInterfaceType` followed by interface `AdditionalBound`s.
+    if matches!(parts[0].kind(db), TypeKind::TypeParam { .. }) {
+        return true;
+    }
+    parts[1..].iter().any(|part| match part.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            if matches!(base.origin_ref(db), DeclOrigin::Local { .. }) {
+                vlie_hir_queries::local_class_item(db, *base).is_some_and(|cls| {
+                    matches!(
+                        cls.kind,
+                        vlie_item_tree::ClassKind::Class
+                            | vlie_item_tree::ClassKind::Enum
+                            | vlie_item_tree::ClassKind::Record
+                            | vlie_item_tree::ClassKind::Object
+                            | vlie_item_tree::ClassKind::CompanionObject
+                    )
+                })
+            } else {
+                matches!(
                     vlie_declaration_index::type_decl_in(db, view, *base).kind(db),
                     vlie_declaration_types::DeclKind::Class
                         | vlie_declaration_types::DeclKind::ValueClass
                         | vlie_declaration_types::DeclKind::Enum
                         | vlie_declaration_types::DeclKind::Record
-                ),
-                TypeKind::TypeParam { .. } => true,
-                _ => false,
-            })
+                )
+            }
+        }
+        TypeKind::TypeParam { .. } => true,
+        _ => false,
+    })
 }
 
 /// Whether the bound of the type variable `owner`'s `index`-th leads back into

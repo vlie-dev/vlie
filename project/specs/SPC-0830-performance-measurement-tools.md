@@ -368,6 +368,9 @@ collects per-file diagnostics.
   `has_transient_capture` detects an invocation-local capture, the walk
   bypasses the query and increments the counter on every call. The same
   rule applies separately to each component closure of an intersection.
+  The isolated arity-ladder counter test
+  (`tests/crates/vlie-inference-tests/tests/arity_ladder.rs`) verifies
+  both ratios across generic arities 1, 2, 4, and 8.
 - **Subtype instrumentation:** Each subtype check increments one relaxed
   atomic counter. The counter uses constant space across checks.
 - **Counter and timing guardrails:** Always-on counter increments must

@@ -36,7 +36,7 @@ impl<'db> Comparer<'db> {
 
     /// Whether `member` and `other` have one signature: name, kind,
     /// receivers and value parameter types.
-    pub fn signatures(
+    pub(super) fn signatures(
         &mut self,
         member: &TableMember<'db>,
         other: &TableMember<'db>,
@@ -191,7 +191,8 @@ impl<'db> Comparer<'db> {
                     };
                     let bound = bound.with_nullability_stripped(db);
                     if matches!(above, TypeArg::Contravariant(_)) {
-                        self.checker.is_subtype(bound, own)
+                        self.checker
+                            .is_subtype(bound, own.with_nullability_stripped(db))
                     } else {
                         self.checker.is_subtype(own, bound) || self.conforms_to_mapped(own, bound)
                     }
@@ -217,6 +218,12 @@ impl<'db> Comparer<'db> {
                 && self.checker.is_subtype(above, own)
             || self.comparison_is_uncertain(own, above)
     }
+}
+
+#[derive(Copy, Clone)]
+enum DistinctCombine {
+    Any,
+    All,
 }
 
 impl<'db> CompareCtx<'db> {
@@ -368,11 +375,11 @@ impl<'db> CompareCtx<'db> {
         if a == b {
             return SignatureMatch::Same;
         }
+        if self.definite_nullness_differs(a, b) {
+            return SignatureMatch::Different;
+        }
         let platform = |ty: Type<'db>| ty.nullability(db) == Nullability::Unknown;
         if java || platform(a) || platform(b) {
-            if self.definite_nullness_differs(a, b) {
-                return SignatureMatch::Different;
-            }
             let (a, b) = (
                 a.with_nullability_stripped(db),
                 b.with_nullability_stripped(db),
@@ -399,180 +406,341 @@ impl<'db> CompareCtx<'db> {
     /// A platform occurrence leaves the qualifier open.
     fn definite_nullness_differs(self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
-        match (a.kind(db), b.kind(db)) {
-            (TypeKind::TypeParam { .. }, TypeKind::Intersection(parts))
-            | (TypeKind::Intersection(parts), TypeKind::TypeParam { .. }) => {
-                let ordinary = if matches!(a.kind(db), TypeKind::TypeParam { .. }) {
-                    a
-                } else {
-                    b
-                };
-                matches!(parts.as_ref(), [variable, any] if any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
-                    && (self.distinct(ordinary, *variable)
-                        || (ordinary.nullability(db) != Nullability::Unknown
-                            && vlie_type_hierarchy::kotlin_nullability::holds_null(db, self.view, ordinary))))
+        let mut work = vec![(a, b)];
+        let mut visited: rustc_hash::FxHashSet<(Type<'db>, Type<'db>)> =
+            rustc_hash::FxHashSet::default();
+        while let Some((lhs, rhs)) = work.pop() {
+            if !visited.insert((lhs, rhs)) {
+                continue;
             }
-            (TypeKind::Applied { args: a, .. }, TypeKind::Applied { args: b, .. }) => {
-                a.len() == b.len() && a.iter().zip(b).any(|(a, b)| {
-                    matches!((a.inner(), b.inner()), (Some(a), Some(b)) if self.definite_nullness_differs(a, b))
-                })
+            match (lhs.kind(db), rhs.kind(db)) {
+                (TypeKind::TypeParam { .. }, TypeKind::Intersection(parts))
+                | (TypeKind::Intersection(parts), TypeKind::TypeParam { .. }) => {
+                    let ordinary = if matches!(lhs.kind(db), TypeKind::TypeParam { .. }) {
+                        lhs
+                    } else {
+                        rhs
+                    };
+                    if matches!(parts.as_ref(), [variable, any] if any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                        && (self.distinct(ordinary, *variable)
+                            || (ordinary.nullability(db) != Nullability::Unknown
+                                && vlie_type_hierarchy::kotlin_nullability::holds_null(db, self.view, ordinary))))
+                    {
+                        return true;
+                    }
+                }
+                (
+                    TypeKind::Applied {
+                        args: a_args,
+                        outer: a_outer,
+                        ..
+                    },
+                    TypeKind::Applied {
+                        args: b_args,
+                        outer: b_outer,
+                        ..
+                    },
+                ) => {
+                    if a_args.len() == b_args.len() {
+                        for (aa, ba) in a_args.iter().zip(b_args.iter()) {
+                            if let (Some(ai), Some(bi)) = (aa.inner(), ba.inner()) {
+                                work.push((ai, bi));
+                            }
+                        }
+                    }
+                    if let (Some(ao), Some(bo)) = (a_outer, b_outer) {
+                        work.push((*ao, *bo));
+                    }
+                }
+                (TypeKind::Array(ae), TypeKind::Array(be)) => work.push((*ae, *be)),
+                (
+                    TypeKind::Function {
+                        receiver: ra,
+                        params: pa,
+                        ret: reta,
+                        ..
+                    },
+                    TypeKind::Function {
+                        receiver: rb,
+                        params: pb,
+                        ret: retb,
+                        ..
+                    },
+                ) => {
+                    if let (Some(a_rec), Some(b_rec)) = (ra, rb) {
+                        work.push((*a_rec, *b_rec));
+                    }
+                    if pa.len() == pb.len() {
+                        for (&ap, &bp) in pa.iter().zip(pb.iter()) {
+                            work.push((ap, bp));
+                        }
+                    }
+                    work.push((*reta, *retb));
+                }
+                (TypeKind::Flexible { lower, upper }, _) => {
+                    work.push((*lower, rhs));
+                    work.push((*upper, rhs));
+                }
+                (_, TypeKind::Flexible { lower, upper }) => {
+                    work.push((lhs, *lower));
+                    work.push((lhs, *upper));
+                }
+                _ => {}
             }
-            (TypeKind::Array(a), TypeKind::Array(b)) => self.definite_nullness_differs(*a, *b),
-            _ => false,
         }
+        false
     }
 
     /// Whether two resolved types certainly differ: in nullability, in a
     /// classifier or in one of their arguments. Types that differ only in a
     /// projection, and any pair the model can't relate, stay undecided.
     fn distinct(self, a: Type<'db>, b: Type<'db>) -> bool {
+        enum Frame<'db> {
+            Enter(Type<'db>, Type<'db>),
+            Exit {
+                key: (Type<'db>, Type<'db>),
+                combine: DistinctCombine,
+                children: Vec<(Type<'db>, Type<'db>)>,
+            },
+        }
         let db = self.db;
-        let nullability = [a.nullability(db), b.nullability(db)];
-        if !nullability.contains(&Nullability::Unknown) && nullability[0] != nullability[1] {
-            return true;
-        }
-        match (a.kind(db), b.kind(db)) {
-            (
-                TypeKind::Applied {
-                    base: a_base,
-                    args: a_args,
-                    ..
-                },
-                TypeKind::Applied {
-                    base: b_base,
-                    args: b_args,
-                    ..
-                },
-            ) => {
-                if a_base != b_base && self.erasures_differ(a, b) {
-                    return true;
+        let mut memo: rustc_hash::FxHashMap<(Type<'db>, Type<'db>), bool> =
+            rustc_hash::FxHashMap::default();
+        let mut in_progress: rustc_hash::FxHashSet<(Type<'db>, Type<'db>)> =
+            rustc_hash::FxHashSet::default();
+        let mut stack = vec![Frame::Enter(a, b)];
+        while let Some(frame) = stack.pop() {
+            match frame {
+                Frame::Enter(lhs, rhs) => {
+                    let key = (lhs, rhs);
+                    if memo.contains_key(&key) || !in_progress.insert(key) {
+                        continue;
+                    }
+                    let nullability = [lhs.nullability(db), rhs.nullability(db)];
+                    if !nullability.contains(&Nullability::Unknown)
+                        && nullability[0] != nullability[1]
+                    {
+                        in_progress.remove(&key);
+                        memo.insert(key, true);
+                        continue;
+                    }
+                    let step = match (lhs.kind(db), rhs.kind(db)) {
+                        (
+                            TypeKind::Applied {
+                                base: a_base,
+                                args: a_args,
+                                ..
+                            },
+                            TypeKind::Applied {
+                                base: b_base,
+                                args: b_args,
+                                ..
+                            },
+                        ) => {
+                            if a_base != b_base && self.erasures_differ(lhs, rhs) {
+                                Ok(true)
+                            } else if a_args.len() == b_args.len() {
+                                let children: Vec<_> = a_args
+                                    .iter()
+                                    .zip(b_args.iter())
+                                    .filter_map(|(a, b)| Some((a.inner()?, b.inner()?)))
+                                    .collect();
+                                Err((DistinctCombine::Any, children))
+                            } else {
+                                Ok(false)
+                            }
+                        }
+                        (TypeKind::Primitive(a), TypeKind::Primitive(b)) => Ok(a != b),
+                        (TypeKind::Array(a), TypeKind::Array(b)) => {
+                            Err((DistinctCombine::Any, vec![(*a, *b)]))
+                        }
+                        (
+                            TypeKind::Function {
+                                receiver: a_receiver,
+                                params: a_params,
+                                ret: a_ret,
+                                suspend: a_suspend,
+                            },
+                            TypeKind::Function {
+                                receiver: b_receiver,
+                                params: b_params,
+                                ret: b_ret,
+                                suspend: b_suspend,
+                            },
+                        ) => {
+                            if a_suspend != b_suspend
+                                || a_receiver.is_some() != b_receiver.is_some()
+                                || a_params.len() != b_params.len()
+                            {
+                                Ok(true)
+                            } else {
+                                let children: Vec<_> = a_receiver
+                                    .iter()
+                                    .chain(a_params.iter())
+                                    .chain([a_ret])
+                                    .zip(b_receiver.iter().chain(b_params.iter()).chain([b_ret]))
+                                    .map(|(&a, &b)| (a, b))
+                                    .collect();
+                                Err((DistinctCombine::Any, children))
+                            }
+                        }
+                        (
+                            TypeKind::TypeParam {
+                                owner: a_owner,
+                                index: a_index,
+                            },
+                            TypeKind::TypeParam {
+                                owner: b_owner,
+                                index: b_index,
+                            },
+                        ) => Ok(a_owner != b_owner || a_index != b_index),
+                        (TypeKind::Flexible { lower, upper }, _) => {
+                            Err((DistinctCombine::All, vec![(*lower, rhs), (*upper, rhs)]))
+                        }
+                        (_, TypeKind::Flexible { lower, upper }) => {
+                            Err((DistinctCombine::All, vec![(lhs, *lower), (lhs, *upper)]))
+                        }
+                        (TypeKind::Function { .. }, TypeKind::Applied { base, .. }) => {
+                            self.distinct_function_vs_applied_step(lhs, rhs, *base)
+                        }
+                        (TypeKind::Applied { base, .. }, TypeKind::Function { .. }) => {
+                            self.distinct_function_vs_applied_step(rhs, lhs, *base)
+                        }
+                        (TypeKind::Array(elem), TypeKind::Applied { base, .. }) => {
+                            self.distinct_array_vs_applied_step(*elem, rhs, *base)
+                        }
+                        (TypeKind::Applied { base, .. }, TypeKind::Array(elem)) => {
+                            self.distinct_array_vs_applied_step(*elem, lhs, *base)
+                        }
+                        (TypeKind::Primitive(p), TypeKind::Applied { base, .. })
+                        | (TypeKind::Applied { base, .. }, TypeKind::Primitive(p)) => {
+                            Ok(!is_primitive_class(db, *base, *p))
+                        }
+                        (TypeKind::Unit, TypeKind::Applied { base, .. })
+                        | (TypeKind::Applied { base, .. }, TypeKind::Unit) => {
+                            Ok(!base.is(db, WellKnownType::KotlinUnit))
+                        }
+                        (TypeKind::Never, TypeKind::Applied { base, .. })
+                        | (TypeKind::Applied { base, .. }, TypeKind::Never) => {
+                            Ok(!base.is(db, WellKnownType::KotlinNothing))
+                        }
+                        (
+                            TypeKind::TypeParam { .. },
+                            TypeKind::Applied { .. }
+                            | TypeKind::Primitive(_)
+                            | TypeKind::Array(_)
+                            | TypeKind::Function { .. }
+                            | TypeKind::Unit
+                            | TypeKind::Never,
+                        )
+                        | (
+                            TypeKind::Applied { .. }
+                            | TypeKind::Primitive(_)
+                            | TypeKind::Array(_)
+                            | TypeKind::Function { .. }
+                            | TypeKind::Unit
+                            | TypeKind::Never,
+                            TypeKind::TypeParam { .. },
+                        )
+                        | (
+                            TypeKind::Primitive(_),
+                            TypeKind::Array(_)
+                            | TypeKind::Function { .. }
+                            | TypeKind::Unit
+                            | TypeKind::Never,
+                        )
+                        | (
+                            TypeKind::Array(_)
+                            | TypeKind::Function { .. }
+                            | TypeKind::Unit
+                            | TypeKind::Never,
+                            TypeKind::Primitive(_),
+                        )
+                        | (
+                            TypeKind::Array(_),
+                            TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
+                        )
+                        | (
+                            TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
+                            TypeKind::Array(_),
+                        )
+                        | (TypeKind::Function { .. }, TypeKind::Unit | TypeKind::Never)
+                        | (TypeKind::Unit | TypeKind::Never, TypeKind::Function { .. })
+                        | (TypeKind::Unit, TypeKind::Never)
+                        | (TypeKind::Never, TypeKind::Unit) => Ok(true),
+                        _ => Ok(false),
+                    };
+                    match step {
+                        Ok(value) => {
+                            in_progress.remove(&key);
+                            memo.insert(key, value);
+                        }
+                        Err((combine, children)) => {
+                            stack.push(Frame::Exit {
+                                key,
+                                combine,
+                                children: children.clone(),
+                            });
+                            for &(c_lhs, c_rhs) in children.iter().rev() {
+                                if !memo.contains_key(&(c_lhs, c_rhs)) {
+                                    stack.push(Frame::Enter(c_lhs, c_rhs));
+                                }
+                            }
+                        }
+                    }
                 }
-                a_args.len() == b_args.len()
-                    && a_args.iter().zip(b_args.iter()).any(|(a, b)| {
-                        matches!((a.inner(), b.inner()), (Some(a), Some(b)) if self.distinct(a, b))
-                    })
+                Frame::Exit {
+                    key,
+                    combine,
+                    children,
+                } => {
+                    in_progress.remove(&key);
+                    let value = match combine {
+                        DistinctCombine::Any => children
+                            .iter()
+                            .any(|child| memo.get(child).copied().unwrap_or(false)),
+                        DistinctCombine::All => children
+                            .iter()
+                            .all(|child| memo.get(child).copied().unwrap_or(false)),
+                    };
+                    memo.insert(key, value);
+                }
             }
-            (TypeKind::Primitive(a), TypeKind::Primitive(b)) => a != b,
-            (TypeKind::Array(a), TypeKind::Array(b)) => self.distinct(*a, *b),
-            (
-                TypeKind::Function {
-                    receiver: a_receiver,
-                    params: a_params,
-                    ret: a_ret,
-                    suspend: a_suspend,
-                },
-                TypeKind::Function {
-                    receiver: b_receiver,
-                    params: b_params,
-                    ret: b_ret,
-                    suspend: b_suspend,
-                },
-            ) => {
-                a_suspend != b_suspend
-                    || a_receiver.is_some() != b_receiver.is_some()
-                    || a_params.len() != b_params.len()
-                    || a_receiver
-                        .iter()
-                        .chain(a_params.iter())
-                        .chain([a_ret])
-                        .zip(b_receiver.iter().chain(b_params.iter()).chain([b_ret]))
-                        .any(|(&a, &b)| self.distinct(a, b))
-            }
-            (
-                TypeKind::TypeParam {
-                    owner: a_owner,
-                    index: a_index,
-                },
-                TypeKind::TypeParam {
-                    owner: b_owner,
-                    index: b_index,
-                },
-            ) => a_owner != b_owner || a_index != b_index,
-            (TypeKind::Function { .. }, TypeKind::Applied { base, .. }) => {
-                self.distinct_function_vs_applied(a, b, *base)
-            }
-            (TypeKind::Applied { base, .. }, TypeKind::Function { .. }) => {
-                self.distinct_function_vs_applied(b, a, *base)
-            }
-            (TypeKind::Array(elem), TypeKind::Applied { base, .. }) => {
-                self.distinct_array_vs_applied(*elem, b, *base)
-            }
-            (TypeKind::Applied { base, .. }, TypeKind::Array(elem)) => {
-                self.distinct_array_vs_applied(*elem, a, *base)
-            }
-            (TypeKind::Primitive(p), TypeKind::Applied { base, .. })
-            | (TypeKind::Applied { base, .. }, TypeKind::Primitive(p)) => {
-                !is_primitive_class(db, *base, *p)
-            }
-            (TypeKind::Unit, TypeKind::Applied { base, .. })
-            | (TypeKind::Applied { base, .. }, TypeKind::Unit) => {
-                !base.is(db, WellKnownType::KotlinUnit)
-            }
-            (TypeKind::Never, TypeKind::Applied { base, .. })
-            | (TypeKind::Applied { base, .. }, TypeKind::Never) => {
-                !base.is(db, WellKnownType::KotlinNothing)
-            }
-            (
-                TypeKind::TypeParam { .. },
-                TypeKind::Applied { .. }
-                | TypeKind::Primitive(_)
-                | TypeKind::Array(_)
-                | TypeKind::Function { .. }
-                | TypeKind::Unit
-                | TypeKind::Never,
-            )
-            | (
-                TypeKind::Applied { .. }
-                | TypeKind::Primitive(_)
-                | TypeKind::Array(_)
-                | TypeKind::Function { .. }
-                | TypeKind::Unit
-                | TypeKind::Never,
-                TypeKind::TypeParam { .. },
-            )
-            | (
-                TypeKind::Primitive(_),
-                TypeKind::Array(_) | TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
-            )
-            | (
-                TypeKind::Array(_) | TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never,
-                TypeKind::Primitive(_),
-            )
-            | (TypeKind::Array(_), TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never)
-            | (TypeKind::Function { .. } | TypeKind::Unit | TypeKind::Never, TypeKind::Array(_))
-            | (TypeKind::Function { .. }, TypeKind::Unit | TypeKind::Never)
-            | (TypeKind::Unit | TypeKind::Never, TypeKind::Function { .. })
-            | (TypeKind::Unit, TypeKind::Never)
-            | (TypeKind::Never, TypeKind::Unit) => true,
-            _ => false,
         }
+        memo.get(&(a, b)).copied().unwrap_or(false)
     }
 
-    fn distinct_function_vs_applied(
+    fn distinct_function_vs_applied_step(
         self,
         fn_ty: Type<'db>,
         applied_ty: Type<'db>,
         base: TypeId<'db>,
-    ) -> bool {
+    ) -> Result<bool, (DistinctCombine, Vec<(Type<'db>, Type<'db>)>)> {
         if vlie_type_views::function_class::is_kotlin_function_class(self.db, base) {
-            vlie_type_views::function_class::function_class(self.db, self.view, fn_ty)
-                .is_some_and(|fn_as_applied| self.distinct(fn_as_applied, applied_ty))
+            match vlie_type_views::function_class::function_class(self.db, self.view, fn_ty) {
+                Some(fn_as_applied) => {
+                    Err((DistinctCombine::Any, vec![(fn_as_applied, applied_ty)]))
+                }
+                None => Ok(false),
+            }
         } else {
-            true
+            Ok(true)
         }
     }
 
-    fn distinct_array_vs_applied(
+    fn distinct_array_vs_applied_step(
         self,
         elem: Type<'db>,
         applied_ty: Type<'db>,
         base: TypeId<'db>,
-    ) -> bool {
+    ) -> Result<bool, (DistinctCombine, Vec<(Type<'db>, Type<'db>)>)> {
         if is_kotlin_array_class(self.db, base) {
-            vlie_type_views::kotlin_view::array_element(self.db, self.view, applied_ty)
-                .is_some_and(|other_elem| self.distinct(elem, other_elem))
+            match vlie_type_views::kotlin_view::array_element(self.db, self.view, applied_ty) {
+                Some(other_elem) => Err((DistinctCombine::Any, vec![(elem, other_elem)])),
+                None => Ok(false),
+            }
         } else {
-            true
+            Ok(true)
         }
     }
 

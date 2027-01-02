@@ -24,6 +24,12 @@
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
 
+#[cfg(feature = "inference-hooks")]
+pub mod body_inference;
+#[cfg(feature = "type-fixtures")]
+pub mod capture_fixtures;
+pub mod classpath;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

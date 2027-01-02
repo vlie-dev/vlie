@@ -272,7 +272,7 @@ impl<'db> super::SubtypeChecker<'db> {
     /// set holding anything but class, interface and intersection types,
     /// once each capture stands for its upper bound, takes
     /// `Self::compute_fallback_supertype`.
-    pub fn compute_jls_lub(&mut self, types: &[Type<'db>]) -> Type<'db> {
+    pub(super) fn compute_jls_lub(&mut self, types: &[Type<'db>]) -> Type<'db> {
         let db = self.db;
         let is_bottom = |t: Type<'db>| {
             matches!(t.kind(db), TypeKind::Never) || t.is_bare(db, WellKnownType::KotlinNothing)

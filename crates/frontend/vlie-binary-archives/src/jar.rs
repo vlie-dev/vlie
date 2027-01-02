@@ -208,7 +208,7 @@ pub(crate) fn raw_main_manifest_attribute<'a>(manifest: &'a str, name: &str) -> 
 }
 
 /// Whether the main manifest section opts into multi-release entries.
-pub(crate) fn is_multi_release_manifest(manifest: Option<&str>) -> bool {
+pub fn is_multi_release_manifest(manifest: Option<&str>) -> bool {
     manifest
         .and_then(|text| main_manifest_attribute(text, "Multi-Release"))
         .is_some_and(|value| value.eq_ignore_ascii_case("true"))
@@ -216,11 +216,7 @@ pub(crate) fn is_multi_release_manifest(manifest: Option<&str>) -> bool {
 
 /// The base-relative path and version of an eligible archive entry. The
 /// same selection applies to classes and module descriptors.
-pub(crate) fn release_entry(
-    name: &str,
-    multi_release: bool,
-    release: Option<u16>,
-) -> Option<(u16, &str)> {
+pub fn release_entry(name: &str, multi_release: bool, release: Option<u16>) -> Option<(u16, &str)> {
     match name.strip_prefix("META-INF/versions/") {
         None => Some((0, name)),
         Some(rest) => {

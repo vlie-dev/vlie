@@ -48,6 +48,7 @@
 //! | Editing a `[[lint.overrides]]` entry re-executes only the checks of files whose matching settings changed. | incremental recomputation | REQ-6227 | `tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs::an_override_edit_reruns_only_the_files_whose_bucket_changed` |
 //! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/rule_params.rs::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
 //! | A lazy source file skips disk I/O for hash-only queries and loads at most once across concurrent readers and rebuilds. | incremental recomputation | REQ-1160 | `tests/crates/vlie-salsa-tests/tests/it/text_source.rs::lazy_file_loads_once_across_concurrent_readers_and_skips_disk_for_hash_only_queries` |
+//! | Swapping the database `ClasspathReader` bumps its `HIGH`-durability epoch and invalidates memoized library queries. | incremental recomputation | REQ-0400 | `tests/crates/vlie-test-mocks-tests/tests/it/classpath_port.rs::swapping_classpath_reader_invalidates_memoized_library_queries_and_handles_modules` |
 //! | Replacing a lazy slot (`LazyText` hand-written `PartialEq`) or transitioning an equal-hash lazy file to loaded text invalidates dependent queries. | incremental recomputation | REQ-8304 | `tests/crates/vlie-salsa-tests/tests/it/text_source.rs::new_lazy_slot_and_equal_hash_lazy_to_loaded_replacement_invalidate_queries` |
 //! | A lazy load hash mismatch or failure unwinds without caching and marks the revision stale. | error path that no source file can reach | REQ-8304 | `tests/crates/vlie-salsa-tests/tests/it/text_source.rs::hash_mismatch_and_failures_unwind_without_caching_and_mark_stale_load` |
 //! | Cancellation during a lazy load leaves the source input consistent. | concurrency or cancellation | REQ-8304 | `tests/crates/vlie-salsa-tests/tests/it/text_source.rs::cancellation_during_lazy_load_leaves_input_consistent` |
@@ -104,10 +105,12 @@ use smol_str::SmolStr;
 use vlie_diagnostics::SourceOrigin;
 
 mod cancellation;
+mod classpath_reader;
 mod core_types;
 mod db;
 mod draft;
 pub use cancellation::CallCancellation;
+pub use classpath_reader::ClasspathReader;
 mod declaring;
 mod inputs;
 mod interned;
@@ -312,6 +315,11 @@ pub trait Db: salsa::Database {
         &mut self,
         _lease: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
     ) {
+    }
+    /// Optional classpath entry reader overriding filesystem archive reads
+    /// for archives claimed by the reader.
+    fn classpath_reader(&self) -> Option<&dyn ClasspathReader> {
+        None
     }
 }
 

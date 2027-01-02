@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"d90bd4ac59d07311",
+"files":["InheritsUnrelatedDefaults_private_and_static_own_method.java"],
+"records":[
+["30:30-31","e",":int"],
+["30:30-31","x",":int"],
+["34:29-30","e",":int"],
+["34:29-30","x",":int"]
+]
+}

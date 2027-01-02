@@ -70,28 +70,28 @@ struct InlineArgument<'a, 'db> {
 
 impl<'db> InlineArgument<'_, 'db> {
     /// Map an argument to its Kotlin value parameter, accounting for named
-    /// arguments, defaults, and trailing lambdas.
+    /// arguments, defaults, varargs, and trailing lambdas.
     fn map_call_arg_to_param(
         &self,
         call_expr: ExprId<'db>,
         params: &[vlie_binary_declarations::KotlinValueParam],
         arg_index: usize,
-    ) -> Option<usize> {
+    ) -> Option<vlie_item_tree::MappedParam> {
         let Expr::Call {
             args, arg_names, ..
         } = &self.body.exprs[call_expr]
         else {
-            return Some(arg_index);
+            return Some(vlie_item_tree::MappedParam::Regular(arg_index));
         };
         let trailing = if self.source_map.has_trailing_lambda(&call_expr) {
             vlie_item_tree::LastArgument::ToLastParameter
         } else {
             vlie_item_tree::LastArgument::InOrder
         };
-        vlie_item_tree::map_kotlin_call_args(params, args.len(), arg_names, trailing)?
+        vlie_item_tree::map_kotlin_arguments(params, args.len(), arg_names, trailing)
+            .ok()?
             .get(arg_index)
             .copied()
-            .flatten()
     }
 
     /// Prefer the selected member and fall back to receiver-based lookup
@@ -117,7 +117,12 @@ impl<'db> InlineArgument<'_, 'db> {
                     let decl = vlie_declaration_index::type_decl_from(self.db, self.file, owner);
                     let param_index = match decl.member_kotlin_value_params(self.db, member_index) {
                         Some(params) => {
-                            self.map_call_arg_to_param(call_expr, &params, arg_index)?
+                            match self.map_call_arg_to_param(call_expr, &params, arg_index)? {
+                                vlie_item_tree::MappedParam::Regular(idx) => idx,
+                                vlie_item_tree::MappedParam::Vararg(_) => {
+                                    return Some(InlineParamKind::NonInline);
+                                }
+                            }
                         }
                         None => arg_index,
                     };
@@ -172,7 +177,12 @@ impl<'db> InlineArgument<'_, 'db> {
         let decl = vlie_declaration_index::type_decl_from(self.db, self.file, owner);
         let param_idx = match decl.member_kotlin_value_params(self.db, member_index) {
             Some(params) if params.len() == 2 => {
-                self.map_call_arg_to_param(call_expr, &params, arg_index)?
+                match self.map_call_arg_to_param(call_expr, &params, arg_index)? {
+                    vlie_item_tree::MappedParam::Regular(idx) => idx,
+                    vlie_item_tree::MappedParam::Vararg(_) => {
+                        return Some(InlineParamKind::NonInline);
+                    }
+                }
             }
             Some(_) => return Some(InlineParamKind::NonInline),
             None => {
@@ -246,11 +256,13 @@ impl<'db> InlineArgument<'_, 'db> {
                 is_vararg: p.modifiers.contains(Modifiers::VARARG),
             })
             .collect();
-        let param_idx = self
-            .map_call_arg_to_param(call_expr, &kt_params, arg_index)
-            .unwrap_or(arg_index);
+        let param_idx = match self.map_call_arg_to_param(call_expr, &kt_params, arg_index) {
+            Some(vlie_item_tree::MappedParam::Regular(idx)) => idx,
+            Some(vlie_item_tree::MappedParam::Vararg(_)) => return InlineParamKind::NonInline,
+            None => arg_index,
+        };
         let kind = vlie_declaration_types::inline_param_kind(f, param_idx)
-            .unwrap_or(InlineParamKind::Inline);
+            .unwrap_or(InlineParamKind::NonInline);
         if matches!(kind, InlineParamKind::Inline | InlineParamKind::Crossinline)
             && let Some(param) = f.params.get(param_idx)
         {
@@ -263,12 +275,29 @@ impl<'db> InlineArgument<'_, 'db> {
                 &param.type_ref,
             )
             .unwrap_or_else(|| {
-                vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner(
-                    self.db,
-                    &fim,
-                    &param.type_ref,
-                    Some(owner),
-                )
+                let fn_tp_names: Vec<(&str, u16)> = f
+                    .type_params
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
+                    .collect();
+                if fn_tp_names.is_empty() {
+                    vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner(
+                        self.db,
+                        &fim,
+                        &param.type_ref,
+                        Some(owner),
+                    )
+                } else {
+                    vlie_type_hierarchy::type_resolve::resolve_type_ref_with_type_params(
+                        self.db,
+                        &fim,
+                        &param.type_ref,
+                        &fn_tp_names,
+                        owner,
+                        Some((&[], owner)),
+                    )
+                }
             });
             if !matches!(ty.kind(self.db), TypeKind::Error)
                 && !vlie_type_views::function_class::is_kotlin_function_type(self.db, ty)

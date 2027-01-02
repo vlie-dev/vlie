@@ -205,9 +205,7 @@ pub fn canonical_type_key<'db>(db: &'db dyn Db, root: Type<'db>) -> String {
                             stack.push(Step::Ty(*param));
                         }
                         if let Some(recv) = receiver {
-                            if !params.is_empty() {
-                                stack.push(Step::Lit(";"));
-                            }
+                            stack.push(Step::Lit(";"));
                             stack.push(Step::Ty(*recv));
                         }
                     }

@@ -183,13 +183,16 @@ the declaring-file query both use it (SPC-0700).
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, and workspace-wide
-  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`). Production
-  bootstrap and database rebuilds construct workspace, classpath, and
-  build-model singletons at `HIGH` durability, and `DiagnosticsConfig`,
-  `ExtensionConfigFiles`, and `CompletionStats` at `MEDIUM` durability,
-  so `LOW`-durability editor writes take Salsa's durability fast path
-  (`REQ-1033`).
+  `ActiveExtensions`, `ExtensionConfigFiles`, `classpath_reader_epoch`
+  (a `HIGH`-durability epoch counter paired with the optional
+  `Arc<dyn ClasspathReader>` port so swapping the reader invalidates
+  memoized library-index queries that call `Db::classpath_reader`), and
+  workspace-wide `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`).
+  Production bootstrap and database rebuilds construct workspace,
+  classpath, and build-model singletons at `HIGH` durability, and
+  `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats` at
+  `MEDIUM` durability, so `LOW`-durability editor writes take Salsa's
+  durability fast path (`REQ-1033`).
 - **Folder diagnostic configuration and per-rule parameters**: `Handles`
   stores an ordered list of canonical slash-separated workspace folder
   paths and `DiagnosticsConfig` handles.

@@ -43,7 +43,7 @@ fn is_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
 /// Whether `class` is a Java qualified anonymous creation or is lexically
 /// enclosed by one at any body-class nesting depth, so its own or inherited
 /// hierarchy may depend on the creating body's inference.
-pub fn depends_on_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
+pub(crate) fn depends_on_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
     let mut current = Some(class);
     while let Some(c) = current.filter(|c| vlie_hir_queries::is_local_or_anonymous(db, *c)) {
         if is_qualified_anonymous(db, c) {
@@ -107,7 +107,7 @@ fn accessible_member_type<'db>(
 /// anonymous `class`, backed by `vlie_name_resolution::resolved_nested_types` plus
 /// inference-layer supertype edges for Java qualified anonymous creations and
 /// body classes nested inside them.
-pub fn body_nested_candidates<'db>(
+pub(crate) fn body_nested_candidates<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
@@ -558,6 +558,14 @@ fn resolve_type_with_qualified_anonymous<'db>(
             if !candidates.is_empty() {
                 return candidates.iter().copied().map(ResolvedName::Type).collect();
             }
+        }
+        if matches!(
+            base.first(),
+            Some(ResolvedName::Type(tid))
+                if vlie_hir_queries::declaring_body(db, *tid)
+                    .is_some_and(|(body, _)| body == creator)
+        ) {
+            return base;
         }
         current = creator;
     }

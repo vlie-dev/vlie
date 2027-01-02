@@ -1,0 +1,68 @@
+## Source
+//! tests: J13005 private-own-method-suppresses-conflicts
+//! tests: J13029 static-own-method-suppresses-conflicts
+//! verdict: javac 27.0.1.1 reject h=c7a7aa619cc7f7b5 compiler.err.override.weaker.access(compiler.misc.cant.implement,-)@8:18 compiler.err.override.static(compiler.misc.cant.implement,-)@12:17 compiler.err.override.weaker.access(compiler.misc.cant.implement,-)@19:18 compiler.err.override.static(compiler.misc.cant.implement,-)@23:17 compiler.err.override.weaker.access(compiler.misc.cant.implement,-)@30:17 compiler.err.override.static(compiler.misc.cant.implement,-)@34:16 compiler.err.override.weaker.access(compiler.misc.cant.override,-)@43:18 compiler.err.override.static(compiler.misc.cant.override,-)@47:17
+interface A { default void m() {} }
+interface B { default void m() {} }
+
+class PrivateOwn implements A, B {
+    private void m() {} //~ J13005 private-own-method-suppresses-conflicts
+}
+
+class StaticOwn implements A, B {
+    static void m() {} //~ J13029 static-own-method-suppresses-conflicts
+}
+
+interface DefI { default void da() {} }
+interface AbsI { void da(); }
+
+abstract class PrivateSuppressesDefaultAndAbstract implements DefI, AbsI {
+    private void da() {} //~ J13005 private-own-method-suppresses-conflicts
+}
+
+abstract class StaticSuppressesDefaultAndAbstract implements DefI, AbsI {
+    static void da() {} //~ J13029 static-own-method-suppresses-conflicts
+}
+
+interface RetInt { int r(); }
+interface RetLong { long r(); }
+
+abstract class PrivateSuppressesIncompatibleReturns implements RetInt, RetLong {
+    private int r() { return 0; } //~ J13005 private-own-method-suppresses-conflicts
+}
+
+abstract class StaticSuppressesIncompatibleReturns implements RetInt, RetLong {
+    static int r() { return 0; } //~ J13029 static-own-method-suppresses-conflicts
+}
+
+class Box<T> {
+    public void put(T x) {}
+    public void put(String x) {}
+}
+
+class PrivateCollision extends Box<String> {
+    private void put(String x) {} //~ J13005 private-own-method-suppresses-conflicts
+}
+
+class StaticCollision extends Box<String> {
+    static void put(String x) {} //~ J13029 static-own-method-suppresses-conflicts
+}
+
+## Diagnostics
+  (count: 8)
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'public' method. Widen the override's visibility.  8:18..8:19    "m"
+          related  4:28..4:29  "overridden method"
+J13029    StaticMethodHidesInstance            'm' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  12:17..12:18  "m"
+          related  4:28..4:29  "overridden method"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'public' method. Widen the override's visibility.  19:18..19:20  "da"
+          related  15:31..15:33  "overridden method"
+J13029    StaticMethodHidesInstance            'da' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  23:17..23:19  "da"
+          related  15:31..15:33  "overridden method"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'public' method. Widen the override's visibility.  30:17..30:18  "r"
+          related  26:24..26:25  "overridden method"
+J13029    StaticMethodHidesInstance            'r' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  34:16..34:17  "r"
+          related  26:24..26:25  "overridden method"
+J13005    OverrideWeakerAccess                 Cannot assign weaker access privileges ('private') than the overridden 'public' method. Widen the override's visibility.  43:18..43:21  "put"
+          related  39:17..39:20  "overridden method"
+J13029    StaticMethodHidesInstance            'put' cannot hide the instance method of the supertype. Make both methods static or both instance methods.  47:17..47:20  "put"
+          related  39:17..39:20  "overridden method"

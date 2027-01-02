@@ -242,10 +242,19 @@ pub fn names_annotation(
     package: &str,
     simple: &str,
 ) -> bool {
-    if annotation.name.as_str() != simple {
-        return false;
-    }
     let qualifier = annotation.qualifier.as_deref().unwrap_or(&[]);
+    let same_simple = annotation.name.as_str() == simple;
+    if !same_simple {
+        if !qualifier.is_empty() {
+            return false;
+        }
+        let is_kotlin = origin_file(owner.origin_ref(db))
+            .and_then(|file| db.lookup_file(file))
+            .is_some_and(|sf| sf.language(db).is_kotlin());
+        if !is_kotlin {
+            return false;
+        }
+    }
     if let Some(scope) = scope {
         let type_ref = vlie_item_tree::TypeRef::named(
             Box::<[vlie_item_tree::Name]>::from(qualifier),
@@ -275,6 +284,21 @@ pub fn names_annotation(
         return false;
     };
     let tree = vlie_item_tree::queries::item_tree(db, sf);
+    if !same_simple {
+        return tree.imports.iter().any(|import| match import {
+            vlie_item_tree::ImportItem::Named {
+                path,
+                alias: Some(alias),
+                ..
+            } => {
+                alias.as_str() == annotation.name.as_str()
+                    && path
+                        .split_last()
+                        .is_some_and(|(last, prefix)| last.as_str() == simple && is_package(prefix))
+            }
+            _ => false,
+        });
+    }
     let in_same_package = if package.is_empty() {
         tree.package.is_none()
     } else {

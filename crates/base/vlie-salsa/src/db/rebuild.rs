@@ -75,6 +75,7 @@ impl VlieDatabase {
         self.copy_singletons(&mut fresh);
         fresh.extension_host = Arc::clone(&self.extension_host);
         fresh.library_cache_lease = self.library_cache_lease.clone();
+        fresh.classpath_reader = self.classpath_reader.clone();
         fresh
     }
 
@@ -204,6 +205,7 @@ impl VlieDatabase {
             None,
             self.rename_options(),
             self.extract_local_options(),
+            self.handles().map_or(0, |h| h.classpath_reader_epoch(self)),
         )
         .durability(Durability::HIGH)
         .new(db);

@@ -564,6 +564,10 @@ impl DeclProvider for BytecodeTypeDecl {
         self.member_throws_impl(member_index)
     }
 
+    fn java_class_null_marked(&self, db: &dyn Db) -> bool {
+        self.stub.kotlin_info.is_none() && self.nullability_scopes(db).null_marked
+    }
+
     fn java_member_nullability_info(
         &self,
         db: &dyn Db,

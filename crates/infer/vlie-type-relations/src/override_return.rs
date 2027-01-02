@@ -131,17 +131,6 @@ fn type_params_of<'db>(
         .collect()
 }
 
-/// Decide a ground constraint — neither side mentions an unfixed variable —
-/// with the subtype checker. One that does not hold is a `false` bound.
-///
-/// Both sides are compared with their nullness removed at every depth: the
-/// top level, each type argument, wildcard bound, array element and
-/// intersection component (REQ-5850). javac's subtyping never reads a type-use
-/// annotation, and Java has one nullness diagnostic, which this is not, so a
-/// `Supplier<@Nullable String>` meeting a `Supplier<String>`, or a `String[]`
-/// meeting one whose element is not-null, must not make a whole system
-/// inconsistent over nothing. The null type keeps its own nullability, so it
-/// still does not convert to a primitive.
 /// Whether `from` converts to `to` by JLS §18.2.2 bullets 4–5 / §5.1.9
 /// unchecked conversion: `to` is a parameterized type `G<T1..Tn>` or an array
 /// `G<T1..Tn>[]k` (`k >= 1`), `from` has no supertype of the form `G<...>` (or
@@ -279,10 +268,20 @@ fn has_parameterized_supertype_of<'db>(
             if fb == tb {
                 return is_parameterized(db, from);
             }
+            if reaches_through_raw_type(db, view, from, *tb) {
+                return false;
+            }
             matches!(
                 vlie_type_hierarchy::supertypes::supertype_view(db, view, *fb, fa, *tb),
-                Some(vlie_type_hierarchy::supertypes::SupertypeView::Args(_))
-            )
+                Some(vlie_type_hierarchy::supertypes::SupertypeView::Args(ref args))
+                    if !args.is_empty()
+            ) || vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, from)
+                .iter()
+                .any(|&sup| {
+                    matches!(sup.kind(db), TypeKind::Applied { base: b, .. } if *b == *tb)
+                        && is_parameterized(db, sup)
+                        && !vlie_type_hierarchy::supertypes::is_raw_class_type(db, view, sup)
+                })
         }
         _ => false,
     }
@@ -308,6 +307,12 @@ pub fn reaches_through_raw_type<'db>(
             || SubtypeChecker::new(db, view).is_subtype(erased(*base), erased(target));
     }
     *base != target
-        && vlie_type_hierarchy::supertypes::supertype_view(db, view, *base, args, target)
+        && (vlie_type_hierarchy::supertypes::supertype_view(db, view, *base, args, target)
             == Some(vlie_type_hierarchy::supertypes::SupertypeView::Raw)
+            || vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, ty)
+                .iter()
+                .any(|&sup| {
+                    matches!(sup.kind(db), TypeKind::Applied { base: b, .. } if *b == target)
+                        && vlie_type_hierarchy::supertypes::is_raw_class_type(db, view, sup)
+                }))
 }

@@ -39,6 +39,30 @@ pub fn jdk_module_descriptors_for_archive<'db>(
     archive: JarId<'db>,
 ) -> Arc<[ModuleDescriptor]> {
     let path = archive.path(db);
+    if let Some(reader) = db.classpath_reader()
+        && let Some(selected) = crate::queries::reader_release_entries(
+            reader,
+            Path::new(path.as_str()),
+            archive.release(db),
+        )
+    {
+        let mut descriptors = Vec::new();
+        for (base_rel, actual_entry) in selected {
+            let trimmed = base_rel.strip_prefix('/').unwrap_or(&base_rel);
+            let is_module_info =
+                trimmed == "module-info.class" || trimmed.ends_with("/module-info.class");
+            if !is_module_info {
+                continue;
+            }
+            if let Some(bytes) = reader.read_entry(Path::new(path.as_str()), &actual_entry)
+                && let Some(desc) = vlie_binary_archives::module_descriptor_from_class_bytes(&bytes)
+            {
+                descriptors.push(desc);
+            }
+        }
+        descriptors.sort_by(|a, b| a.name.cmp(&b.name));
+        return Arc::from(descriptors);
+    }
     cached_jdk_module_descriptors(&DescriptorSource {
         path: Path::new(path.as_str()),
         hash: archive.hash(db),

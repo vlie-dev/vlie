@@ -48,6 +48,9 @@ pub struct VlieDatabase {
     /// Opaque library-cache lease kept alive while this database and its
     /// snapshots remain live.
     library_cache_lease: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// Optional classpath entry reader overriding filesystem archive reads
+    /// for archives claimed by the reader.
+    classpath_reader: Option<Arc<dyn crate::ClasspathReader>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -94,6 +97,8 @@ struct Handles {
     rename_options: vlie_core::config_defaults::RenameOptions,
     #[returns(copy)]
     extract_local_options: vlie_core::config_defaults::ExtractLocalOptions,
+    #[returns(copy)]
+    classpath_reader_epoch: u64,
 }
 
 impl VlieDatabase {
@@ -150,6 +155,7 @@ impl VlieDatabase {
             extension_host: Arc::new(vlie_extension_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
             library_cache_lease: None,
+            classpath_reader: None,
         };
         let handles = Handles::builder(
             None,
@@ -169,6 +175,7 @@ impl VlieDatabase {
             None,
             Default::default(),
             Default::default(),
+            0u64,
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -560,6 +567,24 @@ impl VlieDatabase {
                 .to(Some(files));
         }
     }
+
+    /// Returns the installed classpath entry reader, if any.
+    pub fn classpath_reader(&self) -> Option<&dyn crate::ClasspathReader> {
+        self.classpath_reader.as_deref()
+    }
+
+    /// Install or replace the classpath entry reader used by library queries
+    /// for archives claimed by `reader`.
+    pub fn set_classpath_reader(&mut self, reader: Option<Arc<dyn crate::ClasspathReader>>) {
+        self.classpath_reader = reader;
+        if let Some(handles) = self.handles() {
+            let next = handles.classpath_reader_epoch(self).wrapping_add(1);
+            handles
+                .set_classpath_reader_epoch(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(next);
+        }
+    }
 }
 
 impl Default for VlieDatabase {
@@ -753,6 +778,13 @@ impl crate::Db for VlieDatabase {
     fn set_library_cache_lease(&mut self, lease: Option<Arc<dyn std::any::Any + Send + Sync>>) {
         self.library_cache_lease = lease;
     }
+
+    fn classpath_reader(&self) -> Option<&dyn crate::ClasspathReader> {
+        if let Some(handles) = self.handles() {
+            let _ = handles.classpath_reader_epoch(self);
+        }
+        self.classpath_reader.as_deref()
+    }
 }
 
 impl Clone for VlieDatabase {
@@ -767,6 +799,7 @@ impl Clone for VlieDatabase {
             extension_host: Arc::clone(&self.extension_host),
             stale_load_revision: Arc::clone(&self.stale_load_revision),
             library_cache_lease: self.library_cache_lease.clone(),
+            classpath_reader: self.classpath_reader.clone(),
         };
         db.set_call(self.call.clone());
         db

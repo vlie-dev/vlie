@@ -49,7 +49,7 @@ states:
 Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and
 has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`,
-all off by default). The **181** gold fixtures in theme `13` count once
+all off by default). The **184** gold fixtures in theme `13` count once
 for each code they name in the table below.
 
 - **Emitting crate:** `vlie-analysis-declarations-java`
@@ -61,10 +61,10 @@ for each code they name in the table below.
 | `J13002` | `InheritsGenericWithDifferentArgs`  | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13003` | `RepeatedInterface`                 | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13004` | `OverrideIncompatibleReturn`        | Error   | —           | `Semantic` | `vlie-analysis` | 16       |
-| `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 8        |
+| `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
 | `J13006` | `OverrideThrowsBroaderChecked`      | Error   | —           | `Semantic` | `vlie-analysis` | 14       |
 | `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
-| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 32       |
+| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 33       |
 | `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
 | `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
 | `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
@@ -73,7 +73,7 @@ for each code they name in the table below.
 | `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 17       |
 | `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
-| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
+| `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 4        |
 | `J13014` | `StaticMethodAnnotatedOverride`     | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13015` | `UncheckedOverrideThrows`           | Warning | `unchecked` | `Semantic` | `vlie-analysis` | 5        |
 | `J13016` | `EqualsWithoutHashCode`             | Warning | `overrides` | `Semantic` | `vlie-analysis` | 6        |
@@ -84,7 +84,7 @@ for each code they name in the table below.
 | `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13021` | `ConcreteMethodsCollide`            | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
+| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
 | `J13024` | `InheritedMethodsNameClash`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13030` | `InheritedStaticNameClash`          | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
 
@@ -155,13 +155,19 @@ supertypes from stubs identically to source members—and checks JLS
 - Unimplemented abstract methods are checked across library supertypes
   as well (`J13008`, JLS 8.1.1.1).
 
-`vlie_inference_bodies::inherited_method_closure` memoizes the
-superclass and interface graph by `ClassViewKey` and `TypeId`. It stores
-owned signatures in declaration lookup order, including member parameter
+`vlie_type_overrides::inherited_method_closure` memoizes the superclass
+and interface graph by `ClassViewKey` and `TypeId`. It stores owned
+signatures in declaration lookup order, including member parameter
 erasures, visibility, modifiers, method indices and type shapes. It
 excludes private supertype members, static interface methods and
-package-private methods outside their package. Interfaces see only
-public `Object` methods (JLS 9.2). The query shares the inference memo
+package-private methods declared in other packages, while retaining
+package-private methods declared in the subclass's own package even
+across an intermediate superclass in another package (matching JLS
+8.4.8.1 and `javac`). Interfaces see only public `Object` methods (JLS
+9.2). `overridden_methods` and `deprecation_checked_overrides` include
+`private` instance methods declared in the subclass so weaker-access
+override checks (JLS 8.4.8.3) detect invalid narrowing of inherited
+superclass and interface methods. The query shares the inference memo
 budget. Reading library stubs must keep the increase in probe-set
 analysis time within 10%.
 
@@ -347,9 +353,7 @@ declared first, visiting only abstract classes and interfaces):
   interface delegation and Lombok delegate fields.
 - `first_unimplemented_abstract` is a plain function over memoized
   member-reading queries rather than a per-class Salsa query because
-  only `J13008` and `J14008` consult it once per class. This design is
-  revisited only if `javac` reports every unimplemented method rather
-  than the first or checks anonymous classes outside attribution.
+  only `J13008` and `J14008` consult it once per class.
 
 Reports once per class for the first unimplemented method in `javac`'s
 order (`Check.checkAllDefined`), positioned at the class header, an
@@ -762,6 +766,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13005` | `class-file-method-kept-or-widened`              | near miss: interface redeclarations of `compareTo` and `toString`, public `clone`, protected `finalize`, an overload of `hashCode`, a static method and a public override of a generic class-file method                                                                  |
 | `J13029` | `interface-static-method-clashes`                | a static interface method with the signature of a superinterface's abstract method                                                                                                                                                                                        |
 | `J13005` | `same-name-other-signature`                      | near miss: a `public` override beside an enclosing class's same-named method with another parameter list                                                                                                                                                                  |
+| `J13005` | `private-own-method-suppresses-conflicts`        | a class's own `private` method suppresses unrelated-defaults, default-and-abstract, incompatible-returns and parameterized-collision diagnostics while reporting weaker access                                                                                            |
+| `J13029` | `static-own-method-suppresses-conflicts`         | a class's own `static` method suppresses unrelated-defaults, default-and-abstract, incompatible-returns and parameterized-collision diagnostics while reporting static-hides-instance                                                                                     |
 | `J13006` | `throws-added`                                   | an override declares a checked exception the overridden method, with no `throws`, doesn't declare                                                                                                                                                                         |
 | `J13006` | `source-checked-exception`                       | the added exception is a checked exception class declared in source                                                                                                                                                                                                       |
 | `J13006` | `jdk-checked-exception`                          | the added exception is a JDK checked exception                                                                                                                                                                                                                            |
@@ -836,6 +842,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13008` | `anonymous-and-constant-bodies-implemented`      | near miss: anonymous classes, a diamond one included, constant bodies, a record's accessor, a local class and an inherited superclass method implement every abstract method                                                                                              |
 | `J13008` | `concrete-superclass-not-searched`               | a class leaves an interface method unimplemented; near miss: its subclass, whose concrete superclass javac takes as complete                                                                                                                                              |
 | `J13008` | `kotlin-fun-interface`                           | a concrete class implements a source-declared Kotlin `fun interface` without implementing its abstract method, beside a class that implements it and a class that `extends` it (reporting only `J14030`)                                                                  |
+| `J13008` | `package-private-across-foreign-package`         | a concrete subclass in a foreign package cannot inherit a package-private implementation across packages, leaving the abstract method unimplemented                                                                                                                       |
 | `J13010` | `interface-inherits-unrelated-defaults`          | an interface extends two interfaces that give one method as a default                                                                                                                                                                                                     |
 | `J13010` | `intersection-components`                        | a cast's intersection type or a type parameter's bounds inherit the conflicting methods from two components                                                                                                                                                               |
 | `J13010` | `generic-intersection-components`                | a method of a generic component conflicts once its type arguments are substituted into its parameters and return type; near miss: the same components with other arguments                                                                                                |
@@ -872,6 +879,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13023` | `overrides-through-type-arguments`               | near miss: overrides of `put(T)`, `compare`, `add` and `get` through the type arguments a class gives, a raw supertype, generic methods and overloads of another erasure                                                                                                  |
 | `J13023` | `kotlin-declaration-site-wildcards`              | near miss: Java overrides of Kotlin interfaces using declaration-site variance wildcards (`Set<Annotation>`, `List<Number>`, `Map<Number, Number>`, `Map.Entry<Number, Number>`, `Comparable<String>`, user-defined `out`/`in` types, and `@JvmSuppressWildcards(false)`) |
 | `J13023` | `kotlin-final-type-arg-no-wildcard`              | a Java override adding `? extends String` against Kotlin `Set<String>`, whose final type argument projects without a wildcard                                                                                                                                             |
+| `J13023` | `cross-owner-type-variable-bound`                | a generic subclass method whose type variable erases to a superclass parameter type clashes rather than overrides                                                                                                                                                         |
 | `J13024` | `override-meets-another-erasure`                 | `put(Integer)` overriding `Sink<Integer>`'s `put(X)` in a class whose superclass has `put(Object)`                                                                                                                                                                        |
 | `J13010` | `class-overrides-conflict`                       | near miss: the class overrides the method both interfaces supply                                                                                                                                                                                                          |
 | `J13011` | `final-source-class`                             | a class extends a `final` class declared in source                                                                                                                                                                                                                        |

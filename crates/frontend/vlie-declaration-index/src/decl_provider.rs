@@ -438,6 +438,12 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
         Box::new([])
     }
 
+    /// Whether this Java class file's own or enclosing scope is `@NullMarked`
+    /// (and not `@NullUnmarked`), for Java class files without Kotlin metadata.
+    fn java_class_null_marked(&self, _db: &dyn Db) -> bool {
+        false
+    }
+
     /// Java bytecode nullability and mutability annotation provenance for the
     /// member at `member_index`, for Java class files without Kotlin metadata.
     fn java_member_nullability_info(

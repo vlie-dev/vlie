@@ -8,9 +8,6 @@ repository.workspace = true
 publish.workspace = true
 description = "Type-reference resolution, parameterized supertypes, declared bounds, known_subtypes, and body class signatures."
 
-[package.metadata.vlie]
-test-tools = ["jdk"]
-
 [lints]
 workspace = true
 

@@ -121,6 +121,26 @@ fn file_name_module(path: &Path) -> Option<JarModule> {
     })
 }
 
+/// Resolves an automatic module name from optional `META-INF/MANIFEST.MF`
+/// bytes or (for `.jar` paths) the archive filename, without touching disk.
+pub fn automatic_module_for_entries(
+    path: &Path,
+    manifest_bytes: Option<&[u8]>,
+) -> Option<JarModule> {
+    if let Some(bytes) = manifest_bytes
+        && let Ok(text) = crate::jar::read_manifest_unwrapped(bytes)
+        && let Some(name) = crate::jar::raw_main_manifest_attribute(&text, "Automatic-Module-Name")
+    {
+        return vlie_salsa::is_java_name(name).then(|| JarModule {
+            name: SmolStr::new(name),
+            descriptor: None,
+        });
+    }
+    (path.extension().and_then(|e| e.to_str()) == Some("jar"))
+        .then(|| file_name_module(path))
+        .flatten()
+}
+
 /// The module an archive or class directory declares itself to be: one with
 /// a `module-info.class`, or an archive whose manifest gives an
 /// `Automatic-Module-Name`. `None` for an archive that is a module only by

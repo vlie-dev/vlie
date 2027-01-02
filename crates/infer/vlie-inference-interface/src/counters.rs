@@ -39,11 +39,6 @@ vlie_runtime::work_counters! {
     ESCAPED_SOLVER_STATE (Inference) => "escaped_solver_state", "Types holding an inference variable or a transient capture that reached an inference result, replaced by `Error` (ADR-0872).";
 }
 
-/// Total per-body inference executions in this process.
-pub fn bodies_inferred() -> u64 {
-    BODIES_INFERRED.get()
-}
-
 /// Record one call-signature resolution.
 ///
 /// Counts *invocations*, not distinct syntactic call sites: a site can be

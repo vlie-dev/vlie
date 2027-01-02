@@ -56,6 +56,7 @@ StaticClassFromParameterizedType.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_erroneous_intersection_bound_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/TypeArgumentNotWithinBounds_002.java]
 
 When an explicit type argument does not satisfy the declared bound of
