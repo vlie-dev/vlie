@@ -1119,14 +1119,18 @@ fn infer_call_at<'db>(
             return Some(result);
         }
         if let [name] = candidates.as_slice()
-            && is_lexical_function_value(ctx, name)
-            && let Some(value) = value_callee_type(ctx, expr_id, name)
+            && let Some(value) =
+                vlie_inference_call_completion::extension_applicability::receiver_function_value(
+                    ctx, call, name,
+                )
             && let Some(result) =
                 vlie_inference_call_completion::function_value_dispatch::extension_value_call::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, call, Some(&value), actual, pass.fallback())
         {
             record_value_callee(ctx, expr_id, name);
+            record_call_resolution(ctx, expr_id, name);
+            record_dispatch_receiver(ctx, expr_id, name, None);
             return Some(result);
         }
     }

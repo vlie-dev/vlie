@@ -43,6 +43,8 @@ fn generic_candidate<'db>(
     candidate
 }
 
+mod java_generics;
+
 #[test]
 fn known_plain_argument_supplies_generic_callback_input() {
     kotlin(
@@ -155,85 +157,10 @@ fn non_generic_candidate_is_not_completed_by_generic_solver() {
 }
 
 #[test]
-fn java_generic_call_in_argument_position_keeps_its_context_unless_result_is_ground() {
-    with_body(
-        "class A {} class C { void test(A x) { outer(id(x)); } }",
-        Language::Java,
-        |ctx| {
-            let (expr, args) = call(ctx, "id");
-            let a = class(ctx, "A");
-            seed(ctx, args[0], a);
-            let candidate = generic_candidate(ctx, None);
-            let result = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic call");
-            assert!(ctx.nested_calls.contains_key(&expr));
-            assert!(!ctx.in_progress.method_type_args.contains_key(&expr));
-            assert_eq!(result.type_args.len(), 1);
-            let primitive = Type::new_primitive(ctx.db, PrimitiveType::Boolean);
-            let candidate = generic_candidate(ctx, Some(primitive));
-            ctx.nested_calls.remove(&expr);
-            let result = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic call");
-            assert_eq!(result.ty, InferTy::Resolved(primitive));
-            assert_eq!(result.type_args.len(), 1);
-            assert!(ctx.in_progress.method_type_args.contains_key(&expr));
-            assert!(!ctx.nested_calls.contains_key(&expr));
-        },
-    );
-}
-
-#[test]
-fn java_generic_standalone_call_publishes_the_inferred_arguments() {
-    with_body(
-        "class A {} class C { void test(A x) { id(x); } }",
-        Language::Java,
-        |ctx| {
-            let (expr, args) = call(ctx, "id");
-            let a = class(ctx, "A");
-            seed(ctx, args[0], a);
-            let candidate = generic_candidate(ctx, None);
-            let inferred = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic invocation");
-            let InferTy::Resolved(ret) = inferred.ty else {
-                panic!("resolved invocation result")
-            };
-            assert_eq!(ret.kind(ctx.db), a.kind(ctx.db));
-            assert_eq!(inferred.type_args[0].kind(ctx.db), a.kind(ctx.db));
-            assert_eq!(inferred.denotable, vec![true]);
-            assert_eq!(
-                ctx.in_progress.method_type_args[&expr].1,
-                inferred.type_args
-            );
-            assert!(ctx.in_progress.diagnostics.is_empty());
-        },
-    );
-}
-
-#[test]
 fn finalizing_java_lambda_body_clears_only_the_replaced_subtree() {
     with_body(
-        "interface F { int apply(int y); } interface G { int apply(long y); } class C { void test(int x) { f(x, y -> { g(y); return 1; }); } }",
+        "interface F { int apply(int y); } interface G { int apply(long y); } class C { void \
+            test(int x) { f(x, y -> { g(y); return 1; }); } }",
         Language::Java,
         |ctx| {
             let (call_expr, args) = call(ctx, "f");
@@ -416,7 +343,8 @@ fn call_receiver_step_schedules_plain_arguments_before_postponed_callbacks() {
 #[test]
 fn java_lambda_attribution_checks_sam_arity_then_records_successful_result() {
     with_body(
-        "interface F { int apply(int x); } interface G { int apply(); } class C { void test() { f(x -> x, (x, y) -> x, () -> 1, (int x, int y) -> x); } }",
+        "interface F { int apply(int x); } interface G { int apply(); } class C { void test() { \
+            f(x -> x, (x, y) -> x, () -> 1, (int x, int y) -> x); } }",
         Language::Java,
         |ctx| {
             let (call_expr, args) = call(ctx, "f");
@@ -478,185 +406,6 @@ fn java_lambda_attribution_checks_sam_arity_then_records_successful_result() {
                 ctx, call_expr, args[0], f, false,
             );
             assert_eq!(ctx.expr_ty(body), InferTy::Resolved(int));
-        },
-    );
-}
-
-#[test]
-fn java_generic_call_infers_callback_output_after_plain_input() {
-    with_body(
-        "class A {} class B {} interface Mapper<T, R> { R apply(T x); } class C { void test(A a, B b) { map(a, x -> b); } }",
-        Language::Java,
-        |ctx| {
-            let (expr, args) = call(ctx, "map");
-            let a = class(ctx, "A");
-            let b = class(ctx, "B");
-            let mapper = class(ctx, "Mapper");
-            let TypeKind::Applied { base, .. } = *mapper.kind(ctx.db) else {
-                panic!("mapper class")
-            };
-            let owner = owner(ctx);
-            let input = Type::new(
-                ctx.db,
-                TypeKind::TypeParam { owner, index: 0 },
-                Nullability::Unknown,
-            );
-            let output = Type::new(
-                ctx.db,
-                TypeKind::TypeParam { owner, index: 1 },
-                Nullability::Unknown,
-            );
-            let formal = Type::new(
-                ctx.db,
-                TypeKind::Applied {
-                    base,
-                    args: Box::new([
-                        vlie_type_model::TypeArg::Invariant(input),
-                        vlie_type_model::TypeArg::Invariant(output),
-                    ]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            );
-            let shape = function(ctx, None, &[input, formal], output, Nullability::NotNull);
-            let mut candidate = function_invoke_candidate(ctx, shape, vec![input, formal], output);
-            candidate.method_name = "map".into();
-            candidate.type_params = Some(OwnTypeParams {
-                owner,
-                names: Box::new(["T".into(), "R".into()]),
-                bounds: vec![Vec::new(), Vec::new()],
-                rigid_params: None,
-            });
-            let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[args[1]] else {
-                panic!("lambda")
-            };
-            seed(ctx, args[0], a);
-            seed(ctx, body, b);
-            let error = Type::new_error(ctx.db);
-            let inferred = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a, error],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic invocation");
-            let InferTy::Resolved(ret) = inferred.ty else {
-                panic!("resolved return")
-            };
-            assert_eq!(ret.kind(ctx.db), b.kind(ctx.db));
-            assert_eq!(inferred.type_args[0].kind(ctx.db), a.kind(ctx.db));
-            assert_eq!(inferred.type_args[1].kind(ctx.db), b.kind(ctx.db));
-            assert_eq!(
-                ctx.in_progress.method_type_args[&expr].1,
-                inferred.type_args
-            );
-            assert!(ctx.attributed_lambdas.contains_key(&args[1]));
-            assert_eq!(ctx.lambda_targets[&args[1]].kind(ctx.db), b.kind(ctx.db));
-            let parameter = crate::setup::binding(ctx, "x");
-            let Some(InferTy::Resolved(parameter_type)) = ctx.binding_types.get(&parameter) else {
-                panic!("attributed callback binding")
-            };
-            assert_eq!(parameter_type.kind(ctx.db), a.kind(ctx.db));
-            assert!(ctx.in_progress.diagnostics.is_empty());
-        },
-    );
-}
-
-#[test]
-fn java_generic_target_contradiction_reports_once_and_does_not_publish_recovery_type() {
-    with_body(
-        "class A {} class B {} class C { B test(A x) { return id(x); } }",
-        Language::Java,
-        |ctx| {
-            let (expr, args) = call(ctx, "id");
-            let a = class(ctx, "A");
-            let b = class(ctx, "B");
-            seed(ctx, args[0], a);
-            let candidate = generic_candidate(ctx, None);
-            ctx.push_expected(Expected::Type(InferTy::Resolved(b)));
-            let inferred = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic invocation");
-            assert_eq!(inferred.ty, ctx.error_ty());
-            assert_eq!(inferred.type_args[0].kind(ctx.db), a.kind(ctx.db));
-            assert_eq!(ctx.in_progress.diagnostics.len(), 1);
-            assert_eq!(
-                ctx.in_progress.diagnostics[0].kind,
-                vlie_diagnostics::DiagnosticKind::IncompatibleInferenceBounds
-            );
-            assert_eq!(
-                ctx.in_progress.diagnostics[0].range,
-                ctx.expr_diagnostic_range(expr)
-            );
-            ctx.in_progress.diagnostics.clear();
-            let recovering = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[a],
-                &args,
-                Applicability::NoneApplies,
-            )
-            .expect("recovery invocation");
-            assert_eq!(recovering.ty, ctx.error_ty());
-            assert!(ctx.in_progress.diagnostics.is_empty());
-            ctx.pop_expected();
-        },
-    );
-}
-
-#[test]
-fn java_generic_declared_bound_violation_remains_distinct_from_recovery() {
-    with_body(
-        "class A {} class B {} class C { void test(B x) { id(x); } }",
-        Language::Java,
-        |ctx| {
-            let (expr, args) = call(ctx, "id");
-            let a = class(ctx, "A");
-            let b = class(ctx, "B");
-            seed(ctx, args[0], b);
-            let mut candidate = generic_candidate(ctx, None);
-            candidate
-                .type_params
-                .as_mut()
-                .expect("generic candidate")
-                .bounds = vec![vec![a]];
-            java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[b],
-                &args,
-                Applicability::Applies,
-            )
-            .expect("generic invocation");
-            assert_eq!(ctx.in_progress.diagnostics.len(), 1);
-            assert_eq!(
-                ctx.in_progress.diagnostics[0].kind,
-                vlie_diagnostics::DiagnosticKind::InferredTypeViolatesBounds
-            );
-            assert!(!ctx.in_progress.method_type_args.contains_key(&expr));
-            ctx.in_progress.diagnostics.clear();
-            let recovered = java_invocation_completion::infer_generic_invocation::<InferenceWalk>(
-                ctx,
-                expr,
-                &candidate,
-                &[b],
-                &args,
-                Applicability::NoneApplies,
-            )
-            .expect("generic recovery");
-            assert_eq!(recovered.ty, ctx.error_ty());
-            assert!(ctx.in_progress.diagnostics.is_empty());
-            assert!(!ctx.in_progress.method_type_args.contains_key(&expr));
         },
     );
 }

@@ -89,17 +89,20 @@ pub fn complete_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     {
         target = target.or_null(ctx.db);
     }
-    crate::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
+    if crate::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
         ctx,
         &[target],
         false,
         &[expr],
-    );
-    ctx.in_progress
-        .expr_tys
-        .get(expr)
-        .cloned()
-        .unwrap_or(joined)
+    ) {
+        ctx.in_progress
+            .expr_tys
+            .get(expr)
+            .cloned()
+            .unwrap_or(joined)
+    } else {
+        joined
+    }
 }
 
 /// Drop what the generic calls that give `branches` their values couldn't

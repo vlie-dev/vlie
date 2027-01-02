@@ -143,6 +143,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_nested-result-sequence-map-not-null.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unsafe-call-on-nullable-map-element.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin member call or property access without a safe call or
@@ -203,6 +205,8 @@ that type, the type inference MUST report K12005 UnsafeOperatorCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_unknown-receiver.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/implicit.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation/captured_flow.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_star_function_supertype.kt,
@@ -227,6 +231,7 @@ type inference MUST report K12006 UnsafeImplicitInvokeCall.
   tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_binary-infix.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_on-nullable-local.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeInfixCall_recovery.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 When a Kotlin infix call has a receiver whose flow-narrowed type is

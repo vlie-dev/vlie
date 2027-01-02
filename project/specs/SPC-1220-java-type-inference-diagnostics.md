@@ -48,8 +48,8 @@ matching `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 | Code     | Variant                                   | Level | Emitting crates                          |
 | -------- | ----------------------------------------- | ----- | ---------------------------------------- |
 | `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-inference-bodies`, `vlie-analysis` |
-| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-bodies`                  |
-| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-bodies`                  |
+| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-receiver-constraints`    |
+| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-receiver-constraints`    |
 | `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-inference-bodies`                  |
 | `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                     |
 | `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                     |
@@ -87,9 +87,13 @@ or `Object`, while inference bound conflicts are covered by
 - `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
   emits `J10001` for diamond creations that also write explicit
   constructor type arguments (`new <A> Box<>`).
+- `vlie-inference-receiver-constraints` (`receiver_call_constraints.rs`)
+  emits `J10002` and `J10003` when invocation completion
+  (`vlie-inference-call-completion`, `java_invocation_completion.rs`)
+  identifies contradictory inference constraints or a violated declared
+  bound.
 - `vlie-inference-bodies` emits `J10001` (`walk/call.rs`,
-  `walk/expr.rs`), `J10002` and `J10003` (constraint solving and bound
-  checking), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`,
+  `walk/expr.rs`), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`,
   `walk/overload.rs`), and `J10008` (`walk/flow.rs`).
 - Each inference failure pins the unsolved variable or expression to
   `TypeKind::Error` (or falls back to bounds) so sibling solving and

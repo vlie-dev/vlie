@@ -33,13 +33,14 @@ impl PostponedAtoms {
         Self(
             args.iter()
                 .enumerate()
-                .filter_map(|(i, &arg)| {
-                    (vlie_inference_receiver_lookup::call_site::is_callback_argument(ctx, arg)
-                        && ctx.in_progress.expr_tys.get(arg).is_none())
-                    .then_some(i)
-                })
+                .filter_map(|(i, &arg)| Self::unfinished(ctx, arg).then_some(i))
                 .collect(),
         )
+    }
+
+    fn unfinished<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
+        vlie_inference_receiver_lookup::call_site::is_callback_argument(ctx, arg)
+            && ctx.in_progress.expr_tys.get(arg).is_none()
     }
 
     /// Whether all atoms have been attributed.
@@ -47,18 +48,18 @@ impl PostponedAtoms {
         self.0.is_empty()
     }
 
-    /// The first atom with known input types, if any.
+    /// The first atom with known input types, if any. `targets` has one
+    /// agreed entry per argument, with `Unknown` for a missing target.
     fn ready<'db>(
         &self,
         ctx: &InferenceContext<'db>,
         args: &[ExprId<'db>],
         targets: &[Expected<'db>],
     ) -> Option<usize> {
-        self.0.iter().copied().find(|&i| {
-            targets
-                .get(i)
-                .is_some_and(|target| inputs_ready(ctx, args[i], target))
-        })
+        self.0
+            .iter()
+            .copied()
+            .find(|&i| inputs_ready(ctx, args[i], &targets[i]))
     }
 
     /// The atom to attribute when none has known input types: a function
@@ -76,10 +77,8 @@ impl PostponedAtoms {
     ) -> Option<usize> {
         let stands_for_variable = |&&i: &&usize| {
             matches!(ctx.bwsm.body.exprs[args[i]], Expr::Lambda { .. })
-                && targets.get(i).is_some_and(|target| {
-                    matches!(target, Expected::Type(InferTy::Resolved(ty))
-                        if matches!(ty.kind(ctx.db), TypeKind::InferVar { .. }))
-                })
+                && matches!(&targets[i], Expected::Type(InferTy::Resolved(ty))
+                    if matches!(ty.kind(ctx.db), TypeKind::InferVar { .. }))
         };
         self.0
             .iter()
@@ -129,17 +128,23 @@ fn inputs_ready<'db>(
     if receiver.is_some_and(|ty| !input_known(ty)) {
         return false;
     }
+    let context_count =
+        vlie_inference_receiver_lookup::callback_signatures::anonymous_context_params(ctx, arg)
+            .len();
     match &ctx.bwsm.body.exprs[arg] {
         Expr::Lambda {
             param_types,
             params: written,
             ..
-        } if !written.is_empty() => params.iter().enumerate().all(|(i, &ty)| {
-            param_types
-                .get(i)
-                .is_some_and(|written| written.as_ref().is_some_and(|t| !t.is_var()))
-                || input_known(ty)
-        }),
+        } if !written.is_empty() || context_count > 0 => {
+            params.iter().enumerate().all(|(i, &ty)| {
+                i < context_count
+                    || param_types
+                        .get(i - context_count)
+                        .is_some_and(|written| written.as_ref().is_some_and(|t| !t.is_var()))
+                    || input_known(ty)
+            })
+        }
         _ => params.into_iter().all(input_known),
     }
 }
@@ -173,41 +178,6 @@ impl<'db> Targets<'db> {
             postponed: PostponedAtoms::of(ctx, args),
             can_suspend: false,
         }
-    }
-}
-
-#[cfg(feature = "test-utils")]
-impl<'db> Targets<'db> {
-    /// Input fixations carried by this target instantiation.
-    pub fn input_fixations(&self) -> &[(ExprId<'db>, InferVarId, Type<'db>)] {
-        &self.input_fixations
-    }
-
-    /// Input views carried by this target instantiation.
-    pub fn input_views(
-        &self,
-    ) -> &[vlie_inference_receiver_lookup::callback_signatures::CallbackInputView<'db>] {
-        &self.input_views
-    }
-
-    /// First remaining atom whose input types are known.
-    pub fn ready_atom(
-        &self,
-        ctx: &InferenceContext<'db>,
-        args: &[ExprId<'db>],
-        targets: &[Expected<'db>],
-    ) -> Option<usize> {
-        self.postponed.ready(ctx, args, targets)
-    }
-
-    /// First atom selected by recovery when no atom is ready.
-    pub fn forced_atom(
-        &self,
-        ctx: &InferenceContext<'db>,
-        args: &[ExprId<'db>],
-        targets: &[Expected<'db>],
-    ) -> Option<usize> {
-        self.postponed.forced(ctx, args, targets)
     }
 }
 
@@ -267,10 +237,10 @@ pub(crate) fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
 }
 
-/// Refresh branch expr.
-pub(crate) fn refresh_branch_expr<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+/// Refresh the branch result from its attributed leaves; report whether it was updated.
+pub(crate) fn refresh_branch_expr<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) -> bool {
     let Some(leaves) = collect_branch_leaves(ctx, expr) else {
-        return;
+        return false;
     };
     let mut ty: Option<Type<'db>> = None;
     for (leaf, nullable_lhs) in leaves {
@@ -293,6 +263,9 @@ pub(crate) fn refresh_branch_expr<'db>(ctx: &mut InferenceContext<'db>, expr: Ex
     if let Some(resolved) = ty {
         ctx.in_progress
             .record_expr(expr, InferTy::Resolved(resolved));
+        true
+    } else {
+        false
     }
 }
 
@@ -383,7 +356,7 @@ fn refresh_lambda_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 }
 
 /// Schedule the receiver of a Kotlin call before candidate completion.
-/// The Java call scheduler lives in `walk::java_call`.
+/// Java call scheduling uses the standalone argument-attribution path.
 pub fn schedule_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
@@ -559,13 +532,13 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if let Some(receiver) = receiver {
         settle_receiver::<Walk>(ctx, expr_id, receiver, method_name, args);
     }
-    let atoms = PostponedAtoms::of(ctx, args);
+    let has_atoms = args.iter().any(|&arg| PostponedAtoms::unfinished(ctx, arg));
     let nested: Vec<_> = args
         .iter()
         .enumerate()
         .filter_map(|(i, arg)| ctx.kotlin_suspended.contains_key(arg).then_some(i))
         .collect();
-    if atoms.is_empty() && nested.is_empty() {
+    if !has_atoms && nested.is_empty() {
         Walk::post_call_args(ctx, expr_id);
         return;
     }

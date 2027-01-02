@@ -793,7 +793,7 @@ During fixup:
   records the setter in `call_resolutions`.
 - **`java_property_calls` contract (`SparseSet<ExprId>`)**: The Kotlin
   calls of the value of a Java getter's property, `r.callback(1)`
-  (`vlie-inference-call-completion`, `function_value_dispatch.rs`).
+  (`vlie-inference-candidate-preparation`, `java_property_value.rs`).
   `call_resolutions` holds the getter, so this set tells the call from a
   call of the getter itself, which an `is` getter spells alike.
 - **`discarded_lambda_values` contract (`SparseSet<ExprId>`)**: the

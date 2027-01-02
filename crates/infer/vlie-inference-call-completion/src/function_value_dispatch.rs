@@ -728,9 +728,11 @@ pub fn value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         // The callee's name is the value's, whose declaration it keeps.
         let invoked = ctx.in_progress.call_resolutions.get(call.expr_id).copied();
-        ctx.in_progress
-            .call_resolutions
-            .insert(call.expr_id, named.flatten());
+        if let Some(named) = named {
+            ctx.in_progress.call_resolutions.insert(call.expr_id, named);
+        } else {
+            ctx.in_progress.call_resolutions.remove(call.expr_id);
+        }
         if let Some(operator) = invoked.flatten() {
             ctx.invoked_operators.insert(call.expr_id, operator);
         }

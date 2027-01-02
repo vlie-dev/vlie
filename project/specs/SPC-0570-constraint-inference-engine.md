@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning crate and modules | `vlie-inference-bodies`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/constraints/resolve.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`, `infer/kotlin/capture/mod.rs`, `infer/kotlin/capture/step.rs`, `infer/kotlin/capture/contradiction.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                        |
+| Owning crate and modules | `vlie-inference-constraints`, `vlie-inference-constraints-java`, `vlie-inference-constraints-kotlin`, `vlie-inference-overload-applicability` (`call_constraints/`), `vlie-inference-call-completion` (`java_invocation_completion.rs`, `kotlin_call_postponed.rs`, `invocation_and_lambda_attribution.rs`, `call_result_completion.rs`) |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -73,33 +73,31 @@ relation.
 
 ## Boundary
 
-The core engine lives in `crates/infer/vlie-inference-constraints/src/`
-(`mod.rs`, `bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`,
-`forks.rs`, `java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
-`kotlin/capture/mod.rs`, `kotlin/capture/step.rs`,
-`kotlin/capture/contradiction.rs`, `kotlin/readiness.rs`,
-`kotlin/direction.rs`, `kotlin/glb.rs`, `kotlin/literal.rs`,
-`kotlin/completion.rs`, `substitution.rs`) and is entered from body
-inference exclusively through
-`crates/infer/vlie-inference-type-attribution/src/lib.rs` (with Java's
-multi-round check phase orchestrated by `walk/java_call.rs`). Vlie uses
-a custom bound-set engine rather than an external unification solver
-(such as Chalk) because JLS §18 requires bound sets with capture
+The core bound-set engine lives in `vlie-inference-constraints`
+(`lib.rs`, `bounds.rs`, `constraints/`, `forks.rs`, `substitution.rs`).
+Java's policy is in `vlie-inference-constraints-java`, and Kotlin's
+policy, capture, direction, and completion rules live in
+`vlie-inference-constraints-kotlin`. The call-site constraint entry
+points are in `vlie-inference-overload-applicability`
+(`call_constraints/`), with Java's multi-round check phase orchestrated
+by `vlie-inference-call-completion` (`java_invocation_completion.rs`).
+Vlie uses a custom bound-set engine rather than an external unification
+solver (such as Chalk) because JLS §18 requires bound sets with capture
 conversion and three applicability phases rather than trait or goal
 unification, and a custom engine avoids pulling a large solver
 dependency into the hottest analysis path.
 
 ### Consumers
 
-| Consumer                                                                         | What it reads                                                                                         |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `walk::call` / `walk::java_call`                                                 | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
-| `walk/kotlin_call/postponed.rs` (`complete_kotlin_call`) / `generic_param_types` | Partial expected types for Kotlin postponed-atom completion                                           |
-| `walk::overload`                                                                 | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
-| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`   | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
-| `K10003`, `K10004`, `K10005`, `K90001`                                           | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
-| `flow_diagnostics`, `vlie-analysis`                                              | Final expression types in `InferenceResult`                                                           |
-| Salsa (`inference(db, FunctionLoc)`)                                             | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
+| Consumer                                                                                    | What it reads                                                                                         |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `call_result_completion.rs` / `java_invocation_completion.rs`                               | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
+| `kotlin_call_postponed.rs` / `invocation_and_lambda_attribution.rs` (`generic_param_types`) | Partial expected types for Kotlin postponed-atom completion                                           |
+| `walk::overload`                                                                            | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
+| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`              | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
+| `K10003`, `K10004`, `K10005`, `K90001`                                                      | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
+| `flow_diagnostics`, `vlie-analysis`                                                         | Final expression types in `InferenceResult`                                                           |
+| Salsa (`inference(db, FunctionLoc)`)                                                        | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
 
 ### `Problem` and `Solution` contract (`walk/solve.rs`)
 
@@ -113,32 +111,33 @@ dependency into the hottest analysis path.
   variable `α`, while a bare occurrence contributes `S`. The non-null
   projection preserves nullability within the actual type's arguments.
   Callback result and builder receiver argument collection both use
-  `walk/call.rs::extract_postponed_bindings` for this reduction
-  (REQ-2412). `walk/pcla.rs` stores pending body bounds in an inference
-  session keyed by the postponed variable's call and parameter identity.
-  A candidate allocates local aliases for those identities, translates
-  relations between variables and imports connected body bounds. Joined
-  invocations attribute imported bounds to their enclosing argument.
-  Compound error types contribute no bounds. Selected nongeneric calls,
-  including constructors and function-value invocations, reduce their
-  argument and receiver constraints into the same body storage. Calls
-  with explicit type arguments reduce against their substituted
-  parameters. Reverse-direction reduction visits function inputs with
-  reversed variance and function results with preserved variance.
-  Selected delegate conventions share constraints with a resolvable
-  delegate initializer carrying open body variables. A selected PCLA
-  call exports direct reduced bounds before fixation, so later
-  incorporation derives the consequences again with the enclosing
-  constraints. Integer literal types remain unapproximated in these
-  bounds. At outer completion every committed descendant call
-  contributes its variables and bounds, including components independent
-  of the builder. The partial solve that types a call's next lambda
-  reads the same bounds. An explicit receiver's successful semi-fixation
-  records a proper substitution as well as an equality bound. Expression
-  reads substitute fixed variables and keep other variables open. Trial
-  rollback restores the substitution map together with the pending
-  constraints. Source ranges tell a descendant call from an enclosing
-  one, and the selector of a safe call has the range of that safe call.
+  `receiver_call_constraints::extract_postponed_bindings` for this
+  reduction (REQ-2412). `vlie-inference-context/src/pcla.rs` stores
+  pending body bounds in an inference session keyed by the postponed
+  variable's call and parameter identity. A candidate allocates local
+  aliases for those identities, translates relations between variables
+  and imports connected body bounds. Joined invocations attribute
+  imported bounds to their enclosing argument. Compound error types
+  contribute no bounds. Selected nongeneric calls, including
+  constructors and function-value invocations, reduce their argument and
+  receiver constraints into the same body storage. Calls with explicit
+  type arguments reduce against their substituted parameters.
+  Reverse-direction reduction visits function inputs with reversed
+  variance and function results with preserved variance. Selected
+  delegate conventions share constraints with a resolvable delegate
+  initializer carrying open body variables. A selected PCLA call exports
+  direct reduced bounds before fixation, so later incorporation derives
+  the consequences again with the enclosing constraints. Integer literal
+  types remain unapproximated in these bounds. At outer completion every
+  committed descendant call contributes its variables and bounds,
+  including components independent of the builder. The partial solve
+  that types a call's next lambda reads the same bounds. An explicit
+  receiver's successful semi-fixation records a proper substitution as
+  well as an equality bound. Expression reads substitute fixed variables
+  and keep other variables open. Trial rollback restores the
+  substitution map together with the pending constraints. Source ranges
+  tell a descendant call from an enclosing one, and the selector of a
+  safe call has the range of that safe call.
 - An argument or lambda result without a proper target completes as
   `AutoPartial` when none of its own arguments or recorded bounds names
   a variable of another call. A target that is open only through the
@@ -329,7 +328,7 @@ flowchart LR
   constraint that itself reduces to false in an otherwise consistent
   session records its source in `InferenceSession::stuck_failure`.
   `BoundSource::Argument(k)` maps to `Solution::mismatched_argument`
-  (`REQ-5825`), so `walk/java_call.rs` emits `J11003`
+  (`REQ-5825`), so `java_invocation_completion.rs` emits `J11003`
   (`ArgumentTypeMismatch`) and types the invocation `Error`. A
   contradiction found during incorporation of successfully reduced
   bounds is an inference failure (`J10002` or `J10003`), including when
@@ -426,13 +425,13 @@ flowchart LR
   fall back to `policy.on_unresolved(db)` (`Type::new_error`).
 - **Postponed atoms**: In Java, `Stuck { inputs, outputs, constraints }`
   (`add_stuck`/`release_stuck`) models JLS §18.5.2.2 callback
-  dependencies, while `walk/java_call.rs` drives multi-round attribution
-  using `Solution::influence` (`InferenceSession::reach`). In Kotlin,
-  `KotlinCandidate` owns the remaining lambda and callable-reference
-  atoms. The walk joins unresolved nested invocation problems and
-  partially solves the bound set again after attributing each ready
-  atom. The completed solution supplies the enclosing and nested call
-  instantiations.
+  dependencies, while `java_invocation_completion.rs` drives multi-round
+  attribution using `Solution::influence` (`InferenceSession::reach`).
+  In Kotlin, `KotlinCandidate` owns the remaining lambda and
+  callable-reference atoms. The walk joins unresolved nested invocation
+  problems and partially solves the bound set again after attributing
+  each ready atom. The completed solution supplies the enclosing and
+  nested call instantiations.
 - A deferred lambda result can itself be a generic invocation or diamond
   creation. The check phase retains variables named by its pending
   constraints until the input types are known. For an equality
@@ -633,9 +632,10 @@ nested in either side unchanged.
   call (`second(raw, id("x"))`, `two(raw, id("x"))`) and unchecked
   conversions discovered in a nested call's B2 constraints before
   propagation are reported in `Solution::nested_unchecked`. When
-  `Solution::nested_unchecked` is non-empty, `walk/java_call.rs` marks
-  each such nested call unchecked, completes it on its own in `Full`
-  mode without a target (passing its instantiated return type through
+  `Solution::nested_unchecked` is non-empty,
+  `java_invocation_completion.rs` marks each such nested call unchecked,
+  completes it on its own in `Full` mode without a target (passing its
+  instantiated return type through
   `walk/call.rs::erased_invocation_type` so
   `<T> T pick(Function<String, List<T>>, T)` given `(x -> raw, "a")`
   keeps its instantiated `String` result), replaces its joined context
@@ -658,13 +658,13 @@ nested in either side unchanged.
   target-only unchecked conversion belongs to the enclosing assignment)
   and re-enabled while releasing `Stuck` argument atoms. When
   `Solution::unchecked_conversion` holds for a non-propagated
-  invocation, `walk/java_call.rs` marks the invocation unchecked
-  (`J09017`, JLS §15.12.2.6), completes any `Applicability`-mode nested
-  invocation in `Full` mode, and erases its instantiated return type.
-  Reduction also drops standalone `Function` arguments against bare type
-  parameters (`REQ-5778`, `REQ-5780`) and delegates structural
-  decomposition to `constraints::reduce_structural` with
-  `declaration_site_variance: false` and
+  invocation, `java_invocation_completion.rs` marks the invocation
+  unchecked (`J09017`, JLS §15.12.2.6), completes any
+  `Applicability`-mode nested invocation in `Full` mode, and erases its
+  instantiated return type. Reduction also drops standalone `Function`
+  arguments against bare type parameters (`REQ-5778`, `REQ-5780`) and
+  delegates structural decomposition to `constraints::reduce_structural`
+  with `declaration_site_variance: false` and
   `skip_nested_functional_return: true`, reducing `S <: I1 & .. & In`
   per component (`REQ-5774`), `I1 & .. & In <: G<..>` through the first
   component reaching `G` (`REQ-5782`), and typed lambdas against
@@ -722,17 +722,18 @@ nested in either side unchanged.
   nested generic invocation whose return variable meets
   `needs_eager_resolution` resolves eagerly and is not joined into the
   enclosing inference context (`resolves_eagerly` in
-  `walk/java_call.rs`); for an invocation's own target or lambda result,
-  `eager_return` solves on a copy of the session, fixes the return
-  variable, and checks its capture against the target. Under JLS §18.5.3
-  (`REQ-5844`), an explicitly typed lambda against a
-  wildcard-parameterized functional interface is incompatible when no
-  parameterization exists or the inferred parameterization is not a
-  subtype of the target, whereas an implicitly typed lambda stays on JLS
-  §9.9 non-wildcard parameterization (using a wildcard's own bound where
-  §9.9 gives none). `walk::call::solve_diamond` models a diamond
-  creation as a JLS §15.9.3 generic constructor invocation and delegates
-  directly to `walk::java_call::infer_generic_invocation`, so multiple
+  `call_constraints/capture_and_completion.rs`); for an invocation's own
+  target or lambda result, `eager_return` solves on a copy of the
+  session, fixes the return variable, and checks its capture against the
+  target. Under JLS §18.5.3 (`REQ-5844`), an explicitly typed lambda
+  against a wildcard-parameterized functional interface is incompatible
+  when no parameterization exists or the inferred parameterization is
+  not a subtype of the target, whereas an implicitly typed lambda stays
+  on JLS §9.9 non-wildcard parameterization (using a wildcard's own
+  bound where §9.9 gives none). `walk::call::solve_diamond` models a
+  diamond creation as a JLS §15.9.3 generic constructor invocation and
+  delegates directly to
+  `java_invocation_completion::infer_generic_invocation`, so multiple
   lambda arguments resolve in the same multi-round input/output
   dependency order as generic method calls (`REQ-8544`).
 - **Target contradiction retry**: For non-invocation contexts
@@ -1045,9 +1046,10 @@ nested in either side unchanged.
     - `UntilFirstLambda`: commits fork points, fixes ready variables
       except `postponed_outputs` bounded only by a non-function upper
       bound, and leaves unconstrained variables open. Drives Kotlin
-      phase-1 callback scheduling (`walk/func.rs`), joining partially
-      completed nested argument calls from `ctx.nested_calls` into the
-      session.
+      phase-1 callback scheduling
+      (`vlie-inference-call-completion/src/kotlin_call_postponed.rs`),
+      joining partially completed nested argument calls from
+      `ctx.nested_calls` into the session.
     - `PclaPostponedCall`: commits fork points and fixes ready variables
       with proper call-site constraints for calls inside a builder
       lambda interacting with a `BuilderReceiver` variable. The selected
@@ -1098,19 +1100,20 @@ expressions unequal.
   captured return types to the bound set, including when a result target
   is a bare inference variable. These captures participate in dependent
   declared bounds and type-argument containment before resolution.
-- `type_method_ref` and `finish_lambda` (`walk/java_call.rs`) project
-  invocation-local captures when recording callback types in the Java
-  check phase, regardless of the shape of the result target. The
-  recorded SAM retains the variance of its argument slots, with each
-  instantiation projected. `finish_lambda` also upward-projects the
-  function type's result (JLS §4.10.5) before retyping and checking the
-  body's results. Expression-local captures retain their identity. Split
-  conditional and switch arguments record projected instantiated
-  formals, and method type arguments are projected before recording even
-  when a nested solve keeps the enclosing target's captures. Selected
-  poly argument retyping records the projected check-phase type.
-  Explicit and zero-parameter lambdas record the final projected result
-  in their native function type while retaining the parameter types.
+- `type_method_ref` (`java_argument_mapping.rs`) and `finish_lambda`
+  (`java_invocation_completion.rs`) project invocation-local captures
+  when recording callback types in the Java check phase, regardless of
+  the shape of the result target. The recorded SAM retains the variance
+  of its argument slots, with each instantiation projected.
+  `finish_lambda` also upward-projects the function type's result (JLS
+  §4.10.5) before retyping and checking the body's results.
+  Expression-local captures retain their identity. Split conditional and
+  switch arguments record projected instantiated formals, and method
+  type arguments are projected before recording even when a nested solve
+  keeps the enclosing target's captures. Selected poly argument retyping
+  records the projected check-phase type. Explicit and zero-parameter
+  lambdas record the final projected result in their native function
+  type while retaining the parameter types.
 - Full solves preserve `CaptureSite::Expression` captures
   (`outlives_invocation`), while nested-call
   `CompletionMode::Applicability` solves close them to their bounds

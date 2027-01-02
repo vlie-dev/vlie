@@ -5,7 +5,6 @@ use vlie_core::Language;
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_inference_call_completion::{
     invocation_and_lambda_attribution, java_invocation_completion, kotlin_call_postponed,
-    test_utils::{CallSite, Callee, callee},
 };
 use vlie_inference_context::{
     PostStep, Step,
@@ -58,26 +57,6 @@ fn function_value_callee_checks_known_types_and_never_has_overload_disagreements
                 matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall { expr: id, resumed: false })) if id == expr)
             );
             assert!(steps.is_empty());
-            let known = [Some(a), None];
-            let site = CallSite {
-                expr_id: expr,
-                receiver: Some(receiver),
-                name: "invoke",
-                args: &args,
-                known_args: &known,
-                no_known_args: &[None, None],
-            };
-            let selected = callee::<InferenceWalk>(ctx, &site, Some(InferTy::Resolved(value)));
-            assert!(matches!(&selected, Callee::Value(params) if params == &[a, callback]));
-            assert_eq!(
-                selected.disagreements::<InferenceWalk>(ctx, expr, &args, &known),
-                vec![false, false]
-            );
-            assert!(
-                selected
-                    .chosen::<InferenceWalk>(ctx, expr, &args, &known)
-                    .is_none()
-            );
             // The declared type replaces a narrowed type only when the function
             // value takes it. The open-call fact observes that input choice.
             for (narrowed, declared, open) in [(error, a, true), (error, b, false), (a, b, true)] {
@@ -140,23 +119,6 @@ fn callee_uses_value_signature_only_when_arity_matches() {
             for (value, target) in [(matching, Some(a)), (wrong_arity, None), (ext, Some(a))] {
                 ctx.binding_types.insert(binding, InferTy::Resolved(value));
                 seed(ctx, receiver, value);
-                let site = CallSite {
-                    expr_id: expr,
-                    receiver: Some(receiver),
-                    name: "invoke",
-                    args: &args,
-                    known_args: &[None],
-                    no_known_args: &[None],
-                };
-                let selected = callee::<InferenceWalk>(ctx, &site, Some(InferTy::Resolved(value)));
-                match target {
-                    Some(ty) => {
-                        assert!(matches!(selected, Callee::Value(params) if params == [ty]));
-                    }
-                    None => assert!(
-                        matches!(selected, Callee::Function(Some(InferTy::Resolved(ty)), "invoke") if ty == value)
-                    ),
-                }
                 let mut steps = Vec::new();
                 kotlin_call_postponed::post_call_receiver::<InferenceWalk>(ctx, &mut steps, expr);
                 assert_eq!(
@@ -185,18 +147,6 @@ fn callee_uses_value_signature_only_when_arity_matches() {
                 .expect("no arguments");
             ctx.binding_types.insert(binding, InferTy::Resolved(ext));
             seed(ctx, empty_receiver, ext);
-            let site = CallSite {
-                expr_id: empty,
-                receiver: Some(empty_receiver),
-                name: "invoke",
-                args: &[],
-                known_args: &[],
-                no_known_args: &[],
-            };
-            assert!(matches!(
-                callee::<InferenceWalk>(ctx, &site, Some(InferTy::Resolved(ext))),
-                Callee::Function(Some(InferTy::Resolved(ty)), "invoke") if ty == ext
-            ));
             let mut steps = Vec::new();
             kotlin_call_postponed::post_call_receiver::<InferenceWalk>(ctx, &mut steps, empty);
             assert!(
@@ -235,35 +185,17 @@ fn callback_atoms_resume_only_when_inputs_are_known() {
                 Nullability::NotNull,
             );
             seed(ctx, args[0], a);
-            for (first, second, ready, selected) in [
-                (known_input, known_input, Some(1), 1),
-                (unknown_input, unknown_input, Some(1), 1),
-                (unknown_receiver, known_input, Some(2), 2),
-                (unknown_receiver, unknown_input, None, 1),
-                (unknown_receiver, variable, None, 2),
+            for (first, second, selected) in [
+                (known_input, known_input, 1),
+                (unknown_input, unknown_input, 1),
+                (unknown_input, variable, 1),
+                (unknown_receiver, known_input, 2),
+                (unknown_receiver, unknown_input, 1),
+                (unknown_receiver, variable, 2),
             ] {
                 let value = function(ctx, None, &[a, first, second], a, Nullability::NotNull);
                 ctx.binding_types.insert(binding, InferTy::Resolved(value));
                 seed(ctx, receiver, value);
-                let targets = Callee::Value(vec![a, first, second]).expected::<InferenceWalk>(
-                    ctx,
-                    expr,
-                    &args,
-                    &[Some(a), None, None],
-                );
-                assert_eq!(targets.ready_atom(ctx, &args, &[]), None);
-                assert_eq!(targets.ready_atom(ctx, &args, &targets.types[..1]), None);
-                assert_eq!(
-                    targets.ready_atom(ctx, &args, &targets.types[..2]),
-                    ready.filter(|&index| index < 2)
-                );
-                assert_eq!(targets.ready_atom(ctx, &args, &targets.types), ready);
-                if ready.is_none() {
-                    assert_eq!(
-                        targets.forced_atom(ctx, &args, &targets.types),
-                        Some(selected)
-                    );
-                }
                 let mut steps = Vec::new();
                 kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
                     ctx, &mut steps, expr, false,
@@ -280,29 +212,22 @@ fn callback_atoms_resume_only_when_inputs_are_known() {
                 assert!(ctx.pcla.is_empty());
             }
             seed(ctx, args[1], known_input);
-            let remaining = Callee::Value(vec![a, known_input, unknown_input])
-                .expected::<InferenceWalk>(ctx, expr, &args, &[Some(a), Some(known_input), None]);
-            assert_eq!(remaining.ready_atom(ctx, &args, &remaining.types), None);
-            assert_eq!(
-                remaining.ready_atom(ctx, &args, &remaining.types[..2]),
-                None
-            );
-            assert_eq!(
-                remaining.ready_atom(
-                    ctx,
-                    &args,
-                    &[Expected::Unknown, Expected::Unknown, Expected::Unknown],
-                ),
+            let value = function(
+                ctx,
                 None,
+                &[a, known_input, unknown_input],
+                a,
+                Nullability::NotNull,
             );
-            assert_eq!(remaining.forced_atom(ctx, &args, &remaining.types), Some(2));
+            ctx.binding_types.insert(binding, InferTy::Resolved(value));
+            seed(ctx, receiver, value);
             let mut steps = Vec::new();
             kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
                 ctx, &mut steps, expr, true,
             );
             assert_eq!(
                 scheduled_argument(&mut steps, args[2]).ty(),
-                Some(&InferTy::Resolved(variable))
+                Some(&InferTy::Resolved(unknown_input))
             );
             assert!(
                 matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall { expr: id, resumed: true })) if id == expr)
@@ -379,8 +304,6 @@ fn non_generic_targets_repeat_vararg_element_and_keep_fixed_formals() {
                     Some(InferTy::Resolved(b))
                 ]
             );
-            assert!(instantiation.input_fixations().is_empty());
-            assert!(instantiation.input_views().is_empty());
             assert!(ctx.pcla.is_empty());
         },
     );
@@ -401,17 +324,6 @@ fn call_target_selection_has_no_unique_candidate_for_an_unresolved_name() {
             matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall { expr: id, resumed: false })) if id == expr)
         );
         assert!(steps.is_empty());
-        let site = CallSite {
-            expr_id: expr,
-            receiver: None,
-            name: "missing",
-            args: &args,
-            known_args: &[Some(a)],
-            no_known_args: &[None],
-        };
-        let selected = callee::<InferenceWalk>(ctx, &site, None);
-        assert!(matches!(&selected, Callee::Function(None, "missing")));
-        assert!(!selected.takes::<InferenceWalk>(ctx, expr, &args, &[Some(a)]));
         assert!(
             invocation_and_lambda_attribution::chosen_expected_types::<InferenceWalk>(
                 ctx,
@@ -506,8 +418,6 @@ fn targetless_callback_is_ready_and_its_value_informs_the_next_atom() {
             )
             .expect("targetless callback targets");
             assert!(matches!(targets.types.first(), Some(Expected::Nothing)));
-            assert_eq!(targets.ready_atom(ctx, &args, &targets.types), Some(0));
-            assert_eq!(targets.ready_atom(ctx, &args, &[]), None);
             let mut steps = Vec::new();
             kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
                 ctx, &mut steps, expr, false,
@@ -538,6 +448,58 @@ fn targetless_callback_is_ready_and_its_value_informs_the_next_atom() {
 }
 
 #[test]
+fn targetless_later_callback_precedes_unready_earlier_callback() {
+    kotlin(
+        "class A; fun <T, R> drop(wait: (R) -> R, first: T, second: T) {}\n\
+         fun test() = drop({ it }, { A() }, { A() })",
+        |ctx| {
+            let (expr, args) = call(ctx, "drop");
+            let a = class(ctx, "A");
+            let targets = invocation_and_lambda_attribution::resolve_call_targets::<InferenceWalk>(
+                ctx,
+                expr,
+                None,
+                "drop",
+                &args,
+                &[None, None, None],
+            )
+            .expect("targets");
+            assert!(matches!(targets.types[1], Expected::Nothing));
+            assert!(!matches!(targets.types[0], Expected::Nothing));
+            let mut steps = Vec::new();
+            kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
+                ctx, &mut steps, expr, false,
+            );
+            assert!(matches!(
+                scheduled_argument(&mut steps, args[1]),
+                Expected::Nothing
+            ));
+            assert!(
+                matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+                expr: id, resumed: false,
+            })) if id == expr)
+            );
+            assert!(steps.is_empty());
+            let standalone = function(ctx, None, &[], a, Nullability::NotNull);
+            seed(ctx, args[1], standalone);
+            kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
+                ctx, &mut steps, expr, true,
+            );
+            assert_eq!(
+                scheduled_argument(&mut steps, args[2]).ty(),
+                Some(&InferTy::Resolved(standalone))
+            );
+            assert!(
+                matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+                expr: id, resumed: true,
+            })) if id == expr)
+            );
+            assert!(steps.is_empty());
+        },
+    );
+}
+
+#[test]
 fn unresolved_callback_targets_force_only_the_first_remaining_atom() {
     kotlin("class A; fun test() = missing({ A() }, { A() })", |ctx| {
         let (expr, args) = call(ctx, "missing");
@@ -551,13 +513,12 @@ fn unresolved_callback_targets_force_only_the_first_remaining_atom() {
                     _ => None,
                 })
                 .collect();
-            let targets = Callee::Function(None, "missing")
-                .expected::<InferenceWalk>(ctx, expr, &args, &known);
-            assert!(targets.types.is_empty());
-            assert!(targets.input_fixations().is_empty());
-            assert!(targets.input_views().is_empty());
-            assert_eq!(targets.ready_atom(ctx, &args, &targets.types), None);
-            assert_eq!(targets.forced_atom(ctx, &args, &targets.types), Some(index));
+            assert!(
+                invocation_and_lambda_attribution::resolve_call_targets::<InferenceWalk>(
+                    ctx, expr, None, "missing", &args, &known,
+                )
+                .is_none()
+            );
             kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
                 ctx, &mut steps, expr, resumed,
             );
@@ -569,6 +530,7 @@ fn unresolved_callback_targets_force_only_the_first_remaining_atom() {
                 matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall { expr: id, resumed: actual })) if id == expr && actual == resumed)
             );
             assert!(steps.is_empty());
+            assert!(ctx.pcla.is_empty());
             let result = function(ctx, None, &[], a, Nullability::NotNull);
             seed(ctx, args[index], result);
         }
@@ -592,11 +554,13 @@ fn unresolved_callback_targets_force_only_the_first_remaining_atom() {
 fn scoped_invoke_callback_target_precedes_same_named_function_but_top_level_invoke_defers() {
     for (source, scoped) in [
         (
-            "class A; class B; class F; fun f(cb: (A) -> A): A = A(); operator fun F.invoke(cb: (B) -> B): B = B(); fun test(f: F) = f { it }",
+            "class A; class B; class F; fun f(cb: (A) -> A): A = A(); operator fun F.invoke(cb: \
+                (B) -> B): B = B(); fun test(f: F) = f { it }",
             false,
         ),
         (
-            "class A; class B; class F; fun f(cb: (A) -> A): A = A(); fun test(f: F) { operator fun F.invoke(cb: (B) -> B): B { return B() }\n f { it } }",
+            "class A; class B; class F; fun f(cb: (A) -> A): A = A(); fun test(f: F) { operator \
+                fun F.invoke(cb: (B) -> B): B { return B() }\n f { it } }",
             true,
         ),
     ] {
@@ -630,4 +594,132 @@ fn scoped_invoke_callback_target_precedes_same_named_function_but_top_level_invo
             assert!(steps.is_empty());
         });
     }
+}
+
+#[test]
+fn anonymous_function_context_inputs_precede_written_value_parameters() {
+    for (source, count) in [
+        (
+            "class A; fun test(f: Any) = f.invoke(context(c: A) fun(x: A) = x, { it })",
+            2,
+        ),
+        (
+            "class A; fun test(f: Any) = f.invoke(context(c: A) fun() = c, { it })",
+            1,
+        ),
+    ] {
+        kotlin(source, |ctx| {
+            let (expr, args) = call(ctx, "invoke");
+            let Expr::Call {
+                receiver: Some(receiver),
+                ..
+            } = ctx.bwsm.body.exprs[expr]
+            else {
+                panic!("function receiver");
+            };
+            let a = class(ctx, "A");
+            let error = Type::new_error(ctx.db);
+            let callback = function(ctx, None, &vec![error; count], a, Nullability::NotNull);
+            let variable = Type::new(
+                ctx.db,
+                TypeKind::InferVar {
+                    id: InferVarId::new(1),
+                    flavour: InferVarFlavour::BuilderReceiver,
+                },
+                Nullability::NotNull,
+            );
+            let value = function(ctx, None, &[callback, variable], a, Nullability::NotNull);
+            ctx.binding_types
+                .insert(binding(ctx, "f"), InferTy::Resolved(value));
+            seed(ctx, receiver, value);
+            let mut steps = Vec::new();
+            kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
+                ctx, &mut steps, expr, false,
+            );
+            assert_eq!(
+                scheduled_argument(&mut steps, args[0]).ty(),
+                Some(&InferTy::Resolved(callback)),
+                "{source}"
+            );
+            assert!(
+                matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+                expr: id, resumed: false,
+            })) if id == expr),
+                "{source}"
+            );
+            assert!(steps.is_empty(), "{source}");
+        });
+    }
+}
+
+#[test]
+fn unresolved_callee_does_not_accept_declared_smartcast_argument() {
+    kotlin("class A; fun test(a: A) = missing(a) { it }", |ctx| {
+        let (expr, args) = call(ctx, "missing");
+        let a = class(ctx, "A");
+        let error = Type::new_error(ctx.db);
+        seed(ctx, args[0], error);
+        ctx.in_progress.unstable_smartcasts.insert(
+            args[0],
+            UnstableSmartcast {
+                declared: a,
+                report: vlie_diagnostics::Diagnostic::new(
+                    vlie_diagnostics::DiagnosticKind::KUnsafeCall,
+                    ctx.expr_range(args[0]),
+                ),
+            },
+        );
+        let mut steps = Vec::new();
+        kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(ctx, &mut steps, expr, false);
+        assert!(matches!(
+            scheduled_argument(&mut steps, args[1]),
+            Expected::Unknown
+        ));
+        assert!(
+            matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+            expr: id, resumed: false,
+        })) if id == expr)
+        );
+        assert!(steps.is_empty());
+        assert!(!ctx.open_calls.contains(&expr));
+        assert_eq!(ctx.expr_ty(args[0]), InferTy::Resolved(error));
+    });
+}
+
+#[test]
+fn non_generic_vararg_callbacks_do_not_fix_or_install_input_views() {
+    kotlin(
+        "class A; class B; fun f(a: A, vararg bs: (B) -> B): A = a;\n\
+         fun test(a: A) = f(a, { it }, { it })",
+        |ctx| {
+            let (expr, args) = call(ctx, "f");
+            let a = class(ctx, "A");
+            let b = class(ctx, "B");
+            let callback = function(ctx, None, &[b], b, Nullability::NotNull);
+            seed(ctx, args[0], a);
+            let mut steps = Vec::new();
+            for i in [1, 2] {
+                kotlin_call_postponed::complete_kotlin_call::<InferenceWalk>(
+                    ctx,
+                    &mut steps,
+                    expr,
+                    i == 2,
+                );
+                assert_eq!(
+                    scheduled_argument(&mut steps, args[i]).ty(),
+                    Some(&InferTy::Resolved(callback)),
+                    "vararg position {i}"
+                );
+                assert!(
+                    matches!(steps.pop(), Some(Step::Post(PostStep::CompleteKotlinCall {
+                    expr: id, resumed,
+                })) if id == expr && resumed == (i == 2)),
+                    "vararg position {i}"
+                );
+                assert!(steps.is_empty(), "vararg position {i}");
+                assert!(ctx.pcla.is_empty(), "vararg position {i}");
+                seed(ctx, args[i], callback);
+            }
+        },
+    );
 }

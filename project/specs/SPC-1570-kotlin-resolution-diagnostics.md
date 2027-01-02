@@ -585,29 +585,29 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   function receiver are filtered against all reachable upper-bound
   classes (`walk/receiver_bounds.rs`, `SPC-0550`): declared extensions
   check both receiver class membership and receiver type arguments
-  (`walk/call.rs::takes_receiver`). Function receivers expose the
-  parameterized function class and extensions test their full signature.
-  Extension-function values and local extensions use the same class
-  projection and argument check (`walk/extension.rs::receiver_accepts`),
-  so extensions whose receivers do not match the bound (such as array
-  overloads on a collection-bounded receiver) do not compete while
-  genuinely ambiguous extensions that accept the bound report `K06008`.
-  Mapped library extensions with the same formal types and specificity
-  rank are grouped when each is at least as specific as the other
-  (SPC-0550). Extension overloads that agree on a lambda's input types
-  use those types to infer its result for applicability, including the
-  numeric result overloads of `sumOf` (SPC-0550). An unresolved
-  argument, receiver, reachable receiver upper bound, or applicable
-  signature's effective parameter or receiver cannot establish ambiguity
-  (REQ-5858). Nor can a candidate with a type parameter bounded by
-  another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc
-  rejects when the two are given types with no common value. A common
-  source set's function is one candidate in every source set that
-  refines it, because `source_package_members` gives it once, under its
-  declaring file (`SPC-0600`). A bytecode `@file:JvmMultifileClass`
-  declaration is also one candidate, read from its declaring multi-file
-  part (`k = 5`) while skipping the multi-file facade dispatcher
-  (`k = 4`) (`SPC-0720`).
+  (`extension_applicability::takes_receiver`). Function receivers expose
+  the parameterized function class and extensions test their full
+  signature. Extension-function values and local extensions use the same
+  class projection and argument check
+  (`extension_receiver_match::receiver_accepts`), so extensions whose
+  receivers do not match the bound (such as array overloads on a
+  collection-bounded receiver) do not compete while genuinely ambiguous
+  extensions that accept the bound report `K06008`. Mapped library
+  extensions with the same formal types and specificity rank are grouped
+  when each is at least as specific as the other (SPC-0550). Extension
+  overloads that agree on a lambda's input types use those types to
+  infer its result for applicability, including the numeric result
+  overloads of `sumOf` (SPC-0550). An unresolved argument, receiver,
+  reachable receiver upper bound, or applicable signature's effective
+  parameter or receiver cannot establish ambiguity (REQ-5858). Nor can a
+  candidate with a type parameter bounded by another of its own
+  (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two
+  are given types with no common value. A common source set's function
+  is one candidate in every source set that refines it, because
+  `source_package_members` gives it once, under its declaring file
+  (`SPC-0600`). A bytecode `@file:JvmMultifileClass` declaration is also
+  one candidate, read from its declaring multi-file part (`k = 5`) while
+  skipping the multi-file facade dispatcher (`k = 4`) (`SPC-0720`).
 - Operators: an operator that several `operator` functions of one tier
   take, none of them the most specific, reports at the operator. So does
   a compound assignment whose assignment and value operators both apply

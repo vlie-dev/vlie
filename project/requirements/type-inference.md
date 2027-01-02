@@ -20,6 +20,16 @@ revised: 2027-01-02
   tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion/java_generics.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_review_members.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/java_checks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_review_members.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_review_extensions.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_review_bare.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries/targets.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
@@ -725,7 +735,14 @@ scope-based resolution.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/lambda_review_delegation.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_boundaries/targets.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/callbacks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/java_checks.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceInvokePriority.kt,
@@ -865,7 +882,10 @@ at least its fixed parameter count of arguments.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/branches.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs]
 
@@ -1042,6 +1062,10 @@ no `CharSequence`.
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
   tests/layers/types/kotlin/PostponedAtomReview.kt,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion/java_generics.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/callbacks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/scheduler_review_targets.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs]
 
@@ -1067,6 +1091,10 @@ whatever their lexical order.
   tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
   tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/callbacks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/branches.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion/java_generics.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 A type parameter that appears only in a callback argument's return
@@ -1790,6 +1818,8 @@ declared bound MUST satisfy that bound.
   [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
+  tests/crates/vlie-inference-call-completion-tests/src/java_review_targets.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion/java_generics.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 When a call's target contradicts its arguments and the arguments alone
@@ -1928,7 +1958,12 @@ misdirects a candidate javac accepts.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/java_review_arguments.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/java_review_unchecked.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/java_checks.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The type Vlie records for a Java generic method invocation or diamond
 creation that is an argument of another invocation MUST be its type
@@ -1949,7 +1984,11 @@ applicability leaks a guess into all of them.
 - revised: 2026-12-06
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  [tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/completion/java_generics.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/java_review_cycles.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/java_review_references.rs,
+  tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
@@ -1983,7 +2022,9 @@ checked against, so error-prone's
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/java_review_lambda_results.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java block lambda has several result expressions, Vlie MUST
 accept the lambda against a function type exactly when each result
@@ -2014,7 +2055,9 @@ line 626 report nothing (JLS 5.1.10, 18.5.2.2).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/java_review_references.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_generic_constructor_reference_joins_the_invocation_negative.java]
 
 When an inexact constructor reference to a generic class, such as
@@ -2176,7 +2219,9 @@ bound names MUST replace that inner occurrence with `?`, as javac 25's
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  [tests/crates/vlie-inference-call-completion-tests/src/java_review_lambda_results.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/java_review_references.rs,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
   tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
@@ -2568,7 +2613,12 @@ the code after the guard.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/callbacks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_review_pcla.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_review_values.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
@@ -2621,7 +2671,12 @@ cleanly with javac and kotlinc.
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_star_function_supertype.kt,
   tests/layers/types/kotlin/ImplicitIt.kt,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/implicit.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/dispatch/values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_review_implicit.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/receiver_review_values.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_review_values.rs,
   tests/crates/vlie-inference-call-completion-tests/src/targets.rs]
 
 A call to a Kotlin local function, from its own body too, and a call
@@ -2670,6 +2725,8 @@ parameter types and no receiver.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-arguments-type-a-lambda.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/callbacks.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs]
 
 When a Kotlin call writes as many type arguments as the callee declares
@@ -2684,13 +2741,16 @@ arguments.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-open-type-argument.kt,
+  [tests/crates/vlie-inference-call-completion-tests/src/branch_review_completion.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-open-type-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_branch-pair-empty-list.kt,
   tests/diagnostics/kotlin/10-type-inference/StandaloneBranchCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/BranchSelfTypeIntersectionTarget.kt,
   tests/diagnostics/kotlin/10-type-inference/TypeMismatch_complementary-branches.kt,
   tests/layers/types/kotlin/BranchOfUnknownType.kt,
   tests/layers/types/kotlin/BranchOpenTypeArguments.kt,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries/branches.rs,
+  tests/crates/vlie-inference-call-completion-tests/src/result_boundaries.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs]
 
 When one branch of a Kotlin `if`, `when`, `try` or `?:` leaves a type

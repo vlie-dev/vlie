@@ -26,13 +26,18 @@ states:
   seven emitted and two reserved legacy identities, all with
   `Counterpart::Kotlinc`. The emitted codes have gold fixtures under
   `tests/diagnostics/kotlin/10-type-inference/`.
-- **Emitting crate:** `vlie-inference-bodies`:
-- `lib.rs` (`implicit_return_type_diagnostics`): `K10001`, `K10002`.
-- `walk/call.rs` (consuming `walk/solve.rs` and `infer/kotlin.rs`):
-  `K10003`–`K10005`.
-- `walk/pcla.rs`: `K10008`, called by call, property,
-  callable-reference, and operator resolution.
-- `walk/entry.rs` (`report_unresolved_deferred_params`): `K10006`.
+- **Emitting crates:**
+- `vlie-inference-bodies` (`lib.rs`,
+  `implicit_return_type_diagnostics`): `K10001`, `K10002`; `entry.rs`
+  (`report_unresolved_deferred_params`): `K10006`.
+- `vlie-inference-receiver-lookup` (`call_site.rs`) and
+  `vlie-inference-context` (`context/fixup.rs`): `K10003`.
+- `vlie-inference-receiver-constraints`
+  (`receiver_call_constraints.rs`): `K10004`, `K10005`.
+  `vlie-inference-call-completion` (`call_result_completion.rs`) owns
+  the generic call decisions for `K10003`–`K10005`.
+- `vlie-inference-context` (`pcla.rs`): `K10008`, called by call,
+  property, callable-reference, and operator resolution.
 
 ## Scope
 
@@ -86,13 +91,15 @@ constraint solver for these builder shapes.
   count, for every schedule of the batch driver (`SPC-0130`) and for
   every LSP request order.
 - `K10003` through `K10005` run through the call-site constraint entry
-  point `walk::solve::solve_kotlin_call` under `KotlinPolicy`
-  (`infer/kotlin.rs`, `infer/forks.rs`, `infer/kotlin/readiness.rs`,
-  `infer/kotlin/completion.rs`, sharing the solve loop and reduction
-  core with `JavaPolicy`) and report Kotlin diagnostic kinds through
-  `detect_no_information_for_type_param` and `report_inference_failure`
-  in `walk/call.rs`. Java diamond and generic-constructor inference
-  belong to `J10001`.
+  point `solve_kotlin_call` (`vlie-inference-overload-applicability`,
+  `call_constraints/mod.rs`) under `KotlinPolicy`
+  (`vlie-inference-constraints-kotlin`, sharing the solve loop and
+  reduction core with `JavaPolicy`) and report Kotlin diagnostic kinds
+  through `detect_no_information_for_type_param` and
+  `report_inference_failure` in `vlie-inference-receiver-lookup`
+  (`call_site.rs`) and `vlie-inference-receiver-constraints`
+  (`receiver_call_constraints.rs`). Java diamond and generic-constructor
+  inference belong to `J10001`.
 
 ### Builder inference (PCLA)
 
@@ -101,7 +108,7 @@ constraint solver for these builder shapes.
   variable `TypeKind::InferVar` with flavor
   `InferVarFlavour::BuilderReceiver`, decided by the structural
   predicate `builder_lambda_args_for` in
-  `vlie_inference_bodies::walk::call`.
+  `vlie-inference-candidate-preparation` (`candidate_preparation.rs`).
 - Receiver binding: `InferenceContext::lambda_receiver_scopes` maps a
   lambda body's scope to its extension-function-type receiver, populated
   once per lambda by `walk::func::bind_lambda_implicit_scope` (shared by
@@ -110,9 +117,9 @@ constraint solver for these builder shapes.
   `vlie_hir_queries::Expr::Lambda` because the expected type is known
   only during inference after HIR lowering); `Expr::This`, `this@label`,
   bare property paths (`infer_path`), and bare calls
-  (`walk/bare_call.rs`) in that body ask the receivers of the literals
-  around them, innermost first, before the members of the enclosing
-  classes.
+  (`vlie-inference-call-completion/src/bare_call_applicability.rs`) in
+  that body ask the receivers of the literals around them, innermost
+  first, before the members of the enclosing classes.
 - Ordering and resolution scope: `resolve_call_targets` detects a
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
@@ -151,12 +158,13 @@ constraint solver for these builder shapes.
   variables of nested generic calls. Committed calls defer `K10003`
   until their final substitutions are known. `resolve_generic_method`
   passes the bounds of both directions into
-  `walk::solve::solve_kotlin_call` and enforces
+  `call_constraints::solve_kotlin_call` and enforces
   `@kotlin.internal.OnlyInputTypes` via `K10004`.
-  `InferenceContext::fixup` runs `substitute_solved_infer_vars`
-  unconditionally throughout compound types, including definitely
-  non-null intersections, so any unsolved `BuilderReceiver` variable
-  becomes `TypeKind::Error` and never escapes into `InferenceResult`.
+  `InferenceContext::fixup_with_lowering_facts` runs
+  `substitute_solved_infer_vars` unconditionally throughout compound
+  types, including definitely non-null intersections, so any unsolved
+  `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes
+  into `InferenceResult`.
 - Expected-context gate: `resolve_generic_method` checks no-information
   failures after accounting for the expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared
@@ -301,7 +309,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 ### K10003 NoInformationForTypeParameter
 
 - Trigger: `resolve_generic_method`
-  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
+  (`crates/infer/vlie-inference-call-completion/src/call_result_completion.rs`)
   finds a type parameter with `sol.informed[i] == false` (no information
   from call arguments or the expected return type) and no expected-type
   frame (`ctx.current_expected.is_none`). When a nested call completes
@@ -328,20 +336,23 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
-- Emission: inference
-  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`);
-  deferred diagnostics emit in expression-ID order from
-  `InferenceContext::fixup`
-  (`crates/infer/vlie-inference-context/src/lib.rs`) after recording
-  partial nested instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
+- Emission: `detect_no_information_for_type_param`
+  (`vlie-inference-receiver-lookup/src/call_site.rs`), called by
+  `call_result_completion.rs` in call completion. Deferred diagnostics
+  emit in expression-ID order from
+  `InferenceContext::fixup_with_lowering_facts`
+  (`crates/infer/vlie-inference-context/src/context/fixup.rs`) after
+  recording partial nested instantiations. FIR
+  `CANNOT_INFER_PARAMETER_TYPE`.
 
 ### K10004 IncompatibleInferenceBounds
 
-- Trigger: `walk::solve::solve_kotlin_call` under `KotlinPolicy` returns
-  `sol.inconsistent == true` with `sol.violates_declared_bound == false`
-  (conflicting constraints from the call's arguments or target, or an
-  occurs-check failure), and `report_inference_failure`
-  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
+- Trigger: `call_constraints::solve_kotlin_call` under `KotlinPolicy`
+  returns `sol.inconsistent == true` with
+  `sol.violates_declared_bound == false` (conflicting constraints from
+  the call's arguments or target, or an occurs-check failure), and
+  `report_inference_failure`
+  (`vlie-inference-receiver-constraints/src/receiver_call_constraints.rs`)
   emits `K10004` at the call range, which for a safe call holds its
   receiver. Skipped when an argument that is not joined into the
   enclosing solve is itself a generic call without written type
@@ -358,24 +369,26 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 - Emission: inference
-  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
-  solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`
+  (`vlie-inference-receiver-constraints/src/receiver_call_constraints.rs`,
+  solved in
+  `vlie-inference-overload-applicability/src/call_constraints/mod.rs`
   and `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`); FIR
   `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10005 InferredTypeViolatesBounds
 
-- Trigger: `walk::solve::solve_kotlin_call` under `KotlinPolicy` returns
-  `sol.inconsistent == true` with `sol.violates_declared_bound == true`
-  (the contradiction traces to a type parameter's concrete resolved
-  declared upper bound, either during incorporation or in
-  `KotlinPolicy::check_solved_bounds` when checking each solved
-  approximated type argument against its declared bounds, skipping
-  unresolved or error bounds). `Solution::declared_bound_violations`
-  preserves each distinct violating type parameter index at most once in
-  parameter order, and `walk/call.rs` emits `K10005` once per distinct
-  violating parameter at the call range (falling back to one report when
-  the violation comes from a joined nested call). (REQ-6055)
+- Trigger: `call_constraints::solve_kotlin_call` under `KotlinPolicy`
+  returns `sol.inconsistent == true` with
+  `sol.violates_declared_bound == true` (the contradiction traces to a
+  type parameter's concrete resolved declared upper bound, either during
+  incorporation or in `KotlinPolicy::check_solved_bounds` when checking
+  each solved approximated type argument against its declared bounds,
+  skipping unresolved or error bounds).
+  `Solution::declared_bound_violations` preserves each distinct
+  violating type parameter index at most once in parameter order, and
+  `report_inference_failure` emits `K10005` once per distinct violating
+  parameter at the call range (falling back to one report when the
+  violation comes from a joined nested call). (REQ-6055)
 - Numeric arguments meet the self-bound `T : Comparable<T>` through
   their Kotlin class supertypes. Typed values of `Byte`, `Short`, `Int`,
   `Long`, `Float`, and `Double` and literals that infer those types
@@ -383,8 +396,9 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Message:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 - Emission: inference
-  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
-  solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`,
+  (`vlie-inference-receiver-constraints/src/receiver_call_constraints.rs`,
+  solved in
+  `vlie-inference-overload-applicability/src/call_constraints/mod.rs`,
   `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`,
   `crates/infer/vlie-inference-constraints-kotlin/src/bounds_check.rs`,
   and
@@ -451,8 +465,9 @@ explicit receiver. Passing or returning the variable through an ordinary
 value position contributes constraints through the regular solver
 (REQ-6058).
 
-- Emission: `walk/pcla.rs` (`report_stub_receiver`), on the receiver's
-  source range, with one diagnostic per range.
+- Emission: `vlie-inference-context/src/pcla.rs`
+  (`report_stub_receiver`), on the receiver's source range, with one
+  diagnostic per range.
 - `quickfix` code action: no evident repair. The enclosing constraints
   and the intended receiver type determine the type argument or prior
   constraint.
