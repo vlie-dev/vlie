@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1175,
@@ -33,24 +33,25 @@ states:
 
 ## Status
 
-| Aspect                   | State                | Details                                                                                                                                                                                                                                                                                              |
-| ------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation           | **Implemented**      | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                               |
-| Owning crate and modules | `vlie-library-index` | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
+| Aspect                    | State           | Details                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation            | **Implemented** | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                                                                                                                                                                                                                                                                      |
+| Owning crates and modules | **Current**     | `vlie-binary-declarations` (`class_stub.rs`, `kotlin_model.rs`), `vlie-metadata-kotlin` (`kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `kotlin_names.rs`), `vlie-class-file` (`class_parser.rs`, `signature.rs`, `nullability.rs`, `class_references.rs`), `vlie-binary-archives` (`jar.rs`, `jimage.rs`, `jdk.rs`, `klib.rs`, `kotlin_project_structure.rs`, `kotlin_stdlib.rs`, `module_descriptor/`, `automatic_module.rs`, `verified.rs`), `vlie-library-index` (`jdk_modules.rs`, `proprietary.rs`) |
 
 ## Scope
 
-This specification defines `vlie-library-index`'s representation of a
-compiled class (`ClassStub` and `MemberStub`), how
-`parse_class_from_bytes` extracts JVM class-file facts and generic
-signatures, and how Kotlin `@kotlin.Metadata`, `.kotlin_builtins`
-resources, `.kotlin_module` files, metadata `.klib` archives and Kotlin
-Multiplatform composite metadata archives are decoded at the stub
-boundary, including which source sets of a composite archive a metadata
-compilation sees. Archive indexing, multi-release selection, persistent
-caching, prefetching, and Salsa stub queries belong to `SPC-0740`;
-presenting stubs through `DeclProvider` (`BytecodeTypeDecl`) belongs to
-`SPC-0720`.
+This specification defines `vlie-binary-declarations`'s representation
+of a compiled class (`ClassStub` and `MemberStub`), how
+`vlie-class-file::parse_class_from_bytes` extracts JVM class-file facts
+and generic signatures, and how `vlie-metadata-kotlin` and
+`vlie-binary-archives` decode Kotlin `@kotlin.Metadata`,
+`.kotlin_builtins` resources, `.kotlin_module` files, metadata `.klib`
+archives and Kotlin Multiplatform composite metadata archives at the
+stub boundary, including which source sets of a composite archive a
+metadata compilation sees. Archive indexing, multi-release selection,
+persistent caching, prefetching, and Salsa stub queries belong to
+`SPC-0740`; presenting stubs through `DeclProvider` (`BytecodeTypeDecl`)
+belongs to `SPC-0720`.
 
 ## Boundary
 
@@ -88,30 +89,34 @@ implementation with a straight-line array initializer, resolved `ldc` or
 `ldc_w` pairs and a final `areturn`. An unsupported or truncated
 initializer supplies no packages and no cached answer.
 
-`vlie-library-index::jimage` is owned directly in Vlie with no external
-jimage crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1
-headers and tables in either little-endian or big-endian byte order,
-caches the sorted index per path and `FileStamp` in a process-global
-cache of the 16 most recently read images, and excludes preview-flagged
-locations (`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as
+`vlie-binary-archives::jimage` is owned directly in Vlie with no
+external jimage crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and
+1.1 headers and tables in either little-endian or big-endian byte order,
+caches the sorted index per path, `StampSource` provider, and
+`FileStamp` in a process-global cache of the 16 most recently read
+images, and excludes preview-flagged locations
+(`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as
 `/<module>/META-INF/preview/` entries from both listing and lookup
-(`REQ-6036, REQ-6037`). The index is limited to 64 MiB and 1,048,576
-table slots. The reader allows 64 MiB of expanded name components and 64
-MiB per resource. An unused offset-table slot is skipped, the count of
-used slots must match the header, and repeated location attributes or
-duplicate resource names are malformed. Section and resource offsets are
-checked before reading. The image retains its open file handle and
-verified whole-file content identity. A JImage magic in either byte
-order takes precedence over a ZIP-like footer. Positional reads check
-the open file's stamp before and after the read. When its reliable
-change time was unsettled at open, or the platform supplies no reliable
-change time, the identity stream also produces at most 1,048,576 block
-hashes, using blocks of at least 64 KiB. Header, index and resource
-reads verify the intersecting blocks and copy bytes from those same
-reads. A caller without a requested digest must reopen and hash the
-current pathname if the cached stamp was unreliable or unsettled.
-Replacing the pathname cannot redirect an existing image to the
-replacement file.
+(`REQ-6036, REQ-6037`). Both jimage entry listing and `ct.sym` release
+indexing share the same anonymous and local inner-class filter,
+excluding any class whose simple name segment starts with an ASCII digit
+(including nested classes such as `Outer$1$Inner`). The index is limited
+to 64 MiB and 1,048,576 table slots. The reader allows 64 MiB of
+expanded name components and 64 MiB per resource. An unused offset-table
+slot is skipped, the count of used slots must match the header, and
+repeated location attributes or duplicate resource names are malformed.
+Section and resource offsets are checked before reading. The image
+retains its open file handle and verified whole-file content identity. A
+JImage magic in either byte order takes precedence over a ZIP-like
+footer. Positional reads check the open file's stamp before and after
+the read. When its reliable change time was unsettled at open, or the
+platform supplies no reliable change time, the identity stream also
+produces at most 1,048,576 block hashes, using blocks of at least 64
+KiB. Header, index and resource reads verify the intersecting blocks and
+copy bytes from those same reads. A caller without a requested digest
+must reopen and hash the current pathname if the cached stamp was
+unreliable or unsettled. Replacing the pathname cannot redirect an
+existing image to the replacement file.
 
 A ZIP identity belongs to the open file supplying its directory. A
 settled, reliable status stamp must match across parsing. Otherwise the
@@ -205,11 +210,11 @@ package, nested classes joined by `$` (`kotlin.collections.Map$Entry`).
 Design invariants for the stub model:
 
 - `MemberStub::polymorphic_signature` is set by the shared
-  `vlie_stubs::is_signature_polymorphic` predicate (matching javac 25's
-  `Types.isSignaturePolymorphic`, used in both `ClassReader` and
-  `MemberEnter`): a `native` method declared directly in
-  `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle` whose
-  erased descriptor takes a single `java.lang.Object[]` parameter,
+  `vlie_binary_declarations::is_signature_polymorphic` predicate
+  (matching javac 25's `Types.isSignaturePolymorphic`, used in both
+  `ClassReader` and `MemberEnter`): a `native` method declared directly
+  in `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle`
+  whose erased descriptor takes a single `java.lang.Object[]` parameter,
   checking neither `@PolymorphicSignature` nor `ACC_VARARGS` (which also
   handles JDK `ct.sym` release signatures uniformly without
   special-casing). The declared result and thrown types stay intact.
@@ -278,12 +283,13 @@ bytes with `cafebabe`:
   `parse_class_from_bytes` records `read_notes.major` and
   `read_notes.minor` without making a version verdict, so the stub cache
   (`Table::Stubs`) stores a single stub per class file regardless of
-  which compiling JDK reads it. At use time,
-  `ReadNotes::version_rejected` compares against the compiling JDK
-  feature version `N`: versions `< (45, 3)`, `> N + 45`, or
-  `(N + 45, 0xFFFF)` are rejected, `(N + 45, minor != 0xFFFF)` is
-  accepted with `J33048`, and `major == 0` (`ct.sym` synthetic stubs)
-  skips version rejection.
+  which compiling JDK reads it. At use time, `ClassStub::rejected_at`
+  compares `read_notes.major` and `read_notes.minor` against the
+  compiling JDK feature version `N` (`REQ-6040`): `major == 0` (`ct.sym`
+  synthetic stubs) skips version rejection; versions from `(45, 3)`
+  through major `N + 44` are accepted; major `N + 45` is accepted with
+  `J33048` only when `minor != 0xFFFF` (not preview); and versions
+  `< (45, 3)`, `> N + 45`, or `(N + 45, 0xFFFF)` are rejected.
 - **Default methods (JVMS 4.6):** `class_parser.rs` marks a method
   `is_default` when its owner is an interface and the method is neither
   `ACC_ABSTRACT`, `ACC_STATIC` nor `ACC_PRIVATE`, so library views
@@ -438,16 +444,20 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   `predefined_index` into the 44 predefined strings, `string`,
   `operation` `INTERNAL_TO_CLASS_ID` or `DESC_TO_CLASS_ID`,
   `substring_index` and `replace_char`) map each string index onto `d2`.
-  Class names convert from Kotlin's `ClassId` form
-  (`kotlin/collections/Map.Entry`) to the stub convention
-  (`kotlin.collections.Map$Entry`). A record range past `2^20` entries
-  is rejected. Substring positions count UTF-16 code units. A
-  zero-length range contributes no records. Each string and class name
-  projection is resolved once per index. A 64 MiB allowance per payload
-  covers the source length before substring selection, any growth from
-  character replacement, each class name conversion, and any copy needed
-  to strip a local class marker from a raw class ID. Substrings borrow
-  the source text. Overflow leaves structural members intact.
+  When a record supplies a `predefined_index` outside the 44 predefined
+  strings, name resolution falls back to the corresponding `d2[i]` entry
+  before applying any substring or replacement operations, preserving
+  forward compatibility with newer compiler tables. Class names convert
+  from Kotlin's `ClassId` form (`kotlin/collections/Map.Entry`) to the
+  stub convention (`kotlin.collections.Map$Entry`). A record range past
+  `2^20` entries is rejected. Substring positions count UTF-16 code
+  units. A zero-length range contributes no records. Each string and
+  class name projection is resolved once per index. A 64 MiB allowance
+  per payload covers the source length before substring selection, any
+  growth from character replacement, each class name conversion, and any
+  copy needed to strip a local class marker from a raw class ID.
+  Substrings borrow the source text. Overflow leaves structural members
+  intact.
 - **Container dispatch (`REQ-3104`, `REQ-3105`):** `k = 1` decodes
   `ProtoBuf.Class`; `k = 2` (file facade) and `k = 5` (multi-file part)
   decode `ProtoBuf.Package` (`function = 3`, `property = 4`,
@@ -469,11 +479,17 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   (`ExtensionFunctionType`, `ContextFunctionTypeParams`, `Composable`,
   …) and `is_raw`. Type parameters resolve by id against the scope of
   the declarations enclosing them, innermost first, so a bound can name
-  a parameter declared after it. A `suspend` function type keeps the JVM
-  form kotlinc writes, `Function1<Continuation<T>, Any?>` with the
-  `suspend` flag; the declaration model
-  (`decl_provider/kotlin_types.rs`) and the receiver keys of `SPC-0270`
-  read it as `suspend () -> T`.
+  a parameter declared after it. `KotlinType::is_function_type` requires
+  a canonical non-negative decimal arity (`"0"` or ASCII digits without
+  a leading `'0'` or sign) whose argument count equals `arity + 1`. A
+  JVM `suspend` function type keeps the lowered form kotlinc writes,
+  `kotlin.Function{N+1}<..., Continuation<T>, Any?>` with the `suspend`
+  flag; `KotlinType::function_arguments` unwraps that trailing
+  `Continuation<T>` (requiring a single continuation argument) only for
+  lowered `suspend` `kotlin.FunctionN` types, leaving direct
+  `kotlin.coroutines.SuspendFunctionN` and non-function types untouched.
+  The declaration model (`decl_provider/kotlin_types.rs`) and the
+  receiver keys of `SPC-0270` read it as `suspend () -> T`.
 - **Flags:** `ProtoBuf.Class.flags` carries `hasAnnotations` (bit 0),
   visibility (bits 1–3: `INTERNAL`, `PRIVATE`, `PROTECTED`, `PUBLIC`,
   `PRIVATE_TO_THIS`, `LOCAL`), modality (bits 4–5), class kind (bits
@@ -573,19 +589,23 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   class-consistent slot-by-slot package-relocation fallback when a
   relocated JAR leaves a property descriptor unrelocated), otherwise
   Kotlin's default accessor names (`isX`/`setX` for `is[A-Z]…`,
-  `getX`/`setX` otherwise) and the property's own field name. Each
-  matched getter, setter, field, and synthetic annotation method
-  (`getX$annotations`, matched against discarded synthetic methods or
-  structural members) writes its bytecode `(name, descriptor)` back into
-  `JvmPropertySignature`.
+  `getX`/`setX` otherwise) and the property's own field name. Extension
+  properties do not claim a backing field unless `JvmPropertySignature`
+  explicitly names one. Each matched getter, setter, field, and
+  synthetic annotation method (`getX$annotations`, matched against
+  discarded synthetic methods or structural members) writes its bytecode
+  `(name, descriptor)` back into `JvmPropertySignature`.
 - The property copies its `signature.return_type` and `deprecation` from
   the getter, or from the field when there is no getter (`const val`);
   its nullability is its Kotlin type's.
 - The structural accessors and field stay in `ClassStub::members`, so
   Java callers resolve `getName`; each carries
-  `KotlinMemberInfo::PropertyPart` naming the property and its role,
-  with the getter's return nullability and the setter's parameter
-  nullability set from the property type.
+  `KotlinMemberInfo::PropertyPart` naming the property and its role.
+  Both the getter and setter record leading context-parameter,
+  context-receiver, and extension-receiver parameter nullabilities from
+  the property metadata (in class reconciliation and in decoded package
+  fragments), alongside the getter's return nullability and the setter's
+  trailing value-parameter nullability.
 - **Rationale:** properties come from metadata rather than `getX`/`setX`
   naming, which misclassifies Java beans, `isX` methods and `@JvmName`
   accessors.
@@ -659,14 +679,15 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   index is omitted. Expanded package and class names and package-part
   storage share a 256 MiB budget across the module files of an archive.
 - **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`,
-  takes its `unique_name` as the module name, and parses every
-  `<component>/linkdata/package_<fq name>/<file>.knm` and
-  `linkdata/root_package/*.knm` as a fragment with the klib extensions.
-  Only direct children with nonempty filename stems qualify. Discovery
-  opens local headers only for the selected entries. An unreadable
-  project structure propagates a read error. An absent structure permits
-  ordinary archive discovery. Each fragment's package declarations
-  become a file facade stub
+  takes its trimmed non-empty `unique_name` as the module name (an empty
+  or whitespace-only `unique_name=` leaves the module name as `None`),
+  and parses every `<component>/linkdata/package_<fq name>/<file>.knm`
+  and `linkdata/root_package/*.knm` as a fragment with the klib
+  extensions. Only direct children with nonempty filename stems qualify.
+  Discovery opens local headers only for the selected entries. An
+  unreadable project structure propagates a read error. An absent
+  structure permits ordinary archive discovery. Each fragment's package
+  declarations become a file facade stub
   `<package>.__<module>__[<source set>__[<component>__]]<file>` with
   static members, where `<module>` is the component's `unique_name`,
   `<source set>` the source set directory of a component of a composite
@@ -768,13 +789,14 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
     (`crates/infer/vlie-type-relations/src/member_parameters/overrides.rs`)
     answers `None`, "unknown", for a class-file method whose return type
     is absent, so an override check compares nothing against it.
-- **jimage reader errors (`jimage.rs`):** Unsupported format versions
-  fail with `JImageError::UnsupportedVersion { major, minor }`,
-  malformed tables fail with `JImageError::Malformed`, and
-  `jlink --compress` compressed resources fail with
-  `JImageError::Compressed(name)` naming the resource (there is no zip
-  or string-sharing decompressor; add decompressors only if a supported
-  JDK ships a compressed image).
+- **jimage reader errors (`jimage.rs`):** Header I/O failures other than
+  `UnexpectedEof` (such as opening a directory or unreadable file)
+  return `JImageError::Io`; truncated `< 28`-byte headers or mismatched
+  magic return `JImageError::NotAnImage`; unsupported format versions
+  fail with `JImageError::UnsupportedVersion { major, minor }`;
+  malformed tables or truncated resources fail with
+  `JImageError::Malformed`; and `jlink --compress` compressed resources
+  fail with `JImageError::Compressed(name)` naming the resource.
 - **Malformed metadata (`REQ-3103`):** A wire-type mismatch, truncation,
   overlong varint, out-of-range index or over-deep nesting fails the
   payload with `ProtoError`; `enrich_class_stub_with_kotlin_metadata`

@@ -257,10 +257,10 @@ Notes on specific methods:
   them.
 - `member_polymorphic_signature` reads
   `MemberStub::polymorphic_signature` for bytecode or evaluates the
-  shared `vlie_stubs::is_signature_polymorphic` predicate for source
-  declarations (declared directly in `java.lang.invoke.MethodHandle` or
-  `java.lang.invoke.VarHandle`, `native`, with a sole
-  `java.lang.Object[]` parameter, without checking
+  shared `vlie_binary_declarations::is_signature_polymorphic` predicate
+  for source declarations (declared directly in
+  `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle`,
+  `native`, with a sole `java.lang.Object[]` parameter, without checking
   `@PolymorphicSignature` or `VARARGS`). Other providers return false.
 - `TypeDecl::members_named_in` reads `MemberIndex::by_java_name`
   (excluding `MemberStub::kotlin_only` members) and falls back to

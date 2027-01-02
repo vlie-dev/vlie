@@ -165,43 +165,59 @@ fn function(
 
 #[test]
 fn metadata_overloads_parse_descriptors_once() {
+    use std::rc::Rc;
+
     let mut stub = ClassStub::new("p.K".into());
     let mut functions = Vec::new();
     let mut discarded = Vec::new();
+    let mut all_descs = Vec::new();
     for i in 0..32 {
-        stub.members.push(method(
-            "call",
-            &format!("(Lq/T{i};)V"),
-            vec![TypeRef::simple("T")],
-        ));
+        let actual_desc = format_smolstr!("(Lq/T{i};)V");
+        let hidden_desc = format_smolstr!("(Lq/Hidden{i};)V");
+        let meta_desc = format_smolstr!("(Lp/T{i};)V");
+        stub.members
+            .push(method("call", &actual_desc, vec![TypeRef::simple("T")]));
         discarded.push(DiscardedJvmMethod {
             name: "call".into(),
-            jvm_descriptor: format_smolstr!("(Lq/Hidden{i};)V"),
+            jvm_descriptor: hidden_desc.clone(),
             deprecated: true,
             annotations: Vec::new(),
         });
         functions.push(function(
             "call",
             KotlinVisibility::Public,
-            Some(&format!("(Lp/T{i};)V")),
+            Some(&meta_desc),
             1,
         ));
+        all_descs.extend([actual_desc, hidden_desc, meta_desc]);
     }
-    descriptors::PARSES.set(0);
-    super::metadata_reconcile_fixtures::enrich_members(
+    let mut relocations = descriptors::RelocationMap::default();
+    let before: Vec<_> = all_descs
+        .iter()
+        .map(|d| relocations.method(d).expect("valid descriptor"))
+        .collect();
+    let expected_len = functions.len();
+    vlie_metadata_kotlin::kotlin_metadata::reconcile::enrich_members_with_relocations(
         &mut stub,
-        &functions,
-        &[],
+        functions,
+        Vec::new(),
         false,
         &discarded,
+        &mut relocations,
     );
-    assert_eq!(stub.members.len(), functions.len());
+    assert_eq!(stub.members.len(), expected_len);
     assert!(
         stub.members
             .iter()
             .all(|member| member.kotlin_info.is_some())
     );
-    assert!(descriptors::PARSES.get() <= 3 * functions.len());
+    for (desc, cached) in all_descs.iter().zip(&before) {
+        let after = relocations.method(desc).expect("cached descriptor");
+        assert!(
+            Rc::ptr_eq(cached, &after),
+            "descriptor {desc} should reuse the cached allocation"
+        );
+    }
 }
 
 #[test]
@@ -908,16 +924,21 @@ fn package_members_without_jvm_artifacts_are_static() {
 
 #[test]
 fn descriptor_arity_counts_parameters() {
+    let mut relocations = descriptors::RelocationMap::default();
     assert_eq!(
-        descriptors::parse_method_descriptor("()V").map(|d| d.arity),
+        relocations.method(&SmolStr::new("()V")).map(|d| d.arity),
         Some(0)
     );
     assert_eq!(
-        descriptors::parse_method_descriptor("(I[JLjava/lang/String;[[La/B;)V").map(|d| d.arity),
+        relocations
+            .method(&SmolStr::new("(I[JLjava/lang/String;[[La/B;)V"))
+            .map(|d| d.arity),
         Some(4)
     );
     assert_eq!(
-        descriptors::parse_method_descriptor("(Lbroken").map(|d| d.arity),
+        relocations
+            .method(&SmolStr::new("(Lbroken"))
+            .map(|d| d.arity),
         None
     );
 }

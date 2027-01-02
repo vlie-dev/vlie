@@ -29,22 +29,10 @@ const THROUGH_OUTPUT: u32 = u32::MAX - 2;
 /// The distance of a file of another module.
 const OTHER_MODULE: u32 = u32::MAX;
 
-/// The index of the first of `entries` that `path` lies under.
-fn entry_of(entries: &[SmolStr], path: &str) -> Option<usize> {
-    entries.iter().position(|entry| {
-        let trimmed = entry.trim_end_matches('/');
-        if trimmed.is_empty() {
-            return entry.is_empty() || path.starts_with('/');
-        }
-        path.strip_prefix(trimmed)
-            .is_some_and(|rest| rest.starts_with('/'))
-    })
-}
-
 /// The index of the entry of `compilation`'s source path that holds `file`.
 fn entry_in(db: &dyn Db, compilation: &CompilationId, file: FileId) -> Option<usize> {
     let entries = db.source_paths()?.entries_of_compilation(db, compilation)?;
-    entry_of(entries, db.lookup_file(file)?.path(db))
+    vlie_salsa::SourcePaths::entry_of(entries, db.lookup_file(file)?.path(db))
 }
 
 /// The distance from `from` to `file` on the source path of `from` itself, or

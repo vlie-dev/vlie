@@ -281,7 +281,8 @@ pub(crate) fn for_each_token<'c>(
 /// backticks, and the one a short Kotlin string-template entry reads.
 pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
     if kind == SyntaxKind::STRING_REF {
-        return Some(vlie_parse_queries::lexer::kotlin_literal::kotlin_string_ref_name(text));
+        let name = vlie_parse_queries::lexer::kotlin_literal::kotlin_string_ref_name(text);
+        return (!name.is_empty()).then_some(name);
     }
     if let Some(word) = text.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
         return (!word.is_empty()).then_some(word);

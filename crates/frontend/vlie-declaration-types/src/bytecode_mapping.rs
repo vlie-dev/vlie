@@ -370,7 +370,9 @@ pub fn kotlin_metadata_type_is_inlinable(
                 .or_else(|| name.strip_prefix("kotlin/Function"))
                 .or_else(|| name.strip_prefix("kotlin/jvm/functions/Function"))
                 .or_else(|| name.strip_prefix("kotlin/coroutines/SuspendFunction"));
-            suffix.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            suffix
+                .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
+                .is_some()
         }
         vlie_binary_declarations::kotlin_model::KotlinClassifier::TypeParameter { .. } => false,
         vlie_binary_declarations::kotlin_model::KotlinClassifier::TypeAlias(_)

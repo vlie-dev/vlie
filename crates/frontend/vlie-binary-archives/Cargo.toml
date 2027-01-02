@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 tracing = { workspace = true }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }

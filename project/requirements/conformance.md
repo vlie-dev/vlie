@@ -105,10 +105,11 @@ token sends the user to the wrong thing to change, as `Tag` without its
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  [tests/crates/vlie-binary-library-tests/tests/it/binary_class_model.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
@@ -1936,12 +1937,13 @@ compiles under Vlie today and fails under javac.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
-  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
-  tests/crates/vlie-inference-tests/tests/it/body_inference.rs]
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java]
 
 Every Java check that uses a fact of a source type MUST get the same
 fact from a classpath type, read from its `Exceptions`,

@@ -173,7 +173,9 @@ fn read_components<R: Read + Seek>(
         let unique_name = String::from_utf8_lossy(&manifest)
             .lines()
             .find_map(|line| line.strip_prefix("unique_name="))
-            .map(|n| SmolStr::new(n.trim()));
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(SmolStr::new);
         by_prefix.insert(prefix.clone(), components.len());
         components.push((
             prefix,

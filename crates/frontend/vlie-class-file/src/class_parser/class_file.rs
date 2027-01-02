@@ -186,10 +186,15 @@ impl<'a> ClassCursor<'a> {
     }
 
     /// Reads the constant pool from its count, calling `entry` for each
-    /// entry, and leaves the cursor past the pool. `None` at a tag JVM Spec
-    /// 4.4 doesn't define or where the bytes end.
-    pub(crate) fn pool(&mut self, mut entry: impl FnMut(PoolEntry<'a>)) -> Option<()> {
-        let count = usize::from(self.u2()?);
+    /// entry, and leaves the cursor past the pool, returning `constant_pool_count`.
+    /// `None` when `constant_pool_count == 0`, at a tag JVM Spec 4.4 doesn't
+    /// define, or where the bytes end.
+    pub(crate) fn pool(&mut self, mut entry: impl FnMut(PoolEntry<'a>)) -> Option<u16> {
+        let count_u16 = self.u2()?;
+        if count_u16 == 0 {
+            return None;
+        }
+        let count = usize::from(count_u16);
         let mut index = 1;
         while index < count {
             let tag = self.u1()?;
@@ -212,7 +217,7 @@ impl<'a> ClassCursor<'a> {
             });
             index += slots;
         }
-        Some(())
+        Some(count_u16)
     }
 
     pub(crate) fn take(&mut self, len: usize) -> Option<&'a [u8]> {

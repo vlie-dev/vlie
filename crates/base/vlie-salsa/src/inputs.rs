@@ -897,6 +897,34 @@ pub struct SourcePaths {
 }
 
 impl SourcePaths {
+    /// Whether logical `path` lies under source-path `entry`.
+    ///
+    /// An empty entry (`""`) represents a relative root and contains only
+    /// non-empty relative paths (not absolute paths starting with `'/'`).
+    /// A root entry (`"/"` or repeated slashes) contains non-root absolute
+    /// paths. Any other entry trims trailing `'/'` and requires a `'/'`
+    /// separator followed by a non-empty relative path.
+    pub fn entry_contains(entry: &str, path: &str) -> bool {
+        if entry.is_empty() {
+            !path.is_empty() && !path.starts_with('/')
+        } else {
+            let trimmed = entry.trim_end_matches('/');
+            if trimmed.is_empty() {
+                path.starts_with('/') && path.len() > 1
+            } else {
+                path.strip_prefix(trimmed)
+                    .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1)
+            }
+        }
+    }
+
+    /// The index of the first of `entries` that `path` lies under.
+    pub fn entry_of(entries: &[SmolStr], path: &str) -> Option<usize> {
+        entries
+            .iter()
+            .position(|entry| Self::entry_contains(entry, path))
+    }
+
     /// The source path entries `file` compiles with: those of its
     /// compilation, through [`FileCompilations`], or, when no compilation
     /// compiles it, those of the build module [`ModuleAssignments`] gives it,

@@ -34,7 +34,6 @@ vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
-vlie-class-file = { path = "../../frontend/vlie-class-file" }
 vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }

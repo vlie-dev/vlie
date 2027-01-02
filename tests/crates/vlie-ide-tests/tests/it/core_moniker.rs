@@ -111,3 +111,30 @@ fn kotlin_arrays_typealiases_and_function_arity_match_jvm_descriptors() {
         "k/Box#take([I[Ljava/lang/Integer;ILjava/lang/Integer;Ljava/lang/Integer;[Ljava/lang/Integer;[Ljava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/FunctionN;Lkotlin/jvm/functions/FunctionN;)"
     );
 }
+
+#[test]
+fn named_kotlin_function_arity_rejects_noncanonical_arities() {
+    use vlie_salsa::Language;
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "kotlin/Function02.kt",
+        "package kotlin\nclass Function02<A, B>\n",
+        Language::Kotlin,
+    );
+    db.add_file_at(
+        "kotlin/coroutines/SuspendFunction01.kt",
+        "package kotlin.coroutines\nclass SuspendFunction01<A>\n",
+        Language::Kotlin,
+    );
+    let text = "package k\n\
+                class Check {\n\
+                  fun use(a: kotlin.Function02<Int, Int>, b: kotlin.coroutines.SuspendFunction01<Int>) {}\n\
+                }\n";
+    let (file, _) = db.add_file_at("k/Check.kt", text, Language::Kotlin);
+    db.seal_workspace();
+    let found = moniker(db.db(), file, at(text, "use", 0)).unwrap();
+    assert_eq!(
+        found.identifier,
+        "k/Check#use(Lkotlin/Function02;Lkotlin/coroutines/SuspendFunction01;)"
+    );
+}

@@ -177,40 +177,6 @@ impl std::fmt::Debug for LibraryCallables {
 }
 
 impl LibraryCallables {
-    /// Form a table from the wire fields for validation and recovery tests.
-    #[cfg(feature = "test-utils")]
-    pub fn from_unchecked_parts(
-        facades: Vec<Facade>,
-        receivers: Vec<SmolStr>,
-        entries: Vec<Entry>,
-        extensions: Vec<u32>,
-    ) -> Self {
-        Self {
-            facades,
-            receivers,
-            entries,
-            extensions,
-        }
-    }
-
-    /// Modify wire fields to simulate a damaged archived table.
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_facades(&mut self) -> &mut Vec<Facade> {
-        &mut self.facades
-    }
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_receivers(&mut self) -> &mut Vec<SmolStr> {
-        &mut self.receivers
-    }
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_entries(&mut self) -> &mut Vec<Entry> {
-        &mut self.entries
-    }
-    #[cfg(feature = "test-utils")]
-    pub fn unchecked_extensions(&mut self) -> &mut Vec<u32> {
-        &mut self.extensions
-    }
-
     /// The declarations named `name`, by facade and then in declaration
     /// order.
     pub fn named<'a>(&'a self, name: &str) -> impl Iterator<Item = LibraryCallable<'a>> + use<'a> {
@@ -481,7 +447,7 @@ fn erased_receiver(ty: &KotlinType) -> SmolStr {
     if ty.suspend
         && let Some(arity) = name
             .strip_prefix("kotlin.Function")
-            .and_then(|arity| arity.parse::<u32>().ok())
+            .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
             .and_then(|arity| arity.checked_sub(1))
     {
         return smol_str::format_smolstr!("kotlin.coroutines.SuspendFunction{arity}");

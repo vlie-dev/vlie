@@ -711,7 +711,7 @@ impl ReadNotes {
     /// reads one major version past `max` with a warning, unless the class
     /// file uses preview features, and rejects every other version outside
     /// its range, from 45.3, `ClassFile.Version.MIN` (REQ-9472).
-    pub fn version_rejected(&self, max: u16) -> Option<SmolStr> {
+    fn version_rejected(&self, max: u16) -> Option<SmolStr> {
         const MIN: (u16, u16) = (45, 3);
         // A stub Vlie builds without a class file, as for a Kotlin built-in,
         // records no version, and no javac reads it.
@@ -815,38 +815,6 @@ impl ClassStub {
             Some(Nullability::NonNull)
         } else {
             None
-        }
-    }
-}
-
-impl TypeRef {
-    pub fn display_name(&self) -> String {
-        match self {
-            TypeRef::Single(name) | TypeRef::TypeVariable(name) => name.to_string(),
-            TypeRef::Array { inner, dims } => {
-                format!("{}{}", inner.display_name(), "[]".repeat(*dims as usize))
-            }
-            TypeRef::Generic { base, args, .. } => {
-                if args.is_empty() {
-                    base.to_string()
-                } else {
-                    let args_str = args
-                        .iter()
-                        .map(|a| match a {
-                            TypeArg::Type(t) => t.display_name(),
-                            TypeArg::Wildcard { bound: Some(t) } => {
-                                format!("? extends {}", t.display_name())
-                            }
-                            TypeArg::SuperWildcard { bound } => {
-                                format!("? super {}", bound.display_name())
-                            }
-                            TypeArg::Wildcard { bound: None } => "?".to_string(),
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("{}<{}>", base, args_str)
-                }
-            }
         }
     }
 }

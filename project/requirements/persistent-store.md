@@ -10,16 +10,16 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  crates/frontend/vlie-library-index/src/cache_writer.rs,
+- tests: [crates/frontend/vlie-library-index/src/cache_writer.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still
@@ -152,9 +152,12 @@ MUST print a clear message rather than fail with an internal error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/frontend/vlie-binary-archives/src/jdk.rs]
+- tests: [crates/frontend/vlie-binary-archives/src/jdk.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jdk_discovery.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/macos_jdk_discovery.rs]
 
 The stub layer MUST find the active JDK without manual configuration,
 from `JAVA_HOME`, common install paths, or the `java` launcher on

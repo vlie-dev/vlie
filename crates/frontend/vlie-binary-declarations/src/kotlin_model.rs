@@ -114,7 +114,7 @@ impl KotlinType {
         };
         ["kotlin.Function", "kotlin.coroutines.SuspendFunction"]
             .iter()
-            .find_map(|prefix| name.strip_prefix(prefix)?.parse::<usize>().ok())
+            .find_map(|prefix| name.strip_prefix(prefix).and_then(parse_canonical_arity))
             .and_then(|arity| arity.checked_add(1))
             == Some(self.arguments.len())
     }
@@ -122,22 +122,39 @@ impl KotlinType {
     /// The arguments of a function type as Kotlin source gives them: its
     /// receiver and parameters, then its result.
     ///
-    /// kotlinc writes a `suspend` function type as the function type it
-    /// compiles to, whose last parameter is a `Continuation<T>` and whose
-    /// result is `Any?`. Its result is that `T`. A caller that reads nested
-    /// types through this reads each one once.
+    /// kotlinc writes a JVM `suspend` function type as the lowered
+    /// `kotlin.Function{N+1}` interface it compiles to, whose last parameter is
+    /// a `Continuation<T>` and whose result is `Any?`. Its result is that `T`.
+    /// Direct `kotlin.coroutines.SuspendFunctionN` and non-function types are
+    /// already unlowered and keep their arguments verbatim. A caller that reads
+    /// nested types through this reads each one once.
     pub fn function_arguments(&self) -> Vec<&KotlinTypeProjection> {
         let mut arguments: Vec<_> = self.arguments.iter().collect();
         if self.suspend
+            && self.is_function_type()
+            && matches!(
+                &self.classifier,
+                KotlinClassifier::Class(name) if name.starts_with("kotlin.Function")
+            )
             && let [.., KotlinTypeProjection::Type { ty: last, .. }, _] = &self.arguments[..]
             && last.class_name() == Some("kotlin.coroutines.Continuation")
-            && let Some(result) = last.arguments.first()
+            && let [result] = last.arguments.as_slice()
         {
             arguments.truncate(self.arguments.len() - 2);
             arguments.push(result);
         }
         arguments
     }
+}
+
+/// Parses a canonical non-negative decimal arity suffix (`"0"` or ASCII digits
+/// without a leading `'0'` or sign).
+pub fn parse_canonical_arity(suffix: &str) -> Option<usize> {
+    let valid = suffix == "0"
+        || (!suffix.is_empty()
+            && !suffix.starts_with('0')
+            && suffix.bytes().all(|b| b.is_ascii_digit()));
+    valid.then(|| suffix.parse::<usize>().ok())?
 }
 
 /// What a [`KotlinType`] names.

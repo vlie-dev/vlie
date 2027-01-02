@@ -342,15 +342,16 @@ fn kotlin_type_matches(written: &TypeRef, metadata: &KotlinType) -> bool {
 /// Kotlin metadata denotes suspend functions as FunctionN with one additional
 /// continuation argument, while the written suspend function class omits it.
 fn suspend_function_matches(written: &str, classifier: &str, ty: &KotlinType) -> bool {
+    use vlie_binary_declarations::kotlin_model::parse_canonical_arity;
     let Some(arity) = written
         .strip_prefix("SuspendFunction")
-        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(parse_canonical_arity)
     else {
         return false;
     };
     let Some(encoded) = classifier
         .strip_prefix("Function")
-        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(parse_canonical_arity)
     else {
         return false;
     };

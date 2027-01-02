@@ -38,6 +38,12 @@
 //! | A mutated Kotlin source structure document is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs::a_mutated_structure_document_never_panics` |
 //! | A mutated archive is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs::a_mutated_archive_never_panics` |
 //! | A damaged runtime image reads or fails without a panic. | error path that no source file can reach | REQ-9470 | `tests/crates/vlie-binary-library-tests/tests/it/jimage.rs::a_damaged_image_reads_or_fails` |
+//! | Truncated jimage headers, indexes, and resources return structured errors rather than panicking. | error path that no source file can reach | REQ-6036 | `tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs::jimage_rejects_truncated_headers_indexes_resources_and_directories` |
+//! | `VerifiedFile` and `BlockDigests` verify reads across plain/hashed boundaries and reject out-of-range seeks. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs::verified_file_and_block_digests_validate_ranges_reads_and_seeks` |
+//! | `kotlin_stdlib` validates stdlib jar names and inspects missing, unusable, oversized, and readable jars. | configuration, project-model or command-line parsing | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/macos_jdk_discovery.rs::kotlin_stdlib_validates_names_and_inspects_archive_availability` |
+//! | JDK 8 `rt.jar` discovery, boot companion JARs, and jimage anonymous class filtering follow JVM rules. | configuration, project-model or command-line parsing | REQ-8623 | `tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs::jdk_rt_jar_boot_companions_and_jimage_entry_filtering` |
+//! | `module_descriptor` decodes full JPMS attributes (`requires`, `exports`, `opens`, `uses`, `provides`, `ModulePackages`, `ModuleResolution`) and flags incomplete JDK descriptor lists. | bytecode decoding | REQ-9779 | `tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs::module_descriptor_decodes_full_attributes_and_incomplete_jimage_lists` |
+//! | `jar`, `automatic_module`, `klib`, and `kotlin_project_structure` handle edge errors, empty `unique_name`, and cycle-safe source-set ordering. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs::jar_klib_automatic_module_and_project_structure_edge_cases` |
 
 pub mod automatic_module;
 pub mod jar;
@@ -64,7 +70,7 @@ pub use jar::{
 pub use jdk::{
     JdkError, JdkSearch, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk,
     detect_jdk_with_runner, inspect_jdk, java_home_macos, jdk_at, jdk_boot_companion_jars,
-    jdk_jar_entry, list_jdk_classes, list_jdk_entries, read_jdk_class,
+    jdk_jar_entry, list_jdk_entries, read_jdk_class,
 };
 pub use jimage::JImageError;
 pub use klib::{CompositeArchive, KlibContents, is_klib_path, read_klib};

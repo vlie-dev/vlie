@@ -59,10 +59,14 @@ fn parent_dir(path: &str) -> &str {
 }
 
 /// `entry/relative`, or `relative` for the empty entry the gold harness and
-/// a relative root can name.
+/// a relative root can name. Trailing slashes on `entry` (including root `"/"`)
+/// are normalized so joining never produces `//`.
 fn under(entry: &str, relative: &str) -> String {
     if entry.is_empty() {
         relative.to_string()
+    } else if entry.ends_with('/') {
+        let trimmed = entry.trim_end_matches('/');
+        format!("{trimmed}/{relative}")
     } else {
         format!("{entry}/{relative}")
     }
@@ -112,9 +116,7 @@ fn file_without_class_in(
     if declares {
         return None;
     }
-    Some(SmolStr::new(
-        relative.rsplit('/').next().unwrap_or(&relative),
-    ))
+    Some(format_smolstr!("{simple}.java"))
 }
 
 /// The class a simple type name `name` that resolves to nothing names, when
@@ -195,14 +197,7 @@ pub fn on_source_path(db: &dyn Db, file: FileId, path: &str) -> bool {
     let Some(entries) = db.source_paths().and_then(|p| p.entries_of(db, file)) else {
         return false;
     };
-    entries.iter().any(|entry| {
-        if entry.is_empty() {
-            !path.is_empty() && !path.starts_with('/')
-        } else {
-            path.strip_prefix(entry.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
-        }
-    })
+    vlie_salsa::SourcePaths::entry_of(&entries, path).is_some()
 }
 
 /// Whether a directory `package` of an entry of `file`'s source path lists a
@@ -215,7 +210,12 @@ pub fn package_on_source_path(db: &dyn Db, file: FileId, package: &str) -> bool 
     let rel = package.replace('.', "/");
     entries.iter().any(|entry| {
         let dir = if rel.is_empty() {
-            Cow::Borrowed(entry.as_str())
+            if entry.is_empty() {
+                Cow::Borrowed("")
+            } else {
+                let trimmed = entry.trim_end_matches('/');
+                Cow::Borrowed(if trimmed.is_empty() { "/" } else { trimmed })
+            }
         } else {
             Cow::Owned(under(entry, &rel))
         };

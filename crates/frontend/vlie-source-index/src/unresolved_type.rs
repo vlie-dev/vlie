@@ -111,7 +111,7 @@ pub fn unresolved_type_name<'db>(
             .iter()
             .copied()
             .reduce(|a, b| a.cover(b))
-            .unwrap_or(last_range);
+            .expect("invariant: qualifier is non-empty");
         Diagnostic::with_args(
             DiagnosticKind::UnresolvedQualifierSegment,
             range,

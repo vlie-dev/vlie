@@ -108,7 +108,7 @@ fn inner_class_suffix_keeps_its_enclosing_type() {
 #[test]
 fn parse_void_signature_returns_void() {
     let (_, _, result, _) = parse_method_signature("()V").unwrap();
-    assert_eq!(result, Some(TypeRef::simple("void")));
+    assert_eq!(result, TypeRef::simple("void"));
     assert!(parse_field_signature("V").is_err());
 }
 
@@ -116,7 +116,7 @@ fn parse_void_signature_returns_void() {
 fn parse_object_signature_returns_class_ref() {
     let result = parse_field_signature("Ljava/lang/Object;");
     assert!(result.is_ok());
-    assert_eq!(result.unwrap().display_name(), "java.lang.Object");
+    assert_eq!(crate::display_name(&result.unwrap()), "java.lang.Object");
 }
 
 #[test]
@@ -169,10 +169,7 @@ fn parse_method_signature_with_params_and_return() {
     let (type_params, param_types, return_type, throws) = result.unwrap();
     assert!(type_params.is_empty());
     assert_eq!(param_types.len(), 2);
-    assert_eq!(
-        return_type.map(|r| r.display_name()).as_deref(),
-        Some("void")
-    );
+    assert_eq!(crate::display_name(&return_type), "void");
     assert!(throws.is_empty());
 }
 
@@ -182,6 +179,6 @@ fn parse_class_signature_with_super_and_interfaces() {
     assert!(result.is_ok());
     let (type_params, superclass, interfaces) = result.unwrap();
     assert!(type_params.is_empty());
-    assert!(superclass.is_some());
+    assert_eq!(superclass, TypeRef::simple("java.lang.Object"));
     assert!(interfaces.is_empty());
 }

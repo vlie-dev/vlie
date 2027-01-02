@@ -946,7 +946,7 @@ fn descriptor_to_type_primitive() {
 #[test]
 fn descriptor_to_type_object() {
     assert_eq!(
-        method_types("()Ljava/lang/String;").1.display_name(),
+        crate::display_name(&method_types("()Ljava/lang/String;").1),
         "java.lang.String"
     );
 }
@@ -954,15 +954,15 @@ fn descriptor_to_type_object() {
 #[test]
 fn descriptor_to_type_array() {
     let (params, result) = method_types("([I)[[Ljava/lang/String;");
-    assert_eq!(params[0].display_name(), "int[]");
-    assert_eq!(result.display_name(), "java.lang.String[][]");
+    assert_eq!(crate::display_name(&params[0]), "int[]");
+    assert_eq!(crate::display_name(&result), "java.lang.String[][]");
 }
 
 #[test]
 fn parse_method_descriptor_simple() {
     let (params, return_type) = method_types("(II)V");
     assert_eq!(params.len(), 2);
-    assert_eq!(return_type.display_name(), "void");
+    assert_eq!(crate::display_name(&return_type), "void");
 }
 
 #[test]
@@ -975,7 +975,7 @@ fn parse_param_types_keeps_the_parameter_following_a_class_descriptor() {
     // Object;)V`) parsed as a one-parameter method, so every
     // `assertEquals(x, y)` on two reference arguments reported J11002.
     let (params, _) = method_types("(Ljava/lang/Object;Ljava/lang/Object;)V");
-    let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
+    let names: Vec<String> = params.iter().map(crate::display_name).collect();
     assert_eq!(names, ["java.lang.Object", "java.lang.Object"]);
 
     // The swallowed character was also mis-read as a parameter of its
@@ -984,11 +984,11 @@ fn parse_param_types_keeps_the_parameter_following_a_class_descriptor() {
     // reported `(Short, short)` — the `S` of `Short` in the second
     // parameter's own name.
     let (params, _) = method_types("(Ljava/lang/Short;S)V");
-    let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
+    let names: Vec<String> = params.iter().map(crate::display_name).collect();
     assert_eq!(names, ["java.lang.Short", "short"]);
 
     let (params, _) = method_types("(SLjava/lang/Short;Ljava/lang/String;)V");
-    let names: Vec<String> = params.iter().map(|p| p.display_name()).collect();
+    let names: Vec<String> = params.iter().map(crate::display_name).collect();
     assert_eq!(names, ["short", "java.lang.Short", "java.lang.String"]);
 }
 
@@ -1003,11 +1003,11 @@ fn parse_param_types_reads_an_object_array_parameter_without_its_l_tag() {
     match &params[0] {
         TypeRef::Array { inner, dims } => {
             assert_eq!(*dims, 1);
-            assert_eq!(inner.display_name(), "java.lang.String");
+            assert_eq!(crate::display_name(inner), "java.lang.String");
         }
         other => panic!("expected TypeRef::Array, got {other:?}"),
     }
-    assert_eq!(params[1].display_name(), "int");
+    assert_eq!(crate::display_name(&params[1]), "int");
 }
 
 #[test]
@@ -1026,7 +1026,7 @@ fn parse_method_descriptor_array_return_is_a_real_array_type_ref() {
     match return_type {
         TypeRef::Array { inner, dims } => {
             assert_eq!(dims, 1);
-            assert_eq!(inner.display_name(), "javassist.CtMethod");
+            assert_eq!(crate::display_name(&inner), "javassist.CtMethod");
         }
         other => panic!("expected TypeRef::Array, got {other:?}"),
     }
@@ -1262,7 +1262,7 @@ fn parse_class_signature_with_type_variable_argument_preserves_it() {
         TypeRef::Generic { base, args, .. } => {
             assert_eq!(base, "java.lang.Class");
             assert_eq!(args.len(), 1);
-            assert!(matches!(&args[0], TypeArg::Type(t) if t.display_name() == "T"));
+            assert!(matches!(&args[0], TypeArg::Type(t) if crate::display_name(t) == "T"));
         }
         other => panic!("expected TypeRef::Generic, got {other:?}"),
     }
@@ -1297,7 +1297,7 @@ fn parse_class_signature_with_nested_class_type_argument() {
             assert_eq!(base, "java.util.Enumeration");
             assert_eq!(args.len(), 1);
             assert!(matches!(&args[0], TypeArg::Type(t)
-                if t.display_name() == "io.prometheus.client.Collector$MetricFamilySamples"));
+                if crate::display_name(t) == "io.prometheus.client.Collector$MetricFamilySamples"));
         }
         other => panic!("expected TypeRef::Generic, got {other:?}"),
     }
@@ -1366,10 +1366,16 @@ fn parse_method_signature_with_bounded_type_param_and_type_variable_return() {
     assert_eq!(type_params.len(), 1);
     assert_eq!(type_params[0].name, "T");
     assert_eq!(type_params[0].bounds.len(), 1);
-    assert_eq!(type_params[0].bounds[0].display_name(), "java.lang.Object");
+    assert_eq!(
+        crate::display_name(&type_params[0].bounds[0]),
+        "java.lang.Object"
+    );
     assert_eq!(param_types.len(), 1);
-    assert_eq!(param_types[0].display_name(), "T");
-    assert_eq!(return_type.map(|r| r.display_name()).as_deref(), Some("T"));
+    assert_eq!(crate::display_name(&param_types[0]), "T");
+    assert_eq!(
+        return_type.as_ref().map(crate::display_name).as_deref(),
+        Some("T")
+    );
 }
 
 #[test]
@@ -1405,13 +1411,16 @@ fn parse_method_signature_with_two_bounded_type_params() {
             assert_eq!(base, "java.util.stream.Collector");
             assert_eq!(args.len(), 3);
             assert!(matches!(&args[0], TypeArg::SuperWildcard { bound: t }
-                if t.display_name() == "T"));
-            assert!(matches!(&args[1], TypeArg::Type(t) if t.display_name() == "A"));
-            assert!(matches!(&args[2], TypeArg::Type(t) if t.display_name() == "R"));
+                if crate::display_name(t) == "T"));
+            assert!(matches!(&args[1], TypeArg::Type(t) if crate::display_name(t) == "A"));
+            assert!(matches!(&args[2], TypeArg::Type(t) if crate::display_name(t) == "R"));
         }
         other => panic!("expected TypeRef::Generic, got {other:?}"),
     }
-    assert_eq!(return_type.map(|r| r.display_name()).as_deref(), Some("R"));
+    assert_eq!(
+        return_type.as_ref().map(crate::display_name).as_deref(),
+        Some("R")
+    );
 }
 
 #[test]
@@ -1462,7 +1471,10 @@ fn parse_class_signature_with_generic_interface() {
     assert_eq!(interfaces.len(), 1);
     // The type argument (`E`, the class's own type variable) is preserved,
     // not discarded — see `parse_type_signature`'s `TypeRef::Generic` case.
-    assert_eq!(interfaces[0].display_name(), "java.util.Collection<E>");
+    assert_eq!(
+        crate::display_name(&interfaces[0]),
+        "java.util.Collection<E>"
+    );
 }
 
 /// Regression test: the F-bounded builder-pattern shape (Prometheus's
@@ -1484,7 +1496,7 @@ fn parse_class_signature_with_f_bounded_builder_superclass() {
     assert!(type_params.is_empty());
     let superclass = superclass.expect("must have a superclass");
     assert_eq!(
-        superclass.display_name(),
+        crate::display_name(&superclass),
         "io.prometheus.client.SimpleCollector$Builder<io.prometheus.client.Summary$Builder, io.prometheus.client.Summary>"
     );
 }
@@ -1495,7 +1507,10 @@ fn parse_field_signature_returns_type_ref() {
         "Ljava/util/List;",
         Some("Ljava/util/List<Ljava/lang/String;>;"),
     );
-    assert_eq!(result.display_name(), "java.util.List<java.lang.String>");
+    assert_eq!(
+        crate::display_name(&result),
+        "java.util.List<java.lang.String>"
+    );
 }
 
 #[test]
@@ -1504,7 +1519,7 @@ fn parse_field_array_type_is_a_real_array_type_ref() {
     match field_type {
         TypeRef::Array { inner, dims } => {
             assert_eq!(dims, 1);
-            assert_eq!(inner.display_name(), "int");
+            assert_eq!(crate::display_name(&inner), "int");
         }
         other => panic!("expected TypeRef::Array, got {other:?}"),
     }

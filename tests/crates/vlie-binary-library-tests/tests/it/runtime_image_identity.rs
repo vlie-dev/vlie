@@ -55,37 +55,62 @@ fn rewrite_image(path: &Path, bytes: &[u8]) {
         .unwrap();
 }
 
+fn settle_in_past(path: &Path) {
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(past))
+        .unwrap();
+}
+
 #[test]
 fn untrusted_stamp_cannot_admit_changed_resource_bytes() {
-    FORCE_UNRELIABLE_STAMP.set(true);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("modules");
     let old = single_resource_image(b"old!", false);
     std::fs::write(&path, &old).unwrap();
-    let image = JImage::open_for_hash(&path, *ContentHash::of_bytes(&old).as_bytes()).unwrap();
+    settle_in_past(&path);
+    // Even with a settled past mtime, an unavailable platform FileStamp forces
+    // block-digest verification so post-open byte rewrites are refused.
+    let image = JImage::open_for_hash_with_stamp(
+        &path,
+        *ContentHash::of_bytes(&old).as_bytes(),
+        &vlie_test_mocks::UnreliableStampSource,
+    )
+    .unwrap();
     assert_eq!(image.read("/m/A.class").unwrap(), b"old!");
     rewrite_image(&path, &single_resource_image(b"new!", false));
     assert!(image.read("/m/A.class").is_err());
-    FORCE_UNRELIABLE_STAMP.set(false);
 }
 
 #[test]
 fn untrusted_stamp_with_no_expected_hash_observes_current_image() {
-    FORCE_UNRELIABLE_STAMP.set(true);
     for big_endian in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("modules");
         let old = single_resource_image(b"old!", big_endian);
         std::fs::write(&path, &old).unwrap();
-        let image = JImage::open(&path).unwrap();
+        settle_in_past(&path);
+        let image = JImage::open_for_hash_with_stamp(
+            &path,
+            [0; 16],
+            &vlie_test_mocks::UnreliableStampSource,
+        )
+        .unwrap();
         let new = single_resource_image(b"new!", big_endian);
         rewrite_image(&path, &new);
-        let current = JImage::open(&path).unwrap();
+        let current = JImage::open_for_hash_with_stamp(
+            &path,
+            [0; 16],
+            &vlie_test_mocks::UnreliableStampSource,
+        )
+        .unwrap();
         assert_ne!(image.identity(), current.identity());
         assert_eq!(current.identity(), ContentHash::of_bytes(&new));
         assert_eq!(current.read("/m/A.class").unwrap(), b"new!");
     }
-    FORCE_UNRELIABLE_STAMP.set(false);
 }
 
 #[test]
@@ -136,4 +161,35 @@ fn recent_image_indexes_have_a_bound() {
     assert_eq!(opened.len(), OPENED_LIMIT);
     assert!(opened.get(Path::new("0"), &stamp).is_some());
     assert!(opened.get(Path::new("1"), &stamp).is_none());
+}
+
+#[test]
+fn two_stamp_providers_with_equal_initial_stamp_do_not_share_cache_entries() {
+    static PROVIDER_A: vlie_test_mocks::ScriptedStampSource =
+        vlie_test_mocks::ScriptedStampSource::new();
+    static PROVIDER_B: vlie_test_mocks::ScriptedStampSource =
+        vlie_test_mocks::ScriptedStampSource::new();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("modules");
+    let bytes = single_resource_image(b"same", false);
+    std::fs::write(&path, &bytes).unwrap();
+    settle_in_past(&path);
+    let expected = *ContentHash::of_bytes(&bytes).as_bytes();
+
+    // Both providers observe the exact same initial settled stamp on open.
+    let img_a = JImage::open_for_hash_with_stamp(&path, expected, &PROVIDER_A).unwrap();
+    let img_b = JImage::open_for_hash_with_stamp(&path, expected, &PROVIDER_B).unwrap();
+    assert!(
+        !std::sync::Arc::ptr_eq(&img_a, &img_b),
+        "distinct StampSource providers must not share cached JImage instances"
+    );
+
+    // Provider B later observes a shifted stamp; only Provider B's image rejects reads.
+    PROVIDER_B.bump(30);
+    assert_eq!(img_a.read("/m/A.class").unwrap(), b"same");
+    assert!(
+        img_b.read("/m/A.class").is_err(),
+        "Provider B's JImage must consult Provider B on subsequent reads"
+    );
 }

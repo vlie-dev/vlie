@@ -211,11 +211,14 @@ fn import_aliases(tree: &ItemTree) -> FxHashMap<&str, &str> {
         .collect()
 }
 
-/// `name`, and the name it stands for when it is an import alias.
+/// `name`, and the name it stands for when it is an import alias with a
+/// different spelling.
 fn with_aliased(aliases: &FxHashMap<&str, &str>, name: &str, out: &mut Vec<SmolStr>) {
     out.push(name.into());
-    if let Some(aliased) = aliases.get(name) {
-        out.push((*aliased).into());
+    if let Some(&aliased) = aliases.get(name)
+        && aliased != name
+    {
+        out.push(aliased.into());
     }
 }
 

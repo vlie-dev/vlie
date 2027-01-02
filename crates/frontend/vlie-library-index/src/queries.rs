@@ -563,24 +563,48 @@ fn cached_jar_class_index_state(
     crate::timing::measure_decode(|| cached_jar_class_index_inner(archive, hash, release))
 }
 
+/// External I/O port for reading class-directory snapshots and open-archive hashes.
+pub trait ClasspathIo: Send + Sync {
+    /// Compute the content hash and per-file hashes of a class directory.
+    fn class_directory_snapshot(
+        &self,
+        path: &Path,
+    ) -> std::io::Result<(ContentHash, Vec<(String, ContentHash)>)>;
+
+    /// Compute or retrieve the cached content hash of an open archive file.
+    fn hash_open_archive(&self, file: &mut File) -> std::io::Result<ContentHash>;
+}
+
+/// Default OS classpath I/O implementation backed by `vlie_runtime`.
+pub struct OsClasspathIo;
+
+static OS_CLASSPATH_IO: OsClasspathIo = OsClasspathIo;
+
+impl ClasspathIo for OsClasspathIo {
+    fn class_directory_snapshot(
+        &self,
+        path: &Path,
+    ) -> std::io::Result<(ContentHash, Vec<(String, ContentHash)>)> {
+        vlie_runtime::class_directory_snapshot(path)
+    }
+
+    fn hash_open_archive(&self, file: &mut File) -> std::io::Result<ContentHash> {
+        vlie_runtime::hash_open_archive_cached(file)
+    }
+}
+
 /// Standalone release views lack a classpath hash. Use the same open-file
 /// identity cache as classpath scans and binary readers.
-fn fallback_hash(path: &Path) -> Option<[u8; 16]> {
-    #[cfg(feature = "test-utils")]
-    FALLBACK_HASH_LOOKUPS.set(FALLBACK_HASH_LOOKUPS.get() + 1);
+fn fallback_hash(path: &Path, io: &dyn ClasspathIo) -> Option<[u8; 16]> {
     let mut file = File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
-    Some(
-        *vlie_runtime::hash_open_archive_cached(&mut file)
-            .ok()?
-            .as_bytes(),
-    )
+    Some(*io.hash_open_archive(&mut file).ok()?.as_bytes())
 }
 
-fn index_from_path(path: &Path, release: Option<u16>) -> Arc<JarClassIndex> {
-    let Some(hash) = fallback_hash(path) else {
+fn index_from_path(path: &Path, release: Option<u16>, io: &dyn ClasspathIo) -> Arc<JarClassIndex> {
+    let Some(hash) = fallback_hash(path, io) else {
         return Arc::default();
     };
     cached_jar_class_index(path, hash, release)
@@ -935,6 +959,9 @@ pub fn cached_jar_symbol_index(
     classes: &JarClassIndex,
     cancelled: &dyn Fn(),
 ) -> Arc<LibrarySymbolIndex> {
+    if hash == [0; 16] {
+        return build_archive_symbols(archive, hash, release, source_set, classes, cancelled).index;
+    }
     let fingerprint = (hash, release, source_set.cloned());
     type Key = ([u8; 16], Option<u16>, Option<SmolStr>);
     static MEMO: LazyLock<ArchiveMemo<Key, BuiltSymbols>> = LazyLock::new(|| ArchiveMemo::new(256));
@@ -1167,7 +1194,7 @@ pub fn classpath_class_references(db: &dyn Db, classpath: ClasspathInput) -> Arc
 // central-directory names; main manifest attributes determine the release.
 // 30: incomplete Kotlin module mappings fall back to class scanning.
 // 31: validate Kotlin package parts and bound expanded metadata.
-pub const INDEX_SCHEMA_VERSION: u32 = 31;
+pub const INDEX_SCHEMA_VERSION: u32 = 32;
 
 /// Module and service views include the path (an automatic module can
 /// derive its name from it) and the separate content identity. The same
@@ -1298,11 +1325,6 @@ impl MergedClassIndex {
     pub fn copies<'a>(&'a self, fqn: &str) -> impl Iterator<Item = &'a ClassLocation> + 'a {
         let later = self.later_copies.get(fqn).map(Vec::as_slice).unwrap_or(&[]);
         self.classes.get(fqn).into_iter().chain(later)
-    }
-
-    /// Whether more than one archive holds `fqn`.
-    pub fn has_several_copies(&self, fqn: &str) -> bool {
-        self.later_copies.contains_key(fqn)
     }
 
     /// Where `fqn` lives, or `None` if it is on no archive of this classpath.
@@ -1537,6 +1559,7 @@ pub struct ClassReader<'a> {
     /// Whether every file read so far belonged to the requested identity.
     current: bool,
     source: Option<ClassSource>,
+    io: &'a dyn ClasspathIo,
 }
 
 enum ClassSource {
@@ -1560,14 +1583,13 @@ fn directory_snapshot(
     path: &Path,
     expected: [u8; 16],
     probe: Option<(&str, ContentHash)>,
+    io: &dyn ClasspathIo,
 ) -> std::io::Result<Arc<DirectorySnapshot>> {
     type Slot = Arc<parking_lot::Mutex<Option<Arc<DirectorySnapshot>>>>;
     static SNAPSHOTS: LazyLock<ArchiveMemo<(PathBuf, [u8; 16]), Slot>> =
         LazyLock::new(|| ArchiveMemo::new(64));
     let read = || -> std::io::Result<Arc<DirectorySnapshot>> {
-        #[cfg(feature = "test-utils")]
-        SNAPSHOT_READS.set(SNAPSHOT_READS.get() + 1);
-        let (identity, entries) = vlie_runtime::class_directory_snapshot(path)?;
+        let (identity, entries) = io.class_directory_snapshot(path)?;
         Ok(Arc::new(DirectorySnapshot {
             identity,
             files: entries.into_iter().collect(),
@@ -1600,11 +1622,17 @@ impl<'a> ClassReader<'a> {
 
     /// Open a classpath entry lazily under the expected identity.
     pub fn new(path: &'a Path, expected: [u8; 16]) -> Self {
+        Self::new_with_io(path, expected, &OS_CLASSPATH_IO)
+    }
+
+    /// Open a classpath entry lazily using an explicit [`ClasspathIo`] port.
+    pub fn new_with_io(path: &'a Path, expected: [u8; 16], io: &'a dyn ClasspathIo) -> Self {
         ClassReader {
             path,
             expected,
             current: true,
             source: None,
+            io,
         }
     }
 
@@ -1634,23 +1662,24 @@ impl<'a> ClassReader<'a> {
     /// the identity of the open archive, or the directory's per-class hash,
     /// so a different version can be observed but never published as the old one.
     pub fn read(&mut self, class_path: &str) -> Result<Vec<u8>, ReadError> {
-        if self.source.is_none() {
-            self.source = Some(Self::open(self.path, self.expected)?);
-        }
-        match self.source.as_mut() {
-            Some(ClassSource::JImage(image)) => {
+        let source = match &mut self.source {
+            Some(source) => source,
+            None => self.source.insert(Self::open(self.path, self.expected)?),
+        };
+        match source {
+            ClassSource::JImage(image) => {
                 self.current &=
                     self.expected == [0; 16] || image.identity().as_bytes() == &self.expected;
                 image
                     .read(class_path)
                     .map_err(|error| ReadError::Jdk(error.into()))
             }
-            Some(ClassSource::Jar(jar, identity)) => {
+            ClassSource::Jar(jar, identity) => {
                 self.current &=
                     self.expected == [0; 16] || matches_identity(self.expected, *identity);
                 jar.read_class_bytes(class_path).map_err(ReadError::Jar)
             }
-            Some(ClassSource::Directory(files)) => {
+            ClassSource::Directory(files) => {
                 if !Path::new(class_path)
                     .components()
                     .all(|part| matches!(part, std::path::Component::Normal(_)))
@@ -1673,6 +1702,7 @@ impl<'a> ClassReader<'a> {
                                 self.path,
                                 self.expected,
                                 Some((class_path, hash)),
+                                self.io,
                             )
                             .inspect_err(|error| {
                                 tracing::debug!(
@@ -1690,9 +1720,6 @@ impl<'a> ClassReader<'a> {
                 }
                 Ok(bytes)
             }
-            None => Err(ReadError::Io(std::io::Error::other(
-                "class reader did not open a source",
-            ))),
         }
     }
 }
@@ -1709,8 +1736,17 @@ fn is_jimage_path(path: &Path) -> bool {
 /// `None` when the JDK has no `ct.sym` or the release is newer than it holds;
 /// the image itself is then the only view.
 pub fn jdk_release_view(jdk_image: &Path, release: u16) -> Option<PathBuf> {
+    jdk_release_view_with_io(jdk_image, release, &OS_CLASSPATH_IO)
+}
+
+/// Like [`jdk_release_view`], using an explicit [`ClasspathIo`] port.
+pub fn jdk_release_view_with_io(
+    jdk_image: &Path,
+    release: u16,
+    io: &dyn ClasspathIo,
+) -> Option<PathBuf> {
     let ct_sym = jdk_image.parent()?.join("ct.sym");
-    (!index_from_path(&ct_sym, Some(release)).is_empty()).then_some(ct_sym)
+    (!index_from_path(&ct_sym, Some(release), io).is_empty()).then_some(ct_sym)
 }
 
 /// Whether the JDK that classpath entry `entry` serves has the class `fqn`
@@ -1729,6 +1765,17 @@ pub fn jdk_has_class_at(
     release: u16,
     fqn: &str,
 ) -> Option<bool> {
+    jdk_has_class_at_with_io(entry, classpath, release, fqn, &OS_CLASSPATH_IO)
+}
+
+/// Like [`jdk_has_class_at`], using an explicit [`ClasspathIo`] port.
+pub fn jdk_has_class_at_with_io(
+    entry: &vlie_salsa::JarEntry,
+    classpath: &[vlie_salsa::JarEntry],
+    release: u16,
+    fqn: &str,
+    io: &dyn ClasspathIo,
+) -> Option<bool> {
     let index = if vlie_binary_archives::jar::is_ct_sym_path(&entry.path) {
         cached_jar_class_index(&entry.path, entry.hash, Some(release))
     } else if entry.jdk_platform {
@@ -1737,7 +1784,7 @@ pub fn jdk_has_class_at(
             vlie_binary_archives::jar::is_ct_sym_path(&jar.path) && jar.path.parent() == Some(dir)
         }) {
             Some(jar) => cached_jar_class_index(&jar.path, jar.hash, Some(release)),
-            None => index_from_path(&dir.join("ct.sym"), Some(release)),
+            None => index_from_path(&dir.join("ct.sym"), Some(release), io),
         }
     } else {
         return None;
@@ -1758,7 +1805,7 @@ fn build_directory_index(
     root: &Path,
     hash: [u8; 16],
 ) -> std::io::Result<(JarClassIndex, Option<ContentHash>)> {
-    let snapshot = directory_snapshot(root, hash, None)?;
+    let snapshot = directory_snapshot(root, hash, None, &OS_CLASSPATH_IO)?;
     let mut index = JarClassIndex::default();
     for rel in snapshot.files.keys() {
         if classpath_service_name(rel).is_none()
@@ -1780,12 +1827,4 @@ pub enum ReadError {
     Jar(JarReadError),
     #[error("JDK read error: {0}")]
     Jdk(vlie_binary_archives::jdk::JdkError),
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Count directory snapshot reads on this thread.
-    pub static SNAPSHOT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Count fallback hash lookups on this thread.
-    pub static FALLBACK_HASH_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

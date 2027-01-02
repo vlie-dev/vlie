@@ -33,6 +33,7 @@ smol_str = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
@@ -49,6 +50,7 @@ vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks" }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 xxhash-rust = { workspace = true }

@@ -105,6 +105,7 @@ struct Location {
 pub struct JImage {
     file: File,
     stamp: Stamp,
+    stamps: &'static dyn StampSource,
     identity: ContentHash,
     // Repeated reads by the same stale session may use the observed
     // image. Only the actual identity can authorize cache writes.
@@ -122,24 +123,34 @@ pub struct JImage {
 /// if the platform supplies one.
 pub type Stamp = (u64, Option<SystemTime>, Option<FileStamp>);
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Override platform stamp availability on the current thread.
-    pub static FORCE_UNRELIABLE_STAMP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+/// Port supplying filesystem change stamps for runtime images.
+pub trait StampSource: std::any::Any + Send + Sync + std::fmt::Debug {
+    /// Extract the change stamp for an open image's metadata.
+    fn stamp(&self, meta: &std::fs::Metadata) -> Stamp;
 }
 
-fn stamp(meta: &std::fs::Metadata) -> Stamp {
-    #[cfg(feature = "test-utils")]
-    if FORCE_UNRELIABLE_STAMP.get() {
-        return (meta.len(), meta.modified().ok(), None);
+/// Default OS filesystem stamp source.
+#[derive(Debug)]
+struct OsStampSource;
+
+static OS_STAMP_SOURCE: OsStampSource = OsStampSource;
+
+impl StampSource for OsStampSource {
+    fn stamp(&self, meta: &std::fs::Metadata) -> Stamp {
+        (meta.len(), meta.modified().ok(), FileStamp::of(meta))
     }
-    (meta.len(), meta.modified().ok(), FileStamp::of(meta))
 }
 
-/// The recently read images, by path and stamp, most recent first.
+type StampProviderKey = (std::any::TypeId, usize);
+
+fn provider_key(stamps: &'static dyn StampSource) -> StampProviderKey {
+    (stamps.type_id(), std::ptr::from_ref(stamps).addr())
+}
+
+/// The recently read images, by path, stamp provider, and stamp, most recent first.
 #[derive(Default)]
 pub struct Opened {
-    entries: Vec<(PathBuf, Stamp, Arc<JImage>)>,
+    entries: Vec<(PathBuf, StampProviderKey, Stamp, Arc<JImage>)>,
 }
 
 impl Opened {
@@ -148,27 +159,39 @@ impl Opened {
         self.entries.len()
     }
 
-    /// Whether the recent image index is empty.
+    /// Whether no recent image entries are retained.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Read and promote an image matching the supplied stamp.
+    /// Read and promote an image matching the supplied OS stamp.
     pub fn get(&mut self, path: &Path, stamp: &Stamp) -> Option<Arc<JImage>> {
+        self.get_with_stamp(path, stamp, &OS_STAMP_SOURCE)
+    }
+
+    /// Read and promote an image matching the supplied stamp and [`StampSource`].
+    pub fn get_with_stamp(
+        &mut self,
+        path: &Path,
+        stamp: &Stamp,
+        stamps: &'static dyn StampSource,
+    ) -> Option<Arc<JImage>> {
+        let key = provider_key(stamps);
         let at = self
             .entries
             .iter()
-            .position(|(p, seen, _)| p == path && seen == stamp)?;
+            .position(|(p, k, seen, _)| p == path && *k == key && seen == stamp)?;
         let entry = self.entries.remove(at);
-        let image = Arc::clone(&entry.2);
+        let image = Arc::clone(&entry.3);
         self.entries.insert(0, entry);
         Some(image)
     }
 
-    /// Publish an image under the path and stamp.
+    /// Publish an image under its path, stamp provider, and stamp.
     pub fn insert(&mut self, path: PathBuf, stamp: Stamp, image: Arc<JImage>) {
-        self.entries.retain(|(p, _, _)| *p != path);
-        self.entries.insert(0, (path, stamp, image));
+        let key = provider_key(image.stamps);
+        self.entries.retain(|(p, k, _, _)| *p != path || *k != key);
+        self.entries.insert(0, (path, key, stamp, image));
         self.entries.truncate(OPENED_LIMIT);
     }
 }
@@ -189,8 +212,17 @@ impl JImage {
     /// A caller with no digest needs a current read unless the cached image
     /// was opened under a settled, reliable stamp.
     pub fn open_for_hash(path: &Path, expected: [u8; 16]) -> Result<Arc<Self>, JImageError> {
-        let seen = stamp(&std::fs::metadata(path)?);
-        if let Some(image) = OPENED.lock().get(path, &seen)
+        Self::open_for_hash_with_stamp(path, expected, &OS_STAMP_SOURCE)
+    }
+
+    /// Open a runtime image using an explicit [`StampSource`] port.
+    pub fn open_for_hash_with_stamp(
+        path: &Path,
+        expected: [u8; 16],
+        stamps: &'static dyn StampSource,
+    ) -> Result<Arc<Self>, JImageError> {
+        let seen = stamps.stamp(&std::fs::metadata(path)?);
+        if let Some(image) = OPENED.lock().get_with_stamp(path, &seen, stamps)
             && (if expected == [0; 16] {
                 // An unsettled or unreliable stamp can never certify a
                 // fresh path lookup, even after time has passed.
@@ -203,7 +235,7 @@ impl JImage {
         {
             return Ok(image);
         }
-        let image = Arc::new(Self::read_index(File::open(path)?, expected)?);
+        let image = Arc::new(Self::read_index(File::open(path)?, expected, stamps)?);
         OPENED
             .lock()
             .insert(path.to_path_buf(), image.stamp.clone(), image.clone());
@@ -215,12 +247,22 @@ impl JImage {
         self.identity
     }
 
-    fn read_index(mut file: File, requested: [u8; 16]) -> Result<Self, JImageError> {
+    fn read_index(
+        mut file: File,
+        requested: [u8; 16],
+        stamps: &'static dyn StampSource,
+    ) -> Result<Self, JImageError> {
         let started = SystemTime::now();
-        let seen = stamp(&file.metadata()?);
+        let seen = stamps.stamp(&file.metadata()?);
         let file_len = seen.0;
         let mut header = [0u8; HEADER_SIZE as usize];
-        read_resource(&file, 0, &mut header).map_err(|_| JImageError::NotAnImage)?;
+        read_resource(&file, 0, &mut header).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                JImageError::NotAnImage
+            } else {
+                JImageError::Io(error)
+            }
+        })?;
         let word = |i: usize, big_endian: bool| {
             let bytes = [
                 header[i * 4],
@@ -380,7 +422,7 @@ impl JImage {
         if resources.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(JImageError::Malformed("the image repeats a resource name"));
         }
-        if stamp(&file.metadata()?) != seen {
+        if stamps.stamp(&file.metadata()?) != seen {
             return Err(JImageError::Malformed(
                 "the image changed while its index was read",
             ));
@@ -388,6 +430,7 @@ impl JImage {
         Ok(Self {
             file,
             stamp: seen,
+            stamps,
             identity,
             requested,
             block_digests,
@@ -430,11 +473,11 @@ impl JImage {
         let len = usize::try_from(location.uncompressed)
             .map_err(|_| JImageError::Malformed("a resource doesn't fit in memory"))?;
         let mut bytes = vec![0u8; len];
-        if stamp(&self.file.metadata()?) != self.stamp {
+        if self.stamps.stamp(&self.file.metadata()?) != self.stamp {
             return Err(JImageError::Malformed("the open image changed"));
         }
         read_image_bytes(&self.file, self.block_digests.as_ref(), start, &mut bytes)?;
-        if stamp(&self.file.metadata()?) != self.stamp {
+        if self.stamps.stamp(&self.file.metadata()?) != self.stamp {
             return Err(JImageError::Malformed("the open image changed"));
         }
         Ok(bytes)

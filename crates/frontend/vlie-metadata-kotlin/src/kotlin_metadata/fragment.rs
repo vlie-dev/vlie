@@ -8,8 +8,7 @@ use smol_str::SmolStr;
 
 use vlie_binary_declarations::class_stub::{MemberKind, MemberSignature, MemberStub, Modality};
 use vlie_binary_declarations::kotlin_model::{
-    KotlinConstructor, KotlinFunction, KotlinMemberInfo, KotlinModifiers, KotlinProperty,
-    KotlinType,
+    KotlinConstructor, KotlinFunction, KotlinMemberInfo, KotlinType,
 };
 
 use super::reconcile::{is_hidden_deprecated, stub_modality, type_nullability};
@@ -57,13 +56,12 @@ pub(super) fn metadata_function_member(func: KotlinFunction, is_static: bool) ->
     }
 }
 
-/// The members a fragment declaration with no class file — a
-/// `.kotlin_builtins` or klib class or package — has: one per function,
-/// constructor and property visible to source callers, typed from Kotlin
-/// metadata alone. Hidden-deprecated declarations provide no candidates.
+/// The non-property members a fragment declaration with no class file — a
+/// `.kotlin_builtins` or klib class or package — has: one per function and
+/// constructor visible to source callers, typed from Kotlin metadata alone.
+/// Hidden-deprecated declarations provide no candidates.
 pub(crate) fn fragment_members(
     functions: Vec<KotlinFunction>,
-    properties: Vec<KotlinProperty>,
     constructors: Vec<KotlinConstructor>,
     is_static: bool,
 ) -> Vec<MemberStub> {
@@ -101,34 +99,6 @@ pub(crate) fn fragment_members(
         .filter(|func| !is_hidden_deprecated(&func.annotations))
     {
         members.push(metadata_function_member(func, is_static));
-    }
-    for prop in properties
-        .into_iter()
-        .filter(|prop| !is_hidden_deprecated(&prop.annotations))
-    {
-        members.push(MemberStub {
-            name: prop.name.clone(),
-            kind: MemberKind::Property {
-                is_static,
-                is_var: prop.is_var(),
-                is_const: prop.modifiers.contains(KotlinModifiers::CONST),
-                is_lateinit: prop.modifiers.contains(KotlinModifiers::LATEINIT),
-                getter: None,
-                setter: None,
-                backing_field: None,
-            },
-            visibility: vlie_binary_declarations::class_stub::Visibility::from_kotlin(
-                prop.visibility,
-            ),
-            modality: stub_modality(prop.modality),
-            signature: MemberSignature {
-                return_type: Some(crate::kotlin_builtins::erased_type_ref(&prop.return_type)),
-                ..MemberSignature::default()
-            },
-            nullability: type_nullability(&prop.return_type),
-            kotlin_info: Some(KotlinMemberInfo::Property(Box::new(prop))),
-            ..MemberStub::default()
-        });
     }
     members
 }

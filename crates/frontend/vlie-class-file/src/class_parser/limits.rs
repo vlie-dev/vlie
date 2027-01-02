@@ -36,7 +36,7 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), ParseError> {
         remaining: Some(MAX_EXPANSION),
         nesting_error: None,
     };
-    cursor
+    let count = cursor
         .pool(|entry| {
             guard.pool.push(Slot {
                 tag: entry.tag,
@@ -50,9 +50,6 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), ParseError> {
         .ok_or_else(|| ParseError::ParseFailed("invalid or truncated constant pool".into()))?;
     // The dependency uses a u16 pool counter. A final long or double
     // without its second slot could increment it past u16::MAX.
-    let count = ClassCursor::at_pool(bytes)
-        .u2()
-        .ok_or(ParseError::Truncated)?;
     if guard.pool.len() != usize::from(count) {
         return Err(ParseError::ParseFailed(
             "invalid constant pool slot count".into(),
@@ -166,7 +163,7 @@ impl<'a> Guard<'a> {
             .filter(|s| matches!(s.tag, 17 | 18))
             .count();
         let count = usize::from(cur.u2()?);
-        self.charge(dynamic * count)?;
+        self.charge(dynamic.checked_mul(count)?)?;
         self.attribute_table(cur, 0, count)
     }
 

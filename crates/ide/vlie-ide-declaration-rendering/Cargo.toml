@@ -46,7 +46,6 @@ zip = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
-vlie-class-file = { path = "../../frontend/vlie-class-file" }
 vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 vlie-ide-text-search = { path = "../vlie-ide-text-search" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

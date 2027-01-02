@@ -129,9 +129,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
                 crate::signature::parse_class_signature(sig)
         {
             stub.type_params = type_params;
-            if let Some(sc) = superclass {
-                stub.superclass = Some(sc);
-            }
+            stub.superclass = Some(superclass);
             if !interfaces.is_empty() {
                 stub.interfaces = interfaces;
             }
@@ -1278,7 +1276,9 @@ fn annotation_notes(
                 .filter(|a| a.type_descriptor.to_string() == "Ljava/lang/annotation/Retention;")
                 .flat_map(|a| &a.elements)
                 .find_map(|e| match &e.value {
-                    AnnotationElementValue::EnumConstant { const_name, .. } => {
+                    AnnotationElementValue::EnumConstant { const_name, .. }
+                        if e.name == "value" =>
+                    {
                         Some(SmolStr::new(const_name.as_ref()))
                     }
                     _ => None,
@@ -1663,9 +1663,7 @@ pub fn parse_method(
             has_generic_signature = true;
             signature.type_params = type_params;
             signature.param_types = param_types;
-            if let Some(rt) = return_type {
-                signature.return_type = Some(rt);
-            }
+            signature.return_type = Some(return_type);
             if !throws.is_empty() {
                 signature.throws = throws;
             }

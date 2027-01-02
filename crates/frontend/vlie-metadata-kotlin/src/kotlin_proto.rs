@@ -159,8 +159,8 @@ impl<'a> Reader<'a> {
         if !(1..(1 << 29)).contains(&field) {
             return Err(ProtoError::InvalidField(field));
         }
-        let field = u32::try_from(field).map_err(|_| ProtoError::InvalidField(field))?;
-        Ok((field, (tag & 0x7) as u8))
+        // Bound above ensures `field < (1 << 29) < u32::MAX`.
+        Ok((field as u32, (tag & 0x7) as u8))
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8], ProtoError> {
@@ -293,6 +293,12 @@ pub trait NameTable {
     /// The class at `index` (`fq_name_id_in_table`), in the stub convention:
     /// the package dotted and nested classes joined by `$`.
     fn class_name(&self, index: u32) -> Option<SmolStr>;
+    /// The package at `index` (`package_fq_name`), dotted, or `""` for the
+    /// root package.
+    fn package_name(&self, index: u32) -> Option<SmolStr> {
+        self.class_name(index)
+            .map(|n| SmolStr::new(n.replace('$', ".")))
+    }
     /// The raw Kotlin `ClassId` (`pkg/Outer$1.Inner$2`) when any class segment
     /// contains a literal `$`, or `None` for ordinary names.
     fn raw_class_name(&self, _index: u32) -> Option<SmolStr> {
@@ -957,7 +963,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 .unwrap_or_else(|| SmolStr::new("<unresolved>"))
         };
         Ok(match kind {
-            _ if flags & 1 != 0 => KotlinAnnotationValue::Unsigned(int_value),
+            None | Some(0..=4) if flags & 1 != 0 => KotlinAnnotationValue::Unsigned(int_value),
             None | Some(0) => KotlinAnnotationValue::Byte(int_value as i8),
             Some(1) => KotlinAnnotationValue::Char(int_value as u16),
             Some(2) => KotlinAnnotationValue::Short(int_value as i16),
@@ -1829,10 +1835,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
         })
     }
 
-    /// The package a `QualifiedNameTable` index names, dotted.
+    /// The package a `QualifiedNameTable` index names, dotted, or `""` for the
+    /// root package.
     fn package_name(&self, index: u32) -> Option<SmolStr> {
-        self.class_name(index)
-            .map(|n| SmolStr::new(n.replace('$', ".")))
+        self.names.package_name(index)
     }
 }
 
@@ -1891,8 +1897,9 @@ fn type_descriptor_for(ty: &KotlinType, position: DescriptorPosition) -> Option<
                 _ => None,
             };
         }
-        if let Some(n) = simple.strip_prefix("coroutines.SuspendFunction")
-            && let Ok(n) = n.parse::<u8>()
+        if let Some(n) = simple
+            .strip_prefix("coroutines.SuspendFunction")
+            .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
             && n < 22
         {
             return Some(format!("Lkotlin/jvm/functions/Function{};", n + 1));
@@ -1922,12 +1929,9 @@ fn map_class(name: &str) -> String {
             }
         }
         let java = match simple {
-            "Unit" => return "V".to_string(),
             "Any" => Some("java/lang/Object"),
             "Nothing" => Some("java/lang/Void"),
             "Annotation" => Some("java/lang/annotation/Annotation"),
-            "String" | "CharSequence" | "Throwable" | "Cloneable" | "Number" | "Comparable"
-            | "Enum" => None,
             "collections.Iterable" | "collections.MutableIterable" => Some("java/lang/Iterable"),
             "collections.Map$Entry" | "collections.MutableMap$MutableEntry" => {
                 Some("java/util/Map$Entry")

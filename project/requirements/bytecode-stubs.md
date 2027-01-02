@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: bytecode-stubs
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Bytecode Stubs requirements
@@ -10,9 +10,10 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: static
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jimage.rs]
@@ -28,20 +29,22 @@ unsupported or incomplete initializers without inferred facts.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
   crates/frontend/vlie-class-file/src/nullability.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_nullability.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_class_model.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   tests/crates/vlie-declaration-tests/tests/it/bytecode_bound_variables.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
-  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt]
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt]
 
 Stub parsing MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, Jakarta, JSpecify
@@ -55,22 +58,25 @@ a scope default.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-symbols/src/symbol.rs,
   crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_relocation_reconciliation.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_relocated_classes.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs,
   crates/frontend/vlie-library-index/src/library_callables.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_kotlin_model.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jimage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_proto_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_reconcile_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_relocated_classes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_relocation_reconciliation.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
@@ -91,20 +97,22 @@ lookup.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-binary-archives/src/klib.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/fragment_name_budget.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
-  crates/frontend/vlie-metadata-kotlin/src/kotlin_module.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs,
+  crates/frontend/vlie-metadata-kotlin/src/kotlin_module.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/jimage.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/fragment_name_budget.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jimage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_proto_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_reconcile_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs]
 
 When a Kotlin metadata tag has the wrong wire type, the payload is
 truncated or overlong, a varint exceeds 64 payload bits, or decoding
@@ -184,20 +192,24 @@ a build's own output tree resolve.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/file_id/mod.rs,
   crates/frontend/vlie-binary-archives/src/automatic_module.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
-  crates/frontend/vlie-library-index/src/jdk_modules.rs,
-  crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
   crates/frontend/vlie-binary-archives/src/jimage.rs,
+  crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
+  crates/frontend/vlie-library-index/src/jdk_modules.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/runtime_image_identity.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
-  tests/crates/vlie-tests/tests/it/daemon.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
 changes, or a stale index survives an edit. Newly read facts for
@@ -232,7 +244,7 @@ to a classpath made only of JARs.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
@@ -407,7 +419,7 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
@@ -494,9 +506,10 @@ content hash, not on file timestamps.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/frontend/vlie-binary-archives/src/jimage.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/binary_archives_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jimage.rs]
 
@@ -578,6 +591,7 @@ exceed the configured `jobs` value.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs]
 
 A method's stub MUST name its parameters from the class file's

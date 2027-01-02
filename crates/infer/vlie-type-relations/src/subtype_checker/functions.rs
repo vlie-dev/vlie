@@ -58,10 +58,7 @@ pub fn function_value_signature<'db>(
                 }
                 _ => return None,
             };
-            if arity_str.is_empty() || !arity_str.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            let arity: usize = arity_str.parse().ok()?;
+            let arity = vlie_binary_declarations::kotlin_model::parse_canonical_arity(arity_str)?;
             if args.len().checked_sub(1) != Some(arity) {
                 return None;
             }

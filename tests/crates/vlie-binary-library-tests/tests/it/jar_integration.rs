@@ -105,12 +105,12 @@ fn java_fixture_dog_extends_animal_implements_swimmer() {
         .superclass
         .as_ref()
         .expect("Dog must have a superclass");
-    assert_eq!(superclass.display_name(), "com.example.Animal");
+    assert_eq!(crate::display_name(superclass), "com.example.Animal");
 
     let has_swimmer = stub
         .interfaces
         .iter()
-        .any(|i| i.display_name().contains("Swimmer"));
+        .any(|i| crate::display_name(i).contains("Swimmer"));
     assert!(
         has_swimmer,
         "Dog must implement Swimmer; interfaces={:?}",
@@ -205,7 +205,7 @@ fn java_fixture_field_takes_its_generic_signature() {
         .find(|m| m.name == "items")
         .expect("Box declares items");
     let ty = items.signature.return_type.as_ref().expect("a field type");
-    assert_eq!(ty.display_name(), "java.util.List<T>");
+    assert_eq!(crate::display_name(ty), "java.util.List<T>");
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn java_fixture_members_keep_their_thrown_types() {
             .signature
             .throws
             .iter()
-            .map(|t| t.display_name())
+            .map(crate::display_name)
             .collect()
     };
     // From the `Exceptions` attribute alone.
@@ -255,7 +255,7 @@ fn java_fixture_members_keep_their_thrown_types() {
         .filter(|m| {
             matches!(m.kind, MemberKind::Constructor { .. }) && !m.signature.throws.is_empty()
         })
-        .flat_map(|m| m.signature.throws.iter().map(|t| t.display_name()))
+        .flat_map(|m| m.signature.throws.iter().map(crate::display_name))
         .collect();
     assert_eq!(ctor_throws, vec!["java.io.IOException"]);
 }
@@ -289,12 +289,12 @@ fn kotlin_fixture_dog_extends_animal_implements_swimmer() {
         .superclass
         .as_ref()
         .expect("KotlinDog must have a superclass");
-    assert_eq!(superclass.display_name(), "com.example.KotlinAnimal");
+    assert_eq!(crate::display_name(superclass), "com.example.KotlinAnimal");
 
     let has_swimmer = stub
         .interfaces
         .iter()
-        .any(|i| i.display_name().contains("KotlinSwimmer"));
+        .any(|i| crate::display_name(i).contains("KotlinSwimmer"));
     assert!(
         has_swimmer,
         "KotlinDog must implement KotlinSwimmer; interfaces={:?}",

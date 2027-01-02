@@ -28,15 +28,8 @@ pub enum SignatureError {
     InvalidSignature(String),
 }
 
-/// A parsed `ClassSignature`: type parameters, superclass and interfaces.
-pub type ClassSignature = (Vec<TypeParam>, Option<TypeRef>, Vec<TypeRef>);
-
-/// A parsed `MethodSignature`: type parameters, parameter types, return type
-/// and thrown types.
-pub type MethodSignature = (Vec<TypeParam>, Vec<TypeRef>, Option<TypeRef>, Vec<TypeRef>);
-
 /// Cursor over a JVM signature.
-pub type Characters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+type Characters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
 fn identifier(name: &str) -> bool {
     !name.is_empty() && !name.contains(['.', ';', '[', '/', '<', '>', ':'])
@@ -83,7 +76,9 @@ fn reference_type(chars: &mut Characters<'_>, depth: usize) -> Result<TypeRef, S
     parse_type_at(chars, depth)
 }
 
-pub fn parse_class_signature(sig: &str) -> Result<ClassSignature, SignatureError> {
+pub fn parse_class_signature(
+    sig: &str,
+) -> Result<(Vec<TypeParam>, TypeRef, Vec<TypeRef>), SignatureError> {
     let mut chars = sig.chars().peekable();
     let type_params = type_parameters(&mut chars)?;
     if chars.peek() != Some(&'L') {
@@ -97,10 +92,14 @@ pub fn parse_class_signature(sig: &str) -> Result<ClassSignature, SignatureError
         }
         interfaces.push(parse_type_signature(&mut chars)?);
     }
-    Ok((type_params, Some(superclass), interfaces))
+    Ok((type_params, superclass, interfaces))
 }
 
-pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureError> {
+/// Parsed components of a JVM generic method signature:
+/// `(type_params, param_types, return_type, throws)`.
+pub type ParsedMethodSignature = (Vec<TypeParam>, Vec<TypeRef>, TypeRef, Vec<TypeRef>);
+
+pub fn parse_method_signature(sig: &str) -> Result<ParsedMethodSignature, SignatureError> {
     let mut chars = sig.chars().peekable();
     let type_params = type_parameters(&mut chars)?;
     if chars.next() != Some('(') {
@@ -118,7 +117,7 @@ pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureErr
         return Err(SignatureError::ExpectedChar(')'));
     }
 
-    let return_type = Some(parse_type_signature(&mut chars)?);
+    let return_type = parse_type_signature(&mut chars)?;
     let mut throws = Vec::new();
     while chars.peek().is_some() {
         if chars.next() != Some('^') {

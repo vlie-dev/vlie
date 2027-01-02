@@ -353,3 +353,289 @@ fn java_unicode_currency_connector_letter_number_and_combining_identifiers_are_a
         );
     }
 }
+
+/// Covers zero-copy `ArchivedWordFilter::may_contain` on warm-start databases,
+/// `SyntaxKind::STRING_REF` (including empty/malformed `$`), `called_words`
+/// trailing lambdas and destructuring, `filter_word` component edge cases,
+/// `KotlinScript`/`Unknown` languages, empty `WordFilter::new`, and shared-cache
+/// language mismatch isolation.
+#[test]
+fn archived_word_filter_and_string_refs_match_without_deserializing() {
+    use smol_str::SmolStr;
+    use vlie_core::{ContentHash, FileId};
+    use vlie_item_tree::persist::PerFileIndex as _;
+    use vlie_salsa::{
+        AvailabilityLevel, Language, Persisted, SharedArtifacts, SharedContent, SourceFile,
+        VlieDatabase,
+    };
+    use vlie_source_index::word_filter::{called_words, filter_word, words};
+    use vlie_test_mocks::MemoryPersistedReader;
+
+    // 1. Zero-copy archived path in `may_spell` (warm DB backed by `MemoryPersistedReader`
+    //    with no shared cache). Put a sentinel word in the persisted filter that does NOT
+    //    appear in `text` and omit `alpha`, proving `may_spell` hits `ArchivedWordFilter`
+    //    without falling back to live lexing.
+    let text = "fun f(p: Pair) { val (a, b) = p; val s = \"$alpha $`beta name`\"; g { it } }";
+    let table = WordFilterIndex::TABLE;
+    let hash = ContentHash::of(text);
+    let key = vlie_store::content_key(hash.as_bytes(), 3).to_vec(); // Kotlin reading = 3
+
+    let archived_filter =
+        WordFilter::new(["archivedOnlySentinel", "beta name", "component#", "invoke"]);
+    let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&archived_filter).unwrap();
+    let reader = Arc::new(MemoryPersistedReader::new());
+    reader.insert(table.name(), key, encoded.to_vec());
+
+    let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+    let mut warm = VlieDatabase::with_logs(Arc::clone(&logs));
+    warm.set_availability(AvailabilityLevel::FullyParsed);
+    let warm_file = SourceFile::builder(
+        FileId::new(1),
+        vlie_salsa::SourceText::from(text),
+        hash,
+        Language::Kotlin,
+        SmolStr::new("p/Warm.kt"),
+    )
+    .persisted(Some(Persisted {
+        content_hash: hash,
+        tables_mask: table.bit(),
+        reader: Arc::clone(&reader) as Arc<dyn vlie_salsa::PersistedReader>,
+    }))
+    .new(&warm);
+    // Exercises `ArchivedWordFilter::may_contain` directly without `file_word_filter`.
+    assert!(may_spell(
+        &warm,
+        warm_file,
+        &[SmolStr::new("archivedOnlySentinel")]
+    ));
+    assert!(
+        !may_spell(&warm, warm_file, &[SmolStr::new("alpha")]),
+        "live text word absent from persisted filter proves archived read"
+    );
+    assert!(may_spell(&warm, warm_file, &[SmolStr::new("beta name")]));
+    assert!(may_spell(&warm, warm_file, &[SmolStr::new("component1")]));
+    assert!(may_spell(&warm, warm_file, &[SmolStr::new("invoke")]));
+    assert!(!may_spell(&warm, warm_file, &[]));
+    let ran = logs.lock().take().unwrap();
+    assert!(
+        !ran.iter().any(|event| event.contains("file_word_filter")),
+        "zero-copy archived probe must not execute file_word_filter: {ran:?}"
+    );
+
+    // Live Kotlin word filter covers `$alpha` and `` $`beta name` `` string template refs.
+    let (live_db, live_file) = TestDb::single_kotlin(text);
+    assert!(may_spell(live_db.db(), live_file, &[SmolStr::new("alpha")]));
+    assert!(may_spell(
+        live_db.db(),
+        live_file,
+        &[SmolStr::new("beta name")]
+    ));
+
+    // 2. `spelled_name` for `SyntaxKind::STRING_REF`, empty backticks, and empty ident.
+    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$foo"), Some("foo"));
+    assert_eq!(
+        spelled_name(SyntaxKind::STRING_REF, "$`my var`"),
+        Some("my var")
+    );
+    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$"), None);
+    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$``"), None);
+    assert_eq!(spelled_name(SyntaxKind::IDENT, "``"), None);
+    assert_eq!(spelled_name(SyntaxKind::IDENT, ""), None);
+    assert_eq!(spelled_name(SyntaxKind::PLUS, "+"), None);
+
+    // 3. `filter_word` component name boundary cases.
+    assert_eq!(filter_word("component1"), "component#");
+    assert_eq!(filter_word("component42"), "component#");
+    assert_eq!(filter_word("component0"), "component0");
+    assert_eq!(filter_word("component01"), "component01");
+    assert_eq!(filter_word("component"), "component");
+    assert_eq!(filter_word("regularName"), "regularName");
+
+    // 4. `called_words` destructuring, trailing lambda, `for`, `by`, and non-destructuring `[`.
+    for prev in [
+        SyntaxKind::KT_VAL_KW,
+        SyntaxKind::KT_VAR_KW,
+        SyntaxKind::L_BRACE,
+        SyntaxKind::L_PAREN,
+        SyntaxKind::COMMA,
+    ] {
+        let with_bracket: Vec<_> = called_words(prev, SyntaxKind::L_BRACKET, "[").collect();
+        assert!(
+            with_bracket.contains(&"component#"),
+            "prev={prev:?}: {with_bracket:?}"
+        );
+        let with_paren: Vec<_> = called_words(prev, SyntaxKind::L_PAREN, "(").collect();
+        assert!(
+            with_paren.contains(&"component#") && with_paren.contains(&"invoke"),
+            "prev={prev:?}: {with_paren:?}"
+        );
+    }
+    let idx_only: Vec<_> = called_words(SyntaxKind::IDENT, SyntaxKind::L_BRACKET, "[").collect();
+    assert!(!idx_only.contains(&"component#"));
+    assert!(
+        called_words(SyntaxKind::IDENT, SyntaxKind::L_BRACE, "{")
+            .collect::<Vec<_>>()
+            .contains(&"invoke")
+    );
+    assert_eq!(
+        called_words(SyntaxKind::WHITESPACE, SyntaxKind::KT_FOR_KW, "for").collect::<Vec<_>>(),
+        ["iterator", "hasNext", "next"]
+    );
+    assert_eq!(
+        called_words(SyntaxKind::IDENT, SyntaxKind::IDENT, "by").collect::<Vec<_>>(),
+        ["getValue", "setValue", "provideDelegate"]
+    );
+
+    // 5. `words` for `KotlinScript` vs `Unknown`, and empty `WordFilter::new`.
+    let kts_words = words("val x = a + b", Language::KotlinScript);
+    assert!(kts_words.contains("x") && kts_words.contains("plus"));
+    assert!(words("class Ignored {}", Language::Unknown).is_empty());
+
+    let empty_filter = WordFilter::new(std::iter::empty());
+    assert_eq!(empty_filter.bit_capacity(), 2048);
+    assert!(!empty_filter.may_contain("anything"));
+
+    // 6. Shared cache does not reuse a Java filter for a Kotlin file with identical text.
+    let shared_text: Arc<str> = Arc::from("val x = a + b");
+    let shared_hash = ContentHash::of(&shared_text);
+    let slot: Arc<dyn SharedArtifacts> =
+        Arc::new(vlie_test_mocks::MemorySharedArtifacts::default());
+    let shared_java = SharedContent {
+        content_hash: shared_hash,
+        language: Language::Java,
+        artifacts: Arc::clone(&slot),
+    };
+    let db_java = VlieDatabase::new();
+    let f_java = SourceFile::builder(
+        FileId::new(10),
+        vlie_salsa::SourceText::Loaded(Arc::clone(&shared_text)),
+        shared_hash,
+        Language::Java,
+        SmolStr::new("Same.java"),
+    )
+    .shared(Some(shared_java.clone()))
+    .new(&db_java);
+    let java_filter = file_word_filter(&db_java, f_java);
+    assert!(!java_filter.may_contain("plus"));
+
+    let db_kt = VlieDatabase::new();
+    let f_kt = SourceFile::builder(
+        FileId::new(11),
+        vlie_salsa::SourceText::Loaded(shared_text),
+        shared_hash,
+        Language::Kotlin,
+        SmolStr::new("Same.kt"),
+    )
+    .shared(Some(shared_java))
+    .new(&db_kt);
+    let kt_filter = file_word_filter(&db_kt, f_kt);
+    assert!(!Arc::ptr_eq(&java_filter, &kt_filter));
+    assert!(kt_filter.may_contain("plus"));
+}
+
+/// Exercises `MemoryPersistedReader` from `vlie-test-mocks` for zero-copy
+/// `WordFilterIndex` reads, corrupt persisted payload quarantine and fallback,
+/// and conservative matching on archived filters with empty or non-power-of-two
+/// bit arrays.
+#[test]
+fn memory_persisted_word_filter_handles_hits_corrupt_bytes_and_malformed_archived_bits() {
+    use smol_str::SmolStr;
+    use vlie_core::{ContentHash, FileId};
+    use vlie_item_tree::persist::PerFileIndex as _;
+    use vlie_salsa::{Language, Persisted, PersistedReader as _, SourceFile, VlieDatabase};
+    use vlie_test_mocks::MemoryPersistedReader;
+
+    let table = WordFilterIndex::TABLE;
+    let text = "package p; class PersistedBox { int alphaField; }";
+    let hash = ContentHash::of(text);
+    let key = vlie_store::content_key(hash.as_bytes(), 2).to_vec();
+
+    // 1. Valid rkyv payload in `MemoryPersistedReader` serves `may_spell` without LMDB.
+    //    Include a sentinel word absent from `text` and omit `alphaField` to prove
+    //    zero-copy archived probing rather than live fallback.
+    let reader = Arc::new(MemoryPersistedReader::new());
+    let live = WordFilter::new(["PersistedBox", "persistedOnlyToken"]);
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&live).unwrap();
+    reader.insert(table.name(), key.clone(), bytes.to_vec());
+
+    let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+    let db = VlieDatabase::with_logs(Arc::clone(&logs));
+    let file = SourceFile::builder(
+        FileId::new(20),
+        vlie_salsa::SourceText::from(text),
+        hash,
+        Language::Java,
+        SmolStr::new("p/PersistedBox.java"),
+    )
+    .persisted(Some(Persisted {
+        content_hash: hash,
+        tables_mask: table.bit(),
+        reader: Arc::clone(&reader) as Arc<dyn vlie_salsa::PersistedReader>,
+    }))
+    .new(&db);
+
+    assert!(may_spell(&db, file, &[SmolStr::new("persistedOnlyToken")]));
+    assert!(!may_spell(&db, file, &[SmolStr::new("alphaField")]));
+    assert!(!reader.is_corrupt());
+    let ran = logs.lock().take().unwrap();
+    assert!(
+        !ran.iter().any(|event| event.contains("file_word_filter")),
+        "zero-copy persisted probe must skip file_word_filter deserialization: {ran:?}"
+    );
+
+    // 2. Corrupt bytes quarantine `MemoryPersistedReader` and fall back to live lexing.
+    let bad_reader = Arc::new(MemoryPersistedReader::new());
+    bad_reader.insert(table.name(), key.clone(), vec![0xFF, 0x00, 0x01]);
+    let db_bad = VlieDatabase::new();
+    let file_bad = SourceFile::builder(
+        FileId::new(21),
+        vlie_salsa::SourceText::from(text),
+        hash,
+        Language::Java,
+        SmolStr::new("p/PersistedBox.java"),
+    )
+    .persisted(Some(Persisted {
+        content_hash: hash,
+        tables_mask: table.bit(),
+        reader: Arc::clone(&bad_reader) as Arc<dyn vlie_salsa::PersistedReader>,
+    }))
+    .new(&db_bad);
+
+    assert!(may_spell(&db_bad, file_bad, &[SmolStr::new("alphaField")]));
+    assert!(bad_reader.is_corrupt());
+
+    // 3. Decoded and archived `WordFilter` with empty or non-power-of-two `bits`
+    //    both match conservatively without panicking.
+    for malformed_json in [
+        serde_json::json!({"bits": []}),
+        serde_json::json!({"bits": [0, 0, 0]}),
+    ] {
+        let malformed: WordFilter = serde_json::from_value(malformed_json).unwrap();
+        assert!(
+            malformed.may_contain("neverInFileName"),
+            "decoded malformed WordFilter must match conservatively"
+        );
+        let archived_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&malformed).unwrap();
+        let malformed_reader = Arc::new(MemoryPersistedReader::new());
+        malformed_reader.insert(table.name(), key.clone(), archived_bytes.to_vec());
+        let db_mal = VlieDatabase::new();
+        let file_mal = SourceFile::builder(
+            FileId::new(22),
+            vlie_salsa::SourceText::from(text),
+            hash,
+            Language::Java,
+            SmolStr::new("p/PersistedBox.java"),
+        )
+        .persisted(Some(Persisted {
+            content_hash: hash,
+            tables_mask: table.bit(),
+            reader: malformed_reader,
+        }))
+        .new(&db_mal);
+        assert!(may_spell(
+            &db_mal,
+            file_mal,
+            &[SmolStr::new("neverInFileName")]
+        ));
+    }
+}

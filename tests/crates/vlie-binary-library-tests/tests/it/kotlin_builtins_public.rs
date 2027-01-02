@@ -211,7 +211,7 @@ fn core_supertypes_and_kinds() {
             .iter()
             .map(|t| match t {
                 TypeRef::Generic { base, .. } => base.to_string(),
-                other => other.display_name(),
+                other => crate::display_name(other),
             })
             .collect()
     };

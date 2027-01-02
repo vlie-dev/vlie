@@ -243,6 +243,21 @@ impl NameTable for FragmentNames {
         Some(prefix.binary)
     }
 
+    fn package_name(&self, index: u32) -> Option<SmolStr> {
+        if let Some(qn) = self.qnames.get(usize::try_from(index).ok()?)
+            && qn.parent == -1
+            && qn.kind == 1
+            && self
+                .strings
+                .get(qn.short_name as usize)
+                .is_some_and(SmolStr::is_empty)
+        {
+            return Some(SmolStr::new_static(""));
+        }
+        self.class_name(index)
+            .map(|n| SmolStr::new(n.replace('$', ".")))
+    }
+
     fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
         self.class_name(index)?;
         self.resolved
@@ -299,6 +314,7 @@ pub fn parse_fragment(
         {
             let name = match (facade_name, &decoded.fq_name) {
                 (Some(name), _) => SmolStr::new(name),
+                (None, Some(package)) if package.is_empty() => SmolStr::new_static("__BuiltinsKt"),
                 (None, Some(package)) => format_smolstr!("{package}.__BuiltinsKt"),
                 (None, None) => return Ok(fragment),
             };
@@ -306,12 +322,11 @@ pub fn parse_fragment(
             stub.kind = ClassKind::Class;
             stub.modality = Modality::Final;
             stub.nullability_default = vlie_binary_declarations::class_stub::Nullability::NonNull;
-            stub.members = crate::kotlin_metadata::fragment_members(
-                decoded.functions,
-                decoded.properties,
-                Vec::new(),
-                true,
-            );
+            stub.members =
+                crate::kotlin_metadata::fragment_members(decoded.functions, Vec::new(), true);
+            for prop in decoded.properties {
+                add_fragment_property(&mut stub.members, prop, true);
+            }
             stub.kotlin_info = Some(KotlinClassInfo {
                 is_file_facade: true,
                 module_name: decoded.module_name,
@@ -372,12 +387,11 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
     }
     members.extend(crate::kotlin_metadata::fragment_members(
         functions,
-        Vec::new(),
         constructors,
         false,
     ));
     for prop in properties {
-        add_fragment_property(&mut members, prop);
+        add_fragment_property(&mut members, prop, false);
     }
     if kind == ClassKind::Enum && info.has_enum_entries {
         crate::kotlin_metadata::append_enum_entries(&mut members, &fqn, &info);
@@ -410,12 +424,45 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
 fn add_fragment_property(
     members: &mut Vec<MemberStub>,
     prop: vlie_binary_declarations::kotlin_model::KotlinProperty,
+    is_static: bool,
 ) {
     if crate::kotlin_metadata::is_hidden_deprecated(&prop.annotations) {
         return;
     }
     let (getter, setter) = crate::kotlin_metadata::jvm_accessor_names(&prop.name);
     let ty = erased_type_ref(&prop.return_type);
+    let return_nullability = crate::kotlin_metadata::type_nullability(&prop.return_type);
+    let leading_types: Vec<TypeRef> = if !prop.context_parameters.is_empty() {
+        prop.context_parameters
+            .iter()
+            .map(|p| erased_type_ref(&p.ty))
+            .chain(prop.receiver.iter().map(erased_type_ref))
+            .collect()
+    } else {
+        prop.context_receivers
+            .iter()
+            .chain(prop.receiver.iter())
+            .map(erased_type_ref)
+            .collect()
+    };
+    let leading_nullability: Vec<vlie_binary_declarations::class_stub::MemberNullability> =
+        if !prop.context_parameters.is_empty() {
+            prop.context_parameters
+                .iter()
+                .map(|p| crate::kotlin_metadata::type_nullability(&p.ty))
+                .chain(
+                    prop.receiver
+                        .iter()
+                        .map(crate::kotlin_metadata::type_nullability),
+                )
+                .collect()
+        } else {
+            prop.context_receivers
+                .iter()
+                .chain(prop.receiver.iter())
+                .map(crate::kotlin_metadata::type_nullability)
+                .collect()
+        };
     let visibility = Visibility::from_kotlin(prop.visibility);
     let modality = crate::kotlin_metadata::stub_modality(prop.modality);
     let part = |role| {
@@ -426,26 +473,44 @@ fn add_fragment_property(
     };
     members.push(MemberStub {
         name: getter.clone(),
+        kind: MemberKind::Method {
+            is_static,
+            is_default: false,
+            is_vararg: false,
+        },
         visibility,
         modality,
         signature: MemberSignature {
+            param_types: leading_types.clone(),
             return_type: Some(ty.clone()),
             ..MemberSignature::default()
         },
+        nullability: return_nullability,
+        param_nullability: leading_nullability.clone(),
         kotlin_info: part(KotlinPropertyRole::Getter),
         ..MemberStub::default()
     });
     let has_setter = prop.is_var();
     if has_setter {
+        let mut setter_params = leading_types;
+        let mut setter_nullability = leading_nullability;
+        setter_params.push(ty.clone());
+        setter_nullability.push(return_nullability);
         members.push(MemberStub {
             name: setter.clone(),
+            kind: MemberKind::Method {
+                is_static,
+                is_default: false,
+                is_vararg: false,
+            },
             visibility,
             modality,
             signature: MemberSignature {
-                param_types: vec![ty.clone()],
+                param_types: setter_params,
                 return_type: Some(TypeRef::simple("void")),
                 ..MemberSignature::default()
             },
+            param_nullability: setter_nullability,
             kotlin_info: part(KotlinPropertyRole::Setter),
             ..MemberStub::default()
         });
@@ -453,7 +518,7 @@ fn add_fragment_property(
     members.push(MemberStub {
         name: prop.name.clone(),
         kind: MemberKind::Property {
-            is_static: false,
+            is_static,
             is_var: prop.is_var(),
             is_const: prop.modifiers.contains(KotlinModifiers::CONST),
             is_lateinit: prop.modifiers.contains(KotlinModifiers::LATEINIT),
@@ -686,7 +751,6 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
                 Some(_) => Vec::new(),
                 None => vec![invoke()],
             },
-            Vec::new(),
             Vec::new(),
             false,
         ),

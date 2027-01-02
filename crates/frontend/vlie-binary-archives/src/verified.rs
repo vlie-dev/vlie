@@ -174,6 +174,7 @@ impl VerifiedFile {
                 "ZIP directory moved during capture",
             ));
         }
+        reader.position = 0;
         Ok((reader, hash, directory))
     }
 }

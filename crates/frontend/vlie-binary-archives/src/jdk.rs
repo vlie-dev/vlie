@@ -258,17 +258,6 @@ fn read_from_rt_jar(jar_path: &Path, class_path: &str) -> Result<Vec<u8>, JdkErr
     jar.read_class_bytes(class_path).map_err(JdkError::JarRead)
 }
 
-/// List all class names in the JDK source.
-pub fn list_jdk_classes(source: &JdkSource) -> Result<Vec<String>, JdkError> {
-    match source {
-        JdkSource::JImage { path } => {
-            list_jimage_entries(path).map(|v| v.into_iter().map(|(fqn, _)| fqn).collect())
-        }
-        JdkSource::RtJar { path } => list_rt_jar_classes(path),
-        JdkSource::Unknown => Err(JdkError::NoJdk),
-    }
-}
-
 /// Returns `(fqn, internal_path)` pairs for all non-anonymous classes in a JDK source.
 ///
 /// For jimage, `internal_path` is the full resource name as returned by the jimage
@@ -289,6 +278,17 @@ fn list_jimage_entries(image_path: &Path) -> Result<Vec<(String, String)>, JdkEr
     Ok(jimage_entries(&image))
 }
 
+/// Whether a class simple name marks an anonymous or local class (`Outer$1`,
+/// `Outer$1Local`, `Outer$1$Inner`): any `$`-separated segment after the first
+/// starts with an ASCII digit. Named nested classes (`Outer$Inner`) return
+/// `false`.
+pub(crate) fn is_anonymous_or_local_simple_name(simple: &str) -> bool {
+    simple
+        .split('$')
+        .skip(1)
+        .any(|seg| seg.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// The classes in the already opened runtime image.
 pub fn jimage_entries(image: &JImage) -> Vec<(String, String)> {
     let mut entries = Vec::new();
@@ -302,18 +302,11 @@ pub fn jimage_entries(image: &JImage) -> Vec<(String, String)> {
             // split on first '/': module="java.base", class_path="java/lang/Object.class"
             if let Some((_, class_path_slash)) = without_slash.split_once('/') {
                 let class_path_slash = class_path_slash.trim_end_matches(".class");
-                // Anonymous/local classes (`Outer$1`, `Outer$1Local`) have a
-                // digit immediately after the last '$' and carry no source
-                // name a Java file could ever reference — skip them. A named
-                // nested/inner class (`Outer$Inner`) keeps its '$' separator so
-                // `resolve_nested_type`'s binary-name lookup (`pkg.Outer$Inner`)
-                // finds it; dropping all '$'-classes here left every JDK nested
-                // type (`Map.Entry`, `AbstractMap.SimpleEntry`, …) unresolved.
-                if class_path_slash
-                    .rsplit('$')
+                let simple = class_path_slash
+                    .rsplit('/')
                     .next()
-                    .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_digit()))
-                {
+                    .unwrap_or(class_path_slash);
+                if is_anonymous_or_local_simple_name(simple) {
                     continue;
                 }
                 let fqn = class_path_slash.replace('/', ".");
@@ -339,13 +332,6 @@ fn list_rt_jar_entries(jar_path: &Path) -> Result<Vec<(String, String)>, JdkErro
             (fqn, path)
         })
         .collect())
-}
-
-fn list_rt_jar_classes(jar_path: &Path) -> Result<Vec<String>, JdkError> {
-    let file = File::open(jar_path).map_err(JdkError::Io)?;
-    let reader = BufReader::new(file);
-    let mut jar = JarReader::from_reader(reader).map_err(JdkError::JarRead)?;
-    jar.class_names().map_err(JdkError::JarRead)
 }
 
 /// The detected JDK runtime-image entry, resolved once per process.

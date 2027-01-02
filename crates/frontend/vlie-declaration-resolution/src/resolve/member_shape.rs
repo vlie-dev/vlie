@@ -82,15 +82,16 @@ fn function_shape_key(arity: usize, keys: ParamKeys) -> SmolStr {
 /// `kotlin.jvm.functions.FunctionN`, `kotlin.coroutines.SuspendFunctionN`) to
 /// the same key `TypeRef::Function` and `SupertypeTypeArg::Function` produce.
 fn normalize_function_class_key(key: SmolStr, keys: ParamKeys) -> SmolStr {
-    if let Some(rest) = key
+    if let Some(arity) = key
         .strip_prefix("kotlin.Function")
         .or_else(|| key.strip_prefix("kotlin.jvm.functions.Function"))
-        && let Ok(arity) = rest.parse::<usize>()
+        .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
     {
         return function_shape_key(arity, keys);
     }
-    if let Some(rest) = key.strip_prefix("kotlin.coroutines.SuspendFunction")
-        && let Ok(arity) = rest.parse::<usize>()
+    if let Some(arity) = key
+        .strip_prefix("kotlin.coroutines.SuspendFunction")
+        .and_then(vlie_binary_declarations::kotlin_model::parse_canonical_arity)
     {
         return function_shape_key(arity.saturating_add(1), keys);
     }
