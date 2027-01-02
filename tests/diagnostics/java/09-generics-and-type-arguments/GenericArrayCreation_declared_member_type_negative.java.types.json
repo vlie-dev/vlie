@@ -14,7 +14,6 @@
 ["18:35-36","x",":int"]
 ],
 "known_differences":[
-["9:16-24","e",["Declares.T[]"],["'T[]"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["9:22-23","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["18:35-36","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
