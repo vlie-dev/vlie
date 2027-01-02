@@ -17,6 +17,7 @@ pub mod export;
 pub mod measure;
 pub mod model;
 mod plan;
+pub use plan::job_matrix;
 pub mod render;
 pub mod reuse;
 pub mod source;

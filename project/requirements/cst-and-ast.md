@@ -183,7 +183,7 @@ from the parser event stream and the raw token list alone.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/codegen.rs]
 
 The files `crates/syntax/vlie-ast-java/src/generated.rs` and
 `crates/syntax/vlie-ast-kotlin/src/generated.rs` MUST NOT be edited by
@@ -210,7 +210,7 @@ crosses the boundary.
 - revised: 2026-12-31
 - verification: static
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/accessors.rs]
 
 The AST generator MUST NOT emit a `*_token()` accessor for a punctuation
 token that a node can have more than once by its grammar rule.
@@ -222,7 +222,7 @@ token that a node can have more than once by its grammar rule.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
-  tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/accessors.rs]
 
 The AST generator MUST emit a `*_token()` accessor for every keyword
 slot in a grammar rule.
@@ -236,7 +236,7 @@ slot in a grammar rule.
 - tests: [crates/syntax/vlie-syntax/src/parser/support.rs,
   tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
   tests/crates/vlie-parser-tests/tests/it/ast_slots.rs,
-  tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/accessors.rs]
 
 When two slots of a grammar rule can hold a child of the same kind, such
 as `lhs` and `rhs` or `then_branch` and `else_branch`, each accessor
@@ -252,7 +252,7 @@ fail for a rule that doesn't tell such slots apart.
 - revised: 2026-12-31
 - verification: static
 - tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
-  tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/accessors.rs]
 
 When a node names an element of type `T`, a list accessor over `T`
 children of that node MUST leave the named element out.
@@ -264,7 +264,7 @@ children of that node MUST leave the named element out.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/naming.rs]
 
 Typed AST accessor method names MUST omit the language prefix
 (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep
@@ -277,7 +277,7 @@ their `Kt` prefix.
 - revised: 2026-12-31
 - verification: static
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/naming.rs]
 
 A typed AST accessor whose name is a strict or a reserved keyword of the
 Rust 2024 edition MUST take a trailing underscore (`type` becomes
@@ -302,7 +302,8 @@ bodies.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/emit.rs]
+- tests:
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/emit.rs]
 
 When the same accessor signature (method name, node type, and list or
 single child) appears on two or more node types, the AST generator MUST

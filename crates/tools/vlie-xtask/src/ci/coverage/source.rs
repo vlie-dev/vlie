@@ -19,6 +19,10 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprLit, Lit, Meta, Token};
 
 use super::model::Files;
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 
 /// The list of what is left out, from the root of the repository.
 pub const EXCLUSIONS: &str = ".config/coverage.toml";
@@ -60,8 +64,16 @@ impl Counted {
     /// Reads the list and the modules of the crates in the folders `crates`,
     /// each from the root of the repository and empty for the root crate.
     pub fn read(root: &Path, crates: &[&str]) -> Result<Self> {
+        Self::read_with(&OsFiles, root, crates)
+    }
+
+    /// Reads the source inventory via a filesystem. Paths are confined to the
+    /// workspace, and cyclic module declarations are refused.
+    pub fn read_with(files: &dyn FileSystem, root: &Path, crates: &[&str]) -> Result<Self> {
+        let root = files.canonicalize(root)?;
         let path = root.join(EXCLUSIONS);
-        let text = std::fs::read_to_string(&path)
+        let text = files
+            .read_text(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         let list: List = toml::from_str(&text).with_context(|| format!("parsing {EXCLUSIONS}"))?;
         let mut counted = Self::default();
@@ -73,38 +85,103 @@ impl Counted {
             );
             counted.excluded.push(Regex::new(&entry.path)?);
         }
+        let mut pending = Vec::new();
         for dir in crates {
             let source = Path::new(dir).join("src");
             let mut crate_roots = vec![source.join("lib.rs"), source.join("main.rs")];
-            if let Ok(entries) = std::fs::read_dir(root.join(&source).join("bin")) {
-                for entry in entries {
-                    let path = entry?.path();
-                    if path.extension().is_some_and(|extension| extension == "rs") {
-                        crate_roots.push(path.strip_prefix(root)?.to_owned());
+            let bin = root.join(&source).join("bin");
+            match files.children(&bin) {
+                Ok(entries) => {
+                    for path in entries {
+                        let file = match files.entry_kind(&path)? {
+                            EntryKind::File
+                                if path.extension().is_some_and(|extension| extension == "rs") =>
+                            {
+                                path
+                            }
+                            EntryKind::Directory => path.join("main.rs"),
+                            _ => continue,
+                        };
+                        crate_roots.push(file.strip_prefix(&root)?.to_owned());
                     }
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
             }
-            for file in crate_roots {
-                if root.join(&file).is_file() {
-                    let children = file.parent().map(Path::to_owned).unwrap_or_default();
-                    counted.module(root, &file, children, false)?;
+            pending.extend(crate_roots.into_iter().map(|file| {
+                let children = file.parent().map(Path::to_owned).unwrap_or_default();
+                Work::Read(Module {
+                    file,
+                    children,
+                    test: false,
+                })
+            }));
+        }
+        let mut active = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        while let Some(work) = pending.pop() {
+            let Module {
+                file,
+                children,
+                test,
+            } = match work {
+                Work::Read(module) => module,
+                Work::Leave(path) => {
+                    active.remove(&path);
+                    continue;
                 }
+            };
+            let path = root.join(&file);
+            let canonical = match files.canonicalize(&path) {
+                Ok(path) => path,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(error).with_context(|| format!("resolving {}", path.display()));
+                }
+            };
+            let relative = canonical
+                .strip_prefix(&root)
+                .with_context(|| format!("module {} is outside the workspace", path.display()))?;
+            if files.entry_kind(&canonical)? != EntryKind::File {
+                continue;
             }
+            ensure!(
+                !active.contains(&canonical),
+                "cyclic module declaration at {}",
+                path.display()
+            );
+            if !seen.insert((canonical.clone(), children.clone(), test)) {
+                continue;
+            }
+            active.insert(canonical.clone());
+            pending.push(Work::Leave(canonical.clone()));
+            let modules = counted.module(files, &root, relative, &file, children, test)?;
+            pending.extend(modules.into_iter().map(Work::Read));
         }
         Ok(counted)
     }
 
-    /// Reads the module in `file`, whose own modules are in `children`.
-    fn module(&mut self, root: &Path, file: &Path, children: PathBuf, test: bool) -> Result<()> {
+    /// Reads a module's source, retaining its declaration context for paths.
+    fn module(
+        &mut self,
+        files: &dyn FileSystem,
+        root: &Path,
+        file: &Path,
+        declared: &Path,
+        children: PathBuf,
+        test: bool,
+    ) -> Result<Vec<Module>> {
         let name = slashed(file);
-        let text =
-            std::fs::read_to_string(root.join(file)).with_context(|| format!("reading {name}"))?;
+        let text = files
+            .read_text(&root.join(file))
+            .with_context(|| format!("reading {name}"))?;
         let syntax = syn::parse_file(&text).with_context(|| format!("parsing {name}"))?;
         let test = test || syntax.attrs.iter().any(is_test_only);
         let mut items = Items {
             source: text.lines().collect(),
             root,
-            outer: file.parent().map(Path::to_owned).unwrap_or_default(),
+            files,
+            outer: declared.parent().map(Path::to_owned).unwrap_or_default(),
             children,
             inline: 0,
             test,
@@ -118,17 +195,16 @@ impl Counted {
             self.tests.insert(name.clone());
         }
         if test {
-            self.test_files.insert(name);
+            // A file shared with a production module is product code.
+            if !self.functions.contains_key(&name) {
+                self.test_files.insert(name);
+            }
         } else {
+            self.test_files.remove(&name);
             self.functions.insert(name.clone(), items.functions);
             self.test_lines.insert(name, items.test_lines);
         }
-        for module in items.modules {
-            if root.join(&module.file).is_file() {
-                self.module(root, &module.file, module.children, module.test)?;
-            }
-        }
-        Ok(())
+        Ok(items.modules)
     }
 
     /// The configured exclusion patterns of this inventory.
@@ -214,12 +290,18 @@ struct Module {
     test: bool,
 }
 
+enum Work {
+    Read(Module),
+    Leave(PathBuf),
+}
+
 /// Walks the items of one file.
 struct Items<'a> {
     /// The lines of the file.
     source: Vec<&'a str>,
     /// The checkout, which the paths below start from.
     root: &'a Path,
+    files: &'a dyn FileSystem,
     /// The folder that a `#[path]` outside an inline module starts from.
     outer: PathBuf,
     /// The folder of the modules declared here.
@@ -304,7 +386,7 @@ impl Items<'_> {
             None => {
                 let flat = self.children.join(format!("{name}.rs"));
                 let nested = self.children.join(name).join("mod.rs");
-                let is_file = |file: &Path| self.root.join(file).is_file();
+                let is_file = |file: &Path| self.files.file_len(&self.root.join(file)).is_some();
                 let file = if is_file(&flat) || !is_file(&nested) {
                     flat
                 } else {
@@ -459,7 +541,11 @@ fn normalized(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
         if component == std::path::Component::ParentDir {
-            result.pop();
+            if result.file_name().is_some_and(|name| name != "..") {
+                result.pop();
+            } else {
+                result.push(component);
+            }
         } else if component != std::path::Component::CurDir {
             result.push(component);
         }

@@ -5,17 +5,18 @@
 //! and `.rpm` packages of a release.
 
 use std::fmt::Write as _;
-use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use flate2::read::GzDecoder;
 
+use super::commands::{Commands, SystemCommands, capture, run as run_command};
 use super::platforms::{LINUX_PACKAGE_ARCHITECTURES, Platform, linux_package};
-use super::{canonical_path, capture, checksums, run_command, version};
+use super::{archive, canonical_path, checksums, version};
+use vlie_xtask_core::filesystem::effects::FileSystem;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// The oldest glibc the packages install on: the one of the `ubuntu-22.04`
@@ -92,35 +93,130 @@ fn package_as(
     archives: &Path,
     out: &Path,
 ) -> Result<()> {
+    let work = tempfile::tempdir()?;
+    package_as_with(
+        &mut SystemLinux(OsFiles),
+        &PackageInput {
+            version,
+            arch,
+            recorded,
+            archives,
+            out,
+            stage: &canonical_path(work.path())?,
+        },
+    )
+}
+
+/// The Linux archive supplying executable bytes and the version to record in
+/// the packages. Previous-version fixtures use the same archive with a
+/// different recorded version.
+pub struct PackageInput<'a> {
+    /// Version of the source archive.
+    pub version: &'a str,
+    /// Native package architecture.
+    pub arch: &'a str,
+    /// Version recorded in the package.
+    pub recorded: &'a str,
+    /// Directory containing archives and checksums.
+    pub archives: &'a Path,
+    /// Package destination.
+    pub out: &'a Path,
+    /// Private extraction and build directory.
+    pub stage: &'a Path,
+}
+
+/// Effects of Linux package generation and container verification.
+pub trait LinuxIo: Commands {
+    /// File operations used by packaging.
+    fn files(&mut self) -> &mut impl FileSystem;
+    /// Checks the selected asset against its manifest.
+    ///
+    /// # Errors
+    ///
+    /// The checksum or asset is missing or differs.
+    fn checksum(&mut self, directory: &Path, name: &str) -> Result<()>;
+    /// Extracts the source archive.
+    ///
+    /// # Errors
+    ///
+    /// The contents are invalid or extraction fails.
+    fn extract(&mut self, archive: &Path, stage: &Path, platform: &Platform) -> Result<()>;
+}
+
+struct SystemLinux(OsFiles);
+
+impl Commands for SystemLinux {
+    fn status(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::ExitStatus> {
+        SystemCommands.status(command, timeout)
+    }
+    fn output(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::Output> {
+        SystemCommands.output(command, timeout)
+    }
+}
+
+impl LinuxIo for SystemLinux {
+    fn files(&mut self) -> &mut impl FileSystem {
+        &mut self.0
+    }
+    fn checksum(&mut self, directory: &Path, name: &str) -> Result<()> {
+        checksums::check_file(directory, name)
+    }
+    fn extract(&mut self, archive: &Path, stage: &Path, platform: &Platform) -> Result<()> {
+        archive::extract(archive, stage, platform)
+    }
+}
+
+/// Validates the glibc archive, both executables' dependencies, and builds the
+/// Debian and RPM packages using the same staged files.
+///
+/// # Errors
+///
+/// A source archive, dependency, package version, or packaging command fails.
+pub fn package_as_with(io: &mut impl LinuxIo, input: &PackageInput<'_>) -> Result<()> {
+    let PackageInput {
+        version,
+        arch,
+        recorded,
+        archives,
+        out,
+        stage,
+    } = *input;
     let platform = Platform::find(&format!("linux-{arch}-glibc"))?;
     let archive = platform.archive(version);
     ensure!(
-        archives.join(&archive).is_file(),
+        io.files().file_len(&archives.join(&archive)).is_some(),
         "{} is missing",
         archives.join(&archive).display()
     );
-    checksums::check_file(archives, &archive)?;
-    let work = tempfile::tempdir()?;
-    let stage = canonical_path(work.path())?;
-    let file = File::open(archives.join(&archive))?;
-    tar::Archive::new(GzDecoder::new(file))
-        .unpack(&stage)
+    io.checksum(archives, &archive)?;
+    io.extract(&archives.join(&archive), stage, platform)
         .with_context(|| format!("unpacking {archive}"))?;
     for binary in platform.binaries() {
         let path = stage.join(binary);
-        let dynamic = capture(Command::new("readelf").arg("-dW").arg(&path))?;
-        let symbols = capture(Command::new("readelf").arg("-VW").arg(&path))?;
+        let dynamic = capture(io, Command::new("readelf").arg("-dW").arg(&path))?;
+        let symbols = capture(io, Command::new("readelf").arg("-VW").arg(&path))?;
         check_dependencies(&dynamic, &symbols).with_context(|| format!("{archive}: {binary}"))?;
     }
     let config = stage.join("nfpm.yaml");
-    fs::write(&config, nfpm_config(arch, recorded, &stage)?)?;
-    fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
+    io.files()
+        .write(&config, nfpm_config(arch, recorded, stage)?.as_bytes())?;
+    io.files()
+        .create_dir_all(out)
+        .with_context(|| format!("creating {}", out.display()))?;
     for format in ["deb", "rpm"] {
         let mut nfpm = Command::new("nfpm");
         nfpm.args(["package", "--packager", format, "--config"]);
         nfpm.arg(&config).arg("--target");
         nfpm.arg(out.join(linux_package(recorded, arch, format)));
-        run_command("nfpm", &mut nfpm)?;
+        run_command(io, "nfpm", &mut nfpm)?;
     }
     Ok(())
 }
@@ -240,23 +336,84 @@ pub(super) fn verify(args: &VerifyLinuxPackagesArgs) -> Result<()> {
     let packages = canonical_path(&args.directory)?;
     let work = tempfile::tempdir()?;
     let previous = canonical_path(work.path())?;
-    package_as(&args.version, &args.arch, PREVIOUS, &packages, &previous)?;
-    let recorded = version::package(&version::parse(&args.version)?);
-    let all = (CURRENT.map(|image| (image, "lifecycle")).into_iter())
+    let stage = tempfile::tempdir()?;
+    verify_with(
+        &mut SystemLinux(OsFiles),
+        &VerifyInput {
+            arch: &args.arch,
+            version: &args.version,
+            root: &root,
+            packages: &packages,
+            previous: &previous,
+            stage: &canonical_path(stage.path())?,
+        },
+    )
+}
+
+/// The release and isolated scratch paths for its container checks.
+pub struct VerifyInput<'a> {
+    /// Native package architecture.
+    pub arch: &'a str,
+    /// Release version.
+    pub version: &'a str,
+    /// Workspace containing the verification scripts.
+    pub root: &'a Path,
+    /// Directory containing published release assets.
+    pub packages: &'a Path,
+    /// Destination for the previous-version packages.
+    pub previous: &'a Path,
+    /// Private extraction directory.
+    pub stage: &'a Path,
+}
+
+/// Packages the previous version, then checks the exact published packages
+/// in current and older distributions.
+///
+/// # Errors
+///
+/// Previous-version packaging, checksum, image pull, or lifecycle checks fail.
+pub fn verify_with(io: &mut impl LinuxIo, input: &VerifyInput<'_>) -> Result<()> {
+    let VerifyInput {
+        arch,
+        version,
+        root,
+        packages,
+        previous,
+        stage,
+    } = *input;
+    let recorded = version::package(&version::parse(version)?);
+    package_as_with(
+        io,
+        &PackageInput {
+            version,
+            arch,
+            recorded: PREVIOUS,
+            archives: packages,
+            out: previous,
+            stage,
+        },
+    )?;
+    let all = CURRENT
+        .map(|image| (image, "lifecycle"))
+        .into_iter()
         .chain(OLDER.map(|image| (image, "refused")));
     for (image, mode) in all {
         let format = format_of(image);
-        let name = linux_package(&args.version, &args.arch, format);
-        checksums::check_file(&packages, &name)?;
+        let name = linux_package(version, arch, format);
+        io.checksum(packages, &name)?;
         let _ = writeln!(std::io::stdout(), "::group::{mode} {format} on {image}");
         let mut pull = Command::new(root.join("tools/attempt.sh"));
-        run_command("docker pull", pull.args([image, "docker", "pull", image]))?;
+        run_command(
+            io,
+            "docker pull",
+            pull.args([image, "docker", "pull", image]),
+        )?;
         let mut docker = Command::new("docker");
         docker.args(["run", "--rm"]);
         for (source, target) in [
             (packages.join(name), format!("/packages/vlie.{format}")),
             (
-                previous.join(linux_package(PREVIOUS, &args.arch, format)),
+                previous.join(linux_package(PREVIOUS, arch, format)),
                 format!("/packages/previous.{format}"),
             ),
             (
@@ -268,8 +425,8 @@ pub(super) fn verify(args: &VerifyLinuxPackagesArgs) -> Result<()> {
             docker.arg(format!("{}:{target}:ro", source.display()));
         }
         docker.args([image, "sh", "/check-linux-package.sh", mode, format]);
-        docker.args([args.version.as_str(), &recorded, GLIBC]);
-        let checked = run_command(image, &mut docker);
+        docker.args([version, &recorded, GLIBC]);
+        let checked = run_command(io, image, &mut docker);
         let _ = writeln!(std::io::stdout(), "::endgroup::");
         checked.with_context(|| format!("{mode} {format}"))?;
     }

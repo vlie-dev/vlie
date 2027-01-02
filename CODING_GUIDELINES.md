@@ -531,9 +531,11 @@ any existing attribution or license notice the command reports. Pass
 to the files being updated.
 
 Run `mise run license-headers` to check the worktree. The pre-commit
-hook checks the staged version, and CI checks the full source tree. AST
-codegen emits its own headers, so regenerate the output with
-`cargo xtask codegen`.
+hook checks the staged regular-file blobs without editing the index, and
+CI checks the full source tree. The check rejects a malformed index
+listing, and reports inaccessible regular source files and failed header
+writes as errors. AST codegen emits its own headers, so regenerate the
+output with `cargo xtask codegen`.
 
 Keep third-party source, corpus inputs, and byte-sensitive fixtures
 under their existing license and attribution arrangements. Retain the

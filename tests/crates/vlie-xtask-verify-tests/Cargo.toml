@@ -1,0 +1,29 @@
+[package]
+name = "vlie-xtask-verify-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests of repository verification and code generation."
+
+[package.metadata.vlie]
+test-crate = true
+test-tools = ["rust"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+regex = "1"
+serde_json = { workspace = true }
+toml = "1"
+tempfile = "3"
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }
+ungrammar = "1.16"

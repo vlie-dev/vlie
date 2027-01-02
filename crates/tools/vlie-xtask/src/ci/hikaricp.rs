@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
 
 use vlie_xtask_core::workspace::workspace_root;
 
@@ -39,8 +40,9 @@ pub(crate) struct PrepareHikaricpArgs {
 
 pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
     let root = workspace_root()?;
-    if root.join(PREPARED).is_file() {
-        writeln!(std::io::stdout(), "the project is prepared").expect("writing task output");
+    let mut files = OsFiles;
+    if files.file_len(&root.join(PREPARED)).is_some() {
+        writeln!(std::io::stdout(), "the project is prepared")?;
         return Ok(());
     }
     let settings = tempfile::Builder::new()
@@ -48,23 +50,55 @@ pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
         .suffix(".xml")
         .tempfile()
         .context("creating the Maven settings")?;
-    std::fs::write(settings.path(), MIRROR).context("writing the Maven settings")?;
+    prepare(
+        &mut files,
+        &root,
+        &args.corpus,
+        settings.path(),
+        |_, command| {
+            command
+                .status()
+                .map(|status| status.success())
+                .map_err(Into::into)
+        },
+        std::thread::sleep,
+    )
+}
+
+/// Prepares the model through the filesystem, process, and wait operations.
+/// A successful process is insufficient unless the expected model also exists.
+///
+/// # Errors
+/// Returns an error on filesystem, process, or output failure or exhausted retries.
+pub fn prepare(
+    files: &mut dyn FileSystem,
+    root: &Path,
+    corpus: &Path,
+    settings: &Path,
+    mut run: impl FnMut(&mut dyn FileSystem, &mut Command) -> Result<bool>,
+    mut pause: impl FnMut(Duration),
+) -> Result<()> {
+    let prepared = root.join(PREPARED);
+    if files.file_len(&prepared).is_some() {
+        return Ok(());
+    }
+    files
+        .write(settings, MIRROR.as_bytes())
+        .context("writing the Maven settings")?;
     for attempt in 1..=ATTEMPTS {
-        let mut command = command(&args.corpus, attempt, settings.path());
-        let status = command
-            .current_dir(&root)
-            .status()
-            .with_context(|| format!("running {}", args.corpus.display()))?;
-        if status.success() && root.join(PREPARED).is_file() {
+        let mut command = command(corpus, attempt, settings);
+        command.current_dir(root);
+        let success =
+            run(files, &mut command).with_context(|| format!("running {}", corpus.display()))?;
+        if success && files.file_len(&prepared).is_some() {
             return Ok(());
         }
         writeln!(
             std::io::stdout(),
             "::warning::attempt {attempt} of {ATTEMPTS} to prepare the project failed"
-        )
-        .expect("writing task output");
+        )?;
         if attempt < ATTEMPTS {
-            std::thread::sleep(Duration::from_secs(u64::from(attempt) * 15));
+            pause(Duration::from_secs(u64::from(attempt) * 15));
         }
     }
     bail!("the project can't be prepared")

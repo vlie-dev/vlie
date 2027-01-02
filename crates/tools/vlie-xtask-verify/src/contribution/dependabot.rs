@@ -3,7 +3,7 @@
 
 //! Which Dependabot pull requests are trusted, and their squash text.
 
-use std::io::Write as _;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use super::{field, integer, message_problems, pattern, text};
 use crate::verify::graph::workspace_member_dirs;
-use vlie_xtask_core::github::{GitHub, encode_query};
-use vlie_xtask_core::workspace::workspace_root;
+use vlie_xtask_core::filesystem::ReadFileSystem;
+use vlie_xtask_core::github::{GitHub, Transport, encode_query};
 
 const DEPENDABOT: &str = "dependabot[bot]";
 
@@ -33,7 +33,7 @@ const SECURITY_ONLY: [&str; 1] = ["editors/vscode/test/e2e/maven/pom.xml"];
 /// The files that a Dependabot update can change: the manifests and the lock
 /// files of each location that `.github/dependabot.yml` names, including the
 /// manifests of the members that share the root workspace's lock file.
-pub(super) struct SupportedFiles(Vec<Regex>);
+pub struct DependencyPolicy(Vec<Regex>);
 
 #[derive(Deserialize)]
 struct Configuration {
@@ -47,22 +47,39 @@ struct Ecosystem {
     directories: Vec<String>,
 }
 
-impl SupportedFiles {
-    pub(super) fn load(root: &Path) -> Result<Self> {
+impl DependencyPolicy {
+    /// Loads the dependency policy and workspace members through a filesystem boundary.
+    ///
+    /// # Errors
+    /// Reports missing or malformed dependency or workspace
+    /// configuration.
+    pub fn load_with(root: &Path, fs: &impl ReadFileSystem) -> Result<Self> {
         let path = root.join(CONFIGURATION);
-        let text = std::fs::read_to_string(&path)
+        let text = fs
+            .read_text(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        let members = workspace_member_dirs(root)?;
+        let members = workspace_member_dirs(root, fs)?;
         Self::parse(&text, &members).with_context(|| format!("parsing {}", path.display()))
     }
 
-    pub(super) fn parse(configuration: &str, workspace_members: &[String]) -> Result<Self> {
+    /// Builds the set of changeable dependency files from the update
+    /// configuration and the root workspace's members.
+    ///
+    /// # Errors
+    /// Rejects malformed configuration or unsupported ecosystems.
+    pub fn parse(configuration: &str, workspace_members: &[String]) -> Result<Self> {
         let configuration: Configuration = oneyaml::from_str(configuration)?;
         let mut files: Vec<Regex> = SECURITY_ONLY
             .iter()
             .map(|path| pattern(&format!("^{}$", regex::escape(path))))
             .collect();
         for ecosystem in &configuration.updates {
+            let filenames = match ecosystem.name.as_str() {
+                "cargo" => r"Cargo\.(?:toml|lock)",
+                "npm" => r"package(?:-lock)?\.json",
+                "github-actions" => r"action\.ya?ml",
+                other => bail!("the ecosystem {other} is not supported"),
+            };
             for directory in &ecosystem.directories {
                 let directory = directory.trim_matches('/');
                 let names = match (ecosystem.name.as_str(), directory) {
@@ -71,13 +88,10 @@ impl SupportedFiles {
                         files.extend(workspace_members.iter().map(|member| {
                             pattern(&format!(r"^{}/Cargo\.toml$", regex::escape(member)))
                         }));
-                        r"Cargo\.(?:toml|lock)"
+                        filenames
                     }
-                    ("cargo", _) => r"Cargo\.(?:toml|lock)",
-                    ("npm", _) => r"package(?:-lock)?\.json",
                     ("github-actions", "") => r"\.github/workflows/[^/]+\.ya?ml",
-                    ("github-actions", _) => r"action\.ya?ml",
-                    (other, _) => bail!("the ecosystem {other} is not supported"),
+                    _ => filenames,
                 };
                 let prefix = match directory {
                     "" => String::new(),
@@ -89,8 +103,38 @@ impl SupportedFiles {
         Ok(Self(files))
     }
 
-    pub(super) fn contains(&self, path: &str) -> bool {
+    fn contains(&self, path: &str) -> bool {
         self.0.iter().any(|file| file.is_match(path))
+    }
+}
+
+/// A pull request and the corresponding GitHub commit and file listings.
+#[derive(Copy, Clone, Debug)]
+pub struct Update<'a> {
+    /// Repository in which the change must originate and land.
+    pub repository: &'a str,
+    /// GitHub pull request record.
+    pub pull_request: &'a Value,
+    /// Full commit listing, in GitHub's order.
+    pub commits: &'a [Value],
+    /// Full changed-file listing.
+    pub files: &'a [Value],
+}
+
+impl DependencyPolicy {
+    /// Returns the changed paths of a verified dependency update.
+    ///
+    /// # Errors
+    /// Rejects a different repository, untrusted authors or signatures,
+    /// incomplete listings, or changes outside the permitted files.
+    pub fn verify(&self, update: Update<'_>) -> Result<Vec<String>> {
+        scope(
+            update.pull_request,
+            update.repository,
+            self,
+            update.commits,
+            update.files,
+        )
     }
 }
 
@@ -99,10 +143,10 @@ pub(super) fn is_dependabot(pr: &Value) -> bool {
 }
 
 /// The changed paths of an update that only Dependabot and GitHub wrote.
-pub(super) fn scope(
+fn scope(
     pr: &Value,
     repository: &str,
-    supported: &SupportedFiles,
+    supported: &DependencyPolicy,
     commits: &[Value],
     files: &[Value],
 ) -> Result<Vec<String>> {
@@ -125,7 +169,12 @@ pub(super) fn scope(
     if !last_matches || commits.len() as u64 != count {
         bail!("Dependabot commit listing does not match the reviewed head.");
     }
+    let mut commit_ids = BTreeSet::new();
     for item in commits {
+        anyhow::ensure!(
+            commit_ids.insert(text(item, "sha")?),
+            "Dependabot commit listing repeats a commit."
+        );
         let verification = field(field(item, "commit")?, "verification")?;
         if item["author"]["login"] != DEPENDABOT
             || item["committer"]["login"] != "web-flow"
@@ -138,8 +187,13 @@ pub(super) fn scope(
         bail!("Dependabot file listing is incomplete.");
     }
     let mut paths = Vec::new();
+    let mut names = BTreeSet::new();
     for item in files {
         let path = text(item, "filename")?;
+        anyhow::ensure!(
+            names.insert(path),
+            "Dependabot file listing repeats {path}."
+        );
         if text(item, "status")? != "modified" || !supported.contains(path) {
             bail!("{path} is outside the supported dependency and workflow changes.");
         }
@@ -149,12 +203,17 @@ pub(super) fn scope(
 }
 
 pub(super) fn read(
-    github: &GitHub,
+    github: &GitHub<impl Transport>,
     number: u64,
     expected_head: Option<&str>,
+    policy: impl FnOnce() -> Result<DependencyPolicy>,
 ) -> Result<(Value, Vec<String>)> {
     let endpoint = format!("pulls/{number}");
     let pr = github.get(&endpoint)?;
+    anyhow::ensure!(
+        integer(&pr, "number")? == number,
+        "Dependabot PR number changed. Check the latest revision."
+    );
     if let Some(expected) = expected_head
         && text(field(&pr, "head")?, "sha")? != expected
     {
@@ -163,8 +222,13 @@ pub(super) fn read(
     let list = |what: &str| github.list(&format!("{endpoint}/{what}?per_page=100"), None);
     let commits = list("commits")?;
     let files = list("files")?;
-    let supported = SupportedFiles::load(&workspace_root()?)?;
-    let paths = scope(&pr, github.repository(), &supported, &commits, &files)?;
+    let supported = policy()?;
+    let paths = supported.verify(Update {
+        repository: github.repository(),
+        pull_request: &pr,
+        commits: &commits,
+        files: &files,
+    })?;
     Ok((pr, paths))
 }
 
@@ -186,7 +250,11 @@ pub(super) fn message(number: u64, paths: &[String]) -> Value {
     })
 }
 
-pub(super) fn normalize(event: &Value, github: &GitHub) -> Result<()> {
+pub(super) fn normalize(
+    event: &Value,
+    github: &GitHub<impl Transport>,
+    policy: impl FnOnce() -> Result<DependencyPolicy>,
+) -> Result<String> {
     let (number, expected_head) = match event.get("workflow_run").filter(|run| !run.is_null()) {
         None => {
             let input = field(field(event, "inputs")?, "pull_request")?;
@@ -208,31 +276,20 @@ pub(super) fn normalize(event: &Value, github: &GitHub) -> Result<()> {
                 .filter(|pr| is_dependabot(pr) && pr["head"]["sha"] == expected)
                 .collect();
             match matches.as_slice() {
-                [] => {
-                    let _ = writeln!(
-                        std::io::stdout(),
-                        "No open Dependabot PR matches this CI run."
-                    );
-                    return Ok(());
-                }
+                [] => return Ok("No open Dependabot PR matches this CI run.".to_owned()),
                 [pr] => (integer(pr, "number")?, Some(expected)),
                 _ => bail!("Expected one Dependabot PR for the CI run."),
             }
         }
     };
-    let (pr, paths) = read(github, number, expected_head)?;
+    let (pr, paths) = read(github, number, expected_head, policy)?;
     // The number checked is the listed one, which the fetched PR repeats.
     if message_problems(&pr)?.is_empty() {
-        let _ = writeln!(
-            std::io::stdout(),
+        Ok(format!(
             "Dependabot PR #{number} already has valid squash text."
-        );
+        ))
     } else {
         github.patch(&format!("pulls/{number}"), &message(number, &paths))?;
-        let _ = writeln!(
-            std::io::stdout(),
-            "Prepared squash text for Dependabot PR #{number}."
-        );
+        Ok(format!("Prepared squash text for Dependabot PR #{number}."))
     }
-    Ok(())
 }

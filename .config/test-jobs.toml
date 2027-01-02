@@ -163,6 +163,10 @@ name = "Benchmark and release tooling contracts"
 packages = ["vlie-bench-tests", "vlie-bench-harness-tests", "vlie-bench-interactive-tests", "vlie-release-check-tests"]
 
 [[group]]
+name = "Development tooling unit contracts"
+packages = ["vlie-xtask-core-tests", "vlie-xtask-editor-checks-tests", "vlie-xtask-guide-tests", "vlie-xtask-release-tests", "vlie-xtask-test-stores-tests", "vlie-xtask-verify-tests"]
+
+[[group]]
 name = "Verification and repository contracts"
 packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold"]
 

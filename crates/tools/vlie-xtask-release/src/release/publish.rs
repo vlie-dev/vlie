@@ -16,8 +16,9 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde_json::Value;
 
-use super::{checksums, notes, run_command, version};
-use vlie_xtask_core::github::GitHub;
+use super::commands::{Commands, SystemCommands, run as run_command};
+use super::{checksums, notes, version};
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_core::workspace::workspace_root;
 
 #[derive(Args)]
@@ -34,17 +35,37 @@ pub struct Target {
 }
 
 impl Target {
+    fn distribution_assets(&self) -> Result<Assets> {
+        let names = checksums::names(&self.dist, &[""])?;
+        self.assets(names, checksums::sha256)
+    }
+
     /// Every asset of the release: its name, its file, and the checksum.
-    pub fn assets(&self) -> Result<Assets> {
+    /// `names` lists the distribution directory; `digest` retrieves a
+    /// checksum for an asset path without prescribing how it is read.
+    ///
+    /// # Errors
+    ///
+    /// An asset is unreadable or the performance snapshot has no distinct
+    /// file name.
+    pub fn assets(
+        &self,
+        names: impl IntoIterator<Item = String>,
+        mut digest: impl FnMut(&Path) -> Result<String>,
+    ) -> Result<Assets> {
         let mut assets = Assets::new();
-        for name in checksums::names(&self.dist, &[""])? {
+        for name in names {
+            ensure!(super::is_root_name(&name), "invalid asset name: {name}");
             let path = self.dist.join(&name);
-            let digest = checksums::sha256(&path)?;
-            assets.insert(name, (path, digest));
+            let sum = digest(&path)?;
+            ensure!(
+                assets.insert(name, (path, sum)).is_none(),
+                "duplicate distribution asset"
+            );
         }
         let name = self.snapshot.file_name().and_then(OsStr::to_str);
         let name = name.context("the performance figures have a file name")?;
-        let digest = checksums::sha256(&self.snapshot)?;
+        let digest = digest(&self.snapshot)?;
         let replaced = assets.insert(name.to_owned(), (self.snapshot.clone(), digest));
         ensure!(replaced.is_none(), "the distribution has a {name} already");
         Ok(assets)
@@ -95,41 +116,93 @@ pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
         serde_json::from_str(&fs::read_to_string(target.dist.join("build-info.json"))?)
             .context("parsing build-info.json")?;
     let work = tempfile::tempdir()?;
-    let text = release_notes(&changes, &info, github.repository(), args)?;
+    let verification = verification_results(&args.verification)?;
+    let evidence = ReleaseEvidence {
+        changes: &changes,
+        info: &info,
+        repository: github.repository(),
+        verification: &verification,
+    };
+    let text = release_notes(&evidence, args)?;
     let notes_file = work.path().join("release-notes.md");
     fs::write(&notes_file, text)?;
 
-    let assets = target.assets()?;
+    let assets = target.distribution_assets()?;
+    let download = tempfile::tempdir()?;
+    draft_with(
+        &mut SystemCommands,
+        &github,
+        &Publication {
+            target,
+            assets: &assets,
+            root: &root,
+            download: download.path(),
+        },
+        &notes_file,
+    )
+}
+
+/// The validated local assets and paths used to verify a publication.
+pub struct Publication<'a> {
+    /// Release version and tag.
+    pub target: &'a Target,
+    /// Exact local names, paths, and checksums.
+    pub assets: &'a Assets,
+    /// Workspace containing verification scripts.
+    pub root: &'a Path,
+    /// Private directory for fresh downloaded assets.
+    pub download: &'a Path,
+}
+
+/// Completes a draft or creates one, and verifies a recipient's download. A
+/// draft of another run loses its foreign assets. A published release is never
+/// edited by this operation.
+///
+/// # Errors
+///
+/// The remote release, local version, upload, notes, or download fails.
+pub fn draft_with(
+    io: &mut impl Commands,
+    github: &GitHub<impl Transport>,
+    publication: &Publication<'_>,
+    notes_file: &Path,
+) -> Result<()> {
+    let Publication {
+        target,
+        assets,
+        root,
+        download,
+    } = *publication;
+    let prerelease = !version::parse(&target.version)?.pre.is_empty();
     let files = || assets.values().map(|(path, _)| path);
-    if let Some(release) = find(&github, &target.tag)? {
+    if let Some(release) = find(github, &target.tag)? {
         ensure!(
             release["draft"] == true,
             "{} is already published",
             target.tag
         );
-        for (name, id) in foreign(&assets, &release)? {
+        for (name, id) in foreign(assets, &release)? {
             let _ = writeln!(
                 std::io::stdout(),
                 "deleting {name}, which is not an asset of this run"
             );
             github.delete(&format!("releases/assets/{id}"))?;
         }
-        let mut upload = release_command(&github, "upload", &target.tag);
+        let mut upload = release_command(github, "upload", &target.tag);
         upload.arg("--clobber");
-        run_command("gh release upload", upload.args(files()))?;
-        let mut edit = release_command(&github, "edit", &target.tag);
-        edit.arg("--notes-file").arg(&notes_file);
-        run_command("gh release edit", &mut edit)?;
+        run_command(io, "gh release upload", upload.args(files()))?;
+        let mut edit = release_command(github, "edit", &target.tag);
+        edit.arg("--notes-file").arg(notes_file);
+        run_command(io, "gh release edit", &mut edit)?;
     } else {
-        let prerelease = !version::parse(&target.version)?.pre.is_empty();
-        let mut create = release_command(&github, "create", &target.tag);
+        let mut create = release_command(github, "create", &target.tag);
         create.args(["--draft", "--verify-tag", "--title"]);
         create.arg(format!("Vlie {}", target.version));
-        create.arg("--notes-file").arg(&notes_file);
+        create.arg("--notes-file").arg(notes_file);
         create.arg(format!("--prerelease={prerelease}"));
-        run_command("gh release create", create.args(files()))?;
+        run_command(io, "gh release create", create.args(files()))?;
     }
-    verify_download(&root, &github, &target.tag)
+    verify_download(io, root, github, &target.tag, download)
 }
 
 /// Makes the draft public when its assets are the ones of this run, and checks
@@ -139,32 +212,62 @@ pub(super) fn publish(args: &PublishFinalArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     let target = &args.target;
     checksums::check(&target.dist)?;
-    let release = find(&github, &target.tag)?
+    let assets = target.distribution_assets()?;
+    let download = tempfile::tempdir()?;
+    publish_with(
+        &mut SystemCommands,
+        &github,
+        &Publication {
+            target,
+            assets: &assets,
+            root: &root,
+            download: download.path(),
+        },
+    )
+}
+
+/// Publishes a draft after confirming that its remote assets match the exact
+/// local assets, and verifies a fresh download. A retry of a public release
+/// with matching assets is also permitted.
+///
+/// # Errors
+///
+/// No unique release exists, assets differ, or publication verification fails.
+pub fn publish_with(
+    io: &mut impl Commands,
+    github: &GitHub<impl Transport>,
+    publication: &Publication<'_>,
+) -> Result<()> {
+    let Publication {
+        target,
+        assets,
+        root,
+        download,
+    } = *publication;
+    let release = find(github, &target.tag)?
         .with_context(|| format!("there is no draft of {}", target.tag))?;
-    let problems = differences(&target.assets()?, &release);
+    let problems = differences(assets, &release);
     ensure!(
         problems.is_empty(),
         "the assets of {} are not those of this run:\n{}",
         target.tag,
         problems.join("\n")
     );
-    // A retry after a failed download finds the release public, with the same
-    // assets.
     let prerelease = !version::parse(&target.version)?.pre.is_empty();
-    let mut edit = release_command(&github, "edit", &target.tag);
+    let mut edit = release_command(github, "edit", &target.tag);
     edit.args(["--draft=false", &format!("--prerelease={prerelease}")]);
-    run_command("gh release edit", &mut edit)?;
-    verify_download(&root, &github, &target.tag)
+    run_command(io, "gh release edit", &mut edit)?;
+    verify_download(io, root, github, &target.tag, download)
 }
 
-fn release_command(github: &GitHub, action: &str, tag: &str) -> Command {
+fn release_command(github: &GitHub<impl Transport>, action: &str, tag: &str) -> Command {
     let mut command = Command::new("gh");
     command.args(["release", action, tag, "--repo", github.repository()]);
     command
 }
 
 /// The release or the draft of a tag. GitHub finds a draft only in the list.
-fn find(github: &GitHub, tag: &str) -> Result<Option<Value>> {
+fn find(github: &GitHub<impl Transport>, tag: &str) -> Result<Option<Value>> {
     let releases = github.list("releases?per_page=100", None)?;
     let mut found = releases
         .into_iter()
@@ -174,15 +277,24 @@ fn find(github: &GitHub, tag: &str) -> Result<Option<Value>> {
     Ok(release)
 }
 
-fn verify_download(root: &Path, github: &GitHub, tag: &str) -> Result<()> {
-    let work = tempfile::tempdir()?;
+fn verify_download(
+    io: &mut impl Commands,
+    root: &Path,
+    github: &GitHub<impl Transport>,
+    tag: &str,
+    work: &Path,
+) -> Result<()> {
     let mut download = release_command(github, "download", tag);
-    download.arg("--dir").arg(work.path());
+    download.arg("--dir").arg(work);
     download.args(["--pattern", "vlie-*", "--pattern", checksums::SUMS]);
-    run_command("gh release download", &mut download)?;
+    run_command(io, "gh release download", &mut download)?;
     let mut verify = Command::new(root.join("tools/verify-release.sh"));
-    verify.arg(format!("refs/tags/{tag}")).arg(work.path());
-    run_command("tools/verify-release.sh", verify.arg(github.repository()))
+    verify.arg(format!("refs/tags/{tag}")).arg(work);
+    run_command(
+        io,
+        "tools/verify-release.sh",
+        verify.arg(github.repository()),
+    )
 }
 
 /// The name and the ID of each asset of the release that is not a local one.
@@ -220,12 +332,39 @@ pub fn differences(local: &Assets, release: &Value) -> Vec<String> {
     problems
 }
 
-pub fn release_notes(
-    changes: &str,
-    info: &Value,
-    repository: &str,
-    args: &PublishDraftArgs,
-) -> Result<String> {
+fn verification_results(directory: &Path) -> Result<Vec<String>> {
+    checksums::names(directory, &[".txt"])?
+        .into_iter()
+        .map(|name| Ok(fs::read_to_string(directory.join(name))?))
+        .collect()
+}
+
+/// The release changes, build record, and verification evidence used to
+/// render the public release notes.
+pub struct ReleaseEvidence<'a> {
+    /// The reviewed changelog section.
+    pub changes: &'a str,
+    /// The build identity and signing record.
+    pub info: &'a Value,
+    /// The repository hosting the release.
+    pub repository: &'a str,
+    /// Each verification file's contents, in file name order.
+    pub verification: &'a [String],
+}
+
+/// Renders the reviewed changes and the release's build and verification
+/// records. Each verification file retains its line order.
+///
+/// # Errors
+///
+/// Required identity, signing, or verification evidence is absent.
+pub fn release_notes(evidence: &ReleaseEvidence<'_>, args: &PublishDraftArgs) -> Result<String> {
+    let ReleaseEvidence {
+        changes,
+        info,
+        repository,
+        verification,
+    } = *evidence;
     let run = |id: &str| format!("{}/{repository}/actions/runs/{id}", args.server_url);
     let build = info["build_id"].as_str().context("no build ID")?;
     let signing = info["signing"].as_object().context("no signing records")?;
@@ -246,10 +385,12 @@ pub fn release_notes(
         &evidence,
     ));
     text.push_str("\n\n### macOS verification after download\n\n");
-    let results = checksums::names(&args.verification, &[".txt"])?;
-    ensure!(!results.is_empty(), "no result of the macOS verification");
-    for name in results {
-        for line in fs::read_to_string(args.verification.join(name))?.lines() {
+    ensure!(
+        !verification.is_empty(),
+        "no result of the macOS verification"
+    );
+    for result in verification {
+        for line in result.lines() {
             writeln!(text, "- {line}")?;
         }
     }

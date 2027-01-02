@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
-use ungrammar::{Grammar, Node, Rule};
+use ungrammar::{Grammar, Node};
 
 use super::accessors::{Accessor, Place, PlacedSlot, Plan, Planner, TokenAccessor};
 use super::naming::{node_to_kind, pascal};
@@ -38,10 +38,21 @@ pub struct Ast {
     pub traits: BTreeMap<Signature, String>,
 }
 
+/// The two generated Rust sources for a grammar.
+pub struct Sources {
+    /// Typed AST wrappers and accessors.
+    pub ast: String,
+    /// Table that invokes those accessors for the parser's fixtures.
+    pub table: String,
+}
+
 impl Ast {
     /// Plans every node of `grammar`. A node whose name has a declared kind is
     /// one the parser builds, also when its rule is an alternation
     /// (`TYPE_ARG`); every other node must be an alternation of nodes.
+    ///
+    /// # Errors
+    /// Reports a grammar whose node kinds or accessors are invalid.
     pub fn plan(grammar: &Grammar, kinds: &Kinds, language: Language) -> Result<Self> {
         let planner = Planner {
             grammar,
@@ -65,7 +76,7 @@ impl Ast {
                 groups.push(Group {
                     name: data.name.clone(),
                     variants: variants(grammar, node)?,
-                    kinds: planner.kinds_of(node),
+                    kinds: planner.kinds_of(node)?,
                 });
             }
         }
@@ -75,6 +86,15 @@ impl Ast {
             groups,
             traits,
         })
+    }
+
+    /// Renders the AST and its accessor table from the same plan. Both
+    /// sources still need to go through `rustfmt`.
+    pub fn sources(&self, grammar_path: &str, module: &str) -> Sources {
+        Sources {
+            ast: self.module(grammar_path),
+            table: self.table(grammar_path, module),
+        }
     }
 
     /// Writes the module source. It still has to go through `rustfmt`.
@@ -176,23 +196,10 @@ pub(super) fn header(grammar_path: &str) -> String {
 
 /// The names of the alternatives of a grouping node.
 fn variants(grammar: &Grammar, node: Node) -> Result<Vec<String>> {
-    let data = &grammar[node];
-    let Rule::Alt(rules) = &data.rule else {
-        anyhow::bail!(
-            "`{}` has no `SyntaxKind` and is no alternation of nodes",
-            data.name
-        );
-    };
-    rules
-        .iter()
-        .map(|rule| match rule {
-            Rule::Node(variant) => Ok(grammar[*variant].name.clone()),
-            _ => anyhow::bail!(
-                "`{}` has no `SyntaxKind` and an alternative that is no node",
-                data.name
-            ),
-        })
-        .collect()
+    Ok(super::accessors::group_variants(grammar, node)?
+        .into_iter()
+        .map(|variant| grammar[variant].name.clone())
+        .collect())
 }
 
 /// The signature under which a trait can share the accessor. One that depends

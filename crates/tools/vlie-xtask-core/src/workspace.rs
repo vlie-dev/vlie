@@ -10,12 +10,14 @@
 //! on the caller's worktree rather than the donor worktree.
 
 use std::ffi::OsStr;
-use std::fs::{File, TryLockError};
-use std::io::ErrorKind;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
+
+use crate::filesystem::{OsFiles, ReadFileSystem};
+use crate::locks::{LockAccess, LockMode, LockPort, LockState, OsLocks};
 
 /// Locate the Vlie workspace root for the active checkout.
 ///
@@ -42,12 +44,21 @@ pub fn workspace_root() -> Result<PathBuf> {
 /// `editors/zed/` are workspaces of their own inside the checkout, so the
 /// table alone doesn't name the root.
 pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
-    let checkout = start
-        .ancestors()
-        .find(|dir| dir.join("crates/tools/vlie-xtask/Cargo.toml").is_file());
+    find_workspace_in(&OsFiles, start)
+}
+
+/// Discovers the checkout above `start` using an explicit filesystem source.
+/// The checkout's xtask manifest takes precedence over nested workspaces.
+pub fn find_workspace_in(source: &dyn ReadFileSystem, start: &Path) -> Option<PathBuf> {
+    let checkout = start.ancestors().find(|dir| {
+        source
+            .file_len(&dir.join("crates/tools/vlie-xtask/Cargo.toml"))
+            .is_some()
+    });
     let workspace = || {
         start.ancestors().find(|dir| {
-            std::fs::read_to_string(dir.join("Cargo.toml"))
+            source
+                .read_text(&dir.join("Cargo.toml"))
                 .is_ok_and(|text| text.lines().any(|line| line.trim() == "[workspace]"))
         })
     };
@@ -58,29 +69,40 @@ pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
 /// that no build starts in it. `None` when a build holds one, unless `wait`
 /// is set. Empty when Cargo never built there.
 pub fn lock_profile(profile: &Path, wait: bool) -> Result<Option<Vec<File>>> {
+    lock_profile_with(&OsLocks, profile, wait)
+}
+
+/// Holds both Cargo lock files through the supplied lock boundary. An
+/// absent file is skipped; a busy one releases any locks already acquired.
+pub fn lock_profile_with<L: LockPort>(
+    locks: &L,
+    profile: &Path,
+    wait: bool,
+) -> Result<Option<Vec<L::Guard>>> {
+    lock_profile_files(locks, profile, wait, LockAccess::Existing)
+}
+
+pub(crate) const CARGO_LOCKS: [&str; 2] = [".cargo-lock", ".cargo-build-lock"];
+
+pub(crate) fn lock_profile_files<L: LockPort>(
+    locks: &L,
+    profile: &Path,
+    wait: bool,
+    access: LockAccess,
+) -> Result<Option<Vec<L::Guard>>> {
+    let mode = if wait { LockMode::Wait } else { LockMode::Try };
     let mut held = Vec::new();
-    for name in [".cargo-lock", ".cargo-build-lock"] {
+    for name in CARGO_LOCKS {
         let path = profile.join(name);
-        let file = match File::options().read(true).write(true).open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(error).with_context(|| format!("opening {}", path.display()));
-            }
-        };
-        if wait {
-            file.lock()
-                .with_context(|| format!("waiting for {}", path.display()))?;
-        } else {
-            match file.try_lock() {
-                Ok(()) => {}
-                Err(TryLockError::WouldBlock) => return Ok(None),
-                Err(TryLockError::Error(error)) => {
-                    return Err(error).with_context(|| format!("locking {}", path.display()));
-                }
-            }
+        match locks
+            .acquire(&path, access, mode)
+            .map_err(|error| error.at(&path))?
+        {
+            LockState::Held(guard) => held.push(guard),
+            LockState::Busy => return Ok(None),
+            LockState::Missing if access == LockAccess::Existing => {}
+            LockState::Missing => bail!("a lock could not be created at {}", path.display()),
         }
-        held.push(file);
     }
     Ok(Some(held))
 }

@@ -525,7 +525,11 @@ The driver supports cancellation of in-flight batches in two modes
   (`crates/tools/vlie-real-project-corpus/src/check_corpus/check.rs`).
   It compares both the exit status and the diagnostics on stdout, and
   fails when a run exits with a status other than `0` or `1`, because
-  such a run analyzed nothing.
+  such a run analyzed nothing, or when the diagnostic output is not
+  valid UTF-8. An incomplete run takes precedence over a diagnostic
+  difference in another run. The project list is discovered once for the
+  batch. The difference identifies the first differing line, including a
+  missing line or different line endings.
 - On merge groups, manual verification, and eligible nightly runs,
   `.github/workflows/build-and-test.yml` runs `jobs-invariance` with the
   downloaded `xtask` and `vlie` binaries. It invokes

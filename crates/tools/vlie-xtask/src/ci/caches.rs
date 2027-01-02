@@ -9,13 +9,13 @@
 //! family of keys has a quota here, and a family without one is a mistake that
 //! the run reports.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::Deserialize;
 use std::io::Write as _;
 
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::github::{GitHub, Transport};
 
 use super::compiler_cache::{Family, LEGACY_COVERAGE, REPOSITORY_LIMIT};
 
@@ -60,18 +60,19 @@ pub const FAMILIES: &[(&str, usize)] = &[
     ("fuzz-corpus-v1-starlark_source-", 1),
 ];
 
+/// Configuration of one retirement run.
 #[derive(Args)]
-pub(crate) struct RetireCachesArgs {
+pub struct RetireCachesArgs {
     /// The commit of the checkout, whose families the run goes by. A checkout
     /// that `main` has left behind deletes nothing.
     #[arg(long, env = "GITHUB_SHA")]
-    commit: String,
+    pub commit: String,
     /// List what a run would delete.
     #[arg(long)]
-    dry_run: bool,
+    pub dry_run: bool,
     /// Keep a margin below the repository's cache quota.
     #[arg(long, env = "VLIE_CACHE_BUDGET_BYTES", default_value_t = REPOSITORY_LIMIT)]
-    budget: u64,
+    pub budget: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -85,11 +86,32 @@ pub struct Cache {
 }
 
 pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
-    let github = GitHub::from_env()?;
-    let main = github.get("git/ref/heads/main")?;
-    if main["object"]["sha"] != args.commit.as_str() {
-        writeln!(std::io::stdout(), "`main` has moved past {}.", args.commit)
-            .expect("writing task output");
+    retire_caches(
+        &GitHub::from_env()?,
+        args,
+        |line| Ok(writeln!(std::io::stdout(), "{line}")?),
+        actions::summary,
+    )
+}
+
+/// Retires obsolete cache keys only while the checkout is current on main.
+/// Dry runs report the proposed retirement without deleting anything.
+///
+/// # Errors
+///
+/// The API response, deletion, or reporting operation fails.
+pub fn retire_caches(
+    github: &GitHub<impl Transport>,
+    args: &RetireCachesArgs,
+    mut log: impl FnMut(&str) -> Result<()>,
+    summarize: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let current = || -> Result<bool> {
+        Ok(github.get("git/ref/heads/main")?["object"]["sha"] == args.commit.as_str())
+    };
+    let moved = || format!("`main` has moved past {}.", args.commit);
+    if !current()? {
+        log(&moved())?;
         return Ok(());
     }
     let caches = github
@@ -98,34 +120,47 @@ pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
         .map(serde_json::from_value)
         .collect::<Result<Vec<Cache>, _>>()
         .context("reading the caches")?;
-    let retired = retired(&caches);
-    for cache in &retired {
-        writeln!(
-            std::io::stdout(),
+    let mut used = checked_usage(&caches)?;
+    let mut count = 0;
+    for cache in retired(&caches) {
+        if !args.dry_run && !current()? {
+            log(&moved())?;
+            break;
+        }
+        log(&format!(
             "retiring {} ({} bytes)",
-            cache.key,
-            cache.size_in_bytes
-        )
-        .expect("writing task output");
+            cache.key, cache.size_in_bytes
+        ))?;
         if !args.dry_run {
             github.delete(&format!("actions/caches/{}", cache.id))?;
         }
+        used -= cache.size_in_bytes;
+        count += 1;
     }
-    let freed: u64 = retired.iter().map(|cache| cache.size_in_bytes).sum();
-    let used = caches.iter().map(|cache| cache.size_in_bytes).sum::<u64>() - freed;
     let budget = args.budget;
-    actions::summary(&format!(
-        "Repository caches: {used} of {budget} bytes, after retiring {} of them.",
-        retired.len()
+    summarize(&format!(
+        "Repository caches: {used} of {budget} bytes, after retiring {count} of them."
     ))?;
     if used > budget {
-        writeln!(
-            std::io::stdout(),
+        log(&format!(
             "::warning::the repository caches exceed the budget of {budget} bytes"
-        )
-        .expect("writing task output");
+        ))?;
     }
     Ok(())
+}
+
+/// Counts one complete repository listing, rejecting duplicate cache IDs and
+/// an unrepresentable usage total before any retirement decision.
+pub(crate) fn checked_usage(caches: &[Cache]) -> Result<u64> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut used = 0_u64;
+    for cache in caches {
+        ensure!(ids.insert(cache.id), "duplicate cache ID {}", cache.id);
+        used = used
+            .checked_add(cache.size_in_bytes)
+            .context("cache usage exceeds u64")?;
+    }
+    Ok(used)
 }
 
 /// The caches of `main` past the quota of their family, or of no family: no

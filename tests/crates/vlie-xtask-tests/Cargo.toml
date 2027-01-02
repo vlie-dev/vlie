@@ -9,6 +9,7 @@ publish = false
 description = "Development automation, public verification planner, workflow and release contract tests, and executable substitutes."
 
 [package.metadata.vlie]
+test-crate = true
 test-binaries = ["xtask", "xtask-test-stub"]
 test-tools = ["rust"]
 
@@ -29,7 +30,6 @@ serde_json = { workspace = true }
 url = "2"
 
 [dev-dependencies]
-vlie-xtask-editor-checks = { path = "../../../crates/tools/vlie-xtask-editor-checks" }
 clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 jiff = "1"
@@ -40,14 +40,11 @@ sha2 = "0.10"
 tar = "0.4"
 tempfile = "3"
 toml = "1"
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-xtask-test-stores = { path = "../../../crates/tools/vlie-xtask-test-stores" }
-vlie-xtask-guide = { path = "../../../crates/tools/vlie-xtask-guide" }
 vlie-xtask = { path = "../../../crates/tools/vlie-xtask" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
 vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }
-ungrammar = "1.16"
-uuid = "1"
 which = "8"
 zip = { workspace = true }

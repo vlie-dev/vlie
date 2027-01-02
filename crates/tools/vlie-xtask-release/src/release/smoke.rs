@@ -3,20 +3,23 @@
 
 //! Exercise a release binary's CLI analysis and LSP stdio transport.
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Seek, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, BufReader, Read, Seek, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 
+use super::commands::{Commands, SystemCommands};
+use super::server::{Framing, Transport};
 use super::{canonical_path, file_uri, private_directory, wait_until};
+use vlie_xtask_core::process::receive_until;
 
 const JAVA_FIXTURE: &str =
     include_str!("../../../../../tools/test-fixtures/release-smoke/JavaSmoke.java");
@@ -36,7 +39,7 @@ const SERVER_CANCELLED: i64 = -32802;
 #[derive(Args)]
 pub struct SmokeArgs {
     /// Path to the `vlie` executable to test.
-    binary: PathBuf,
+    binary: std::path::PathBuf,
 }
 
 /// Exercises a release binary's CLI analysis and LSP stdio transport.
@@ -65,7 +68,7 @@ pub(super) fn check(binary: &Path) -> Result<()> {
     write_fixture(&project)?;
 
     let result = (|| -> Result<()> {
-        check_project(&binary, &project, daemon_dir.path())?;
+        check_project_with(&mut SystemCommands, &binary, &project, daemon_dir.path())?;
         let _ = writeln!(
             std::io::stdout(),
             "Release smoke: Java and Kotlin CLI diagnostics passed"
@@ -126,47 +129,36 @@ fn daemon_command(binary: &Path, project: &Path, daemon_dir: &Path) -> Command {
     cmd
 }
 
-fn check_project(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()> {
-    let mut child = daemon_command(binary, project, daemon_dir)
+/// Runs the candidate CLI with the isolated daemon and requires exactly the
+/// expected Java and Kotlin error diagnostics.
+///
+/// # Errors
+///
+/// The command fails, returns invalid diagnostics, or reports different errors.
+pub fn check_project_with(
+    io: &mut impl Commands,
+    binary: &Path,
+    project: &Path,
+    daemon_dir: &Path,
+) -> Result<()> {
+    let mut command = daemon_command(binary, project, daemon_dir);
+    command
         .args(["check", "--no-sync", "--format", "json", "--limit", "0"])
-        .arg(project)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .arg(project);
+    let output = io
+        .output(&mut command, Some(TIMEOUT))
         .with_context(|| format!("spawning {}", binary.display()))?;
-
-    let mut stdout = child.stdout.take().context("missing check stdout pipe")?;
-    let mut stderr = child.stderr.take().context("missing check stderr pipe")?;
-    let out_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let err_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf);
-        buf
-    });
-
-    let status = wait_until(&mut child, Instant::now() + TIMEOUT)?;
-    let stdout_bytes = out_handle
-        .join()
-        .map_err(|_| anyhow!("stdout reader panicked"))?;
-    let stderr_bytes = err_handle
-        .join()
-        .map_err(|_| anyhow!("stderr reader panicked"))?;
-
-    if status.code() != Some(1) {
-        let code = status
+    if output.status.code() != Some(1) {
+        let code = output
+            .status
             .code()
             .map_or_else(|| "signal".to_owned(), |c| c.to_string());
         bail!(
             "check exited {code}, expected 1\n{}",
-            String::from_utf8_lossy(&stderr_bytes)
+            String::from_utf8_lossy(&output.stderr)
         );
     }
-
-    let stdout_text = String::from_utf8(stdout_bytes).context("decoding check stdout as UTF-8")?;
+    let stdout_text = String::from_utf8(output.stdout).context("decoding check stdout as UTF-8")?;
     let mut errors = Vec::new();
     for line in stdout_text.lines() {
         let item: Value = serde_json::from_str(line)
@@ -209,70 +201,15 @@ fn check_project(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()>
 fn read_messages<R: Read>(stream: R, tx: &mpsc::Sender<Result<Value, String>>) {
     let mut reader = BufReader::new(stream);
     loop {
-        let mut headers = BTreeMap::new();
-        loop {
-            let mut line = Vec::new();
-            match reader.read_until(b'\n', &mut line) {
-                Ok(0) => {
-                    let _ = tx.send(Err("server closed stdout".to_owned()));
-                    return;
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    let _ = tx.send(Err(error.to_string()));
-                    return;
-                }
-            }
-            if line == b"\r\n" {
-                break;
-            }
-            let text = match String::from_utf8(line) {
-                Ok(text) => text,
-                Err(error) => {
-                    let _ = tx.send(Err(error.to_string()));
-                    return;
-                }
-            };
-            let Some((name, value)) = text.split_once(':') else {
-                let _ = tx.send(Err(format!("invalid LSP header {text:?}")));
-                return;
-            };
-            headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
-        }
-
-        let length = match headers
-            .get("content-length")
-            .ok_or_else(|| "missing Content-Length header".to_owned())
-            .and_then(|raw| {
-                raw.parse::<isize>()
-                    .map_err(|error| format!("invalid LSP Content-Length {raw:?}: {error}"))
-            }) {
-            Ok(len) if len > 0 => len as usize,
-            Ok(len) => {
-                let _ = tx.send(Err(format!("invalid LSP Content-Length {len}")));
-                return;
-            }
-            Err(error) => {
-                let _ = tx.send(Err(error));
-                return;
-            }
-        };
-
-        let mut body = vec![0u8; length];
-        if let Err(error) = reader.read_exact(&mut body) {
-            let message = if error.kind() == io::ErrorKind::UnexpectedEof {
-                "server closed stdout mid-message".to_owned()
-            } else {
-                error.to_string()
-            };
-            let _ = tx.send(Err(message));
-            return;
-        }
-        match serde_json::from_slice::<Value>(&body) {
-            Ok(value) => {
+        match Framing::ContentLength.read(&mut reader) {
+            Ok(Some(value)) => {
                 if tx.send(Ok(value)).is_err() {
                     return;
                 }
+            }
+            Ok(None) => {
+                let _ = tx.send(Err("server closed stdout".to_owned()));
+                return;
             }
             Err(error) => {
                 let _ = tx.send(Err(error.to_string()));
@@ -282,29 +219,52 @@ fn read_messages<R: Read>(stream: R, tx: &mpsc::Sender<Result<Value, String>>) {
     }
 }
 
-struct LspProbe {
+struct LspConnection {
     stdin: ChildStdin,
     messages: Receiver<Result<Value, String>>,
-    deadline: Instant,
-    request_id: i64,
-    reader: Option<JoinHandle<()>>,
 }
 
-impl LspProbe {
+impl LspConnection {
     fn new(child: &mut Child) -> Result<Self> {
         let stdin = child.stdin.take().context("missing LSP stdin pipe")?;
         let stdout = child.stdout.take().context("missing LSP stdout pipe")?;
         let (tx, rx) = mpsc::channel();
-        let reader = thread::spawn(move || read_messages(stdout, &tx));
+        // A descendant can inherit stdout and keep the pipe open after the
+        // server has stopped. Every receive is bounded by the probe deadline.
+        thread::spawn(move || read_messages(stdout, &tx));
         Ok(Self {
             stdin,
             messages: rx,
-            deadline: Instant::now() + TIMEOUT,
-            request_id: 0,
-            reader: Some(reader),
         })
     }
+}
 
+impl Transport for LspConnection {
+    fn send(&mut self, message: Map<String, Value>) -> Result<()> {
+        Framing::ContentLength.write(&mut self.stdin, &Value::Object(message))
+    }
+
+    fn receive(&mut self, context: &str, deadline: Instant) -> Result<Map<String, Value>> {
+        let message = match receive_until(&self.messages, deadline) {
+            Ok(Ok(message)) => message,
+            Ok(Err(error)) => bail!("{context}: {error}"),
+            Err(RecvTimeoutError::Timeout) => bail!("{context}: timed out waiting for the server"),
+            Err(RecvTimeoutError::Disconnected) => bail!("{context}: server closed stdout"),
+        };
+        match message {
+            Value::Object(object) => Ok(object),
+            message => bail!("{context}: invalid JSON-RPC message {message}"),
+        }
+    }
+}
+
+struct LspProbe<'a, T> {
+    transport: &'a mut T,
+    deadline: Instant,
+    request_id: i64,
+}
+
+impl<T: Transport> LspProbe<'_, T> {
     fn remaining(&self) -> Option<Duration> {
         self.deadline.checked_duration_since(Instant::now())
     }
@@ -319,27 +279,11 @@ impl LspProbe {
         if let Some(id) = request_id {
             message.insert("id".to_owned(), json!(id));
         }
-        let body = serde_json::to_vec(&Value::Object(message))?;
-        write!(self.stdin, "Content-Length: {}\r\n\r\n", body.len())?;
-        self.stdin.write_all(&body)?;
-        self.stdin.flush()?;
-        Ok(())
+        self.transport.send(message)
     }
 
-    fn receive(&self, context: &str) -> Result<Value> {
-        let Some(remaining) = self.remaining() else {
-            bail!("{context}: timed out waiting for the server");
-        };
-        let message = match self.messages.recv_timeout(remaining) {
-            Ok(Ok(message)) => message,
-            Ok(Err(error)) => bail!("{context}: {error}"),
-            Err(RecvTimeoutError::Timeout) => {
-                bail!("{context}: timed out waiting for the server")
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                bail!("{context}: server closed stdout")
-            }
-        };
+    fn receive(&mut self, context: &str) -> Result<Value> {
+        let message = Value::Object(self.transport.receive(context, self.deadline)?);
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             bail!("{context}: invalid JSON-RPC message {message}");
         }
@@ -382,7 +326,7 @@ impl LspProbe {
         bail!("{method}: server cancelled all {MAX_DIAGNOSTIC_ATTEMPTS} attempts");
     }
 
-    fn wait_for_indexing(&self) -> Result<()> {
+    fn wait_for_indexing(&mut self) -> Result<()> {
         loop {
             let notice = self.receive("workspace indexing")?;
             if notice.get("method").is_none() || notice.get("id").is_some() {
@@ -399,12 +343,6 @@ impl LspProbe {
             }
         }
     }
-
-    fn join_reader(&mut self) {
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
-    }
 }
 
 fn check_lsp(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()> {
@@ -418,85 +356,11 @@ fn check_lsp(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()> {
         .spawn()
         .with_context(|| format!("spawning {} lsp", binary.display()))?;
 
-    let mut probe = LspProbe::new(&mut child)?;
-    let outcome = (|| -> Result<()> {
-        let root = file_uri(project)?;
-        let project_name = project
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("project");
-        let init_result = probe.request(
-            "initialize",
-            Some(&json!({
-                "processId": Value::Null,
-                "trace": "messages",
-                "initializationOptions": {"trusted": false},
-                "rootUri": root,
-                "workspaceFolders": [{"uri": root, "name": project_name}],
-                "capabilities": {"textDocument": {"diagnostic": {}}},
-            })),
-        )?;
-        ensure!(
-            init_result
-                .get("capabilities")
-                .and_then(|c| c.get("diagnosticProvider"))
-                .is_some_and(Value::is_object),
-            "initialize: missing diagnostic provider in {init_result}"
-        );
-
-        probe.send("initialized", Some(json!({})), None)?;
-        probe.wait_for_indexing()?;
-
-        for &(name, language, code) in DOCUMENTS {
-            let source = project.join(name);
-            let uri = file_uri(&source)?;
-            let text = fs::read_to_string(&source)?;
-            probe.send(
-                "textDocument/didOpen",
-                Some(json!({
-                    "textDocument": {
-                        "uri": uri,
-                        "languageId": language,
-                        "version": 1,
-                        "text": text,
-                    }
-                })),
-                None,
-            )?;
-            let report = probe.request(
-                "textDocument/diagnostic",
-                Some(&json!({"textDocument": {"uri": uri}})),
-            )?;
-            let errors: Vec<Option<&str>> = report
-                .get("items")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|item| item.get("severity").and_then(Value::as_i64) == Some(1))
-                .map(|item| item.get("code").and_then(Value::as_str))
-                .collect();
-            if report.get("kind").and_then(Value::as_str) != Some("full") || errors != [Some(code)]
-            {
-                bail!("diagnostic pull for {name}: expected {code}, got {report}");
-            }
-        }
-
-        let shutdown_result = probe.request("shutdown", None)?;
-        ensure!(
-            shutdown_result.is_null(),
-            "shutdown: expected a null result"
-        );
-        probe.send("exit", None, None)?;
-        // Leave stdin open until the child exits, so EOF cannot stand in for exit.
-        let status = wait_until(&mut child, probe.deadline)?;
-        if status.code() != Some(0) {
-            let code = status
-                .code()
-                .map_or_else(|| "signal".to_owned(), |c| c.to_string());
-            bail!("lsp exited {code}, expected 0");
-        }
-        Ok(())
-    })();
+    let mut connection = LspConnection::new(&mut child)?;
+    let deadline = Instant::now() + TIMEOUT;
+    let outcome = check_lsp_with(&mut connection, project, deadline, || {
+        wait_until(&mut child, deadline)
+    });
 
     if outcome.is_err() {
         let _ = child.kill();
@@ -508,28 +372,147 @@ fn check_lsp(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()> {
             }
         }
     }
-    probe.join_reader();
     outcome
+}
+
+/// Checks initialization, indexing, the full Java and Kotlin diagnostic reports,
+/// and the shutdown/exit conversation over the supplied transport.
+///
+/// # Errors
+///
+/// A request fails, violates the protocol, or returns unexpected diagnostics.
+pub fn check_lsp_with(
+    transport: &mut impl Transport,
+    project: &Path,
+    deadline: Instant,
+    wait: impl FnOnce() -> Result<std::process::ExitStatus>,
+) -> Result<()> {
+    let mut probe = LspProbe {
+        transport,
+        deadline,
+        request_id: 0,
+    };
+    let root = file_uri(project)?;
+    let project_name = project
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project");
+    let init_result = probe.request(
+        "initialize",
+        Some(&json!({
+            "processId": Value::Null,
+            "trace": "messages",
+            "initializationOptions": {"trusted": false},
+            "rootUri": root,
+            "workspaceFolders": [{"uri": root, "name": project_name}],
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+        })),
+    )?;
+    ensure!(
+        init_result
+            .get("capabilities")
+            .and_then(|c| c.get("diagnosticProvider"))
+            .is_some_and(Value::is_object),
+        "initialize: missing diagnostic provider in {init_result}"
+    );
+
+    probe.send("initialized", Some(json!({})), None)?;
+    probe.wait_for_indexing()?;
+
+    for &(name, language, code) in DOCUMENTS {
+        let source = project.join(name);
+        let uri = file_uri(&source)?;
+        let text = match name {
+            "JavaSmoke.java" => JAVA_FIXTURE,
+            _ => KOTLIN_FIXTURE,
+        };
+        probe.send(
+            "textDocument/didOpen",
+            Some(json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language,
+                    "version": 1,
+                    "text": text,
+                }
+            })),
+            None,
+        )?;
+        let report = probe.request(
+            "textDocument/diagnostic",
+            Some(&json!({"textDocument": {"uri": uri}})),
+        )?;
+        let errors: Vec<Option<&str>> = report
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|item| item.get("severity").and_then(Value::as_i64) == Some(1))
+            .map(|item| item.get("code").and_then(Value::as_str))
+            .collect();
+        if report.get("kind").and_then(Value::as_str) != Some("full") || errors != [Some(code)] {
+            bail!("diagnostic pull for {name}: expected {code}, got {report}");
+        }
+    }
+
+    let shutdown_result = probe.request("shutdown", None)?;
+    ensure!(
+        shutdown_result.is_null(),
+        "shutdown: expected a null result"
+    );
+    probe.send("exit", None, None)?;
+    // Leave stdin open until the child exits, so EOF cannot stand in for exit.
+    let status = wait()?;
+    if status.code() != Some(0) {
+        let code = status
+            .code()
+            .map_or_else(|| "signal".to_owned(), |c| c.to_string());
+        bail!("lsp exited {code}, expected 0");
+    }
+    Ok(())
 }
 
 fn check_daemon(directory: &Path) -> Result<()> {
     let deadline = Instant::now() + TIMEOUT;
-    let log_dir = directory.join("vlie");
-    loop {
-        let mut log = String::new();
-        if let Ok(entries) = fs::read_dir(&log_dir) {
-            let mut paths: Vec<PathBuf> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("log"))
-                .collect();
-            paths.sort();
-            for path in paths {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    log.push_str(&text);
-                }
+    check_daemon_with(
+        || daemon_log(&OsFiles, directory),
+        || {
+            if Instant::now() >= deadline {
+                return false;
             }
+            thread::sleep(Duration::from_millis(100));
+            true
+        },
+    )
+}
+
+/// Reads the daemon's log files in path order, skipping unavailable files.
+pub fn daemon_log(files: &impl ReadFileSystem, directory: &Path) -> String {
+    let mut paths = files.children(&directory.join("vlie")).unwrap_or_default();
+    paths.sort();
+    let mut log = String::new();
+    for path in paths {
+        if path.extension().and_then(|e| e.to_str()) == Some("log")
+            && let Ok(text) = files.read_text(&path)
+        {
+            log.push_str(&text);
         }
+    }
+    log
+}
+
+/// Checks that the daemon logged one CLI and one LSP call, and stopped. The
+/// pause returns false when the shared deadline expires.
+///
+/// # Errors
+///
+/// Call counts or lifetime messages are wrong, or the daemon does not stop.
+pub fn check_daemon_with(
+    mut read: impl FnMut() -> String,
+    mut pause: impl FnMut() -> bool,
+) -> Result<()> {
+    loop {
+        let log = read();
         let command_calls = log.matches(" runs a command call").count();
         let lsp_calls = log.matches(" runs a lsp call").count();
         if command_calls != 1 || lsp_calls != 1 {
@@ -541,12 +524,16 @@ fn check_daemon(directory: &Path) -> Result<()> {
         if starts == 0 {
             bail!("the daemon logged no start\n{log}");
         }
-        if starts == log.matches(" stopped, ").count() {
+        let stops = log.matches(" stopped, ").count();
+        ensure!(
+            stops <= starts,
+            "the daemon logged more stops than starts\n{log}"
+        );
+        if starts == stops {
             return Ok(());
         }
-        if Instant::now() >= deadline {
+        if !pause() {
             bail!("the daemon still runs\n{log}");
         }
-        thread::sleep(Duration::from_millis(100));
     }
 }

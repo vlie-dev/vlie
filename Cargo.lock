@@ -9165,6 +9165,7 @@ dependencies = [
 name = "vlie-test-mocks"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "anyhow",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "semver",
@@ -9190,6 +9191,7 @@ dependencies = [
  "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
+ "vlie-xtask-core",
  "vlied",
  "vlied-check",
  "vlied-script-commands",
@@ -9742,6 +9744,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-xtask-core-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+]
+
+[[package]]
 name = "vlie-xtask-editor-checks"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9753,6 +9770,20 @@ dependencies = [
  "toml",
  "vlie-xtask-core",
  "vlie-xtask-test-stores",
+]
+
+[[package]]
+name = "vlie-xtask-editor-checks-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-editor-checks",
 ]
 
 [[package]]
@@ -9768,6 +9799,19 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vlie-xtask-core",
+]
+
+[[package]]
+name = "vlie-xtask-guide-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "tempfile",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-guide",
 ]
 
 [[package]]
@@ -9799,6 +9843,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-xtask-release-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "flate2",
+ "oneyaml",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "uuid",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-release",
+ "zip",
+]
+
+[[package]]
 name = "vlie-xtask-test-stores"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9806,6 +9869,17 @@ dependencies = [
  "clap",
  "tempfile",
  "vlie-xtask-core",
+]
+
+[[package]]
+name = "vlie-xtask-test-stores-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-test-stores",
 ]
 
 [[package]]
@@ -9824,16 +9898,12 @@ dependencies = [
  "tar",
  "tempfile",
  "toml",
- "ungrammar",
  "url",
- "uuid",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-xtask",
  "vlie-xtask-core",
- "vlie-xtask-editor-checks",
- "vlie-xtask-guide",
  "vlie-xtask-release",
- "vlie-xtask-test-stores",
  "vlie-xtask-verify",
  "which",
  "zip",
@@ -9853,6 +9923,23 @@ dependencies = [
  "toml",
  "ungrammar",
  "vlie-xtask-core",
+]
+
+[[package]]
+name = "vlie-xtask-verify-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "ungrammar",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-verify",
 ]
 
 [[package]]

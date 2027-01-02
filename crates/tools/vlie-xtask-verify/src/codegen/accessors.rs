@@ -164,6 +164,10 @@ impl Planner<'_> {
     /// Each slot gets one accessor. Fails when the rule doesn't tell two slots
     /// apart that can hold the same kind of child, so that no accessor returns
     /// the child of another slot.
+    ///
+    /// # Errors
+    /// Reports a grammar rule that cannot be represented by its
+    /// accessor plan.
     pub fn plan(&self, node: Node) -> Result<Plan> {
         let mut elements = Vec::new();
         let mut operators = 0;
@@ -200,21 +204,42 @@ impl Planner<'_> {
     }
 
     /// The kinds a node name stands for: its own, or those of its
-    /// alternatives.
-    pub fn kinds_of(&self, node: Node) -> BTreeSet<String> {
-        let data = &self.grammar[node];
-        let kind = node_to_kind(&data.name);
-        match &data.rule {
-            Rule::Alt(variants) if !self.kinds.is_declared(&kind) => variants
-                .iter()
-                .filter_map(|variant| match variant {
-                    Rule::Node(node) => Some(self.kinds_of(*node)),
-                    _ => None,
-                })
-                .flatten()
-                .collect(),
-            _ => BTreeSet::from([kind]),
+    /// alternatives. A group cycle cannot have a finite Rust enum layout.
+    pub(super) fn kinds_of(&self, node: Node) -> Result<BTreeSet<String>> {
+        let kind = node_to_kind(&self.grammar[node].name);
+        if self.kinds.is_declared(&kind) {
+            return Ok(BTreeSet::from([kind]));
         }
+        let mut pending = vec![(node, false)];
+        let mut active = BTreeSet::new();
+        let mut completed = BTreeSet::new();
+        let mut kinds = BTreeSet::new();
+        while let Some((node, leaving)) = pending.pop() {
+            if leaving {
+                active.remove(&node);
+                completed.insert(node);
+                continue;
+            }
+            if completed.contains(&node) {
+                continue;
+            }
+            let data = &self.grammar[node];
+            let kind = node_to_kind(&data.name);
+            if self.kinds.is_declared(&kind) {
+                kinds.insert(kind);
+                continue;
+            }
+            if !active.insert(node) {
+                bail!("cyclic syntax grouping through `{}`", data.name);
+            }
+            pending.push((node, true));
+            pending.extend(
+                group_variants(self.grammar, node)?
+                    .into_iter()
+                    .map(|child| (child, false)),
+            );
+        }
+        Ok(kinds)
     }
 
     /// Walks a rule body and collects its elements in source order. A label
@@ -238,7 +263,7 @@ impl Planner<'_> {
                     path: path.to_vec(),
                     what: What::Slot {
                         name: label.unwrap_or(&ty).to_owned(),
-                        kinds: self.kinds_of(*node),
+                        kinds: self.kinds_of(*node)?,
                         ty,
                     },
                 });
@@ -493,6 +518,27 @@ fn element_kinds(element: &Element) -> BTreeSet<&str> {
         What::Slot { kinds, .. } => kinds.iter().map(String::as_str).collect(),
         What::Token(tokens) => tokens.iter().map(|(_, token)| token.kind()).collect(),
     }
+}
+
+/// The alternatives of a grouping node must all be nodes.
+pub(super) fn group_variants(grammar: &Grammar, node: Node) -> Result<Vec<Node>> {
+    let data = &grammar[node];
+    let Rule::Alt(rules) = &data.rule else {
+        bail!(
+            "`{}` has no `SyntaxKind` and is no alternation of nodes",
+            data.name
+        );
+    };
+    rules
+        .iter()
+        .map(|rule| match rule {
+            Rule::Node(variant) => Ok(*variant),
+            _ => bail!(
+                "`{}` has no `SyntaxKind` and an alternative that is no node",
+                data.name
+            ),
+        })
+        .collect()
 }
 
 /// Plans the token accessors of a node. A keyword always gets one: it tells

@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::passes::Passes;
 use super::{notes, output, version};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// The jobs of `ci.yml` that a run without the full gate skips. The queue
@@ -46,7 +46,7 @@ pub(super) fn prepare(_args: &CheckPrepareArgs) -> Result<()> {
     let release = workspace_version(&root)?;
     let tags = output(&root, "git", &["tag", "--list", "v*"])?;
     version::check_reuse(&release, &version::tagged(&tags))?;
-    notes::check(&root, &release)?;
+    notes::check_workspace(&root, &release)?;
     let commit = head(&root)?;
     require_main(&root, &commit)?;
     let github = GitHub::from_env()?;
@@ -92,19 +92,29 @@ fn verify_tag(root: &Path, release: &str, tag: &str) -> Result<u64> {
     let commit = head(root)?;
     require_main(root, &commit)?;
     let github = GitHub::from_env()?;
+    verify_remote_tag(&github, tag, &commit)
+}
+
+/// Verifies the remotely annotated tag and finds its successful preparation.
+/// The caller has already checked the tag name and ancestry on main.
+///
+/// # Errors
+///
+/// The ref, signature, preparation, or GitHub request is invalid.
+pub fn verify_remote_tag(github: &GitHub<impl Transport>, tag: &str, commit: &str) -> Result<u64> {
     let object = &github.get(&format!("git/ref/tags/{tag}"))?["object"];
     let annotated = object["sha"]
         .as_str()
         .filter(|_| object["type"] == "tag")
         .with_context(|| format!("{tag} must be an annotated, signed tag"))?;
     let signed = github.get(&format!("git/tags/{annotated}"))?;
-    check_signed_tag(&signed, tag, &commit)?;
+    check_signed_tag(&signed, tag, commit)?;
     // Preparation may have been started on another branch that names the
     // commit, so the query has no branch.
     let runs = github.get(&format!(
         "actions/workflows/release-prepare.yml/runs?head_sha={commit}&event=workflow_dispatch&status=success&per_page=100"
     ))?;
-    passed_preparation(&runs, &commit).with_context(|| {
+    passed_preparation(&runs, commit).with_context(|| {
         format!(
             "run Release preparation (.github/workflows/release-prepare.yml) successfully on {commit} before tagging {tag}"
         )
@@ -138,13 +148,17 @@ pub fn passed_preparation(runs: &Value, commit: &str) -> Option<u64> {
     runs["workflow_runs"]
         .as_array()?
         .iter()
-        .find(|run| run["head_sha"] == commit && run["conclusion"] == "success")?["id"]
-        .as_u64()
+        .filter(|run| run["head_sha"] == commit && run["conclusion"] == "success")
+        .find_map(|run| run["id"].as_u64())
 }
 
 /// Requires a passed run of `ci.yml` on this commit with the full gate, from
 /// the merge queue, from a push, or by hand.
-fn require_full_ci(github: &GitHub, commit: &str) -> Result<()> {
+///
+/// # Errors
+///
+/// No eligible CI run passed the full gate or GitHub could not be queried.
+pub fn require_full_ci(github: &GitHub<impl Transport>, commit: &str) -> Result<()> {
     let runs = github.get(&format!(
         "actions/workflows/ci.yml/runs?head_sha={commit}&status=success&per_page=100"
     ))?;

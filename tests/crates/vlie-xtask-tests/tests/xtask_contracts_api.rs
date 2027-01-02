@@ -9,6 +9,8 @@ use vlie_test_support as _;
 mod caches;
 #[path = "xtask_contracts/ci_select.rs"]
 mod ci_select;
+#[path = "xtask_contracts/cli.rs"]
+mod cli;
 #[path = "xtask_contracts/compiler_cache.rs"]
 mod compiler_cache;
 #[path = "xtask_contracts/coverage_combine.rs"]
@@ -38,6 +40,8 @@ mod gate;
 mod hikaricp;
 #[path = "xtask_contracts/job_durations.rs"]
 mod job_durations;
+#[path = "xtask_contracts/mutation.rs"]
+mod mutation;
 #[path = "xtask_contracts/nightly_decide.rs"]
 mod nightly_decide;
 #[path = "xtask_contracts/nightly_gate.rs"]

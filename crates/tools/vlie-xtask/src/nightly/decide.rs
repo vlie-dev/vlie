@@ -29,31 +29,51 @@ pub(crate) struct DecideArgs {
 /// Sets the outputs `publish` and `failed`, the failures for the text of the
 /// release.
 pub(crate) fn run(args: &DecideArgs) -> Result<()> {
-    let failures = parts::failures(&args.needs)?;
-    let mut publish = false;
-    let reason = if let Some(reason) = refusal(&failures, MAY_FAIL) {
-        reason
-    } else {
+    let decision = decide(&args.needs, &args.commit, || {
         let github = GitHub::from_env()?;
         let tags = github.list("git/matching-refs/tags/nightly-?per_page=100", None)?;
         let releases = github.list("releases?per_page=100", None)?;
-        if let Some(tag) = published(&args.commit, &tags, &releases) {
-            format!("{} is published as {tag} already.", args.commit)
-        } else {
-            publish = true;
-            approval(&failures)
-        }
-    };
-    actions::output("publish", &publish.to_string())?;
-    actions::output(
-        "failed",
-        &if publish {
-            parts::to_line(&failures)
-        } else {
-            String::new()
-        },
-    )?;
-    actions::summary(&reason)
+        Ok((tags, releases))
+    })?;
+    actions::output("publish", &decision.publish.to_string())?;
+    actions::output("failed", &decision.failed)?;
+    actions::summary(&decision.summary)
+}
+
+/// Workflow values for a publication decision.
+pub struct Decision {
+    pub publish: bool,
+    pub failed: String,
+    pub summary: String,
+}
+
+/// Only looks up releases when every required part passed.
+pub fn decide(
+    needs: &str,
+    commit: &str,
+    inventory: impl FnOnce() -> Result<(Vec<Value>, Vec<Value>)>,
+) -> Result<Decision> {
+    let failures = parts::failures(needs)?;
+    if let Some(reason) = refusal(&failures, MAY_FAIL) {
+        return Ok(Decision {
+            publish: false,
+            failed: String::new(),
+            summary: reason,
+        });
+    }
+    let (tags, releases) = inventory()?;
+    if let Some(tag) = published(commit, &tags, &releases) {
+        return Ok(Decision {
+            publish: false,
+            failed: String::new(),
+            summary: format!("{commit} is published as {tag} already."),
+        });
+    }
+    Ok(Decision {
+        publish: true,
+        failed: parts::to_line(&failures),
+        summary: approval(&failures),
+    })
 }
 
 /// Why the failures stop the publication, if they do.

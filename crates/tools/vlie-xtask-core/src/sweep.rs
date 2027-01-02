@@ -38,7 +38,12 @@ use std::io::Write as _;
 use anyhow::Result;
 use clap::Args;
 
-use crate::workspace::{lock_profile, workspace_root};
+use crate::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
+use crate::locks::{LockPort, OsLocks};
+use crate::workspace::{lock_profile_with, workspace_root};
 
 /// Arguments for `cargo xtask sweep`.
 #[derive(Args)]
@@ -72,6 +77,24 @@ pub struct BuildUnit {
 }
 
 impl BuildUnit {
+    /// A named build variant whose group keeps the newest member.
+    pub fn variant(path: PathBuf, group: String, last_used: SystemTime) -> Self {
+        Self {
+            path,
+            group: Some(group),
+            last_used,
+        }
+    }
+
+    /// An incremental cache that is swept strictly by age.
+    pub fn incremental(path: PathBuf, last_used: SystemTime) -> Self {
+        Self {
+            path,
+            group: None,
+            last_used,
+        }
+    }
+
     /// Location of this Cargo build variant or incremental cache.
     pub fn path(&self) -> &Path {
         &self.path
@@ -83,13 +106,13 @@ impl BuildUnit {
     }
 
     /// Bytes occupied by the files below this unit.
-    pub fn size(&self) -> u64 {
-        size(&self.path)
+    pub fn size(&self, files: &dyn FileSystem) -> u64 {
+        size(files, &self.path)
     }
 
     /// Remove this unit, discarding the fingerprint before its outputs.
-    pub fn remove(&self) -> std::io::Result<()> {
-        remove_unit(&self.path)
+    pub fn remove(&self, files: &mut dyn FileSystem) -> std::io::Result<()> {
+        remove_unit(files, &self.path)
     }
 }
 
@@ -104,51 +127,21 @@ pub fn run(args: &SweepArgs) -> Result<()> {
 }
 
 /// Remove, or list under `--dry-run`, every stale unit in the profiles of
-/// `target`. A profile a running build holds is skipped, because a unit
-/// removed during a build fails that build.
+/// `target`. A profile a running build holds is skipped.
 pub fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
-    let age = Duration::from_secs(args.days.saturating_mul(24 * 60 * 60));
-    let cutoff = SystemTime::now()
-        .checked_sub(age)
-        .unwrap_or(SystemTime::UNIX_EPOCH);
-
-    let (mut considered, mut removed, mut freed) = (0, 0, 0);
-    let mut failures = Vec::new();
-    for profile in subdirectories(target) {
-        // Held for the whole profile, so no build starts while its units go.
-        let Some(locks) = lock_profile(&profile, false)? else {
-            let _ = writeln!(
-                std::io::stdout(),
-                "skipped {}: a build holds it",
-                profile.display()
-            );
-            continue;
-        };
-        // Cargo leaves its lock in each profile it builds, so a directory
-        // without one isn't Cargo's to sweep.
-        if locks.is_empty() {
-            continue;
-        }
-        let units = units(&profile);
-        considered += units.len();
-        for unit in stale(&units, cutoff) {
-            let bytes = unit.size();
-            if args.dry_run {
-                let _ = writeln!(
-                    std::io::stdout(),
-                    "{:>9}  {}",
-                    gib(bytes),
-                    unit.path().display()
-                );
-            } else if let Err(e) = unit.remove() {
-                failures.push(format!("{}: {e}", unit.path().display()));
-                continue;
-            }
-            removed += 1;
-            freed += bytes;
+    let report = sweep_with(&mut OsFiles, &OsLocks, target, args, SystemTime::now())?;
+    for profile in report.busy_profiles {
+        let _ = writeln!(
+            std::io::stdout(),
+            "skipped {}: a build holds it",
+            profile.display()
+        );
+    }
+    if args.dry_run {
+        for (path, bytes) in &report.removed {
+            let _ = writeln!(std::io::stdout(), "{:>9}  {}", gib(*bytes), path.display());
         }
     }
-
     let verb = if args.dry_run {
         "Would remove"
     } else {
@@ -156,31 +149,86 @@ pub fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
     };
     let _ = writeln!(
         std::io::stdout(),
-        "{verb} {removed} of {considered} unit(s), {}, unused for {} day(s), from {}.",
-        gib(freed),
+        "{verb} {} of {} unit(s), {}, unused for {} day(s), from {}.",
+        report.removed.len(),
+        report.considered,
+        gib(report.freed),
         args.days,
         target.display()
     );
-    if failures.is_empty() {
+    if report.failures.is_empty() {
         Ok(())
     } else {
-        for failure in &failures {
+        for failure in &report.failures {
             let _ = writeln!(std::io::stderr(), "could not remove {failure}");
         }
-        anyhow::bail!("{} unit(s) could not be removed", failures.len())
+        anyhow::bail!("{} unit(s) could not be removed", report.failures.len())
     }
 }
 
-/// Remove a unit's fingerprint before its outputs, so a removal cut short
-/// leaves a unit Cargo rebuilds, not a fingerprint naming outputs that are
-/// gone.
-fn remove_unit(unit: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(unit.join("fingerprint")) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+/// The effects and decisions of sweeping one target directory.
+#[derive(Default)]
+pub struct SweepReport {
+    /// Number of Cargo units examined in exclusively owned profiles.
+    pub considered: usize,
+    /// Selected paths and their sizes, successfully removed or selected for dry run.
+    pub removed: Vec<(PathBuf, u64)>,
+    /// Total bytes of the selected units.
+    pub freed: u64,
+    /// Profiles whose Cargo lock is held by another build.
+    pub busy_profiles: Vec<PathBuf>,
+    /// Failures removing selected units, in traversal order.
+    pub failures: Vec<String>,
+}
+
+/// Sweeps through explicit filesystem and lock sources at the given time.
+/// A profile's locks live until its units have been processed.
+pub fn sweep_with<L: LockPort>(
+    files: &mut dyn FileSystem,
+    locks: &L,
+    target: &Path,
+    args: &SweepArgs,
+    now: SystemTime,
+) -> Result<SweepReport> {
+    let age = Duration::from_secs(args.days.saturating_mul(24 * 60 * 60));
+    let cutoff = now.checked_sub(age).unwrap_or(SystemTime::UNIX_EPOCH);
+    let mut report = SweepReport::default();
+    for profile in real_children(files, target) {
+        let Some(held) = lock_profile_with(locks, &profile, false)? else {
+            report.busy_profiles.push(profile);
+            continue;
+        };
+        if held.is_empty() {
+            continue;
+        }
+        let units = units(files, &profile);
+        report.considered += units.len();
+        for unit in stale(&units, cutoff) {
+            let bytes = unit.size(files);
+            if !args.dry_run
+                && let Err(error) = unit.remove(files)
+            {
+                report
+                    .failures
+                    .push(format!("{}: {error}", unit.path().display()));
+                continue;
+            }
+            report.removed.push((unit.path().to_path_buf(), bytes));
+            report.freed = report.freed.saturating_add(bytes);
+        }
     }
-    std::fs::remove_dir_all(unit)
+    Ok(report)
+}
+
+/// Remove a unit's fingerprint before its outputs, so an interrupted sweep
+/// leaves a unit Cargo rebuilds, not a fingerprint naming missing outputs.
+fn remove_unit(files: &mut dyn FileSystem, unit: &Path) -> std::io::Result<()> {
+    match files.remove_tree(&unit.join("fingerprint")) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    files.remove_tree(unit)
 }
 
 /// Every unit last used before `cutoff`, except the newest of each group,
@@ -205,29 +253,31 @@ pub fn stale(units: &[BuildUnit], cutoff: SystemTime) -> Vec<&BuildUnit> {
 }
 
 /// Every build variant and incremental cache in one profile directory.
-pub fn units(profile: &Path) -> Vec<BuildUnit> {
+pub fn units(files: &dyn FileSystem, profile: &Path) -> Vec<BuildUnit> {
     let mut units = Vec::new();
-    for krate in subdirectories(&profile.join("build")) {
-        for variant in subdirectories(&krate) {
+    for krate in subdirectories(files, &profile.join("build")) {
+        for variant in subdirectories(files, &krate) {
             let fingerprint = variant.join("fingerprint");
-            let last_used = newest(&fingerprint, |m| m.accessed())
-                .or_else(|| newest(&variant, |m| m.modified()))
-                .unwrap_or(SystemTime::UNIX_EPOCH);
-            let group = format!("{}/{}", krate.display(), kind(&variant));
-            units.push(BuildUnit {
-                path: variant,
-                group: Some(group),
-                last_used,
-            });
+            let last_used = newest(files, &fingerprint, |fs, path| fs.accessed(path)).and_then(
+                |time| match time {
+                    Some(time) => Ok(time),
+                    None => newest(files, &variant, |fs, path| fs.modified(path))
+                        .and_then(|time| time.map_or_else(|| files.modified(&variant), Ok)),
+                },
+            );
+            let (Ok(last_used), Ok(kind)) = (last_used, kind(files, &variant)) else {
+                continue;
+            };
+            let group = format!("{}/{kind}", krate.display());
+            units.push(BuildUnit::variant(variant, group, last_used));
         }
     }
-    for cache in subdirectories(&profile.join("incremental")) {
-        let last_used = newest(&cache, |m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-        units.push(BuildUnit {
-            path: cache,
-            group: None,
-            last_used,
-        });
+    for cache in subdirectories(files, &profile.join("incremental")) {
+        if let Ok(last_used) = newest(files, &cache, |fs, path| fs.modified(path))
+            .and_then(|time| time.map_or_else(|| files.modified(&cache), Ok))
+        {
+            units.push(BuildUnit::incremental(cache, last_used));
+        }
     }
     units
 }
@@ -236,11 +286,10 @@ pub fn units(profile: &Path) -> Vec<BuildUnit> {
 /// `lib-vlie_common` or `test-lib-vlie_common`, and what it produced, a
 /// library, an executable or metadata only, which tells a `cargo check`
 /// variant from a build.
-fn kind(variant: &Path) -> String {
-    let name = std::fs::read_dir(variant.join("fingerprint"))
+fn kind(files: &dyn FileSystem, variant: &Path) -> std::io::Result<String> {
+    let name = children_or_missing(files, &variant.join("fingerprint"))?
         .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
         .filter(|name| {
             !name.starts_with("dep-")
                 && !name.starts_with("output-")
@@ -249,58 +298,91 @@ fn kind(variant: &Path) -> String {
         })
         .min()
         .unwrap_or_default();
-    let outputs: Vec<String> = std::fs::read_dir(variant.join("out"))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .collect();
-    let produced = if outputs.iter().any(|o| o.ends_with(".rlib")) {
+    let outputs = children_or_missing(files, &variant.join("out"))?;
+    let produced = if outputs
+        .iter()
+        .any(|path| path.extension().is_some_and(|ext| ext == "rlib"))
+    {
         "rlib"
-    } else if outputs.iter().any(|o| !o.contains('.')) {
+    } else if outputs.iter().any(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| !name.contains('.'))
+    }) {
         "bin"
     } else {
         "meta"
     };
-    format!("{name}:{produced}")
+    Ok(format!("{name}:{produced}"))
 }
 
-/// The directories directly under `dir`, sorted; none when it can't be read.
-fn subdirectories(dir: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+/// Immediate real directories, sorted; none when they cannot be read.
+fn subdirectories(files: &dyn FileSystem, dir: &Path) -> Vec<PathBuf> {
+    if !files
+        .entry_kind(dir)
+        .is_ok_and(|kind| kind == EntryKind::Directory)
+    {
+        return Vec::new();
+    }
+    real_children(files, dir)
+}
+
+/// An explicitly selected target can itself be an alias, but none of its
+/// descendant directories may be a symbolic link.
+fn real_children(files: &dyn FileSystem, dir: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<_> = files
+        .children(dir)
         .into_iter()
         .flatten()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|entry| entry.path())
+        .filter(|path| {
+            files
+                .entry_kind(path)
+                .is_ok_and(|kind| kind == EntryKind::Directory)
+        })
         .collect();
     dirs.sort();
     dirs
 }
 
-/// The newest of `time` over the entries directly under `dir`.
-fn newest(
-    dir: &Path,
-    time: impl Fn(&std::fs::Metadata) -> std::io::Result<SystemTime>,
-) -> Option<SystemTime> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|entry| entry.ok()?.metadata().ok())
-        .filter_map(|metadata| time(&metadata).ok())
-        .max()
+fn children_or_missing(files: &dyn FileSystem, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    match files.entry_kind(dir) {
+        Ok(EntryKind::Directory) => files.children(dir),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+        Ok(_) => Err(std::io::ErrorKind::NotADirectory.into()),
+    }
 }
 
-/// The bytes of every file under `path`.
-fn size(path: &Path) -> u64 {
-    std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| match entry.file_type() {
-            Ok(t) if t.is_dir() => size(&entry.path()),
-            Ok(_) => entry.metadata().map_or(0, |m| m.len()),
-            Err(_) => 0,
-        })
-        .sum()
+fn newest(
+    files: &dyn FileSystem,
+    dir: &Path,
+    time: impl Fn(&dyn FileSystem, &Path) -> std::io::Result<SystemTime>,
+) -> std::io::Result<Option<SystemTime>> {
+    let mut latest = None;
+    for path in children_or_missing(files, dir)? {
+        let stamp = time(files, &path)?;
+        latest = Some(latest.map_or(stamp, |previous: SystemTime| previous.max(stamp)));
+    }
+    Ok(latest)
+}
+
+/// The bytes of every file below `path`, without following directory links.
+fn size(files: &dyn FileSystem, path: &Path) -> u64 {
+    let mut pending = vec![path.to_path_buf()];
+    let mut bytes = 0u64;
+    while let Some(directory) = pending.pop() {
+        for child in files.children(&directory).into_iter().flatten() {
+            if files
+                .entry_kind(&child)
+                .is_ok_and(|kind| kind == EntryKind::Directory)
+            {
+                pending.push(child);
+            } else {
+                bytes = bytes.saturating_add(files.file_len(&child).unwrap_or_default());
+            }
+        }
+    }
+    bytes
 }
 
 fn gib(bytes: u64) -> String {

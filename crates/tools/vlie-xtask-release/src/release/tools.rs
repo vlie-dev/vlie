@@ -11,9 +11,8 @@
 //! come from the workflows themselves.
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -22,6 +21,7 @@ use serde_json::Value;
 
 use super::passes::Passes;
 use super::platforms::PLATFORMS;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 const WORKFLOWS: [&str; 8] = [
@@ -72,12 +72,31 @@ pub fn run(args: &CheckToolsArgs) -> Result<()> {
 
 /// Every install of the release workflows with these passes, or all that have
 /// no build.
+///
+/// # Errors
+///
+/// A workflow or pinned tool is invalid or unreadable.
 pub fn check(root: &Path, passes: Passes) -> Result<Vec<Install>> {
+    check_with(&OsFiles, root, passes)
+}
+
+/// Checks all release workflows and their pinned tool downloads through the
+/// supplied filesystem.
+///
+/// # Errors
+///
+/// A workflow, matrix, runner, tool configuration, or lock entry is invalid.
+pub fn check_with(
+    files: &impl ReadFileSystem,
+    root: &Path,
+    passes: Passes,
+) -> Result<Vec<Install>> {
     let mut installs = Vec::new();
     for name in WORKFLOWS {
         let path = root.join(format!(".github/workflows/{name}.yml"));
-        let text =
-            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let text = files
+            .read_text(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
         let workflow: Value =
             oneyaml::from_str(&text).with_context(|| format!("parsing {name}.yml"))?;
         if name == "release-build" {
@@ -87,7 +106,7 @@ pub fn check(root: &Path, passes: Passes) -> Result<Vec<Install>> {
     }
     let mut problems = Vec::new();
     for install in &installs {
-        if let Err(problem) = available(root, install) {
+        if let Err(problem) = available_with(files, root, install) {
             problems.push(format!("{}: {problem:#}", install.job));
         }
     }
@@ -231,15 +250,36 @@ fn mise_platform(runner: &str) -> Result<&'static str> {
 
 /// Fails unless the lock file has a checked download of each pinned version of
 /// the tool for the runner.
+///
+/// # Errors
+///
+/// The tool is unpinned, unlocked, or has no checked download.
 pub fn available(root: &Path, install: &Install) -> Result<()> {
-    let directory = root.join(&install.directory);
+    available_with(&OsFiles, root, install)
+}
+
+/// Checks a tool's nearest configuration and lock against its runner.
+///
+/// # Errors
+///
+/// The tool is unpinned, unlocked, outside the workspace, or lacks a download.
+pub fn available_with(files: &impl ReadFileSystem, root: &Path, install: &Install) -> Result<()> {
+    let folder = Path::new(&install.directory);
+    ensure!(
+        folder
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir)),
+        "tool configuration is outside the workspace: {}",
+        install.directory
+    );
+    let directory = root.join(folder);
     // A job can name one of the versions that the folder pins. The `@` of an
     // npm scope is no version.
     let (tool, version) = match install.tool.rsplit_once('@') {
         Some((tool, version)) if !version.contains('/') => (tool, Some(version)),
         _ => (install.tool.as_str(), None),
     };
-    let (folder, mut pins) = pins(root, &directory, tool)?;
+    let (folder, mut pins) = pins(files, root, &directory, tool)?;
     if let Some(version) = version {
         pins.retain(|pin| pin == version);
         ensure!(
@@ -249,7 +289,7 @@ pub fn available(root: &Path, install: &Install) -> Result<()> {
         );
     }
     let path = folder.join("mise.lock");
-    let lock = read_toml(&path)?;
+    let lock = read_toml(files, &path)?;
     let entries: Vec<&toml::Table> = lock
         .get("tools")
         .and_then(|tools| tools.get(tool)?.as_array())
@@ -298,11 +338,16 @@ pub fn available(root: &Path, install: &Install) -> Result<()> {
 
 /// The versions of `tool` in the nearest `mise.toml` at or above `directory`
 /// that names it, and that file's folder.
-fn pins(root: &Path, directory: &Path, tool: &str) -> Result<(PathBuf, Vec<String>)> {
+fn pins(
+    files: &impl ReadFileSystem,
+    root: &Path,
+    directory: &Path,
+    tool: &str,
+) -> Result<(PathBuf, Vec<String>)> {
     for folder in directory.ancestors() {
         let path = folder.join("mise.toml");
-        if path.is_file() {
-            let config = read_toml(&path)?;
+        if files.file_len(&path).is_some() {
+            let config = read_toml(files, &path)?;
             if let Some(value) = config.get("tools").and_then(|tools| tools.get(tool)) {
                 let versions = versions(value)
                     .with_context(|| format!("{} pins no version of {tool}", path.display()))?;
@@ -320,8 +365,21 @@ fn pins(root: &Path, directory: &Path, tool: &str) -> Result<(PathBuf, Vec<Strin
 }
 
 /// The JDKs that `<directory>/mise.toml` pins. The first runs the builds.
+///
+/// # Errors
+///
+/// The configuration is unreadable or has no valid JDK pin.
 pub fn pinned_jdks(directory: &Path) -> Result<Vec<String>> {
-    let config = read_toml(&directory.join("mise.toml"))?;
+    pinned_jdks_with(&OsFiles, directory)
+}
+
+/// Reads the pinned JDK versions from the toolchain configuration.
+///
+/// # Errors
+///
+/// The configuration is unreadable, malformed, or has no valid JDK pin.
+pub fn pinned_jdks_with(files: &impl ReadFileSystem, directory: &Path) -> Result<Vec<String>> {
+    let config = read_toml(files, &directory.join("mise.toml"))?;
     config
         .get("tools")
         .and_then(|tools| versions(tools.get("java")?))
@@ -340,7 +398,9 @@ fn versions(value: &toml::Value) -> Option<Vec<String>> {
     }
 }
 
-fn read_toml(path: &Path) -> Result<toml::Table> {
-    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+fn read_toml(files: &impl ReadFileSystem, path: &Path) -> Result<toml::Table> {
+    let text = files
+        .read_text(path)
+        .with_context(|| format!("reading {}", path.display()))?;
     toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
 }

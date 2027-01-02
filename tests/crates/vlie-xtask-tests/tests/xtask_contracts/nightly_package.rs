@@ -6,18 +6,23 @@ mod cases {
 
     use serde_json::Value;
 
-    use std::fs;
+    use std::path::{Path, PathBuf};
+    use vlie_test_mocks::xtask_effects::{FileOperation, MemoryFileSystem};
     use vlie_xtask::nightly::package::*;
-    use vlie_xtask_core::workspace::workspace_root;
+    use vlie_xtask_core::filesystem::{ReadFileSystem, effects::FileSystem};
     use vlie_xtask_release::release::{
         checksums::{self, SUMS},
         platforms::Platform,
     };
 
     fn workflow(name: &str) -> Value {
-        let root = workspace_root().unwrap();
-        let path = root.join(format!(".github/workflows/{name}.yml"));
-        oneyaml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+        let text = match name {
+            "release-build" => include_str!("../../../../../.github/workflows/release-build.yml"),
+            "platforms" => include_str!("../../../../../.github/workflows/platforms.yml"),
+            "nightly" => include_str!("../../../../../.github/workflows/nightly.yml"),
+            _ => panic!("unknown workflow"),
+        };
+        oneyaml::from_str(text).unwrap()
     }
 
     fn matrix(workflow: &Value, job: &str) -> Vec<Value> {
@@ -82,16 +87,170 @@ mod cases {
 
     #[test]
     fn every_file_is_listed_the_way_the_installers_read() {
-        let dir = tempfile::tempdir().unwrap();
+        let mut files = MemoryFileSystem::default();
+        let dir = Path::new("/packages");
         for name in ["b.zip", "a.tar.gz"] {
-            fs::write(dir.path().join(name), "").unwrap();
+            files.put_file(dir.join(name), "");
         }
-        write_sums(dir.path()).unwrap();
+        write_sums(&mut files, dir, digest).unwrap();
+        write_sums(&mut files, dir, digest).unwrap();
         let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let text = files.read_text(&dir.join(SUMS)).unwrap();
+        assert_eq!(text, format!("{empty}  a.tar.gz\n{empty}  b.zip\n"));
+        checksums::verify(&text, |name| digest(&files, &dir.join(name))).unwrap();
+    }
+
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+    fn digest(files: &dyn FileSystem, path: &Path) -> anyhow::Result<String> {
+        checksums::sha256_reader(files.read_bytes(path)?.as_slice())
+    }
+
+    fn inputs(attach: &[PathBuf]) -> PackageInputs<'_> {
+        PackageInputs {
+            manifest: "[workspace.package]\nversion = \"1.2.3\"",
+            date: "20261231",
+            commit: COMMIT,
+            binaries: Path::new("/binaries"),
+            attach,
+            out: Path::new("/packages"),
+        }
+    }
+
+    fn archive(files: &mut dyn FileSystem, request: &ArchiveRequest<'_>) -> anyhow::Result<()> {
+        assert_eq!(request.version, "1.2.3");
+        for name in [
+            request.platform.archive(request.version),
+            request.platform.inventory(request.version),
+            request.platform.signing(),
+        ] {
+            files.write(&request.out.join(name), b"content")?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_package_workflow_writes_all_builds_with_their_signing_record_and_attachments() {
+        let mut files = MemoryFileSystem::default();
+        files.put_file("/reports/report.md", "summary");
+        let attach = [PathBuf::from("/reports/report.md")];
+        let mut requests = Vec::new();
+        let summary = package(
+            &mut files,
+            &inputs(&attach),
+            |files, request| {
+                requests.push((request.platform.name, request.binaries.clone()));
+                archive(files, request)
+            },
+            digest,
+        )
+        .unwrap();
+        assert!(summary.contains("nightly+20261231.g0123456789ab"));
         assert_eq!(
-            fs::read_to_string(dir.path().join(SUMS)).unwrap(),
-            format!("{empty}  a.tar.gz\n{empty}  b.zip\n")
+            requests,
+            BUILDS.map(|(build, name)| (
+                name,
+                PathBuf::from(format!("/binaries/release-binaries-{build}"))
+            ))
         );
-        checksums::check(dir.path()).unwrap();
+        let info: Value = serde_json::from_str(
+            &files
+                .read_text(Path::new("/packages/build-info.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info["commit"], COMMIT);
+        assert_eq!(info["version"], "1.2.3");
+        for (_, name) in BUILDS {
+            assert_eq!(info["signing"][name], "unsigned");
+            assert!(
+                files
+                    .entry_kind(
+                        &Path::new("/packages").join(Platform::find(name).unwrap().signing())
+                    )
+                    .is_err()
+            );
+        }
+        let sums = files.read_text(Path::new("/packages/SHA256SUMS")).unwrap();
+        let listed = checksums::verify(&sums, |name| {
+            digest(&files, &Path::new("/packages").join(name))
+        })
+        .unwrap();
+        assert_eq!(listed.len(), 14);
+        assert!(listed.contains_key("report.md"));
+        assert!(listed.contains_key("build-info.json"));
+    }
+
+    #[test]
+    fn invalid_inputs_do_not_start_packaging() {
+        for date in ["20260229", "20261301", "2026123", "2026-12-31"] {
+            assert!(build_id(date, COMMIT).is_err());
+        }
+        for name in [
+            "build-info.json",
+            SUMS,
+            "vlie-1.2.3-linux-x64-glibc.tar.gz",
+            "bad\nname",
+        ] {
+            let mut files = MemoryFileSystem::default();
+            assert!(
+                package(
+                    &mut files,
+                    &inputs(&[PathBuf::from(name)]),
+                    |_, _| panic!("archive"),
+                    digest
+                )
+                .is_err()
+            );
+        }
+        let mut files = MemoryFileSystem::default();
+        files.put_symlink("/packages", "/absent");
+        assert!(package(&mut files, &inputs(&[]), |_, _| panic!("archive"), digest).is_err());
+    }
+
+    #[test]
+    fn a_failed_effect_prevents_the_checksum_manifest() {
+        let mut files = MemoryFileSystem::default();
+        assert!(
+            package(
+                &mut files,
+                &inputs(&[]),
+                |_, _| anyhow::bail!("archive failed"),
+                digest
+            )
+            .is_err()
+        );
+        assert!(files.entry_kind(Path::new("/packages/SHA256SUMS")).is_err());
+        let mut files = MemoryFileSystem::default();
+        files.set_failure(
+            FileOperation::Remove,
+            "/packages/linux-x64-glibc.signing",
+            std::io::ErrorKind::PermissionDenied,
+        );
+        assert!(package(&mut files, &inputs(&[]), archive, digest).is_err());
+        assert!(files.entry_kind(Path::new("/packages/SHA256SUMS")).is_err());
+        let mut files = MemoryFileSystem::default();
+        assert!(
+            package(
+                &mut files,
+                &inputs(&[PathBuf::from("/missing.txt")]),
+                archive,
+                digest
+            )
+            .is_err()
+        );
+        assert!(files.entry_kind(Path::new("/packages/SHA256SUMS")).is_err());
+    }
+
+    #[test]
+    fn a_manifest_requires_regular_files_and_valid_digests() {
+        let dir = Path::new("/packages");
+        let mut files = MemoryFileSystem::default();
+        files.put_directory(dir);
+        assert!(write_sums(&mut files, dir, digest).is_err());
+        files.put_symlink(dir.join("link"), "/elsewhere");
+        assert!(write_sums(&mut files, dir, digest).is_err());
+        files.remove_file(&dir.join("link")).unwrap();
+        files.put_file(dir.join("a.zip"), "content");
+        assert!(write_sums(&mut files, dir, |_, _| Ok("invalid".to_owned())).is_err());
     }
 }

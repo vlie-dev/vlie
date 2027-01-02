@@ -582,7 +582,8 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   `editors/emacs/test/vlie-input-test.el` (Eglot and lsp-mode) and
   `editors/sublime/test/test_client.py`. The Neovim and Emacs tests run
   the clients against `cargo xtask editor-test input-server`, a server
-  that only asks `vlie/inputRequest`.
+  that only asks `vlie/inputRequest`. The server validates message
+  framing and accepts a reply only for the outstanding question ID.
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`
@@ -728,7 +729,15 @@ A case whose tool is missing skips, unless `VLIE_TEST_REQUIRE` is set,
 as in CI, and then fails. A client process that exceeds its time limit
 is stopped, and the failure shows what it had printed. A tool counts as
 found when an executable file of its name is on `PATH`, and Neovim's
-specs look up the JDK only when a spec is about to run.
+specs look up the JDK only when a spec is about to run. A failed Java
+version command fails that case. The Emacs test launcher reads the xtask
+executable path from a quoted environment variable so paths with spaces
+work. Companion unit tests exercise the command and filesystem workflow
+through scripted effects. Neovim requires the parser source before
+invoking the compiler and exact script completion markers. The Emacs
+configuration check recognizes comments and strings while checking
+parenthesis balance. The input fixture server asks questions after the
+handshake and ignores malformed or duplicate replies.
 
 | Subcommand       | Runs                                                        |
 | ---------------- | ----------------------------------------------------------- |

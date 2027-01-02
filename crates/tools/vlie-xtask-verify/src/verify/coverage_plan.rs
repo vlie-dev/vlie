@@ -6,20 +6,24 @@
 //! kept.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use super::EditScope;
-use super::changes::rust_diff;
+use super::changes::{changed_files_with, rust_diff_with};
 use super::graph::WorkspaceGraph;
 use super::jobs::subjects;
 use super::jobs::{TestTool, validate_package_coverage};
 use super::scope::ChangeScope;
 use super::selection;
-use vlie_xtask_core::workspace::git;
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
 
 const LANGUAGES: [&str; 2] = ["java", "kotlin"];
 /// Which packages and fixtures a coverage run measures.
@@ -148,21 +152,42 @@ impl Job {
 }
 
 /// The fixtures of one gold tree and language, as the gold runners name them.
+///
+/// # Errors
+/// Reports an unreadable fixture tree.
 pub fn fixtures(root: &Path, suite: Suite, language: &str) -> Result<Vec<String>> {
+    fixtures_with(root, suite, language, &OsFiles)
+}
+
+/// Discovers the fixture inventory through the filesystem boundary.
+fn fixtures_with(
+    root: &Path,
+    suite: Suite,
+    language: &str,
+    fs: &impl FileSystem,
+) -> Result<Vec<String>> {
     if suite == Suite::Layers {
         let tree = root.join("tests/layers");
         let mut found = Vec::new();
-        for layer in std::fs::read_dir(&tree).context("listing tests/layers")? {
-            let folder = layer?.path().join(language);
-            if folder.is_dir() {
-                sources(root, &folder, &mut found)?;
+        for layer in fs.children(&tree).context("listing tests/layers")? {
+            if fs.entry_kind(&layer)? != EntryKind::Directory {
+                continue;
+            }
+            let folder = layer.join(language);
+            match fs.entry_kind(&folder) {
+                Ok(EntryKind::Directory) => sources(root, &folder, &mut found, fs)?,
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| format!("reading {}", folder.display()));
+                }
             }
         }
         found.sort();
         return Ok(found);
     }
     let prefix = format!("tests/{}/{language}/", suite.name());
-    let all = selection::all(root)?;
+    let all = selection::all_with(root, fs)?;
     Ok(all
         .into_iter()
         .filter(|path| path.starts_with(&prefix))
@@ -170,11 +195,25 @@ pub fn fixtures(root: &Path, suite: Suite, language: &str) -> Result<Vec<String>
 }
 
 /// Exact fixture identities owed by the gold report of a full checkout.
+///
+/// # Errors
+/// Reports an unreadable fixture tree.
 pub fn gold_inventory(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    gold_inventory_with(root, &OsFiles)
+}
+
+/// Exact gold identities from the supplied filesystem.
+///
+/// # Errors
+/// Returns an error when the gold fixture trees cannot be read.
+pub fn gold_inventory_with(
+    root: &Path,
+    fs: &impl FileSystem,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let mut inventory = BTreeMap::<String, BTreeSet<String>>::new();
     for suite in Suite::ALL {
         for language in LANGUAGES {
-            let ids: BTreeSet<_> = fixtures(root, suite, language)?
+            let ids: BTreeSet<_> = fixtures_with(root, suite, language, fs)?
                 .into_iter()
                 .map(|fixture| format!("{}:{language}:{fixture}", suite.name()))
                 .collect();
@@ -196,29 +235,50 @@ pub fn gold_inventory(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>>
     Ok(inventory)
 }
 
-fn sources(root: &Path, folder: &Path, found: &mut Vec<String>) -> Result<()> {
-    for entry in std::fs::read_dir(folder)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            sources(root, &path, found)?;
-        } else if path
-            .extension()
-            .is_some_and(|e| ["java", "kt", "kts"].iter().any(|known| e == *known))
-        {
-            found.push(path.strip_prefix(root)?.to_string_lossy().into_owned());
+fn sources(
+    root: &Path,
+    folder: &Path,
+    found: &mut Vec<String>,
+    fs: &impl FileSystem,
+) -> Result<()> {
+    let mut pending = vec![PathBuf::from(folder)];
+    while let Some(path) = pending.pop() {
+        match fs.entry_kind(&path)? {
+            EntryKind::Directory => pending.extend(fs.children(&path)?),
+            EntryKind::File
+                if path
+                    .extension()
+                    .is_some_and(|ext| matches!(ext.to_str(), Some("java" | "kt" | "kts"))) =>
+            {
+                found.push(
+                    path.strip_prefix(root)?
+                        .iter()
+                        .map(|part| part.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
+            }
+            _ => {}
         }
     }
     Ok(())
 }
 
 /// Workspace source inventory used by planning and by report reuse.
+///
+/// # Errors
+/// Reports a malformed workspace graph or unavailable Git checkout
+/// identity.
 pub fn inventory(root: &Path, mode: Mode) -> Result<Plan> {
     let graph = WorkspaceGraph::load(root)?;
-    inventory_with_graph(root, &graph, mode)
+    inventory_with_graph(&graph, mode, checked_out(root)?)
 }
 
-fn inventory_with_graph(root: &Path, graph: &WorkspaceGraph, mode: Mode) -> Result<Plan> {
-    let (commit, tree) = checked_out(root)?;
+fn inventory_with_graph(
+    graph: &WorkspaceGraph,
+    mode: Mode,
+    (commit, tree): (String, String),
+) -> Result<Plan> {
     let crates: BTreeMap<_, _> = graph
         .crate_dirs()
         .map(|(dir, name)| {
@@ -247,46 +307,89 @@ fn inventory_with_graph(root: &Path, graph: &WorkspaceGraph, mode: Mode) -> Resu
 }
 
 /// The commit and tree that a plan describes.
+///
+/// # Errors
+/// Reports a missing or malformed Git checkout identity.
 pub fn checked_out(root: &Path) -> Result<(String, String)> {
-    let output = git(root, ["rev-parse", "HEAD", "HEAD^{tree}"])?;
-    let output = String::from_utf8(output)?;
-    let mut lines = output.lines().map(str::to_owned);
-    match (lines.next(), lines.next()) {
-        (Some(commit), Some(tree)) => Ok((commit, tree)),
+    checked_out_with(|args| git_output(root, args))
+}
+
+fn git_output(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+    Command::new("git").args(args).current_dir(root).output()
+}
+
+fn checked_out_with(
+    mut git: impl FnMut(&[&str]) -> std::io::Result<Output>,
+) -> Result<(String, String)> {
+    let output = git(&["rev-parse", "HEAD", "HEAD^{tree}"]).context("git can't name the commit")?;
+    ensure!(
+        output.status.success(),
+        "git can't name the commit: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = String::from_utf8(output.stdout)?;
+    let mut lines = output
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned);
+    match (lines.next(), lines.next(), lines.next()) {
+        (Some(commit), Some(tree), None) => Ok((commit, tree)),
         _ => anyhow::bail!("git can't name the commit"),
     }
 }
 
 /// Plan the required test jobs from the checked-out manifests and subject
 /// configuration, before any test executable is built.
+///
+/// # Errors
+/// Reports manifest, subject, Git, or fixture inventory errors.
 pub fn from_workspace(root: &Path, mode: Mode) -> Result<Plan> {
-    let graph = WorkspaceGraph::load(root)?.with_inputs(root)?;
-    let all = subjects::configured_packages(root, &graph)?;
+    let extra = std::env::var(selection::EXTRA_VAR).unwrap_or_default();
+    from_workspace_with(root, mode, &OsFiles, &extra, |args| git_output(root, args))
+}
+
+/// Plans from manifests, test-subject groups, fixture inventory, and Git outputs
+/// acquired through explicit effects. The normal command uses this same plan.
+///
+/// # Errors
+/// Reports manifest, subject, Git, or fixture inventory errors.
+pub fn from_workspace_with(
+    root: &Path,
+    mode: Mode,
+    fs: &impl FileSystem,
+    extra: &str,
+    mut git: impl FnMut(&[&str]) -> std::io::Result<Output>,
+) -> Result<Plan> {
+    let graph = WorkspaceGraph::load_with(root, fs)?.with_inputs_in(root, fs)?;
+    let subjects = subjects::Subjects::read(root, fs)?;
+    let all = subjects.configured_packages(&graph)?;
     validate_package_coverage(all.clone(), &graph)?;
     let (selected_names, selected_fixtures, layers, edits) = match mode {
-        Mode::Full => (all, selection::all(root)?, true, EditScope::Full),
+        Mode::Full => (all, selection::all_with(root, fs)?, true, EditScope::Full),
         Mode::Changed => {
-            let scope = ChangeScope::detect(root, &graph, Some("HEAD^1"))?;
+            let (changed, available) = changed_files_with(Some("HEAD^1"), &mut git)?;
+            let scope = ChangeScope::classify(&graph, changed, available);
             ensure!(scope.git_available, "git cannot tell what changed");
             if scope.run_all_crates {
-                (all, selection::all(root)?, true, EditScope::Stated)
+                (all, selection::all_with(root, fs)?, true, EditScope::Stated)
             } else {
-                let diff = rust_diff(root, Some("HEAD^1"));
+                let diff = rust_diff_with(root, Some("HEAD^1"), fs, &mut git);
                 let selected = all
                     .intersection(&scope.pull_request_crates(&graph))
                     .cloned()
                     .collect();
                 (
                     selected,
-                    selection::select(root, &scope, &diff)?,
+                    selection::select_with(root, &scope, &diff, extra, fs)?,
                     scope.run_layers,
                     EditScope::Stated,
                 )
             }
         }
     };
-    let mut plan = inventory_with_graph(root, &graph, mode)?;
-    let mut jobs: Vec<_> = subjects::planned_jobs(root, &graph, &selected_names)?
+    let mut plan = inventory_with_graph(&graph, mode, checked_out_with(&mut git)?)?;
+    let mut jobs: Vec<_> = subjects
+        .planned_jobs(&graph, &selected_names)?
         .into_iter()
         .map(|crate_job| {
             let work = Work::Unit {
@@ -303,12 +406,12 @@ pub fn from_workspace(root: &Path, mode: Mode) -> Result<Plan> {
         })
         .collect();
     let mut covered_fixtures = BTreeSet::new();
-    let gold_topics = subjects::gold_topics(root)?;
+    let gold_topics = subjects.gold_topics()?;
     for suite in Suite::ALL {
         for language in LANGUAGES {
             let chosen: Vec<_> = if suite == Suite::Layers {
                 if layers {
-                    fixtures(root, suite, language)?
+                    fixtures_with(root, suite, language, fs)?
                 } else {
                     Vec::new()
                 }

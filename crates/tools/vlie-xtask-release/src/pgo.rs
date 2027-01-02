@@ -59,15 +59,14 @@ pub fn run(args: PgoArgs) -> Result<ExitCode> {
     Ok(report_errors(result.map_err(|error| error.context("pgo"))))
 }
 
-fn require_executable(binary: &Path) -> Result<()> {
-    #[cfg(unix)]
-    let executable = {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::metadata(binary)
-            .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
-    };
-    #[cfg(not(unix))]
-    let executable = binary.is_file();
-    ensure!(executable, "{} is not an executable", binary.display());
+fn require_executable(
+    files: &dyn vlie_xtask_core::filesystem::effects::FileSystem,
+    binary: &Path,
+) -> Result<()> {
+    ensure!(
+        files.executable(binary),
+        "{} is not an executable",
+        binary.display()
+    );
     Ok(())
 }

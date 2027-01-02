@@ -7,20 +7,23 @@
 //! A date has one build, which never changes. Publishing the same commit again
 //! does nothing, and another commit fails.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::Value;
 
 use super::parts::{self, Failures};
-use super::{BUILD_INFO, is_nightly};
+use super::{BUILD_INFO, is_nightly, package};
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_release::release::checksums::{self, SUMS};
 
 #[derive(Args)]
@@ -45,53 +48,95 @@ pub(crate) struct PublishArgs {
 }
 
 pub(crate) fn run(args: &PublishArgs) -> Result<()> {
+    let summary = publish(
+        &OsFiles,
+        &GitHub::from_env()?,
+        &PublishInputs {
+            directory: &args.directory,
+            commit: &args.commit,
+            reference: &args.reference,
+            failed: &args.failed,
+            server: &args.server,
+            run: args.run,
+        },
+        |_, path| checksums::sha256(path),
+        Command::status,
+    )?;
+    actions::summary(&summary)
+}
+
+/// Inputs to the nightly publication workflow.
+pub struct PublishInputs<'a> {
+    pub directory: &'a Path,
+    pub commit: &'a str,
+    pub reference: &'a str,
+    pub failed: &'a str,
+    pub server: &'a str,
+    pub run: u64,
+}
+
+/// Validates the packages and publishes the nightly using the supplied transports.
+pub fn publish<T: Transport>(
+    files: &dyn FileSystem,
+    github: &GitHub<T>,
+    inputs: &PublishInputs<'_>,
+    digest: impl FnMut(&dyn FileSystem, &Path) -> Result<String>,
+    mut execute: impl FnMut(&mut Command) -> io::Result<ExitStatus>,
+) -> Result<String> {
     ensure!(
-        args.reference == "refs/heads/main",
+        inputs.reference == "refs/heads/main",
         "a nightly build is published from main, not from {}",
-        args.reference
+        inputs.reference
     );
-    let failed = parts::from_line(&args.failed)?;
-    let info = args.directory.join(BUILD_INFO);
+    let failed = parts::from_line(inputs.failed)?;
+    let info = inputs.directory.join(BUILD_INFO);
+    ensure!(
+        files.entry_kind(&info)? == EntryKind::File,
+        "{} is not a regular file",
+        info.display()
+    );
     let info: Value = serde_json::from_slice(
-        &fs::read(&info).with_context(|| format!("reading {}", info.display()))?,
+        &files
+            .read_bytes(&info)
+            .with_context(|| format!("reading {}", info.display()))?,
     )
     .with_context(|| format!("parsing {}", info.display()))?;
-    let tag = tag(&info, &args.commit)?;
-    let assets = assets(&args.directory)?;
+    let tag = tag(&info, inputs.commit)?;
+    let assets = assets(files, inputs.directory, digest)?;
 
-    let github = GitHub::from_env()?;
     let refs = github.list(&format!("git/matching-refs/tags/{tag}?per_page=100"), None)?;
     let releases = github.list("releases?per_page=100", None)?;
-    if is_published(&tag, &args.commit, &refs, &releases)? {
-        return actions::summary(&format!("{tag} is already published from this commit."));
+    if is_published(&tag, inputs.commit, &refs, &releases)? {
+        return Ok(format!("{tag} is already published from this commit."));
     }
     // An upload that was stopped leaves a draft, which nobody could install.
-    for draft in releases
+    let drafts = releases
         .iter()
         .filter(|release| release["tag_name"] == tag.as_str() && release["draft"] == true)
-    {
-        let id = draft["id"].as_u64().context("the id of a release")?;
+        .map(|draft| draft["id"].as_u64().context("the id of a release"))
+        .collect::<Result<Vec<_>>>()?;
+    for id in drafts {
         github.delete(&format!("releases/{id}"))?;
     }
     let url = format!(
         "{}/{}/actions/runs/{}",
-        args.server,
+        inputs.server,
         github.repository(),
-        args.run
+        inputs.run
     );
     // `gh` uploads to a draft, and publishes it when every asset is there.
-    let status = Command::new("gh")
+    let mut command = Command::new("gh");
+    command
         .args(["release", "create", &tag])
         .args(&assets)
         .args(["--repo", github.repository()])
-        .args(["--target", &args.commit])
+        .args(["--target", inputs.commit])
         .arg("--prerelease")
-        .args(["--title", &title(&tag)])
-        .args(["--notes", &notes(&tag, &args.commit, &failed, &url)])
-        .status()
-        .context("running gh")?;
+        .args(["--title", &title(&tag)?])
+        .args(["--notes", &notes(&tag, inputs.commit, &failed, &url)]);
+    let status = execute(&mut command).context("running gh")?;
     ensure!(status.success(), "gh release create failed: {status}");
-    actions::summary(&format!("Published {tag} with {} files.", assets.len()))
+    Ok(format!("Published {tag} with {} files.", assets.len()))
 }
 
 /// The tag for the date in the build ID, which must belong to this commit.
@@ -100,9 +145,8 @@ pub fn tag(info: &Value, commit: &str) -> Result<String> {
     let tag = id
         .strip_prefix("nightly+")
         .and_then(|rest| rest.split_once(".g"))
-        .filter(|(_, revision)| revision.len() == 12 && commit.starts_with(revision))
+        .filter(|(date, _)| package::build_id(date, commit).is_ok_and(|expected| expected == id))
         .map(|(date, _)| format!("nightly-{date}"))
-        .filter(|tag| is_nightly(tag))
         .with_context(|| format!("{id} is not a nightly build of {commit}"))?;
     ensure!(
         info["commit"] == commit,
@@ -113,34 +157,58 @@ pub fn tag(info: &Value, commit: &str) -> Result<String> {
 }
 
 /// Every file of the folder. Each must have its checksum in `SHA256SUMS`.
-pub fn assets(directory: &Path) -> Result<Vec<PathBuf>> {
-    let sums = checksums::check(directory)?;
-    let listed: BTreeSet<&str> = sums.keys().map(String::as_str).chain([SUMS]).collect();
-    let mut assets = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let name = entry.file_name();
+pub fn assets(
+    files: &dyn FileSystem,
+    directory: &Path,
+    mut digest: impl FnMut(&dyn FileSystem, &Path) -> Result<String>,
+) -> Result<Vec<PathBuf>> {
+    let names = package::package_files(files, directory)?;
+    let sums = names.get(SUMS).context("missing SHA256SUMS")?;
+    let text = files.read_text(sums)?;
+    let listed = checksums::parse(&text)?;
+    ensure!(!listed.contains_key(SUMS), "{SUMS} lists itself");
+    for (name, path) in &names {
         ensure!(
-            name.to_str().is_some_and(|name| listed.contains(name)),
+            name == SUMS || listed.contains_key(name),
             "{} has no checksum in {SUMS}",
-            entry.path().display()
+            path.display()
         );
-        assets.push(entry.path());
     }
-    assets.sort();
-    Ok(assets)
+    checksums::verify(&text, |name| {
+        let path = names
+            .get(name)
+            .with_context(|| format!("{SUMS} names a missing file {name}"))?;
+        digest(files, path)
+    })?;
+    Ok(names.into_values().collect())
 }
 
 /// Whether `commit` is published as `tag` already.
 pub fn is_published(tag: &str, commit: &str, refs: &[Value], releases: &[Value]) -> Result<bool> {
     let name = format!("refs/tags/{tag}");
-    let tagged = refs
+    let mut tagged = None;
+    for reference in refs
         .iter()
-        .find(|reference| reference["ref"] == name.as_str())
-        .map(|reference| reference["object"]["sha"].as_str().unwrap_or_default());
-    let released = releases
-        .iter()
-        .any(|release| release["tag_name"] == tag && release["draft"] == false);
+        .filter(|reference| reference["ref"] == name.as_str())
+    {
+        let sha = reference["object"]["sha"]
+            .as_str()
+            .context("the tag's commit")?;
+        ensure!(
+            reference["object"]["type"] == "commit",
+            "{tag} does not name a commit"
+        );
+        ensure!(
+            tagged.replace(sha).is_none_or(|old| old == sha),
+            "conflicting references for {tag}"
+        );
+    }
+    let mut released = false;
+    for release in releases.iter().filter(|release| release["tag_name"] == tag) {
+        released |= !release["draft"]
+            .as_bool()
+            .context("the draft status of a release")?;
+    }
     match tagged {
         Some(other) if other != commit => bail!(
             "{tag} is the build of {other}. A date has one build, so {commit} can be published \
@@ -151,9 +219,15 @@ pub fn is_published(tag: &str, commit: &str, refs: &[Value], releases: &[Value])
     }
 }
 
-pub fn title(tag: &str) -> String {
+pub fn title(tag: &str) -> Result<String> {
+    ensure!(is_nightly(tag), "{tag} is not a nightly tag");
     let date = tag.trim_start_matches("nightly-");
-    format!("Nightly {}-{}-{}", &date[..4], &date[4..6], &date[6..])
+    Ok(format!(
+        "Nightly {}-{}-{}",
+        &date[..4],
+        &date[4..6],
+        &date[6..]
+    ))
 }
 
 /// The text of the release. It names each part that failed, and nothing that a

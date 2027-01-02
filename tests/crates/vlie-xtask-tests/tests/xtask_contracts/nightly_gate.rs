@@ -36,4 +36,23 @@ mod cases {
         assert!(!passed_last(&runs[..2], 10, "a"));
         assert!(!passed_last(&[], 10, "a"));
     }
+
+    #[test]
+    fn gate_reads_history_only_for_scheduled_runs_and_rejects_malformed_results() {
+        assert!(needs_run("workflow_dispatch", 10, "a", || panic!("manual run")).unwrap());
+        assert!(
+            !needs_run("schedule", 10, "a", || Ok(
+                json!({"workflow_runs": [night(9, "success", "a")]})
+            ))
+            .unwrap()
+        );
+        assert!(
+            needs_run("schedule", 10, "a", || Ok(
+                json!({"workflow_runs": [{"conclusion":"success","head_sha":"a"}]})
+            ))
+            .unwrap()
+        );
+        assert!(needs_run("schedule", 10, "a", || Ok(json!({}))).is_err());
+        assert!(needs_run("schedule", 10, "a", || anyhow::bail!("network")).is_err());
+    }
 }

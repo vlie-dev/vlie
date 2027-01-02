@@ -66,6 +66,13 @@ pub fn run(args: NightlyArgs) -> Result<ExitCode> {
 /// Whether `tag` is `nightly-` and the eight digits of a date. No other tag is
 /// ever published or deleted here.
 fn is_nightly(tag: &str) -> bool {
-    tag.strip_prefix("nightly-")
-        .is_some_and(|date| date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()))
+    let Some(date) = tag
+        .strip_prefix("nightly-")
+        .filter(|date| date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()))
+    else {
+        return false;
+    };
+    format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..])
+        .parse::<jiff::civil::Date>()
+        .is_ok()
 }

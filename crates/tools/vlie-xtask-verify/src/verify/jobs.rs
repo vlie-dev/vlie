@@ -12,15 +12,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 
-use super::changes::rust_diff;
+use super::changes::{changed_files_with, git, rust_diff_with};
 use super::graph::WorkspaceGraph;
 use super::scope::ChangeScope;
 use super::{EditScope, TESTSUITE, selection};
+use vlie_xtask_core::filesystem::{OsFiles, effects::FileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 pub mod split;
@@ -161,6 +163,9 @@ impl TestList {
 /// A full run reaches every package through its own runnable tests, the
 /// dependencies and programs of those tests, or the gold runners. A package
 /// without runnable tests never needs an empty nextest job.
+///
+/// # Errors
+/// Reports a package outside the complete test and gold plan.
 pub fn validate_test_coverage(list: &TestList, graph: &WorkspaceGraph) -> Result<()> {
     validate_package_coverage(
         list.crates().into_keys().map(str::to_owned).collect(),
@@ -170,6 +175,10 @@ pub fn validate_test_coverage(list: &TestList, graph: &WorkspaceGraph) -> Result
 
 /// Every workspace package must be reached by the configured test or gold
 /// roots, including executable dependencies of tests.
+///
+/// # Errors
+/// Reports unknown roots or a package outside the complete test and
+/// gold plan.
 pub fn validate_package_coverage(
     mut roots: BTreeSet<String>,
     graph: &WorkspaceGraph,
@@ -211,12 +220,6 @@ pub fn tested_crates(
         .collect()
 }
 
-fn write_list<'a>(dir: &Path, name: &str, lines: impl IntoIterator<Item = &'a str>) -> Result<()> {
-    let path = dir.join(format!("{name}.txt"));
-    let text: String = lines.into_iter().flat_map(|line| [line, "\n"]).collect();
-    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
-}
-
 /// The tests of a run.
 pub struct Selected {
     pub crates: Vec<CrateTests>,
@@ -226,6 +229,9 @@ pub struct Selected {
 
 impl Selected {
     /// Tests of what a pull request can affect.
+    ///
+    /// # Errors
+    /// Reports an unreadable selected fixture inventory.
     pub fn for_change(
         root: &Path,
         list: &TestList,
@@ -233,36 +239,81 @@ impl Selected {
         scope: &ChangeScope,
         diff: &str,
     ) -> Result<Self> {
+        let extra = std::env::var(selection::EXTRA_VAR).unwrap_or_default();
+        Self::for_change_with(root, list, graph, scope, diff, &extra, &OsFiles)
+    }
+
+    fn for_change_with(
+        root: &Path,
+        list: &TestList,
+        graph: &WorkspaceGraph,
+        scope: &ChangeScope,
+        diff: &str,
+        extra: &str,
+        fs: &impl FileSystem,
+    ) -> Result<Self> {
         if scope.run_all_crates {
-            return Self::everything(root, list, graph);
+            return Self::everything_with(root, list, graph, fs);
         }
         Ok(Self {
             crates: tested_crates(list, graph, Some(&scope.pull_request_crates(graph))),
-            fixtures: selection::select(root, scope, diff)?,
+            fixtures: selection::select_with(root, scope, diff, extra, fs)?,
             layers: scope.run_layers,
         })
     }
 
-    pub fn everything(root: &Path, list: &TestList, graph: &WorkspaceGraph) -> Result<Self> {
+    fn everything_with(
+        root: &Path,
+        list: &TestList,
+        graph: &WorkspaceGraph,
+        fs: &impl FileSystem,
+    ) -> Result<Self> {
         Ok(Self {
             crates: tested_crates(list, graph, None),
-            fixtures: selection::all(root)?,
+            fixtures: selection::all_with(root, fs)?,
             layers: true,
         })
     }
 }
 
 /// Prints the jobs as `name=value` lines for `GITHUB_OUTPUT`.
+///
+/// # Errors
+/// Reports an invalid workspace, test inventory, subject, or fixture
+/// output.
 pub fn run(args: &TestJobsArgs) -> Result<()> {
     let _ = write!(std::io::stdout(), "{}", plan(args)?);
     Ok(())
 }
 
 /// Lists the jobs as `name=value` lines and writes their fixture lists.
+///
+/// # Errors
+/// Reports an invalid workspace, test inventory, subject, or fixture
+/// output.
 pub fn plan(args: &TestJobsArgs) -> Result<String> {
     let root = workspace_root()?;
-    let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
-    let text = std::fs::read_to_string(&args.tests)
+    let extra = std::env::var(selection::EXTRA_VAR).unwrap_or_default();
+    plan_with(&root, args, &mut OsFiles, &extra, |args| git(&root, args))
+}
+
+/// Plans and writes the required jobs through explicit Git and filesystem effects.
+/// The test list and all subject ownership are validated before creating the
+/// gold output directory.
+///
+/// # Errors
+/// Reports an invalid workspace, test inventory, subject, or fixture
+/// output.
+pub fn plan_with(
+    root: &Path,
+    args: &TestJobsArgs,
+    fs: &mut impl FileSystem,
+    extra: &str,
+    mut git: impl FnMut(&[&str]) -> std::io::Result<Output>,
+) -> Result<String> {
+    let graph = WorkspaceGraph::load_with(root, fs)?.with_inputs_in(root, fs)?;
+    let text = fs
+        .read_text(&args.tests)
         .with_context(|| format!("reading {}", args.tests.display()))?;
     let list: TestList =
         serde_json::from_str(&text).with_context(|| format!("parsing {}", args.tests.display()))?;
@@ -272,56 +323,74 @@ pub fn plan(args: &TestJobsArgs) -> Result<String> {
         args.tests.display()
     );
     validate_test_coverage(&list, &graph)?;
-
+    let subjects = subjects::Subjects::read(root, fs)?;
     let (selected, edits) = match &args.base {
         Some(base) => {
-            let scope = ChangeScope::detect(&root, &graph, Some(base))?;
+            let (changed, available) = changed_files_with(Some(base), &mut git)?;
+            let scope = ChangeScope::classify(&graph, changed, available);
             ensure!(scope.git_available, "git cannot tell what changed");
-            let diff = rust_diff(&root, Some(base));
+            let diff = if scope.run_all_crates {
+                String::new()
+            } else {
+                rust_diff_with(root, Some(base), fs, &mut git)
+            };
             (
-                Selected::for_change(&root, &list, &graph, &scope, &diff)?,
+                Selected::for_change_with(root, &list, &graph, &scope, &diff, extra, fs)?,
                 EditScope::Stated,
             )
         }
-        None => (Selected::everything(&root, &list, &graph)?, EditScope::Full),
+        None => (
+            Selected::everything_with(root, &list, &graph, fs)?,
+            EditScope::Full,
+        ),
     };
 
-    let topics = subjects::gold_topics(&root)?;
+    let topics = subjects.gold_topics()?;
     let mut gold = BTreeMap::<String, Vec<&str>>::new();
     for fixture in &selected.fixtures {
         let components: Vec<_> = fixture.split('/').collect();
-        let name = if components[1] == "diagnostics" {
-            format!(
-                "{}-{}",
-                components[2],
-                subjects::topic_for(&topics, fixture)?.replace(' ', "-")
-            )
-        } else {
-            format!("{}-{}", components[1], components[2])
+        let name = match components.as_slice() {
+            ["tests", "diagnostics", language @ ("java" | "kotlin"), ..] => {
+                format!(
+                    "{language}-{}",
+                    subjects::topic_for(&topics, fixture)?.replace(' ', "-")
+                )
+            }
+            ["tests", "pipeline", language @ ("java" | "kotlin"), ..] => {
+                format!("pipeline-{language}")
+            }
+            _ => anyhow::bail!("a selected gold fixture has no job: {fixture}"),
         };
+        ensure!(
+            !name.contains(['/', '\\', '\r', '\n', '\0']),
+            "invalid gold job name {name}"
+        );
         gold.entry(name).or_default().push(fixture);
     }
-    std::fs::create_dir_all(&args.gold)
-        .with_context(|| format!("creating {}", args.gold.display()))?;
-    for (name, share) in &gold {
-        write_list(&args.gold, name, share.iter().copied())?;
-    }
-
-    let gold: Vec<_> = gold.keys().collect();
-    Ok(format!(
+    let names: Vec<_> = gold.keys().collect();
+    let crates = subjects.jobs(
+        &list,
+        &graph,
+        &selected
+            .crates
+            .iter()
+            .map(|krate| krate.krate.clone())
+            .collect(),
+    )?;
+    let output = format!(
         "gold={}\nlayers={}\nedits={}\ncrates={}\n",
-        serde_json::to_string(&gold)?,
+        serde_json::to_string(&names)?,
         selected.layers,
         edits.as_env(),
-        serde_json::to_string(&subjects::jobs(
-            &root,
-            &list,
-            &graph,
-            &selected
-                .crates
-                .iter()
-                .map(|krate| krate.krate.clone())
-                .collect()
-        )?)?,
-    ))
+        serde_json::to_string(&crates)?
+    );
+    fs.create_dir_all(&args.gold)
+        .with_context(|| format!("creating {}", args.gold.display()))?;
+    for (name, share) in gold {
+        let path = args.gold.join(format!("{name}.txt"));
+        let text: String = share.into_iter().flat_map(|line| [line, "\n"]).collect();
+        fs.write(&path, text.as_bytes())
+            .with_context(|| format!("writing {}", path.display()))?;
+    }
+    Ok(output)
 }

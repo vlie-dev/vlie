@@ -42,4 +42,37 @@ mod cases {
         }
         assert_eq!(published("abc", &tags, &[]), None);
     }
+
+    #[test]
+    fn decision_queries_inventory_only_for_passed_required_parts() {
+        let needs = |part: &str, result: &str| json!({part: {"result": result}}).to_string();
+        let blocked = decide(&needs("binaries", "failure"), "abc", || panic!("blocked")).unwrap();
+        assert!(!blocked.publish);
+        assert!(blocked.failed.is_empty());
+        assert!(blocked.summary.contains("binaries"));
+        let passed = decide(&needs("binaries", "success"), "abc", || {
+            Ok((vec![], vec![]))
+        })
+        .unwrap();
+        assert!(passed.publish);
+        assert!(passed.summary.contains("Every part passed"));
+        let allowed = decide(&needs("oracle", "failure"), "abc", || Ok((vec![], vec![]))).unwrap();
+        assert!(allowed.publish);
+        assert_eq!(allowed.failed, "oracle=failed");
+        let duplicate = decide(&needs("oracle", "failure"), "abc", || {
+            Ok((
+                vec![json!({"ref": "refs/tags/nightly-20260101", "object": {"sha":"abc"}})],
+                vec![json!({"tag_name":"nightly-20260101", "draft":false})],
+            ))
+        })
+        .unwrap();
+        assert!(!duplicate.publish);
+        assert!(duplicate.failed.is_empty());
+        assert!(
+            decide(&needs("oracle", "success"), "abc", || anyhow::bail!(
+                "network"
+            ))
+            .is_err()
+        );
+    }
 }

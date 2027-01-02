@@ -447,7 +447,7 @@ fn render_cache(out: &mut String, cache: &CacheUse) {
 }
 
 fn megabytes(bytes: u64) -> String {
-    let tenths = (bytes + 50_000) / 100_000;
+    let tenths = bytes / 100_000 + u64::from(bytes % 100_000 >= 50_000);
     format!("{}.{} MB", tenths / 10, tenths % 10)
 }
 

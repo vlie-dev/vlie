@@ -16,16 +16,16 @@
 //! because a profile of less work would optimize for something else.
 
 /// Request and workload execution for training sessions.
+mod profile;
 pub mod scenarios;
 pub mod sources;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -33,9 +33,12 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 
-use self::sources::{Source, sources};
+pub use self::profile::{WriterClock, runs, runs_with, wait_for_writer, wait_for_writer_with};
+use self::profile::{callers, profile_name};
+use self::sources::{Source, tracked_sources};
 use super::server::{log_tail, read_log_bytes};
-use crate::release::{canonical_path, wait_until};
+use crate::release::{canonical_path_with, wait_until};
+use vlie_xtask_core::filesystem::{OsFiles, effects::FileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// Ten projects of each kind with different loads. BOLT's instrumented runs
@@ -102,10 +105,6 @@ const BOLT: &[&str] = &[
 
 /// Per-command and per-RPC timeout shared across all training scenarios.
 pub const TIMEOUT: Duration = Duration::from_secs(1800);
-
-/// How long the BOLT runtime may write the profile of one run. It took over a
-/// minute for `vavr` on ARM64.
-const WRITER_LIMIT: Duration = Duration::from_secs(1800);
 
 /// An instrumented engine is several times slower, so a script that takes ten
 /// seconds for a user can pass the default deadline of a minute here.
@@ -278,106 +277,40 @@ pub fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
     Ok(names)
 }
 
-/// This process and those that started it, which name the binary as well.
-fn callers() -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    let mut process = std::process::id().to_string();
-    while !matches!(process.as_str(), "" | "0" | "1") && found.insert(process.clone()) {
-        let out = Command::new("ps")
-            .args(["-o", "ppid=", "-p", &process])
-            .output();
-        process = match out {
-            Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_owned(),
-            Err(_) => break,
-        };
-    }
-    found
-}
-
-/// Whether a process other than `callers` names `binary` in its command line.
-/// `pgrep` exits with 1 when it finds none, and any other failure is an error:
-/// a profile that is still being written must not count as complete.
-pub fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool> {
-    let name = binary
-        .to_str()
-        .with_context(|| format!("the path {} is not UTF-8", binary.display()))?;
-    let output = Command::new(pgrep)
-        .args(["-f", &literal_pattern(name)])
-        .output()
-        .context("running pgrep")?;
-    match output.status.code() {
-        Some(0) => Ok(String::from_utf8_lossy(&output.stdout)
-            .split_whitespace()
-            .any(|pid| !callers.contains(pid))),
-        Some(1) => Ok(false),
-        _ => bail!(
-            "pgrep failed: {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
+fn resolve_optional_path(
+    files: &dyn FileSystem,
+    working_dir: &Path,
+    path: &Path,
+) -> Result<PathBuf> {
+    match files.entry_kind(path) {
+        Ok(_) => canonical_path_with(files, path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(working_dir.join(path)),
+        Err(error) => Err(error.into()),
     }
 }
 
-/// Waits until the writer of `profile` has ended, and returns how long that
-/// took.
-pub fn wait_for_writer(
-    profile: &Path,
-    limit: Duration,
-    pause: Duration,
-    mut runs: impl FnMut() -> Result<bool>,
-) -> Result<Duration> {
-    let start = Instant::now();
-    while runs()? {
-        let waited = start.elapsed();
-        ensure!(
-            waited < limit,
-            "the BOLT profile writer still runs after {} s and has written {}",
-            waited.as_secs(),
-            profile_size(profile)
-        );
-        thread::sleep(pause);
-    }
-    Ok(start.elapsed())
-}
-
-fn profile_size(profile: &Path) -> String {
-    fs::metadata(profile).map_or_else(
-        |_| "no profile".to_owned(),
-        |file| format!("a profile of {} bytes", file.len()),
-    )
-}
-
-/// The POSIX extended regular expression that matches exactly `text`.
-fn literal_pattern(text: &str) -> String {
-    let mut pattern = String::with_capacity(text.len());
-    for character in text.chars() {
-        if r"\.[(*+?{|^$)".contains(character) {
-            pattern.push('\\');
-        }
-        pattern.push(character);
-    }
-    pattern
-}
-
-fn resolve_optional_path(path: &Path) -> Result<PathBuf> {
-    if path.exists() {
-        canonical_path(path)
-    } else if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(std::env::current_dir()?.join(path))
-    }
-}
-
-struct ConfigGuard {
+struct ConfigGuard<'a> {
+    files: &'a mut dyn FileSystem,
     path: PathBuf,
     remove: bool,
 }
 
-impl Drop for ConfigGuard {
+impl ConfigGuard<'_> {
+    fn finish(mut self) -> Result<()> {
+        if self.remove {
+            self.files
+                .remove_file(&self.path)
+                .with_context(|| format!("removing {}", self.path.display()))?;
+            self.remove = false;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ConfigGuard<'_> {
     fn drop(&mut self) {
         if self.remove {
-            let _ = fs::remove_file(&self.path);
+            let _ = self.files.remove_file(&self.path);
         }
     }
 }
@@ -398,17 +331,56 @@ pub struct Trainer {
 
 impl Trainer {
     pub fn new(repo_root: PathBuf, corpus: PathBuf, args: &RunArgs) -> Result<Self> {
-        if args.static_profile.is_some() && args.merge_fdata.is_none() {
-            bail!("--static-profile requires --merge-fdata");
+        Self::with_files(
+            repo_root,
+            corpus,
+            args,
+            &OsFiles,
+            &std::env::current_dir()?,
+            callers,
+        )
+    }
+
+    /// Constructs a trainer with filesystem resolution and caller discovery supplied by the host.
+    ///
+    /// # Errors
+    /// Conflicting profile arguments or invalid executable/profile paths.
+    pub fn with_files(
+        repo_root: PathBuf,
+        corpus: PathBuf,
+        args: &RunArgs,
+        files: &dyn FileSystem,
+        working_dir: &Path,
+        find_callers: impl FnOnce() -> BTreeSet<String>,
+    ) -> Result<Self> {
+        if args.static_profile.is_some() {
+            ensure!(
+                args.merge_fdata.is_some(),
+                "--static-profile requires --merge-fdata"
+            );
+            ensure!(
+                !args.parallel && args.profiles.is_none(),
+                "--static-profile conflicts with --parallel and --profiles"
+            );
+        } else {
+            ensure!(
+                args.merge_fdata.is_none(),
+                "--merge-fdata requires --static-profile"
+            );
         }
-        let binary = canonical_path(&args.binary)?;
+        ensure!(
+            files.executable(&args.binary),
+            "{} is not an executable",
+            args.binary.display()
+        );
+        let binary = canonical_path_with(files, &args.binary)?;
         let profiles = args
             .profiles
             .as_deref()
-            .map(resolve_optional_path)
+            .map(|path| resolve_optional_path(files, working_dir, path))
             .transpose()?;
         let callers_set = if args.static_profile.is_some() {
-            callers()
+            find_callers()
         } else {
             BTreeSet::new()
         };
@@ -433,6 +405,19 @@ impl Trainer {
 
     /// Environment overrides applied to child processes for `scenario` and `cache`.
     pub fn env(&self, scenario: Scenario, cache: &Path) -> Result<Vec<(&'static str, OsString)>> {
+        self.env_with(&mut OsFiles, scenario, cache)
+    }
+
+    /// Creates profile directories and computes the engine's environment overrides.
+    ///
+    /// # Errors
+    /// A profile directory cannot be created.
+    pub fn env_with(
+        &self,
+        files: &mut dyn FileSystem,
+        scenario: Scenario,
+        cache: &Path,
+    ) -> Result<Vec<(&'static str, OsString)>> {
         let mut env = vec![
             ("XDG_CACHE_HOME", cache.as_os_str().to_os_string()),
             ("LOCALAPPDATA", cache.as_os_str().to_os_string()),
@@ -441,59 +426,13 @@ impl Trainer {
         if self.parallel {
             env.push(("VLIE_JOBS", OsString::from("1")));
         }
-        if let Some(profiles) = &self.profiles {
+        if let Some(profiles) = self.profiles() {
             let directory = profiles.join(scenario.as_str());
-            fs::create_dir_all(&directory)?;
+            files.create_dir_all(&directory)?;
             let profile_file = directory.join("vlie-%m.profraw");
             env.push(("LLVM_PROFILE_FILE", profile_file.into_os_string()));
         }
         Ok(env)
-    }
-
-    /// Moves the profile a static binary left to a name of its own.
-    ///
-    /// The BOLT runtime forks a process from the instrumented binary, which
-    /// writes the complete profile to one fixed path after the binary exits,
-    /// then exits too. A profile taken earlier is cut off, and the next run
-    /// would overwrite this one.
-    pub fn collect(&self) -> std::result::Result<(), TrainError> {
-        let Some(path) = &self.static_profile else {
-            return Ok(());
-        };
-        let merge_fdata = self
-            .merge_fdata
-            .as_deref()
-            .ok_or_else(|| anyhow!("--static-profile requires --merge-fdata"))?;
-
-        let waited = wait_for_writer(path, WRITER_LIMIT, Duration::from_millis(100), || {
-            runs(Path::new("pgrep"), &self.binary, &self.callers)
-        })?;
-        if waited >= Duration::from_secs(10) {
-            let _ = writeln!(
-                std::io::stdout(),
-                "the BOLT profile writer ended after {} s and left {}",
-                waited.as_secs(),
-                profile_size(path)
-            );
-        }
-
-        let usable = path.is_file()
-            && fs::metadata(path).is_ok_and(|meta| meta.len() > 0)
-            && Command::new(merge_fdata)
-                .arg(path)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success());
-        if !usable {
-            let _ = fs::remove_file(path);
-            return Err(TrainError::UnusableProfile);
-        }
-        let n = self.collected.fetch_add(1, Ordering::SeqCst) + 1;
-        let mut renamed = OsString::from(path.as_os_str());
-        renamed.push(format!(".{n}"));
-        fs::rename(path, PathBuf::from(renamed))?;
-        Ok(())
     }
 
     /// Execute `vlied --oneshot <args>` and fail on unexpected exit status or usage output.
@@ -507,90 +446,146 @@ impl Trainer {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let args: Vec<OsString> = args
-            .into_iter()
-            .map(|a| a.as_ref().to_os_string())
-            .collect();
-        let first = args
-            .first()
-            .map(|a| a.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        self.command_with(env, args, statuses, training_command)?;
+        self.collect()
+    }
 
-        // No pipes: the profile writer of a static binary holds them open until
-        // the binary is reaped, and a read to their end comes before that.
-        let mut log = tempfile::tempfile().context("creating temporary stderr file")?;
-        let stderr_log = log.try_clone().context("cloning stderr file")?;
-        let mut child = Command::new(&self.binary)
+    /// Executes the engine invocation and validates its exit status and complete diagnostic log.
+    ///
+    /// # Errors
+    /// The invocation fails, exits unexpectedly, or prints command-line usage.
+    pub fn command_with<I, S>(
+        &self,
+        env: &[(&'static str, OsString)],
+        args: I,
+        statuses: &[i32],
+        execute: impl FnOnce(&mut Command) -> Result<(ExitStatus, Vec<u8>)>,
+    ) -> std::result::Result<(), TrainError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut command = Command::new(&self.binary);
+        command
             .arg("--oneshot")
-            .args(&args)
-            .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(stderr_log))
-            .spawn()
-            .with_context(|| format!("spawning {}", self.binary.display()))?;
-
-        let status = wait_until(&mut child, Instant::now() + TIMEOUT)?;
-        let raw_errors = read_log_bytes(&mut log);
-
-        // 1 means the command found something, as a check of a corpus project
-        // does; anything else is a crash or a failed start.
-        // 2 is also a wrong argument, which would train nothing.
+            .args(args)
+            .envs(env.iter().map(|(key, value)| (*key, value.as_os_str())));
+        let first = command
+            .get_args()
+            .nth(1)
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (status, raw_errors) = execute(&mut command)?;
         let ok_status = status.code().is_some_and(|code| statuses.contains(&code));
         let printed_usage = raw_errors.windows(11).any(|w| w == b"usage: vlie");
         if !ok_status || printed_usage {
             let errors = log_tail(&raw_errors);
             let code = status
                 .code()
-                .map_or_else(|| "signal".to_owned(), |c| c.to_string());
+                .map_or_else(|| "signal".to_owned(), |code| code.to_string());
             return Err(TrainError::Failure(anyhow!(
                 "{first} exited {code}\n{errors}"
             )));
         }
-        self.collect()
+        Ok(())
     }
 
     fn project(&self, name: &str) -> Result<()> {
+        self.project_with(
+            &mut OsFiles,
+            name,
+            tracked_sources,
+            |root, files, scenario| self.scenario(root, files, scenario),
+        )
+    }
+
+    /// Selects one prepared project and runs its scenarios with a temporary training configuration.
+    ///
+    /// # Errors
+    /// The project, sources, configuration or a scenario cannot be used.
+    pub fn project_with(
+        &self,
+        files: &mut dyn FileSystem,
+        name: &str,
+        discover: impl FnOnce(&Path) -> Result<Vec<Source>>,
+        mut run: impl FnMut(&Path, &[Source], Scenario) -> Result<()>,
+    ) -> Result<()> {
         let root = self.corpus.join(name);
-        if !root.is_dir() {
-            bail!(
-                "training project {name} is missing from {}",
-                self.corpus.display()
-            );
-        }
-        let root = canonical_path(&root)?;
-        let files = sources(&root)?;
+        ensure!(
+            files.is_dir(&root),
+            "training project {name} is missing from {}",
+            self.corpus.display()
+        );
+        let root = canonical_path_with(files, &root)?;
+        let sources = discover(&root)?;
         let config = root.join(".vlie.toml");
-        let written = !config.exists();
-        if written {
-            fs::write(&config, CONFIG)?;
-        }
-        let _guard = ConfigGuard {
+        let written = match files.entry_kind(&config) {
+            Ok(_) => {
+                ensure!(
+                    files.file_len(&config).is_some(),
+                    "{} is not a regular configuration",
+                    config.display()
+                );
+                false
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                files.write(&config, CONFIG.as_bytes())?;
+                true
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let guard = ConfigGuard {
+            files,
             path: config,
             remove: written,
         };
-        for scenario in Scenario::ALL {
-            self.scenario(&root, &files, scenario)?;
-        }
-        Ok(())
+        let result = Scenario::ALL
+            .into_iter()
+            .try_for_each(|scenario| run(&root, &sources, scenario));
+        let cleanup = guard.finish();
+        result.and(cleanup)
     }
 
     pub fn scenario(&self, root: &Path, files: &[Source], scenario: Scenario) -> Result<()> {
-        for attempt in 1..=3 {
-            match self.starts(root, files, scenario) {
+        self.scenario_with(&mut OsFiles, root, scenario, |_| {
+            self.starts(root, files, scenario)
+        })
+    }
+
+    /// Executes a cold/warm scenario up to three times, discarding partial static profiles between attempts.
+    ///
+    /// # Errors
+    /// A fatal failure occurs or the scenario never writes a usable profile.
+    pub fn scenario_with(
+        &self,
+        files: &mut dyn FileSystem,
+        root: &Path,
+        scenario: Scenario,
+        mut starts: impl FnMut(&mut dyn FileSystem) -> std::result::Result<(), TrainError>,
+    ) -> Result<()> {
+        for _ in 0..3 {
+            let before = self.collected.load(Ordering::SeqCst);
+            match starts(files) {
                 Ok(()) => return Ok(()),
-                Err(TrainError::UnusableProfile) => {
-                    if attempt == 3 {
-                        let root_name = root.file_name().map_or_else(
-                            || root.display().to_string(),
-                            |n| n.to_string_lossy().into(),
-                        );
-                        bail!("{root_name}, {scenario}: BOLT wrote no usable profile");
+                Err(error) => {
+                    if let Some(path) = &self.static_profile {
+                        let end = self.collected.load(Ordering::SeqCst);
+                        for n in before..end {
+                            files.remove_file(&profile_name(path, n + 1))?;
+                        }
+                        self.collected.store(before, Ordering::SeqCst);
+                    }
+                    if let TrainError::Failure(error) = error {
+                        return Err(error);
                     }
                 }
-                Err(TrainError::Failure(error)) => return Err(error),
             }
         }
-        Ok(())
+        let root_name = root.file_name().map_or_else(
+            || root.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        bail!("{root_name}, {scenario}: BOLT wrote no usable profile")
     }
 
     /// One scenario from an empty cache, then from the one it left.
@@ -604,17 +599,31 @@ impl Trainer {
             .prefix("vlie-train-")
             .tempdir()
             .context("creating training cache directory")?;
+        self.starts_with(root, scenario, cache.path(), |cache| match scenario {
+            Scenario::Cli => self.cli(root, files, cache),
+            Scenario::Lsp => self.lsp(root, files, cache),
+            Scenario::Mcp => self.mcp(root, files, cache),
+        })
+    }
+
+    /// Runs the cold and warm starts on the same cache, adding context to a failed start.
+    ///
+    /// # Errors
+    /// Either invocation fails or produces an unusable profile.
+    pub fn starts_with(
+        &self,
+        root: &Path,
+        scenario: Scenario,
+        cache: &Path,
+        mut run: impl FnMut(&Path) -> std::result::Result<(), TrainError>,
+    ) -> std::result::Result<(), TrainError> {
         let root_name = root.file_name().map_or_else(
             || root.display().to_string(),
             |n| n.to_string_lossy().into(),
         );
         for start in ["cold", "warm"] {
             let began = Instant::now();
-            let result = match scenario {
-                Scenario::Cli => self.cli(root, files, cache.path()),
-                Scenario::Lsp => self.lsp(root, files, cache.path()),
-                Scenario::Mcp => self.mcp(root, files, cache.path()),
-            };
+            let result = run(cache);
             if let Err(error) = result {
                 return match error {
                     TrainError::UnusableProfile => Err(TrainError::UnusableProfile),
@@ -684,4 +693,19 @@ impl Trainer {
         }
         Ok(())
     }
+}
+
+fn training_command(command: &mut Command) -> Result<(ExitStatus, Vec<u8>)> {
+    // No pipes: the profile writer of a static binary holds them open until
+    // the binary is reaped, and a read to their end comes before that.
+    let mut log = tempfile::tempfile().context("creating temporary stderr file")?;
+    let stderr_log = log.try_clone().context("cloning stderr file")?;
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(stderr_log))
+        .spawn()
+        .with_context(|| format!("spawning {program}"))?;
+    let status = wait_until(&mut child, Instant::now() + TIMEOUT)?;
+    Ok((status, read_log_bytes(&mut log)))
 }

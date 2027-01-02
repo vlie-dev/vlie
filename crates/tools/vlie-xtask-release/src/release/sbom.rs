@@ -3,7 +3,10 @@
 
 //! CycloneDX 1.5 inventories of the server and packaged extension.
 
-use super::output;
+use super::{
+    commands::{Commands, SystemCommands},
+    output_with,
+};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::{Args, Subcommand};
@@ -14,11 +17,11 @@ use sha1::{Digest, Sha1};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
-    fs,
     io::Write as _,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
+use vlie_xtask_core::filesystem::{OsFiles, effects::FileSystem};
 
 // Python's URL quoting leaves ASCII letters, digits, -._~ and slash intact.
 const URL_ENCODE: &AsciiSet = &CONTROLS
@@ -84,19 +87,45 @@ pub fn run(args: SbomArgs) -> Result<()> {
             platform,
             version,
             out,
-        } => {
-            let server = read_json(&server_sbom)?;
-            let lock = read_json(
-                &package_lock.unwrap_or_else(|| root.join("editors/vscode/package-lock.json")),
-            )?;
-            write(&vsix(&server, &lock, &version, &platform)?, &out)
-        }
+        } => write_vsix_with(
+            &mut OsFiles,
+            &server_sbom,
+            &package_lock.unwrap_or_else(|| root.join("editors/vscode/package-lock.json")),
+            &out,
+            &version,
+            &platform,
+        ),
     }
 }
 
 /// Writes the inventory of the server that `Cargo.lock` describes.
 pub(super) fn write_server(root: &Path, target: &str, version: &str, out: &Path) -> Result<()> {
-    let metadata: Value = serde_json::from_str(&output(
+    write_server_with(
+        &mut OsFiles,
+        &mut SystemCommands,
+        root,
+        target,
+        version,
+        out,
+    )
+}
+
+/// Builds the server inventory from the locked Cargo graph and linked target
+/// dependency tree, then writes it to the supplied filesystem.
+///
+/// # Errors
+///
+/// Cargo, its returned data, the lockfile, or the inventory output is invalid.
+pub fn write_server_with(
+    files: &mut dyn FileSystem,
+    io: &mut impl Commands,
+    root: &Path,
+    target: &str,
+    version: &str,
+    out: &Path,
+) -> Result<()> {
+    let metadata: Value = serde_json::from_str(&output_with(
+        io,
         root,
         "cargo",
         &[
@@ -108,7 +137,8 @@ pub(super) fn write_server(root: &Path, target: &str, version: &str, out: &Path)
             target,
         ],
     )?)?;
-    let tree = output(
+    let tree = output_with(
+        io,
         root,
         "cargo",
         &[
@@ -122,12 +152,33 @@ pub(super) fn write_server(root: &Path, target: &str, version: &str, out: &Path)
         version,
         Some(&parse_tree(&tree)?),
     )?;
-    lock_checksums(&mut bom, &fs::read_to_string(root.join("Cargo.lock"))?)?;
-    write(&bom, out)
+    lock_checksums(&mut bom, &files.read_text(&root.join("Cargo.lock"))?)?;
+    write(files, &bom, out)
 }
 
-fn write(bom: &Value, out: &Path) -> Result<()> {
-    fs::write(out, format!("{}\n", serde_json::to_string_pretty(bom)?))?;
+/// Builds and writes the VSIX inventory from the server inventory and npm lock.
+///
+/// # Errors
+///
+/// An input cannot be parsed, packages or digests are invalid, or writing fails.
+pub fn write_vsix_with(
+    files: &mut dyn FileSystem,
+    server_path: &Path,
+    lock_path: &Path,
+    out: &Path,
+    version: &str,
+    platform: &str,
+) -> Result<()> {
+    let server = read_json(files, server_path)?;
+    let lock = read_json(files, lock_path)?;
+    write(files, &vsix(&server, &lock, version, platform)?, out)
+}
+
+fn write(files: &mut dyn FileSystem, bom: &Value, out: &Path) -> Result<()> {
+    files.write(
+        out,
+        format!("{}\n", serde_json::to_string_pretty(bom)?).as_bytes(),
+    )?;
     let _ = writeln!(
         std::io::stdout(),
         "{}: {} components",
@@ -137,8 +188,8 @@ fn write(bom: &Value, out: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_json(path: &Path) -> Result<Value> {
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
+fn read_json(files: &dyn FileSystem, path: &Path) -> Result<Value> {
+    Ok(serde_json::from_slice(&files.read_bytes(path)?)?)
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
@@ -175,7 +226,12 @@ fn document(
 ) -> Result<Value> {
     let mut unique = BTreeMap::new();
     for entry in components {
-        unique.insert(str_field(&entry, "bom-ref")?.to_owned(), entry);
+        let reference = str_field(&entry, "bom-ref")?.to_owned();
+        if let Some(previous) = unique.get(&reference) {
+            ensure!(previous == &entry, "conflicting components for {reference}");
+        } else {
+            unique.insert(reference, entry);
+        }
     }
     dependencies.sort_by(|a, b| a["ref"].as_str().cmp(&b["ref"].as_str()));
     let mut bom = json!({
@@ -234,15 +290,20 @@ pub fn server(
         .iter()
         .map(|p| Ok((str_field(p, "id")?, p)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let roots: Vec<_> = packages
-        .iter()
-        .filter(|(_, p)| matches!(p["name"].as_str(), Some("vlie" | "vlied")))
-        .map(|(id, _)| *id)
-        .collect();
-    ensure!(
-        roots.len() == 2,
-        "the server inventory requires the vlie and vlied workspace packages"
-    );
+    let mut roots = Vec::new();
+    for name in ["vlie", "vlied"] {
+        let mut found = packages
+            .iter()
+            .filter(|(_, p)| p["name"] == name && p["source"].is_null());
+        let (id, _) = found
+            .next()
+            .context("the server inventory requires the vlie and vlied workspace packages")?;
+        ensure!(
+            found.next().is_none(),
+            "more than one workspace package named {name}"
+        );
+        roots.push(*id);
+    }
     let mut seen: BTreeSet<_> = roots.iter().copied().collect();
     let mut work = roots.clone();
     while let Some(id) = work.pop() {
@@ -311,6 +372,7 @@ pub fn server(
             }
         }
         deps.sort();
+        deps.dedup();
         dependencies
             .push(json!({"ref":refs.get(id).context("missing component")?, "dependsOn":deps}));
     }
@@ -337,7 +399,19 @@ pub fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
         if let Some(checksum) = field("checksum") {
             let name = field("name").context("missing package name")?;
             let version = field("version").context("missing package version")?;
-            checksums.insert((name, version), checksum);
+            ensure!(
+                checksum.len() == 64
+                    && checksum
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+                "invalid Cargo.lock checksum for {name} {version}"
+            );
+            if let Some(previous) = checksums.insert((name, version), checksum) {
+                ensure!(
+                    previous == checksum,
+                    "conflicting Cargo.lock checksums for {name} {version}"
+                );
+            }
         }
     }
     for entry in bom["components"]
@@ -391,8 +465,10 @@ pub fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Resu
             .as_str()
             .and_then(|s| s.strip_prefix("sha512-"))
             .with_context(|| format!("the npm lockfile has no SHA-512 digest for {name}"))?;
+        let digest = STANDARD.decode(encoded)?;
+        ensure!(digest.len() == 64, "invalid SHA-512 digest for {name}");
         let mut hex = String::new();
-        for byte in STANDARD.decode(encoded)? {
+        for byte in digest {
             write!(hex, "{byte:02x}")?;
         }
         entry["hashes"] = json!([{"alg":"SHA-512","content":hex}]);
@@ -400,6 +476,7 @@ pub fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Resu
         components.push(entry);
     }
     refs.sort();
+    refs.dedup();
     let mut dependencies = array(&server["dependencies"])?.clone();
     dependencies.push(json!({"ref":purl("generic",&subject,version),"dependsOn":refs}));
     document(&subject, version, components, dependencies)

@@ -11,13 +11,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 
-use vlie_xtask_core::actions;
+use vlie_xtask_core::actions::{self, Message};
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
 use vlie_xtask_core::workspace::workspace_root;
 
 const REFERENCE: &str = "tests/oracle/reference.toml";
@@ -107,8 +108,10 @@ pub struct Environment {
 }
 
 impl Reference {
-    pub fn load(root: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(root.join(REFERENCE))
+    /// Reads the compiler pins from the supplied source.
+    pub fn read(files: &dyn ReadFileSystem, root: &Path) -> Result<Self> {
+        let text = files
+            .read_text(&root.join(REFERENCE))
             .with_context(|| format!("reading {REFERENCE}"))?;
         toml::from_str(&text).with_context(|| format!("parsing {REFERENCE}"))
     }
@@ -206,7 +209,7 @@ pub fn pin_of<'a>(pins: &'a [String], version: &str) -> Result<&'a str> {
 }
 
 /// The versions of `java` in the `mise.toml` of `directory`.
-pub fn java_pins(root: &Path, directory: &str) -> Result<Vec<String>> {
+pub fn java_pins(files: &dyn ReadFileSystem, root: &Path, directory: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Config {
         tools: Tools,
@@ -222,8 +225,9 @@ pub fn java_pins(root: &Path, directory: &str) -> Result<Vec<String>> {
         Several(Vec<String>),
     }
     let path = root.join(directory).join("mise.toml");
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let text = files
+        .read_text(&path)
+        .with_context(|| format!("reading {}", path.display()))?;
     let config: Config =
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     Ok(match config.tools.java {
@@ -234,20 +238,11 @@ pub fn java_pins(root: &Path, directory: &str) -> Result<Vec<String>> {
 
 pub(crate) fn run(args: &PrepareEnvArgs) -> Result<()> {
     let root = workspace_root()?;
-    let reference = Reference::load(&root)?;
+    let mut files = OsFiles;
+    let reference = Reference::read(&files, &root)?;
     if args.activate {
-        for layer in &args.layers {
-            let directory = args.directory.join(layer.name());
-            ensure!(
-                directory.is_dir(),
-                "the layer {} is missing from {}",
-                layer.name(),
-                args.directory.display()
-            );
-        }
-        let environment = reference.environment(&args.directory, &args.layers)?;
+        let environment = activate(&files, &reference, &args.directory, &args.layers)?;
         for (name, value) in environment.variables {
-            ensure!(value.exists(), "{} doesn't exist", value.display());
             actions::environment(&name, &value.to_string_lossy())?;
         }
         for path in environment.paths {
@@ -259,6 +254,8 @@ pub(crate) fn run(args: &PrepareEnvArgs) -> Result<()> {
         bail!("one layer is filled at a time");
     };
     fill(
+        &mut files,
+        &mut |command| Ok(command.output()?),
         &root,
         &reference,
         *layer,
@@ -266,28 +263,83 @@ pub(crate) fn run(args: &PrepareEnvArgs) -> Result<()> {
     )
 }
 
-fn fill(root: &Path, reference: &Reference, layer: Layer, directory: &Path) -> Result<()> {
-    std::fs::create_dir_all(directory)
+/// Validates the whole environment before publishing any Actions variables.
+pub fn activate(
+    files: &dyn ReadFileSystem,
+    reference: &Reference,
+    directory: &Path,
+    layers: &[Layer],
+) -> Result<Environment> {
+    for layer in layers {
+        let path = directory.join(layer.name());
+        ensure!(
+            files.is_dir(&path),
+            "the layer {} is missing from {}",
+            layer.name(),
+            directory.display()
+        );
+    }
+    let environment = reference.environment(directory, layers)?;
+    for (name, value) in &environment.variables {
+        let exists = if name == "KOTLIN_STDLIB" || name.ends_with("_JAR") {
+            files.file_len(value).is_some_and(|size| size > 0)
+        } else {
+            files.is_dir(value)
+        };
+        ensure!(exists, "{} doesn't exist", value.display());
+        actions::write_message(
+            &Message::Environment {
+                name,
+                value: &value.to_string_lossy(),
+            },
+            |_, _| Ok(()),
+        )?;
+    }
+    for path in &environment.paths {
+        ensure!(files.is_dir(path), "{} doesn't exist", path.display());
+        actions::write_message(&Message::Path(&path.to_string_lossy()), |_, _| Ok(()))?;
+    }
+    Ok(environment)
+}
+
+/// Fills one test-environment layer through filesystem and command ports.
+pub fn fill(
+    files: &mut dyn FileSystem,
+    run: &mut impl FnMut(&mut Command) -> Result<Output>,
+    root: &Path,
+    reference: &Reference,
+    layer: Layer,
+    directory: &Path,
+) -> Result<()> {
+    files
+        .create_dir_all(directory)
         .with_context(|| format!("creating {}", directory.display()))?;
     match layer {
         Layer::Runner => {
-            let program = PathBuf::from(mise(root, &["which", "cargo-nextest"])?);
-            std::fs::copy(&program, directory.join("cargo-nextest"))
+            let program = PathBuf::from(mise(run, root, &["which", "cargo-nextest"])?);
+            files
+                .copy_file(&program, &directory.join("cargo-nextest"))
                 .with_context(|| format!("copying {}", program.display()))?;
         }
         Layer::Jdk => {
-            let pins = java_pins(root, "")?;
+            let pins = java_pins(files, root, "")?;
             let pin = pin_of(&pins, &reference.javac.version)?;
-            copy_jdk(root, pin, &directory.join("jdk"))?;
+            copy_jdk(files, run, root, pin, &directory.join("jdk"))?;
             for jar in reference.jars()? {
-                download(root, &jar, directory)?;
+                download(run, root, &jar, directory)?;
             }
         }
         Layer::Gold => {
-            let pins = java_pins(root, GOLD_TOOLCHAINS)?;
+            let pins = java_pins(files, root, GOLD_TOOLCHAINS)?;
             for (feature, version) in &reference.javac.releases {
                 let pin = pin_of(&pins, version)?;
-                copy_jdk(&root.join(GOLD_TOOLCHAINS), pin, &directory.join(feature))?;
+                copy_jdk(
+                    files,
+                    run,
+                    &root.join(GOLD_TOOLCHAINS),
+                    pin,
+                    &directory.join(feature),
+                )?;
             }
         }
     }
@@ -295,41 +347,57 @@ fn fill(root: &Path, reference: &Reference, layer: Layer, directory: &Path) -> R
 }
 
 /// Copies the installed JDK `pin` to `to`, with its links and file modes.
-fn copy_jdk(directory: &Path, pin: &str, to: &Path) -> Result<()> {
-    let from = Path::new(&mise(directory, &["where", &format!("java@{pin}")])?).join(".");
-    std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
-    let status = Command::new("cp")
-        .arg("-R")
-        .arg(&from)
-        .arg(to)
-        .status()
-        .context("running cp")?;
+fn copy_jdk(
+    files: &mut dyn FileSystem,
+    run: &mut impl FnMut(&mut Command) -> Result<Output>,
+    directory: &Path,
+    pin: &str,
+    to: &Path,
+) -> Result<()> {
+    let from = Path::new(&mise(run, directory, &["where", &format!("java@{pin}")])?).join(".");
+    files
+        .create_dir_all(to)
+        .with_context(|| format!("creating {}", to.display()))?;
+    let status = run(Command::new("cp").arg("-R").arg(&from).arg(to))
+        .context("running cp")?
+        .status;
     ensure!(status.success(), "copying {} failed", from.display());
     Ok(())
 }
 
-fn mise(directory: &Path, arguments: &[&str]) -> Result<String> {
-    let output = Command::new("mise")
-        .args(arguments)
-        .current_dir(directory)
-        .output()
-        .context("running mise")?;
+fn mise(
+    run: &mut impl FnMut(&mut Command) -> Result<Output>,
+    directory: &Path,
+    arguments: &[&str],
+) -> Result<String> {
+    let output =
+        run(Command::new("mise").args(arguments).current_dir(directory)).context("running mise")?;
     ensure!(
         output.status.success(),
         "mise {}: {}",
         arguments.join(" "),
         String::from_utf8_lossy(&output.stderr).trim()
     );
-    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+    let path = String::from_utf8(output.stdout)?.trim().to_owned();
+    ensure!(
+        !path.is_empty() && !path.contains(['\n', '\r', '\0']),
+        "mise returned no single path"
+    );
+    Ok(path)
 }
 
-fn download(root: &Path, jar: &Jar, directory: &Path) -> Result<()> {
-    let status = Command::new(root.join("tools/download.sh"))
+fn download(
+    run: &mut impl FnMut(&mut Command) -> Result<Output>,
+    root: &Path,
+    jar: &Jar,
+    directory: &Path,
+) -> Result<()> {
+    let status = run(Command::new(root.join("tools/download.sh"))
         .args([&jar.file, &jar.sha256])
         .arg(directory.join(&jar.file))
-        .args(REPOSITORIES.map(|repository| format!("{repository}/{}", jar.path)))
-        .status()
-        .context("running tools/download.sh")?;
+        .args(REPOSITORIES.map(|repository| format!("{repository}/{}", jar.path))))
+    .context("running tools/download.sh")?
+    .status;
     ensure!(status.success(), "downloading {} failed", jar.file);
     Ok(())
 }

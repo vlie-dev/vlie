@@ -216,8 +216,8 @@ pub fn test_readers(path: &str) -> &'static [&'static str] {
         | "guide/src/supported-platforms.md" => {
             &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"]
         }
-        // The guide has one page for each client, and names it.
-        _ if path.starts_with("guide/src/editors/") => {
+        // The guide companion tests read the checked-in Markdown snapshot.
+        _ if path.starts_with("guide/src/") && path.ends_with(".md") => {
             &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"]
         }
         _ if path.starts_with("editors/")
@@ -333,6 +333,8 @@ pub struct ChangeScope {
     pub git_available: bool,
     pub changed_crates: BTreeSet<String>,
     pub affected_crates: BTreeSet<String>,
+    /// Companion unit-test packages of the directly changed owners.
+    fast_companions: BTreeSet<String>,
     /// The crates that name a changed file or a directory it is in.
     readers: BTreeSet<String>,
     /// Those of [`Self::readers`] that are built from the file, so that the
@@ -391,6 +393,9 @@ impl ChangeScope {
             &self.affected_crates
         };
         let mut crates = with_client_and_engine(crates);
+        if tier == Tier::Fast {
+            crates.extend(self.fast_companions.iter().cloned());
+        }
         crates.remove(TESTSUITE);
         crates
     }
@@ -658,11 +663,13 @@ impl ChangeScope {
             graph.reverse_closure(&changed_crates)
         };
 
+        let fast_companions = graph.companion_tests(&changed_crates);
         Self {
             files,
             git_available,
             changed_crates,
             affected_crates,
+            fast_companions,
             readers,
             rebuilt,
             run_all_crates,

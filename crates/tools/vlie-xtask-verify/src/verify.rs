@@ -24,7 +24,7 @@
 
 use std::collections::BTreeSet;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
@@ -46,9 +46,11 @@ pub mod coverage_plan;
 pub mod graph;
 mod inputs;
 pub mod jobs;
+pub mod plan;
 pub mod runner;
 pub mod scope;
 pub mod selection;
+pub mod toolchains;
 
 /// The crate of the gold runners and the record checks, which `verify` runs in
 /// steps of their own.
@@ -149,22 +151,34 @@ pub fn missing_tools(
     .collect()
 }
 
+impl VerifyArgs {
+    /// Determines the requested local verification tier and validates its options.
+    ///
+    /// # Errors
+    /// Refuses `--no-clippy` outside the fast tier or a non-full edit policy
+    /// in the push tier.
+    pub fn tier(&self) -> Result<Tier> {
+        let tier = if self.push {
+            Tier::Push
+        } else if self.fast {
+            Tier::Fast
+        } else {
+            Tier::Commit
+        };
+        if self.no_clippy && tier != Tier::Fast {
+            bail!("--no-clippy is only allowed with --fast");
+        }
+        if tier == Tier::Push && self.edits.is_some_and(|edits| edits != EditScope::Full) {
+            bail!("--push requires full gold edit coverage");
+        }
+        Ok(tier)
+    }
+}
+
 /// Runs the tiered local verification suite.
 pub fn run(args: &VerifyArgs) -> Result<()> {
     let total_started = Instant::now();
-    let tier = if args.push {
-        Tier::Push
-    } else if args.fast {
-        Tier::Fast
-    } else {
-        Tier::Commit
-    };
-    if args.no_clippy && tier != Tier::Fast {
-        bail!("--no-clippy is only allowed with --fast");
-    }
-    if tier == Tier::Push && args.edits.is_some_and(|edits| edits != EditScope::Full) {
-        bail!("--push requires full gold edit coverage");
-    }
+    let tier = args.tier()?;
 
     let root = workspace_root()?;
     let budget = AgentBudget::acquire(args.jobs)?;
@@ -176,19 +190,14 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
     scope
         .changed_markdown
         .retain(|file| root.join(file).is_file());
-    let cargo = env!("CARGO");
-    let jobs_str = budget.jobs.to_string();
-    let mut cargo_env: Vec<(&str, String)> = vec![("CARGO_BUILD_JOBS", jobs_str.clone())];
-    if std::env::var_os("JAVA_HOME").is_none()
-        && let Some(java_home) = detect_mise_java_home(&root)
-    {
-        cargo_env.push(("JAVA_HOME", java_home));
-    }
-    if std::env::var_os("KOTLIN_STDLIB").is_none()
-        && let Some(kotlin_stdlib) = detect_mise_kotlin_stdlib(&root)
-    {
-        cargo_env.push(("KOTLIN_STDLIB", kotlin_stdlib));
-    }
+    let tools = toolchains::Toolchains::discover(
+        &vlie_xtask_core::filesystem::OsFiles,
+        &toolchains::Existing {
+            java_home: std::env::var_os("JAVA_HOME").is_some(),
+            kotlin_stdlib: std::env::var_os("KOTLIN_STDLIB").is_some(),
+        },
+        |tool| mise_where(&root, tool),
+    );
 
     let _ = writeln!(
         std::io::stdout(),
@@ -207,8 +216,6 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         );
     }
 
-    let mut runner = Runner::new(&root, &budget, args.dry_run);
-    let mut failed = false;
     if !args.dry_run {
         let missing = missing_tools(tier, &scope, tool_on_path);
         if !missing.is_empty() {
@@ -218,175 +225,6 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
             );
         }
     }
-
-    // 1. Formatting (commit + push)
-    if tier != Tier::Fast {
-        if !runner.run_cmd(
-            "fmt-check",
-            cargo,
-            &strs(&["fmt", "--all", "--", "--check"]),
-            &[],
-            false,
-        )? {
-            failed = true;
-        }
-    } else {
-        runner.skip("fmt-check", "skipped in --fast");
-    }
-
-    if tier != Tier::Fast
-        && !runner.run_cmd(
-            "license-headers",
-            cargo,
-            &strs(&["xtask", "license-headers"]),
-            &cargo_env,
-            false,
-        )?
-    {
-        failed = true;
-    }
-
-    if tier != Tier::Fast
-        && !runner.run_cmd(
-            "check-python",
-            cargo,
-            &strs(&["xtask", "check-python"]),
-            &cargo_env,
-            false,
-        )?
-    {
-        failed = true;
-    }
-
-    // 2. Codegen freshness
-    if tier != Tier::Fast || scope.run_codegen {
-        if !runner.run_cmd(
-            "codegen-check",
-            cargo,
-            &strs(&["xtask", "codegen", "--check"]),
-            &cargo_env,
-            false,
-        )? {
-            failed = true;
-        }
-    } else {
-        runner.skip("codegen-check", "no grammar/syntax_kind changes");
-    }
-
-    // 3. Clippy
-    if tier == Tier::Fast && args.no_clippy {
-        runner.skip("clippy", "--no-clippy");
-    } else if tier == Tier::Fast {
-        if scope.changed_crates.is_empty() {
-            runner.skip("clippy", "no Rust crate changes");
-        } else {
-            let mut cmd_args = strs(&["clippy", "--all-targets"]);
-            for pkg in &scope.changed_crates {
-                cmd_args.push("-p".to_owned());
-                cmd_args.push(pkg.clone());
-            }
-            cmd_args.extend(strs(&["--", "-D", "warnings"]));
-            if !runner.run_cmd("clippy (changed)", cargo, &cmd_args, &cargo_env, true)? {
-                failed = true;
-            }
-        }
-    } else if !runner.run_cmd(
-        "clippy (workspace)",
-        cargo,
-        &strs(&[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ]),
-        &cargo_env,
-        true,
-    )? {
-        failed = true;
-    }
-
-    // 4. Crate unit & integration tests
-    match tier {
-        Tier::Push => {
-            let mut cmd_args = strs(&[
-                "nextest",
-                "run",
-                "--workspace",
-                "--no-fail-fast",
-                "--test-threads",
-            ]);
-            cmd_args.push(jobs_str.clone());
-            if !runner.run_cmd(
-                "workspace tests (nextest)",
-                cargo,
-                &cmd_args,
-                &cargo_env,
-                true,
-            )? {
-                failed = true;
-            }
-        }
-        Tier::Commit | Tier::Fast => {
-            let run_crates = scope.test_crates(tier);
-            if run_crates.is_empty() && !scope.run_all_crates {
-                runner.skip("crate tests", "no workspace crate changes");
-            } else if runner.has_nextest {
-                let mut cmd_args = strs(&["nextest", "run", "--test-threads"]);
-                cmd_args.push(jobs_str.clone());
-                if scope.run_all_crates {
-                    cmd_args.push("--workspace".to_owned());
-                } else {
-                    for pkg in &run_crates {
-                        cmd_args.push("-p".to_owned());
-                        cmd_args.push(pkg.clone());
-                    }
-                }
-                let label = if scope.run_all_crates {
-                    "crate tests (workspace nextest)"
-                } else if tier == Tier::Fast {
-                    "crate tests (changed nextest)"
-                } else {
-                    "crate tests (rdeps nextest)"
-                };
-                if !runner.run_cmd(label, cargo, &cmd_args, &cargo_env, true)? {
-                    failed = true;
-                }
-            } else {
-                let cmd_args = cargo_test_args(&scope, &run_crates, &jobs_str);
-                if !runner.run_cmd(
-                    "crate tests (cargo test)",
-                    cargo,
-                    &cmd_args,
-                    &cargo_env,
-                    true,
-                )? {
-                    failed = true;
-                }
-            }
-        }
-    }
-
-    // 5. vlie-testsuite record checks and isolated execution counters.
-    let whole_workspace = tier == Tier::Push || scope.run_all_crates;
-    if runner.has_nextest && whole_workspace {
-        runner.skip("testsuite meta", "part of the workspace tests");
-    } else if whole_workspace || scope.run_meta_testsuite {
-        let cmd_args = testsuite_args(&graph, &jobs_str);
-        if !runner.run_cmd(
-            "testsuite meta (record and execution counters)",
-            cargo,
-            &cmd_args,
-            &cargo_env,
-            true,
-        )? {
-            failed = true;
-        }
-    } else {
-        runner.skip("testsuite meta", "no analysis/spec/diagnostic changes");
-    }
-
     // The gold fixtures the inner loop runs; `None` runs all of them.
     let selected = if tier == Tier::Fast && scope.git_available {
         let diff = rust_diff(&root, args.base.as_deref());
@@ -395,190 +233,22 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         None
     };
     let selected_file = selected.as_ref().map(selection_file).transpose()?;
-    let mut gold_env = cargo_env.clone();
-    if let Some(file) = &selected_file {
-        gold_env.push(("VLIE_GOLD_ONLY", file.path().to_string_lossy().into_owned()));
-    }
-
-    // 6. Layer gold trees (single combined binary: 0.66s!)
-    if tier == Tier::Push || scope.run_layers {
-        let mut cmd_args = strs(&[
-            "test",
-            "--workspace",
-            "--test",
-            "layers",
-            "--",
-            "--test-threads",
-        ]);
-        cmd_args.push(jobs_str.clone());
-        if !runner.run_cmd(
-            "layer gold trees (layers)",
-            cargo,
-            &cmd_args,
-            &cargo_env,
-            true,
-        )? {
-            failed = true;
-        }
-    } else {
-        runner.skip("layer gold trees", "no layer crate or fixture changes");
-    }
-
-    // 7. Diagnostics & pipeline gold suite
-    let edits = args.edits.unwrap_or(match tier {
-        Tier::Fast => EditScope::Stated,
-        Tier::Commit => EditScope::Sample,
-        Tier::Push => EditScope::Full,
-    });
-    let mut diag_env = gold_env;
-    diag_env.push(("VLIE_GOLD_EDITS", edits.as_env().to_owned()));
-    let diagnostic_runs = match &selected {
-        Some(fixtures) if fixtures.is_empty() => vec![],
-        Some(_) => vec![None],
-        None => scope.diagnostic_runs(tier),
+    let environment = plan::Environment {
+        jobs: budget.jobs,
+        has_nextest: tool_on_path("cargo-nextest"),
+        java_home: tools.java_home.as_deref(),
+        kotlin_stdlib: tools.kotlin_stdlib.as_deref(),
+        gold: selected
+            .as_ref()
+            .zip(selected_file.as_ref())
+            .map(|(fixtures, file)| plan::GoldSelection {
+                fixtures,
+                list: file.path(),
+            }),
     };
-    if diagnostic_runs.is_empty() {
-        runner.skip("diagnostics gold", "no diagnostic stage or fixture changes");
-    }
-    // The diagnostics harness accepts one positional filter per invocation.
-    for filter in diagnostic_runs {
-        let mut cmd_args = strs(&[
-            "test",
-            "--workspace",
-            "--test",
-            "diagnostics",
-            "--",
-            "--test-threads",
-        ]);
-        cmd_args.push(jobs_str.clone());
-        if let Some(filter) = filter {
-            cmd_args.push(filter.to_owned());
-        }
-        let label = format!(
-            "diagnostics gold ({}, edits={})",
-            match (&selected, filter) {
-                (Some(fixtures), _) => format!("{} fixtures", fixtures.len()),
-                (None, filter) => filter.unwrap_or("all").to_owned(),
-            },
-            edits.as_env()
-        );
-        if !runner.run_cmd(label, cargo, &cmd_args, &diag_env, true)? {
-            failed = true;
-        }
-    }
-
-    // 8. Push-only parity checks: alloc-stats feature, rustdoc, doctests, vlie binary build
-    if tier == Tier::Push {
-        if !runner.run_cmd(
-            "check (alloc-stats)",
-            cargo,
-            &strs(&[
-                "check",
-                "-p",
-                "vlied",
-                "--all-targets",
-                "--features",
-                "alloc-stats",
-            ]),
-            &cargo_env,
-            true,
-        )? {
-            failed = true;
-        }
-        let doc_env = [
-            ("CARGO_BUILD_JOBS", jobs_str),
-            ("RUSTDOCFLAGS", "-D warnings".to_owned()),
-        ];
-        if !runner.run_cmd(
-            "rustdoc (-D warnings)",
-            cargo,
-            &strs(&["doc", "--workspace", "--no-deps", "--keep-going"]),
-            &doc_env,
-            true,
-        )? {
-            failed = true;
-        }
-        if !runner.run_cmd(
-            "doctests",
-            cargo,
-            &strs(&["test", "--workspace", "--doc"]),
-            &cargo_env,
-            true,
-        )? {
-            failed = true;
-        }
-        if !runner.run_cmd(
-            "build vlie",
-            cargo,
-            &strs(&["build", "--workspace", "--bin", "vlie", "--bin", "vlied"]),
-            &cargo_env,
-            true,
-        )? {
-            failed = true;
-        }
-    }
-
-    // 9. Dependency policy (when manifests, Cargo.lock, or deny.toml changed)
-    if tier != Tier::Fast && scope.run_deny {
-        if !runner.run_cmd(
-            "cargo deny",
-            cargo,
-            &strs(&["deny", "check", "advisories", "bans", "licenses", "sources"]),
-            &[],
-            false,
-        )? {
-            failed = true;
-        }
-    } else if tier != Tier::Fast {
-        runner.skip("cargo deny", "no Cargo.toml/Cargo.lock/deny.toml changes");
-    }
-
-    // 10. Grammars & VS Code extension checks (push tier, when touched)
-    if tier == Tier::Push
-        && scope.run_grammars
-        && !runner.run_cmd(
-            "ci:grammars",
-            "mise",
-            &strs(&["run", "ci:grammars"]),
-            &[],
-            false,
-        )?
-    {
-        failed = true;
-    }
-    if tier == Tier::Push {
-        for task in editor_tasks(&scope.editors) {
-            if !runner.run_cmd(task, "mise", &strs(&["run", task]), &[], false)? {
-                failed = true;
-            }
-        }
-    }
-
-    // 11. Markdown checks
-    if tier == Tier::Push || (tier == Tier::Commit && !scope.changed_markdown.is_empty()) {
-        let targets: Vec<String> = if tier == Tier::Push {
-            vec!["**/*.md".to_owned()]
-        } else {
-            scope.changed_markdown
-        };
-        if !runner.run_cmd(
-            "markdownlint-cli2",
-            "markdownlint-cli2",
-            &targets,
-            &[],
-            false,
-        )? {
-            failed = true;
-        }
-        let mut p_args = vec!["--check".to_owned()];
-        p_args.extend(targets);
-        if !runner.run_cmd("prettier --check", "prettier", &p_args, &[], false)? {
-            failed = true;
-        }
-    } else {
-        runner.skip("markdown checks", "no Markdown changes");
-    }
-
+    let plan = plan::Plan::build(args, &scope, &graph, &environment)?;
+    let mut runner = Runner::new(&root, &budget, args.dry_run);
+    let passed = plan.execute(|step| runner.execute(step))?;
     runner.print_summary(tier, total_started.elapsed());
 
     // Optional automatic sweep if requested.
@@ -596,7 +266,7 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         }
     }
 
-    if failed {
+    if !passed {
         bail!("one or more verification steps failed");
     }
     Ok(())
@@ -618,13 +288,21 @@ pub fn cargo_test_args(scope: &ChangeScope, crates: &BTreeSet<String>, jobs: &st
 
 /// The arguments of `cargo` that run the tests of [`TESTSUITE`] besides the
 /// gold runners.
-pub fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Vec<String> {
-    let mut args = strs(&["test", "--workspace"]);
+///
+/// # Errors
+/// Refuses an empty meta test target list, which would otherwise let Cargo
+/// run unrelated tests.
+pub fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Result<Vec<String>> {
+    anyhow::ensure!(
+        !graph.testsuite_tests.is_empty(),
+        "the testsuite has no meta test targets"
+    );
+    let mut args = strs(&["test", "-p", TESTSUITE]);
     for test in &graph.testsuite_tests {
         args.extend(strs(&["--test", test]));
     }
     args.extend(strs(&["--", "--test-threads", jobs]));
-    args
+    Ok(args)
 }
 
 /// The `mise` tasks that check `editors`. The thin clients share one.
@@ -640,24 +318,6 @@ pub fn editor_tasks(editors: &BTreeSet<Editor>) -> BTreeSet<&'static str> {
         .collect()
 }
 
-fn detect_mise_java_home(root: &Path) -> Option<String> {
-    let out = mise_where(root, "java")?;
-    let path = PathBuf::from(&out);
-    path.is_dir().then_some(out)
-}
-
-fn detect_mise_kotlin_stdlib(root: &Path) -> Option<String> {
-    let home = mise_where(root, "kotlin")?;
-    let base = PathBuf::from(home);
-    for rel in ["kotlinc/lib/kotlin-stdlib.jar", "lib/kotlin-stdlib.jar"] {
-        let candidate = base.join(rel);
-        if candidate.is_file() {
-            return Some(candidate.to_string_lossy().into_owned());
-        }
-    }
-    None
-}
-
 fn mise_where(root: &Path, tool: &str) -> Option<String> {
     if !tool_on_path("mise") {
         return None;
@@ -670,7 +330,7 @@ fn mise_where(root: &Path, tool: &str) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let trimmed = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     (!trimmed.is_empty()).then_some(trimmed)
 }
 

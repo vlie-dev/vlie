@@ -5,7 +5,7 @@
 
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 
-use super::family::{Family, Process, list};
+use super::family::{Family, Process, Processes, SystemProcesses, list};
 use crate::release::pgo_train::{FilterArgs, selected};
 use crate::release::{capture, tools};
 use vlie_xtask_core::actions;
@@ -109,26 +109,51 @@ pub fn attempt(
         .spawn()
         .with_context(|| format!("starting the preparation of {name}"))?;
     let mut family = Family::of(child.id());
+    attempt_with(
+        name,
+        &mut family,
+        &mut SystemProcesses::new(list),
+        interval,
+        || Ok(child.try_wait()?),
+    )
+}
+
+/// Observes one preparation attempt and ends its recorded process family if the attempt fails.
+///
+/// # Errors
+/// The attempt or its cleanup fails.
+pub fn attempt_with(
+    name: &str,
+    family: &mut Family,
+    system: &mut impl Processes,
+    interval: Duration,
+    mut poll: impl FnMut() -> Result<Option<ExitStatus>>,
+) -> Result<()> {
     let mut listed: Option<Instant> = None;
     let status = loop {
-        if listed.is_none_or(|time| time.elapsed() >= interval) {
-            // A try can succeed without a list. After a failure, `end` needs
-            // one and says why there is none.
-            if let Ok(all) = list() {
+        if listed.is_none_or(|time| system.now().duration_since(time) >= interval) {
+            // A try can succeed without a list. After a failure, `end` needs one.
+            if let Ok(all) = system.snapshot() {
                 family.observe(&all);
             }
-            listed = Some(Instant::now());
+            listed = Some(system.now());
         }
-        if let Some(status) = child.try_wait()? {
-            break status;
+        match poll() {
+            Ok(Some(status)) => break status,
+            Ok(None) => system.sleep(interval.min(Duration::from_millis(100))),
+            Err(error) => {
+                family
+                    .end(system)
+                    .with_context(|| format!("the preparation of {name} failed: {error:#}"))?;
+                return Err(error.context(format!("waiting for the preparation of {name}")));
+            }
         }
-        thread::sleep(interval.min(Duration::from_millis(100)));
     };
     if status.success() {
         return Ok(());
     }
     let left = family
-        .end(list)
+        .end(system)
         .with_context(|| format!("the preparation of {name} failed: {status}"))?;
     if left.is_empty() {
         bail!("the preparation of {name} failed: {status}");
@@ -157,7 +182,9 @@ pub fn each(
         failed
     };
     let results: Vec<_> = thread::scope(|scope| {
-        let workers: Vec<_> = (0..jobs.max(1)).map(|_| scope.spawn(work)).collect();
+        let workers: Vec<_> = (0..jobs.max(1).min(names.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
         workers.into_iter().map(|worker| worker.join()).collect()
     });
     let mut failed = Vec::new();

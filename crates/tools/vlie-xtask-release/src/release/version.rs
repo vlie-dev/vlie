@@ -7,7 +7,6 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use semver::Version;
 use serde::Deserialize;
-use std::io::Write as _;
 
 /// Arguments for `cargo xtask release-version`.
 #[derive(Args)]
@@ -29,6 +28,10 @@ pub struct Milestone {
     pub open_issues: u64,
 }
 
+/// Requires the uniquely named milestone to be closed with no open issues.
+///
+/// # Errors
+/// The milestone is absent, duplicated, open, or incomplete.
 pub fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()> {
     let matches: Vec<&Milestone> = pages
         .iter()
@@ -57,6 +60,10 @@ pub fn is_release(v: &Version) -> bool {
     v.build.is_empty() && matches!(v.pre.as_str(), "" | "pre-alpha" | "alpha" | "beta" | "rc")
 }
 
+/// Parses a release version under the project stage policy.
+///
+/// # Errors
+/// The version is malformed or its release stage is unsupported.
 pub fn parse(text: &str) -> Result<Version> {
     Version::parse(text)
         .ok()
@@ -90,6 +97,10 @@ pub fn tagged(text: &str) -> Vec<Version> {
         .collect()
 }
 
+/// Rejects a numeric version used by any previous tag.
+///
+/// # Errors
+/// A tag already has the same numeric version.
 pub fn check_reuse(v: &Version, tagged: &[Version]) -> Result<()> {
     for old in tagged {
         ensure!(
@@ -101,15 +112,24 @@ pub fn check_reuse(v: &Version, tagged: &[Version]) -> Result<()> {
 }
 
 /// Prints the requested field of a release version string.
+///
+/// # Errors
+///
+/// The version is invalid or writing the field fails.
 pub fn run(args: &VersionArgs) -> Result<()> {
+    write_field(args, &mut std::io::stdout())
+}
+
+/// Renders the parsed command's requested release field to its output sink.
+///
+/// # Errors
+///
+/// The version is invalid or writing the field fails.
+pub fn write_field(args: &VersionArgs, out: &mut impl std::io::Write) -> Result<()> {
     let v = parse(&args.version)?;
     match args.field {
-        Field::Numeric => {
-            let _ = writeln!(std::io::stdout(), "{}", numeric(&v));
-        }
-        Field::Prerelease => {
-            let _ = writeln!(std::io::stdout(), "{}", !v.pre.is_empty());
-        }
+        Field::Numeric => writeln!(out, "{}", numeric(&v))?,
+        Field::Prerelease => writeln!(out, "{}", !v.pre.is_empty())?,
     }
     Ok(())
 }

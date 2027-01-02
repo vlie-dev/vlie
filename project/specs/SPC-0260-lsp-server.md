@@ -255,7 +255,9 @@ the same two (`SPC-0755`).
 
 - A header holds up to 8 KiB without its delimiter, and a body up to 64
   MiB. Both limits hold before the body is stored: the decoder grows
-  with the bytes that arrive, never with the declared length.
+  with the bytes that arrive, never with the declared length. The
+  blocking development-tool LSP subprocess reader and writer in
+  `vlie-xtask-core::rpc` use the same framing limits.
 - Header names are case-insensitive. A frame has exactly one
   `Content-Length`, in decimal digits. `Content-Type` may name the
   charset `utf-8`, or `utf8` for older clients.

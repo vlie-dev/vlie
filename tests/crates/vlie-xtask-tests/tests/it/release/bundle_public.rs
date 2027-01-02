@@ -27,7 +27,13 @@ fn assets() -> tempfile::TempDir {
         ] {
             fs::write(directory.join(name), name).unwrap();
         }
-        sums.push_str(&checksums::record(directory, &archive).unwrap());
+        sums.push_str(
+            &checksums::record_for(
+                &archive,
+                &checksums::sha256(&directory.join(&archive)).unwrap(),
+            )
+            .unwrap(),
+        );
         fs::write(directory.join(format!("{platform}.signing")), "unsigned\n").unwrap();
     }
     for arch in ["x64", "arm64"] {
@@ -114,6 +120,16 @@ fn a_missing_or_a_changed_file_stops_the_bundle() {
     for name in ["vlie-1.2.3-alpha-darwin-x64.tar.gz", "win32-x64.signing"] {
         let dir = assets();
         fs::write(dir.path().join(name), "\n").unwrap();
+        let sums = fs::read(dir.path().join(checksums::SUMS)).unwrap();
+        let records = TARGETS.map(|(platform, _, _)| {
+            let path = dir.path().join(format!("{platform}.signing"));
+            let content = fs::read(&path).unwrap();
+            (path, content)
+        });
         assert!(bundle(dir.path()).is_err(), "{name}");
+        assert_eq!(fs::read(dir.path().join(checksums::SUMS)).unwrap(), sums);
+        for (path, content) in records {
+            assert_eq!(fs::read(path).unwrap(), content);
+        }
     }
 }

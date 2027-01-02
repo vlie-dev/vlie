@@ -53,6 +53,8 @@ mod cases {
             "Nightly-20260101",
             "nightly-20260101\n",
             "nightly-٢٠٢٦٠١٠١",
+            "nightly-20260229",
+            "nightly-20261301",
         ];
         let mut releases: Vec<Value> = (100..).zip(names).map(|(id, n)| release(id, n)).collect();
         let mut refs: Vec<Value> = names.iter().map(|name| tag(name)).collect();
@@ -113,6 +115,126 @@ mod cases {
                     ..Outdated::default()
                 }
             );
+        }
+    }
+
+    fn response(value: &Value) -> anyhow::Result<vlie_xtask_core::github::Response> {
+        Ok(vlie_xtask_core::github::Response {
+            success: true,
+            stdout: value.to_string().into_bytes(),
+            stderr: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn pruning_dry_run_and_retries_preserve_release_before_tag_order() {
+        use vlie_test_mocks::xtask_github::ScriptedGitHub;
+        use vlie_xtask_core::github::GitHub;
+        let releases = json!([[
+            release(1, "nightly-20261229"),
+            release(2, "nightly-20261231")
+        ]]);
+        let refs = json!([[tag("nightly-20261229"), tag("nightly-20261231")]]);
+        for dry_run in [false, true] {
+            let mut replies = vec![response(&releases), response(&refs)];
+            if !dry_run {
+                replies.extend([response(&json!(null)), response(&json!(null))]);
+            }
+            let transport = ScriptedGitHub::new(replies);
+            let github = GitHub::with_transport("o/r", &transport);
+            assert!(prune(&github, 1, dry_run).unwrap().contains(if dry_run {
+                "would be removed"
+            } else {
+                "were removed"
+            }));
+            let calls = transport.calls();
+            if dry_run {
+                assert_eq!(calls.len(), 2);
+            } else {
+                assert_eq!(calls[2].path, "repos/o/r/releases/1");
+                assert_eq!(calls[3].path, "repos/o/r/git/refs/tags/nightly-20261229");
+            }
+        }
+        let transport = ScriptedGitHub::new([
+            response(&releases),
+            response(&refs),
+            Err(anyhow::anyhow!("network")),
+        ]);
+        assert!(prune(&GitHub::with_transport("o/r", &transport), 1, false).is_err());
+        assert_eq!(transport.calls().len(), 3);
+    }
+
+    #[test]
+    fn pruning_rejects_zero_retention_and_duplicate_release_identity() {
+        assert!(outdated(&[], &[], 0).is_err());
+        for releases in [
+            [release(1, "nightly-20261229"), release(1, "v1.0.0")],
+            [
+                release(1, "nightly-20261229"),
+                release(2, "nightly-20261229"),
+            ],
+        ] {
+            assert!(outdated(&releases, &[], 1).is_err());
+        }
+    }
+
+    #[test]
+    fn unfinished_nightly_drafts_lose_their_tags_even_below_the_retention_limit() {
+        let draft = |id, name| json!({"id": id, "tag_name": name, "draft": true});
+        let releases = [
+            release(1, "nightly-20260101"),
+            draft(2, "nightly-20260102"),
+            draft(3, "nightly-20251231"),
+            draft(4, "v1.0.0"),
+        ];
+        let refs = [
+            tag("nightly-20260101"),
+            tag("nightly-20260102"),
+            tag("nightly-20251231"),
+            tag("v1.0.0"),
+            tag("nightly-20251230"),
+        ];
+        for keep in [1, 7] {
+            let result = outdated(&releases, &refs, keep).unwrap();
+            assert_eq!(
+                result.drafts,
+                [(2, "nightly-20260102"), (3, "nightly-20251231")]
+            );
+            assert!(result.releases.is_empty());
+            assert!(result.tags.contains(&"nightly-20260102"));
+            assert!(result.tags.contains(&"nightly-20251231"));
+            assert!(!result.tags.contains(&"nightly-20260101"));
+            assert!(!result.tags.contains(&"v1.0.0"));
+            assert_eq!(result.tags.contains(&"nightly-20251230"), keep == 1);
+        }
+    }
+
+    #[test]
+    fn pruning_a_draft_waits_for_release_deletion_before_deleting_its_tag() {
+        use vlie_test_mocks::xtask_github::ScriptedGitHub;
+        use vlie_xtask_core::github::GitHub;
+        let drafts = json!([[{"id": 7, "tag_name": "nightly-20260102", "draft": true}]]);
+        let refs = json!([[tag("nightly-20260102"), tag("v1.0.0")]]);
+        for success in [true, false] {
+            let mut replies = vec![response(&drafts), response(&refs)];
+            if success {
+                replies.extend([response(&json!(null)), response(&json!(null))]);
+            } else {
+                replies.push(Err(anyhow::anyhow!("failed release deletion")));
+            }
+            let transport = ScriptedGitHub::new(replies);
+            assert_eq!(
+                prune(&GitHub::with_transport("o/r", &transport), 7, false).is_ok(),
+                success
+            );
+            let calls = transport.calls();
+            assert_eq!(calls[2].path, "repos/o/r/releases/7");
+            if success {
+                assert_eq!(calls[3].path, "repos/o/r/git/refs/tags/nightly-20260102");
+                assert_eq!(calls.len(), 4);
+            } else {
+                assert_eq!(calls.len(), 3);
+            }
         }
     }
 }

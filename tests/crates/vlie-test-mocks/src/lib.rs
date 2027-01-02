@@ -546,3 +546,26 @@ impl vlie_mcp::EvalHost for MockEvalHost {
         self.outcome.lock().clone()
     }
 }
+
+#[cfg(feature = "xtask")]
+pub mod xtask_files;
+
+pub mod xtask_external;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_github;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_reports;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_wait;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_copy;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_effects;
+
+#[cfg(feature = "xtask")]
+pub mod xtask_locks;

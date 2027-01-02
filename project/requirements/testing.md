@@ -626,6 +626,15 @@ fast in isolation.
 - revised: 2027-01-02
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-xtask-core-tests/tests/filesystem_helpers.rs,
+  tests/crates/vlie-xtask-core-tests/tests/it/main.rs,
+  tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs,
+  tests/crates/vlie-xtask-guide-tests/tests/guide_api.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts_api.rs,
+  tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts_api.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts_api.rs]
 
 Every crate MUST have focused unit tests in its companion test crate
 under `tests/crates/`, calling the public API and covering each
@@ -1068,10 +1077,17 @@ run finds the panics and hangs that generated well-formed input doesn't.
 - revised: 2027-01-01
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/it/workflow_rules/ci_contracts.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/mutation.rs]
 
-A mutation run over the inference, flow and resolution crates MUST be
-reported locally once per phase of a conformance branch, outside every
-CI gate.
+A mutation run over the inference, flow and resolution crates and the
+other crates selected for the milestone MUST be reported once per
+milestone after its last code change and before release. The manually
+started mutation workflow runs named crates and their companion tests
+outside every CI gate. The report goes in the Mutation and coverage
+reports tracking issue and lists surviving mutants and uncovered
+branches by crate.
 
 A surviving mutant shows a check that checks nothing, but the run takes
 too long and judges too coarsely to fail a pull request. `REQ-9969`
@@ -1083,16 +1099,20 @@ states how coverage is reported.
 - status: approved
 - revised: 2027-01-01
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_combine.rs,
+- tests: [tests/crates/vlie-xtask-core-tests/tests/it/report_api.rs,
+  tests/crates/vlie-xtask-core-tests/tests/it/report_api/comparison.rs,
+  tests/crates/vlie-xtask-core-tests/tests/it/report_api/sections.rs,
+  tests/crates/vlie-xtask-core-tests/tests/it/report_publication.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_combine.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_measure.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
+  tests/crates/vlie-xtask-tests/tests/it/workflow_rules/ci_contracts.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_render.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_reuse.rs,
-  crates/tools/vlie-xtask/src/ci/coverage/source.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_source.rs,
-  tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
-  tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
-  tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs]
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/coverage_workspace.rs,
+  tests/crates/vlie-xtask-tests/tests/it/coverage_commands/native.rs,
+  tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs]
 
 CI MUST report the line, region and function coverage of the unit tests
 and of the gold fixtures as two reports that are never added up. The
@@ -1153,8 +1173,10 @@ written for that path.
 - verification: behavioural
 - tests: [tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
-  tests/crates/vlie-xtask-tests/tests/verify_contracts/fixture_programs.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/gate.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/coverage_workspace.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/fixture_programs.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/jobs_plan.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs,
   tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
 
@@ -1209,7 +1231,7 @@ repairs the parser, and every engine edit rebuilds it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/codegen.rs]
 
 The workspace test suite MUST fail when a committed generated source
 file differs from what its generator produces from the current grammar.

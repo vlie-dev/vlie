@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result};
 use regex::Regex;
 
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 use vlie_xtask_core::workspace::git;
 
 /// Every tracked `.py` file permitted outside corpus and test-data trees,
@@ -35,7 +36,7 @@ const PYTHON_WORKFLOW: &str = ".github/workflows/editor-sublime.yml";
 /// `shell: python`. A longer name that holds the word, such as `check-python`,
 /// isn't one.
 static PYTHON_CALL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:^|[\s;&|()`'"/=])python[0-9.]*(?:$|[\s;&|()`'"])"#)
+    Regex::new(r#"(?:^|[\s;&|()`'"/=\\])(?:python(?:[0-9]+(?:\.[0-9]+)*)?|(?i:python(?:[0-9]+(?:\.[0-9]+)*)?\.exe|py\.exe))(?:$|[\s;&|()`'"])"#)
         .unwrap_or_else(|error| unreachable!("the pattern is valid: {error}"))
 });
 
@@ -48,64 +49,121 @@ pub struct CheckPythonArgs {
 }
 
 /// Outcome of inspecting tracked repository paths.
-struct Report {
-    allowed: usize,
-    excluded: usize,
-    disallowed: Vec<String>,
+pub struct Report {
+    /// Number of tracked Python files permitted by name.
+    pub allowed: usize,
+    /// Number excluded as corpus or test data.
+    pub excluded: usize,
+    /// Tracked Python files that violate the policy.
+    pub disallowed: Vec<String>,
+    /// Locations of disallowed Python invocations in tracked sources.
+    pub calls: Vec<String>,
+}
+
+impl Report {
+    /// Whether all tracked Python files and invocations obey the policy.
+    pub fn is_clean(&self) -> bool {
+        self.disallowed.is_empty() && self.calls.is_empty()
+    }
+
+    /// The count summary written on standard output by the command.
+    pub fn summary(&self) -> String {
+        format!(
+            "Python file policy: {} allowed, {} excluded (corpus/test data), {} disallowed.",
+            self.allowed,
+            self.excluded,
+            self.disallowed.len()
+        )
+    }
+
+    /// The error and allowlist messages written on standard error by the command.
+    pub fn diagnostics(&self) -> Vec<String> {
+        let mut lines: Vec<_> = self
+            .calls
+            .iter()
+            .map(|call| format!("error: Python is called outside the Sublime Text checks: {call}"))
+            .collect();
+        lines.extend(
+            self.disallowed
+                .iter()
+                .map(|path| format!("error: tracked Python file is not allowed: {path}")),
+        );
+        if !self.disallowed.is_empty() {
+            lines.push(
+                "Only the following tracked Python files are allowed outside corpus and test data:"
+                    .to_owned(),
+            );
+            lines.extend(
+                ALLOWED_PYTHON_FILES
+                    .iter()
+                    .map(|(path, reason)| format!("  - {path}: {reason}")),
+            );
+        }
+        lines
+    }
 }
 
 /// Verifies that no disallowed `.py` files or `python3` invocations exist.
+///
+/// # Errors
+/// Reports an unavailable or unreadable Git repository or command
+/// source.
 pub fn run(args: &CheckPythonArgs) -> Result<ExitCode> {
     let cwd = match &args.root {
         Some(path) => path.clone(),
         None => std::env::current_dir().context("reading the current directory")?,
     };
-    let root = git_top_level(&cwd)?;
-    let tracked = git_ls_files(&root)?;
-    let report = check_paths(tracked.iter().map(String::as_str));
-    let mut calls = Vec::new();
-    for path in tracked.iter().filter(|path| runs_in_ci(path)) {
-        // A path that is tracked and deleted has no text, and neither does a
-        // binary file.
-        if let Ok(text) = std::fs::read_to_string(root.join(path)) {
-            calls.extend(python_calls(&text).map(|line| format!("{path}:{line}")));
-        }
+    let report = check_repository(&cwd, &OsFiles, |cwd, args| git(cwd, args.iter().copied()))?;
+    for line in report.diagnostics() {
+        let _ = writeln!(std::io::stderr(), "{line}");
     }
-    for call in &calls {
-        let _ = writeln!(
-            std::io::stderr(),
-            "error: Python is called outside the Sublime Text checks: {call}"
-        );
-    }
-
-    for path in &report.disallowed {
-        let _ = writeln!(
-            std::io::stderr(),
-            "error: tracked Python file is not allowed: {path}"
-        );
-    }
-    let _ = writeln!(
-        std::io::stdout(),
-        "Python file policy: {} allowed, {} excluded (corpus/test data), {} disallowed.",
-        report.allowed,
-        report.excluded,
-        report.disallowed.len(),
-    );
-    if !report.disallowed.is_empty() {
-        let _ = writeln!(
-            std::io::stderr(),
-            "Only the following tracked Python files are allowed outside corpus and test data:"
-        );
-        for (path, reason) in ALLOWED_PYTHON_FILES {
-            let _ = writeln!(std::io::stderr(), "  - {path}: {reason}");
-        }
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(if calls.is_empty() {
+    let _ = writeln!(std::io::stdout(), "{}", report.summary());
+    Ok(if report.is_clean() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Checks the tracked repository using explicit Git and filesystem effects.
+/// Deleted or binary sources are ignored; other read failures prevent a verdict.
+///
+/// # Errors
+/// Reports a malformed Git path inventory or a source-read failure.
+pub fn check_repository(
+    cwd: &Path,
+    fs: &impl ReadFileSystem,
+    mut git: impl FnMut(&Path, &[&str]) -> Result<Vec<u8>>,
+) -> Result<Report> {
+    let root = git_top_level(cwd, &mut git)?;
+    let tracked = git_ls_files(&root, &mut git)?;
+    let mut read_failure = None;
+    let report = inspect(tracked.iter().map(String::as_str), |path| {
+        let file = root.join(path);
+        match fs.read_text(&file) {
+            Ok(text) => Some(text),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::InvalidData
+                        | std::io::ErrorKind::IsADirectory
+                ) =>
+            {
+                None
+            }
+            Err(error) => {
+                read_failure.get_or_insert_with(|| {
+                    anyhow::Error::from(error).context(format!("reading {}", file.display()))
+                });
+                None
+            }
+        }
+    });
+    if let Some(error) = read_failure {
+        return Err(error);
+    }
+    Ok(report)
 }
 
 /// Whether `path` is a workflow, part of a local action, or a tool. The texts
@@ -127,21 +185,33 @@ fn runs_in_ci(path: &str) -> bool {
 /// nothing, unless it is the first line and names the interpreter.
 fn python_calls(text: &str) -> impl Iterator<Item = usize> + '_ {
     text.lines().enumerate().filter_map(|(index, line)| {
-        let comment = line.trim_start().starts_with('#') && !line.starts_with("#!");
+        let shebang = index == 0 && line.starts_with("#!");
+        let comment = line.trim_start().starts_with('#') && !shebang;
         (!comment && PYTHON_CALL.is_match(line)).then_some(index + 1)
     })
 }
 
-fn check_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Report {
+/// Inspects tracked paths and the source text of executable repository files.
+/// The reader returns no text for a deleted or binary file.
+pub fn inspect<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+    mut read: impl FnMut(&str) -> Option<String>,
+) -> Report {
     let mut allowed = 0;
     let mut excluded = 0;
     let mut disallowed = Vec::new();
+    let mut calls = Vec::new();
 
     for raw in paths {
         if raw.is_empty() {
             continue;
         }
         let normalized = raw.replace('\\', "/");
+        if runs_in_ci(&normalized)
+            && let Some(text) = read(&normalized)
+        {
+            calls.extend(python_calls(&text).map(|line| format!("{normalized}:{line}")));
+        }
         if !is_python_file(&normalized) {
             continue;
         }
@@ -161,6 +231,7 @@ fn check_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Report {
         allowed,
         excluded,
         disallowed,
+        calls,
     }
 }
 
@@ -185,20 +256,32 @@ fn is_corpus_or_test_data(path: &str) -> bool {
         .any(|part| matches!(part, "fixtures" | "test-fixtures" | "testdata" | "testData"))
 }
 
-fn git_top_level(cwd: &Path) -> Result<PathBuf> {
-    let mut out = git(cwd, ["rev-parse", "--show-toplevel"])?;
-    while matches!(out.last(), Some(b'\n' | b'\r')) {
-        out.pop();
-    }
-    let text = String::from_utf8(out).context("decoding git top-level path")?;
+fn git_top_level(
+    cwd: &Path,
+    git: &mut impl FnMut(&Path, &[&str]) -> Result<Vec<u8>>,
+) -> Result<PathBuf> {
+    let out = git(cwd, &["rev-parse", "--show-toplevel"])?;
+    let out = out.strip_suffix(b"\n").unwrap_or(&out);
+    #[cfg(windows)]
+    let out = out.strip_suffix(b"\r").unwrap_or(out);
+    let text = std::str::from_utf8(out).context("decoding git top-level path")?;
+    anyhow::ensure!(!text.is_empty(), "Git returned no worktree root");
     Ok(PathBuf::from(text))
 }
 
-fn git_ls_files(root: &Path) -> Result<Vec<String>> {
-    let raw = git(root, ["ls-files", "-z"])?;
-    Ok(raw
-        .split(|&b| b == 0)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| String::from_utf8_lossy(entry).into_owned())
-        .collect())
+fn git_ls_files(
+    root: &Path,
+    git: &mut impl FnMut(&Path, &[&str]) -> Result<Vec<u8>>,
+) -> Result<Vec<String>> {
+    let raw = git(root, &["ls-files", "-z"])?;
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let listing = raw
+        .strip_suffix(b"\0")
+        .context("unterminated Git path record")?;
+    let listing = std::str::from_utf8(listing).context("decoding tracked Git paths")?;
+    let paths: std::collections::BTreeSet<_> = listing.split('\0').map(str::to_owned).collect();
+    anyhow::ensure!(!paths.contains(""), "empty Git path record");
+    Ok(paths.into_iter().collect())
 }

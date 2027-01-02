@@ -248,8 +248,9 @@ fn editors_without_a_server_need_no_build() -> Result<()> {
 #[test]
 fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<()> {
     let root = repo_root()?;
-    let tests =
-        fs::read_to_string(root.join("tests/crates/vlie-xtask-tests/tests/test_stores_api.rs"))?;
+    let tests = fs::read_to_string(
+        root.join("tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs"),
+    )?;
     let e2e = tests
         .split_once("mod e2e {")
         .context("the e2e test module")?
@@ -267,7 +268,8 @@ fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<(
         let run = manifest["tasks"][task]["run"]
             .as_array()
             .context("the commands")?;
-        let command = "cargo test --locked -p vlie-xtask-tests --test test_stores_api e2e::";
+        let command =
+            "cargo test --locked -p vlie-xtask-test-stores-tests --test test_stores_api e2e::";
         assert!(
             run.iter().any(|run| run.as_str() == Some(command)),
             "{task}: {run:?}"

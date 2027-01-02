@@ -4,7 +4,8 @@
 //! Reviewed changelog notes and release preparation.
 
 mod skill;
-use super::{output, universal_newlines, version};
+use super::commands::{self, Commands, SystemCommands};
+use super::{universal_newlines, version};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use regex::Regex;
@@ -13,10 +14,10 @@ use serde_json::Value;
 use std::io::Write as _;
 use std::{
     collections::BTreeSet,
-    fs,
     path::{Path, PathBuf},
     process::Command,
 };
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
 
 const SECTIONS: [&str; 7] = [
     "Breaking",
@@ -40,28 +41,40 @@ enum NotesCommand {
     Prepare(Prepare),
 }
 
+/// Version number to advance when no explicit version is given.
 #[derive(Clone, Copy, ValueEnum)]
-enum Bump {
+pub enum Bump {
+    /// Advance the patch number.
     Patch,
+    /// Advance the minor number.
     Minor,
+    /// Advance the major number.
     Major,
 }
+/// Expected release channel.
 #[derive(Clone, Copy, ValueEnum)]
-enum Channel {
+pub enum Channel {
+    /// A prerelease version.
     PreRelease,
+    /// A stable release version.
     Release,
 }
 
+/// Options for preparing a release's reviewed changelog and manifests.
 #[derive(Args)]
-struct Prepare {
+pub struct Prepare {
+    /// Update the workspace instead of printing the proposed entry.
     #[arg(long)]
-    apply: bool,
+    pub apply: bool,
+    /// Version number to advance automatically.
     #[arg(long, default_value = "patch")]
-    next: Bump,
+    pub next: Bump,
+    /// Explicit next version, if supplied.
     #[arg(long)]
-    version: Option<String>,
+    pub version: Option<String>,
+    /// Expected release channel, if supplied.
     #[arg(long)]
-    channel: Option<Channel>,
+    pub channel: Option<Channel>,
 }
 
 /// Prepares release notes or prints an existing release's changelog entry.
@@ -73,12 +86,18 @@ pub fn run(args: NotesArgs) -> Result<()> {
 }
 
 pub fn notes(changelog: &str, version: &str) -> Result<String> {
+    let changelog = universal_newlines(changelog);
     let v = regex::escape(version);
     let heading = Regex::new(&format!(r"(?m)^## (?:\[{v}\]|{v})(?: - [\d-]+)?$"))?;
-    let found = heading
-        .find(changelog)
+    let mut found = heading.find_iter(&changelog);
+    let first = found
+        .next()
         .with_context(|| format!("CHANGELOG.md has no release section for {version}"))?;
-    let body = changelog[found.end()..]
+    ensure!(
+        found.next().is_none(),
+        "CHANGELOG.md has duplicate release sections for {version}"
+    );
+    let body = changelog[first.end()..]
         .split("\n## ")
         .next()
         .unwrap_or_default()
@@ -251,15 +270,34 @@ fn insert_section(
 }
 
 fn prepare(root: &Path, args: &Prepare) -> Result<()> {
-    let tagged = version::tagged(&output(root, "git", &["tag", "--list", "v*"])?);
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
+    let text = prepare_with(&mut OsFiles, &mut SystemCommands, root, args, today)?;
+    let _ = writeln!(std::io::stdout(), "{text}");
+    Ok(())
+}
+
+/// Drafts release notes and optionally stamps all manifests through supplied filesystem and command effects.
+///
+/// # Errors
+/// Tags, changelog, version or manifests are invalid, the tree is dirty, or applying the changes fails.
+pub fn prepare_with(
+    files: &mut dyn FileSystem,
+    io: &mut impl Commands,
+    root: &Path,
+    args: &Prepare,
+    today: jiff::civil::Date,
+) -> Result<String> {
+    let tagged = version::tagged(&git(io, root, &["tag", "--list", "v*"])?);
     let latest = tagged.iter().filter(|v| version::is_release(v)).max();
     let v = select(latest.unwrap_or(&Version::new(0, 0, 0)), &tagged, args)?;
     let log = if let Some(latest) = latest {
         let tag = format!("v{latest}");
-        output(root, "git", &["merge-base", "--is-ancestor", &tag, "HEAD"])?;
-        output(
+        git(io, root, &["merge-base", "--is-ancestor", &tag, "HEAD"])?;
+        git(
+            io,
             root,
-            "git",
             &[
                 "log",
                 "--first-parent",
@@ -270,10 +308,17 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
     } else {
         String::new()
     };
-    let original = read_text(&root.join("CHANGELOG.md"))?;
-    let (prefix, rest) = original
-        .split_once("## [Unreleased]")
+    let original = read_text(files, &root.join("CHANGELOG.md"))?;
+    let heading = Regex::new(r"(?m)^## \[Unreleased\]$")?;
+    let mut headings = heading.find_iter(&original);
+    let found = headings
+        .next()
         .context("CHANGELOG.md has no Unreleased heading")?;
+    ensure!(
+        headings.next().is_none(),
+        "CHANGELOG.md has duplicate Unreleased headings"
+    );
+    let (prefix, rest) = (&original[..found.start()], &original[found.end()..]);
     let (current, history) = rest.split_once("\n## ").map_or((rest, ""), |(a, b)| (a, b));
     ensure!(
         !Regex::new(&format!(
@@ -289,54 +334,87 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
         current.trim().to_owned()
     };
     ensure!(!proposed.is_empty(), "No user-facing changes found for {v}");
-    let today = jiff::Timestamp::now()
-        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-        .date();
     let entry = format!("## [{v}] - {today}\n\n{proposed}");
     if !args.apply {
-        let _ = writeln!(std::io::stdout(), "{entry}");
-        return Ok(());
+        return Ok(entry);
     }
     ensure!(
-        output(root, "git", &["status", "--porcelain"])?
-            .trim()
-            .is_empty(),
+        git(io, root, &["status", "--porcelain"])?.trim().is_empty(),
         "Prepare release changes from a clean working tree"
     );
-    let mut updated = manifests(root, &v)?;
+    let skills = skill_paths(files, root)?;
+    let mut updated = manifests(&|path| read_text(files, &root.join(path)), &skills, &v)?;
     let history = if history.is_empty() {
         String::new()
     } else {
         format!("\n## {history}")
     };
     updated.push((
-        root.join("CHANGELOG.md"),
+        PathBuf::from("CHANGELOG.md"),
         format!(
             "{}\n",
             format!("{prefix}## [Unreleased]\n\n{entry}\n{history}").trim_end()
         ),
     ));
-    for (path, text) in updated {
-        fs::write(path, text)?;
+    // Cargo may write its lockfile before reporting failure. Restore every attempted write and the lockfile on error.
+    let mut originals = updated
+        .iter()
+        .map(|(path, _)| {
+            let path = root.join(path);
+            let bytes = files.read_bytes(&path)?;
+            Ok((path, bytes))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let lock = root.join("Cargo.lock");
+    let lock_bytes = files.read_bytes(&lock)?;
+    let mut attempted = 0;
+    let mut cargo_attempted = false;
+    let result = (|| -> Result<()> {
+        for (path, text) in &updated {
+            attempted += 1;
+            files.write(&root.join(path), text.as_bytes())?;
+        }
+        cargo_attempted = true;
+        commands::run(
+            io,
+            "cargo update",
+            Command::new("cargo")
+                .args(["update", "--workspace", "--offline"])
+                .current_dir(root),
+        )
+    })();
+    if let Err(error) = result {
+        originals.truncate(attempted);
+        if cargo_attempted {
+            originals.push((lock, lock_bytes));
+        }
+        let mut failures = Vec::new();
+        for (path, bytes) in originals {
+            if let Err(failure) = files.write(&path, &bytes) {
+                failures.push(format!("{}: {failure}", path.display()));
+            }
+        }
+        ensure!(
+            failures.is_empty(),
+            "{error:#}; restoring release preparation failed: {}",
+            failures.join(", ")
+        );
+        return Err(error);
     }
-    ensure!(
-        Command::new("cargo")
-            .args(["update", "--workspace", "--offline"])
-            .current_dir(root)
-            .status()?
-            .success(),
-        "cargo update failed"
-    );
-    let _ = writeln!(
-        std::io::stdout(),
+    Ok(format!(
         "Prepared {v}. Review the changelog and manifests before tagging."
-    );
-    Ok(())
+    ))
+}
+
+fn git(io: &mut impl Commands, root: &Path, args: &[&str]) -> Result<String> {
+    commands::capture(io, Command::new("git").args(args).current_dir(root))
 }
 
 // Match text-file reads with universal newline handling on every host.
-fn read_text(path: &Path) -> Result<String> {
-    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+fn read_text(files: &dyn ReadFileSystem, path: &Path) -> Result<String> {
+    let text = files
+        .read_text(path)
+        .with_context(|| format!("reading {}", path.display()))?;
     Ok(universal_newlines(&text))
 }
 
@@ -361,7 +439,11 @@ fn replace(
 /// The manifest whose numeric `version` stands beside the full `vlieVersion`.
 const EXTENSION: &str = "editors/vscode/package.json";
 
-fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
+fn manifests(
+    read: &impl Fn(&Path) -> Result<String>,
+    skills: &[PathBuf],
+    v: &Version,
+) -> Result<Vec<(PathBuf, String)>> {
     let mut updated = Vec::new();
     for name in [
         EXTENSION,
@@ -372,8 +454,8 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
         "grammars/package.json",
         "grammars/package-lock.json",
     ] {
-        let path = root.join(name);
-        let text = read_text(&path)?;
+        let path = PathBuf::from(name);
+        let text = read(&path)?;
         let data: Value = serde_json::from_str(&text)?;
         let old = data["version"]
             .as_str()
@@ -452,39 +534,66 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
             r"(?m)^(return ')[^']+(')",
         ),
     ] {
-        let path = root.join(name);
-        let text = read_text(&path)?;
+        let path = PathBuf::from(name);
+        let text = read(&path)?;
         let text = replace(name, &text, pattern, &format!("${{1}}{v}${{2}}"), 1)?;
         updated.push((path, text));
     }
-    let mut skills = Vec::new();
-    for entry in fs::read_dir(root.join("skills")).context("No skills/*/SKILL.md files found")? {
-        let path = entry?.path().join("SKILL.md");
-        if path.is_file() {
-            skills.push(path);
-        }
-    }
-    skills.sort();
     ensure!(!skills.is_empty(), "No skills/*/SKILL.md files found");
     for path in skills {
-        let text = skill::update(path.strip_prefix(root)?, &read_text(&path)?, &v.to_string())?;
-        updated.push((path, text));
+        let text = skill::update(path, &read(path)?, &v.to_string())?;
+        updated.push((path.to_owned(), text));
     }
     Ok(updated)
 }
 
+/// The skill paths relative to the workspace containing the manifest files.
+fn skill_paths(files: &dyn ReadFileSystem, root: &Path) -> Result<Vec<PathBuf>> {
+    let mut skills = Vec::new();
+    for entry in files
+        .children(&root.join("skills"))
+        .context("No skills/*/SKILL.md files found")?
+    {
+        let path = entry.join("SKILL.md");
+        if files.file_len(&path).is_some() {
+            skills.push(path.strip_prefix(root)?.to_owned());
+        }
+    }
+    skills.sort();
+    Ok(skills)
+}
+
+pub(super) fn check_workspace(root: &Path, v: &Version) -> Result<()> {
+    let files = OsFiles;
+    let skills = skill_paths(&files, root)?;
+    check(|path| files.read_text(&root.join(path)), &skills, v)
+}
+
 /// Fails unless every file that carries the version has this one, and the
-/// changelog has its notes.
-pub fn check(root: &Path, v: &Version) -> Result<()> {
+/// changelog has its notes. The reader accepts workspace-relative paths and
+/// `skills` contains the discovered skill manifest paths.
+///
+/// # Errors
+///
+/// A required file is unreadable, malformed, missing the version, or stale.
+pub fn check(
+    read: impl Fn(&Path) -> std::io::Result<String>,
+    skills: &[PathBuf],
+    v: &Version,
+) -> Result<()> {
+    let read = |path: &Path| {
+        let text = read(path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(universal_newlines(&text))
+    };
     let mut stale = Vec::new();
-    for (path, expected) in manifests(root, v)? {
-        let text = read_text(&path)?;
-        let name = path.strip_prefix(root)?.display().to_string();
+    for (path, expected) in manifests(&read, skills, v)? {
+        let text = read(&path)?;
+        let name = path.display().to_string();
         if text != expected || (name.ends_with(".json") && !package_carries(&text, v)?) {
             stale.push(name);
         }
     }
-    if !lock_carries(&read_text(&root.join("Cargo.lock"))?, v)? {
+    if !lock_carries(&read(Path::new("Cargo.lock"))?, v)? {
         stale.push("Cargo.lock".to_owned());
     }
     ensure!(
@@ -492,7 +601,7 @@ pub fn check(root: &Path, v: &Version) -> Result<()> {
         "these files don't carry the workspace version {v}: {}",
         stale.join(", ")
     );
-    notes(&read_text(&root.join("CHANGELOG.md"))?, &v.to_string())?;
+    notes(&read(Path::new("CHANGELOG.md"))?, &v.to_string())?;
     Ok(())
 }
 

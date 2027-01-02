@@ -48,6 +48,58 @@ impl Process {
     }
 }
 
+/// Operating-system process and monotonic clock operations for cleanup.
+pub trait Processes {
+    /// A snapshot of the processes that still run.
+    ///
+    /// # Errors
+    ///
+    /// The process list cannot be read.
+    fn snapshot(&mut self) -> Result<Vec<Process>>;
+
+    /// Ends the specified processes. They may disappear before the operation.
+    ///
+    /// # Errors
+    ///
+    /// The termination operation cannot be started.
+    fn kill(&mut self, ids: &[u32]) -> Result<()>;
+
+    /// The current monotonic time.
+    fn now(&self) -> Instant;
+
+    /// Waits before polling processes again.
+    fn sleep(&mut self, duration: Duration);
+}
+
+/// The process operations of a live preparation attempt.
+pub(super) struct SystemProcesses<L> {
+    list: L,
+}
+
+impl<L> SystemProcesses<L> {
+    pub(super) const fn new(list: L) -> Self {
+        Self { list }
+    }
+}
+
+impl<L: Fn() -> Result<Vec<Process>>> Processes for SystemProcesses<L> {
+    fn snapshot(&mut self) -> Result<Vec<Process>> {
+        (self.list)()
+    }
+
+    fn kill(&mut self, ids: &[u32]) -> Result<()> {
+        kill(ids)
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&mut self, duration: Duration) {
+        thread::sleep(duration);
+    }
+}
+
 /// A command and every process that is known to come from it.
 pub struct Family {
     /// The command itself comes first.
@@ -95,7 +147,7 @@ impl Family {
                 let linked = process.parent == member.id || process.group == member.id;
                 // Windows keeps the id of a parent that ended long ago, which
                 // the member can have now.
-                let later = process.started + SAME_START >= member.started;
+                let later = process.started.saturating_add(SAME_START) >= member.started;
                 if linked && later && !self.members.iter().any(|known| known.is(process)) {
                     self.members.push(*process);
                 }
@@ -105,11 +157,16 @@ impl Family {
 
     /// Ends every member that still runs, after the command itself has ended,
     /// and returns their ids.
-    pub fn end(&mut self, list: impl Fn() -> Result<Vec<Process>>) -> Result<Vec<u32>> {
-        let deadline = Instant::now() + END_LIMIT;
+    ///
+    /// # Errors
+    ///
+    /// The process list or termination operation fails, or family members
+    /// remain running when the cleanup deadline expires.
+    pub fn end(&mut self, system: &mut impl Processes) -> Result<Vec<u32>> {
+        let deadline = system.now() + END_LIMIT;
         let mut ended = Vec::new();
         loop {
-            let all = list()?;
+            let all = system.snapshot()?;
             self.observe(&all);
             let running: Vec<u32> = all
                 .iter()
@@ -120,7 +177,7 @@ impl Family {
                 return Ok(ended);
             }
             ensure!(
-                Instant::now() < deadline,
+                system.now() < deadline,
                 "the processes {running:?} can't be ended"
             );
             for id in &running {
@@ -128,8 +185,8 @@ impl Family {
                     ended.push(*id);
                 }
             }
-            kill(&running)?;
-            thread::sleep(Duration::from_millis(100));
+            system.kill(&running)?;
+            system.sleep(Duration::from_millis(100));
         }
     }
 }

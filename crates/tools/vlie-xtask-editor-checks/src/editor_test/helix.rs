@@ -9,12 +9,22 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, ensure};
 use toml::Value;
 
-use super::{Cases, ClientTestArgs, Outcome, read};
+use super::{Cases, ClientTestArgs, EditorHost, Outcome, read, required};
 
-pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> {
-    let mut cases = Cases::new(args);
+/// Runs the selected Helix configuration checks.
+///
+/// # Errors
+/// Returns an error when the command cannot initialize its checks.
+pub fn run_tests(
+    host: &mut dyn EditorHost,
+    root: &Path,
+    args: &ClientTestArgs,
+) -> Result<ExitCode> {
+    let mut output = std::io::stdout();
+    let mut error = std::io::stderr();
+    let mut cases = Cases::new(args, required(host), &mut output, &mut error);
     cases.case("HelixClient.test_configuration", || {
-        check_configuration(root)?;
+        check_configuration(&read(host, &root.join("editors/helix/languages.toml"))?)?;
         Ok(Outcome::Passed)
     });
     Ok(cases.finish())
@@ -22,10 +32,12 @@ pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> 
 
 /// The server and the languages `languages.toml` configures.
 /// Validates the checked-in client configuration without launching the editor.
-pub fn check_configuration(root: &Path) -> Result<()> {
-    let path = root.join("editors/helix/languages.toml");
-    let config: Value =
-        toml::from_str(&read(&path)?).with_context(|| format!("parsing {}", path.display()))?;
+///
+/// # Errors
+/// Reports malformed TOML or missing or conflicting language-server
+/// configuration.
+pub fn check_configuration(source: &str) -> Result<()> {
+    let config: Value = toml::from_str(source).context("parsing languages.toml")?;
     let server = config
         .get("language-server")
         .and_then(|servers| servers.get("vlie"))

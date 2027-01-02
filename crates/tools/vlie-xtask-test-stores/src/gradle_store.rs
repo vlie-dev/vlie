@@ -10,6 +10,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use vlie_xtask_core::filesystem::OsFiles;
+use vlie_xtask_core::filesystem::effects::{EntryKind, FileSystem};
 use vlie_xtask_core::process::find_on_path;
 
 /// Bundled Gradle init script whose compiled form every Gradle sync test needs.
@@ -39,31 +41,79 @@ pub struct GradleTestStoreArgs {
 }
 
 /// Populates a read-only Gradle cache store for Gradle sync tests.
+///
+/// # Errors
+/// Returns an error when Gradle cannot compile the store or publication fails.
 pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
-    let init_script = GradleInitScript::read(root)?;
-
     let scratch = tempfile::Builder::new()
         .prefix("vlie-gradle-store-")
         .tempdir()?;
-    let project = scratch.path().join("project");
-    let raw_home = scratch.path().join("gradle-home");
-    let daemon_dir = scratch.path().join("daemon");
-    let init_path = scratch.path().join("vlie-gradle-init.gradle");
+    let parent = args
+        .output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".vlie-gradle-store-")
+        .tempdir_in(parent)?;
+    let result = GradleStore::new(&args.output).prepare(
+        &mut OsFiles,
+        root,
+        scratch.path(),
+        staging.path(),
+        find_on_path("gradle").as_deref(),
+        |_, command| command.output(),
+    );
+    if result.is_err()
+        && (staging.path().join("old").exists() || staging.path().join("new").exists())
+    {
+        let saved = staging.keep();
+        return result
+            .with_context(|| format!("Gradle store staging retained at {}", saved.display()));
+    }
+    result
+}
 
-    fs::create_dir_all(project.join("src/main/java"))?;
-    fs::write(
-        project.join("settings.gradle"),
-        "rootProject.name = 'seed'\n",
+/// Compiles the bundled init script in a fresh Gradle user home and returns
+/// the root of its derived caches. The supplied runner executes against the
+/// same filesystem as the scratch project.
+///
+/// # Errors
+/// Returns a source, scratch project, missing tool, or Gradle process error.
+fn compile_init_script(
+    files: &mut dyn FileSystem,
+    root: &Path,
+    scratch: &Path,
+    gradle: Option<&Path>,
+    mut execute: impl FnMut(&mut dyn FileSystem, &mut Command) -> std::io::Result<std::process::Output>,
+) -> Result<PathBuf> {
+    let model = files
+        .read_text(&root.join(PROJECT_MODEL_PATH))
+        .with_context(|| format!("reading {PROJECT_MODEL_PATH}"))?;
+    let template = files
+        .read_text(&root.join(INIT_SCRIPT_PATH))
+        .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
+    let init_script = init_script_from_sources(&model, &template)?;
+    let project = scratch.join("project");
+    let raw_home = scratch.join("gradle-home");
+    let daemon_dir = scratch.join("daemon");
+    let init_path = scratch.join("vlie-gradle-init.gradle");
+
+    files.create_dir_all(&project.join("src/main/java"))?;
+    files.write(
+        &project.join("settings.gradle"),
+        b"rootProject.name = 'seed'\n",
     )?;
-    fs::write(project.join("build.gradle"), "plugins { id 'java' }\n")?;
-    fs::write(project.join("src/main/java/Seed.java"), "class Seed {}\n")?;
-    fs::write(&init_path, init_script.source)?;
+    files.write(&project.join("build.gradle"), b"plugins { id 'java' }\n")?;
+    files.write(&project.join("src/main/java/Seed.java"), b"class Seed {}\n")?;
+    files.write(&init_path, init_script.as_bytes())?;
 
-    let gradle = find_on_path("gradle").context("Gradle must be installed via mise")?;
+    let gradle = gradle.context("Gradle must be installed via mise")?;
     let mut registry_opt = std::ffi::OsString::from("-Dorg.gradle.daemon.registry.base=");
     registry_opt.push(&daemon_dir);
-
-    let output = Command::new(&gradle)
+    let mut command = Command::new(gradle);
+    command
         .current_dir(&project)
         .env("GRADLE_USER_HOME", &raw_home)
         .env_remove("GRADLE_RO_DEP_CACHE")
@@ -81,10 +131,9 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
             "--continue",
             "--quiet",
         ])
-        .arg(registry_opt)
-        .output()
-        .with_context(|| format!("starting {}", gradle.display()))?;
-
+        .arg(registry_opt);
+    let output =
+        execute(files, &mut command).with_context(|| format!("starting {}", gradle.display()))?;
     if !output.status.success() {
         bail!(
             "Gradle failed while preparing the test store (exit {}):\n{}\n{}",
@@ -93,31 +142,29 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-
-    GradleStore::new(&args.output).populate_from(&raw_home)
+    Ok(raw_home)
 }
 
-/// Accept a missing directory, an empty directory, or a directory previously
-/// populated by this command (carrying `STORE_MARKER`), and refuse any other
-/// existing path so a mistyped argument never destroys unrelated files.
-fn prepare_output_dir(output: &Path) -> Result<()> {
-    if !output.exists() {
-        return Ok(());
-    }
-    if !output.is_dir() {
-        bail!(
+/// Validates the output without changing it so an unrelated path is safe
+/// even when a later preparation step fails.
+fn existing_target(files: &dyn FileSystem, output: &Path) -> Result<bool> {
+    match files.entry_kind(output) {
+        Ok(EntryKind::Directory) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+        Ok(_) => bail!(
             "refusing to overwrite {}: path exists and is not a directory",
             output.display()
-        );
+        ),
     }
-    if output.join(STORE_MARKER).is_file() {
-        make_tree_writable(output)?;
-        fs::remove_dir_all(output)
-            .with_context(|| format!("removing existing {}", output.display()))?;
-        return Ok(());
-    }
-    if fs::read_dir(output)?.next().is_none() {
-        return Ok(());
+    let marked = match files.entry_kind(&output.join(STORE_MARKER)) {
+        Ok(EntryKind::File) => true,
+        Ok(_) => false,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if marked || files.children(output)?.is_empty() {
+        return Ok(true);
     }
     bail!(
         "refusing to overwrite {}: directory is not empty and does not contain {STORE_MARKER}",
@@ -125,25 +172,13 @@ fn prepare_output_dir(output: &Path) -> Result<()> {
     )
 }
 
-/// The bundled Gradle init script with the workspace model schema substituted.
-pub struct GradleInitScript {
-    /// Serialized project model schema version.
-    pub schema: u32,
-    /// The script to provide to Gradle.
-    pub source: String,
-}
-
-impl GradleInitScript {
-    /// Read the runtime's bundled init script and substitute its model schema.
-    pub fn read(root: &Path) -> Result<Self> {
-        let schema = parse_project_config_version(&root.join(PROJECT_MODEL_PATH))?;
-        let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
-            .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
-        Ok(Self {
-            schema,
-            source: init_template.replace("@SCHEMA@", &schema.to_string()),
-        })
-    }
+/// Substitute the model's declared schema version into the bundled init script.
+///
+/// # Errors
+/// Returns an error if the model source has no valid schema declaration.
+pub fn init_script_from_sources(model: &str, template: &str) -> Result<String> {
+    let schema = parse_project_config_version(model)?;
+    Ok(template.replace("@SCHEMA@", &schema.to_string()))
 }
 
 /// The directory of a derived, read-only Gradle cache store.
@@ -157,23 +192,131 @@ impl<'a> GradleStore<'a> {
         Self { path }
     }
 
-    /// Clear a previously prepared store, or validate an absent or empty target.
-    /// Refuses unrelated nonempty directories and regular files.
-    pub fn prepare_for_replacement(&self) -> Result<()> {
-        prepare_output_dir(self.path)
+    /// Compiles the bundled init script and publishes its reusable Gradle
+    /// caches through the supplied filesystem and runner.
+    ///
+    /// # Errors
+    /// Rejects an unrelated output directory, missing Gradle, failed build,
+    /// incomplete derived cache or failed publication.
+    pub fn prepare(
+        &self,
+        files: &mut dyn FileSystem,
+        root: &Path,
+        scratch: &Path,
+        staging: &Path,
+        gradle: Option<&Path>,
+        execute: impl FnMut(&mut dyn FileSystem, &mut Command) -> std::io::Result<std::process::Output>,
+    ) -> Result<()> {
+        existing_target(files, self.path)?;
+        let raw_home = compile_init_script(files, root, scratch, gradle, execute)?;
+        self.populate_from(files, &raw_home, staging)
     }
 
-    /// Extract reusable caches from a Gradle user home and seal the store read-only.
-    pub fn populate_from(&self, raw_home: &Path) -> Result<()> {
-        self.prepare_for_replacement()?;
-        extract_reusable_store(raw_home, self.path)?;
-        make_tree_readonly(self.path)
+    /// Extract reusable caches from a Gradle user home into a staged store,
+    /// then publish it. The staging directory must be fresh and on the same
+    /// filesystem as the output.
+    ///
+    /// # Errors
+    /// Returns an error on an invalid target, an incomplete cache, or any
+    /// filesystem failure. A failed extraction retains the previous store.
+    pub fn populate_from(
+        &self,
+        files: &mut dyn FileSystem,
+        raw_home: &Path,
+        staging: &Path,
+    ) -> Result<()> {
+        existing_target(files, self.path)?;
+        let staged = staging.join("new");
+        let backup = staging.join("old");
+        for path in [&staged, &backup] {
+            match files.entry_kind(path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+                Ok(_) => bail!("staging entry {} already exists", path.display()),
+            }
+        }
+        if let Err(error) = extract_reusable_store(files, raw_home, &staged)
+            .and_then(|()| make_tree_readonly(files, &staged))
+        {
+            return Err(discard_after_failure(files, &staged, error));
+        }
+        // Validate again after preparing the replacement, and validate the
+        // actual moved entry before discarding it. A concurrent change can
+        // never turn an unrelated directory into a disposable backup.
+        let existing = existing_target(files, self.path)
+            .map_err(|error| discard_after_failure(files, &staged, error))?;
+        if existing {
+            files
+                .rename(self.path, &backup)
+                .with_context(|| format!("staging existing {}", self.path.display()))
+                .map_err(|error| discard_after_failure(files, &staged, error))?;
+            if let Err(error) = existing_target(files, &backup).and_then(|present| {
+                anyhow::ensure!(present, "staged existing store is missing");
+                Ok(())
+            }) {
+                return Err(restore_after_failure(
+                    files, &staged, &backup, self.path, error,
+                ));
+            }
+        }
+        if let Err(error) = files.rename(&staged, self.path) {
+            let error =
+                anyhow::Error::new(error).context(format!("publishing {}", self.path.display()));
+            return Err(if existing {
+                restore_after_failure(files, &staged, &backup, self.path, error)
+            } else {
+                discard_after_failure(files, &staged, error)
+            });
+        }
+        if existing {
+            discard_store(files, &backup)?;
+        }
+        Ok(())
     }
 }
 
+fn restore_after_failure(
+    files: &mut dyn FileSystem,
+    staged: &Path,
+    backup: &Path,
+    output: &Path,
+    failure: anyhow::Error,
+) -> anyhow::Error {
+    if let Err(error) = files.rename(backup, output) {
+        return failure.context(format!(
+            "restoring {} from {} failed: {error}",
+            output.display(),
+            backup.display()
+        ));
+    }
+    discard_after_failure(files, staged, failure)
+}
+
+fn discard_after_failure(
+    files: &mut dyn FileSystem,
+    staged: &Path,
+    failure: anyhow::Error,
+) -> anyhow::Error {
+    match discard_store(files, staged) {
+        Ok(()) => failure,
+        Err(error) => failure.context(format!("discarding {} failed: {error:#}", staged.display())),
+    }
+}
+
+fn discard_store(files: &mut dyn FileSystem, path: &Path) -> Result<()> {
+    match files.entry_kind(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+        Ok(EntryKind::Directory) => {}
+        Ok(_) => bail!("refusing to discard non-directory {}", path.display()),
+    }
+    make_tree_writable(files, path)?;
+    files.remove_tree(path)?;
+    Ok(())
+}
+
 /// Extract `pub const PROJECT_CONFIG_VERSION: u32 = <N>;` from `model.rs`.
-fn parse_project_config_version(path: &Path) -> Result<u32> {
-    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+fn parse_project_config_version(text: &str) -> Result<u32> {
     for line in text.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("pub const PROJECT_CONFIG_VERSION: u32 = ")
@@ -185,7 +328,7 @@ fn parse_project_config_version(path: &Path) -> Result<u32> {
                 .with_context(|| format!("parsing PROJECT_CONFIG_VERSION from {trimmed}"));
         }
     }
-    bail!("PROJECT_CONFIG_VERSION not found in {}", path.display())
+    bail!("PROJECT_CONFIG_VERSION not found in model source")
 }
 
 /// Copy only path-independent derived caches (`native/` and versioned
@@ -198,19 +341,21 @@ fn parse_project_config_version(path: &Path) -> Result<u32> {
 ///
 /// Fails, and writes nothing, when Gradle compiled no script, because a store
 /// without the compiled init script saves the tests nothing.
-fn extract_reusable_store(raw_home: &Path, dest: &Path) -> Result<()> {
+fn extract_reusable_store(files: &mut dyn FileSystem, raw_home: &Path, dest: &Path) -> Result<()> {
     let mut caches = Vec::new();
     let caches_src = raw_home.join("caches");
-    if caches_src.is_dir() {
-        for entry in fs::read_dir(&caches_src)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() {
+    if real_directory(files, &caches_src)? {
+        for entry in files.children(&caches_src)? {
+            if files.entry_kind(&entry)? != EntryKind::Directory {
                 continue;
             }
             for &subdir in REUSABLE_VERSIONED_CACHES {
-                let src = entry.path().join(subdir);
-                if src.is_dir() {
-                    let dst = dest.join("caches").join(entry.file_name()).join(subdir);
+                let src = entry.join(subdir);
+                if real_directory(files, &src)? {
+                    let version = entry
+                        .file_name()
+                        .context("a cache directory has a version")?;
+                    let dst = dest.join("caches").join(version).join(subdir);
                     caches.push((subdir, src, dst));
                 }
             }
@@ -223,16 +368,29 @@ fn extract_reusable_store(raw_home: &Path, dest: &Path) -> Result<()> {
         bail!("Gradle left no compiled init script (caches/<version>/{COMPILED_SCRIPTS})");
     }
 
-    fs::create_dir_all(dest)?;
-    fs::write(dest.join(STORE_MARKER), b"vlie-gradle-test-store\n")?;
+    files.create_dir_all(dest)?;
+    files.write(&dest.join(STORE_MARKER), b"vlie-gradle-test-store\n")?;
     let native_src = raw_home.join("native");
-    if native_src.is_dir() {
-        copy_tree(&native_src, &dest.join("native"), false)?;
+    if real_directory(files, &native_src)? {
+        copy_tree(files, &native_src, &dest.join("native"), false)?;
     }
     for (_, src, dst) in caches {
-        copy_tree(&src, &dst, true)?;
+        copy_tree(files, &src, &dst, true)?;
     }
     Ok(())
+}
+
+fn real_directory(files: &dyn FileSystem, path: &Path) -> Result<bool> {
+    match files.entry_kind(path) {
+        Ok(EntryKind::Directory) => Ok(true),
+        Ok(EntryKind::Symlink | EntryKind::Other) => bail!(
+            "{} is neither a file nor a directory, and the store would lack it",
+            path.display()
+        ),
+        Ok(EntryKind::File) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn should_skip_cache_file(name: &std::ffi::OsStr) -> bool {
@@ -242,88 +400,65 @@ fn should_skip_cache_file(name: &std::ffi::OsStr) -> bool {
     name.ends_with(".lock") || name == "gc.properties"
 }
 
-fn copy_tree(src: &Path, dst: &Path, strip_cache_metadata: bool) -> Result<()> {
+fn copy_tree(
+    files: &mut dyn FileSystem,
+    src: &Path,
+    dst: &Path,
+    strip_cache_metadata: bool,
+) -> Result<()> {
     let mut stack = vec![(src.to_path_buf(), dst.to_path_buf())];
     while let Some((src_dir, dst_dir)) = stack.pop() {
-        fs::create_dir_all(&dst_dir)?;
-        for entry in fs::read_dir(&src_dir)? {
-            let entry = entry?;
-            let file_type = entry.file_type()?;
-            let name = entry.file_name();
-            if file_type.is_dir() {
-                stack.push((entry.path(), dst_dir.join(name)));
-            } else if !file_type.is_file() {
-                bail!(
+        files.create_dir_all(&dst_dir)?;
+        for entry in files.children(&src_dir)? {
+            let name = entry.file_name().context("a cache entry has a name")?;
+            let target = dst_dir.join(name);
+            match files.entry_kind(&entry)? {
+                EntryKind::Directory => stack.push((entry, target)),
+                EntryKind::File if !strip_cache_metadata || !should_skip_cache_file(name) => {
+                    files.copy_file(&entry, &target)?;
+                }
+                EntryKind::File => {}
+                _ => bail!(
                     "{} is neither a file nor a directory, and the store would lack it",
-                    entry.path().display()
-                );
-            } else if !strip_cache_metadata || !should_skip_cache_file(&name) {
-                fs::copy(entry.path(), dst_dir.join(name))?;
+                    entry.display()
+                ),
             }
         }
     }
     Ok(())
 }
 
-fn make_tree_readonly(root: &Path) -> Result<()> {
+fn make_tree_readonly(files: &mut dyn FileSystem, root: &Path) -> Result<()> {
     let mut dirs = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        dirs.push(dir.clone());
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                stack.push(path);
-            } else {
-                set_readonly(&path, true)?;
+        for path in files.children(&dir)? {
+            match files.entry_kind(&path)? {
+                EntryKind::Directory => stack.push(path),
+                EntryKind::File => files.set_readonly(&path, true)?,
+                _ => bail!("{} is neither a file nor a directory", path.display()),
             }
         }
+        dirs.push(dir);
     }
     // Mark directories read-only bottom-up after their children are updated.
     for dir in dirs.into_iter().rev() {
-        set_readonly(&dir, true)?;
+        files.set_readonly(&dir, true)?;
     }
     Ok(())
 }
 
-fn make_tree_writable(root: &Path) -> Result<()> {
+fn make_tree_writable(files: &mut dyn FileSystem, root: &Path) -> Result<()> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        set_readonly(&dir, false)?;
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                stack.push(path);
-            } else {
-                set_readonly(&path, false)?;
+        files.set_readonly(&dir, false)?;
+        for path in files.children(&dir)? {
+            match files.entry_kind(&path)? {
+                EntryKind::Directory => stack.push(path),
+                EntryKind::File => files.set_readonly(&path, false)?,
+                _ => {}
             }
         }
     }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut permissions = fs::metadata(path)?.permissions();
-    let mode = permissions.mode();
-    let new_mode = if readonly {
-        mode & !0o222
-    } else {
-        mode | 0o200
-    };
-    permissions.set_mode(new_mode);
-    fs::set_permissions(path, permissions)?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
-    let mut permissions = fs::metadata(path)?.permissions();
-    permissions.set_readonly(readonly);
-    fs::set_permissions(path, permissions)?;
     Ok(())
 }

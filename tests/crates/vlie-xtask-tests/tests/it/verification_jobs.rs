@@ -178,6 +178,10 @@ fn a_job_installs_only_what_its_crates_name() {
         BTreeSet::from([TestTool::Gold, TestTool::Jdk, TestTool::Rust])
     );
     assert_eq!(
+        of("Development tooling unit contracts").tools,
+        BTreeSet::from([TestTool::Rust])
+    );
+    assert_eq!(
         of("Workspace, Git and VFS").tools,
         BTreeSet::from([
             TestTool::Bazel,
@@ -219,7 +223,10 @@ fn only_the_bazel_sync_tests_prepare_android() {
         ]
     );
     // Tests that start Cargo or rustfmt get the pinned Rust toolchain.
-    assert_eq!(with(TestTool::Rust), ["vlie-tests", "vlie-xtask-tests"]);
+    assert_eq!(
+        with(TestTool::Rust),
+        ["vlie-tests", "vlie-xtask-tests", "vlie-xtask-verify-tests",]
+    );
 }
 
 /// A test that needs the JDK or the Kotlin libraries fails in CI without
@@ -382,6 +389,7 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
         ),
         ("tests/pipeline/java/01-expressions/C.java", "class C {}\n"),
         ("guide/src/index.md", "Guide\n"),
+        ("guide/book.toml", "[book]\n"),
         ("guide/src/supported-platforms.md", "Platforms\n"),
     ] {
         write(path, text);
@@ -515,5 +523,10 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
             .0
             .contains("vlie-xtask-guide")
     );
-    assert!(selected("guide/src/index.md", "changed\n").0.is_empty());
+    assert!(
+        selected("guide/src/index.md", "changed\n")
+            .0
+            .contains("vlie-xtask-guide")
+    );
+    assert!(selected("guide/book.toml", "changed\n").0.is_empty());
 }

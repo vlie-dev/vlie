@@ -1,0 +1,30 @@
+[package]
+name = "vlie-xtask-release-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Release packaging, profile-guided optimization, and release workflow contracts."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+oneyaml = "1.4"
+serde_json = { workspace = true }
+tar = "0.4"
+tempfile = "3"
+uuid = "1"
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
+zip = { workspace = true }

@@ -20,8 +20,12 @@ use clap::Args;
 
 use std::io::Write as _;
 
-use crate::filesystem::copy_cow;
-use crate::workspace::{lock_profile, workspace_root};
+use crate::filesystem::{
+    OsFiles, copy_cow,
+    effects::{EntryKind, FileSystem, resolve_for_creation},
+};
+use crate::locks::{LockAccess, LockPort, OsLocks};
+use crate::workspace::{CARGO_LOCKS, lock_profile_files, workspace_root};
 
 /// Arguments for `cargo xtask worktree-seed`.
 #[derive(Args)]
@@ -50,6 +54,9 @@ pub struct SeedOptions {
 }
 
 /// Seeds this worktree's `target/<profile>` directory from a sibling worktree.
+///
+/// # Errors
+/// A donor cannot be selected, a build holds a needed lock, or the copy cannot be installed.
 pub fn run(args: &WorktreeSeedArgs) -> Result<()> {
     let dest_root = workspace_root()?;
     let donor_root = match &args.from {
@@ -61,88 +68,276 @@ pub fn run(args: &WorktreeSeedArgs) -> Result<()> {
     seed(&donor_root, &dest_root, &args.options)
 }
 
-/// Clone `target/<profile>` of `donor_root` into `dest_root`.
-///
-/// Everything that can refuse the clone, and the clone itself, comes before
-/// the worktree loses the build directory it has.
-pub fn seed(donor_root: &Path, dest_root: &Path, args: &SeedOptions) -> Result<()> {
-    let profile = Path::new(&args.profile);
-    let mut parts = profile.components();
-    if profile.as_os_str().is_empty() || !parts.all(|part| matches!(part, Component::Normal(_))) {
-        bail!(
-            "--profile takes a directory under target/, such as `debug`, not `{}`",
-            args.profile
-        );
-    }
+/// Validated source, destination and ordered lock set for a worktree seed.
+pub struct SeedPlan {
+    donor_profile: PathBuf,
+    dest_target: PathBuf,
+    dest_profile: PathBuf,
+    builds: Vec<PathBuf>,
+    replaces: bool,
+}
 
-    let donor_profile = donor_root.join("target").join(profile);
-    let donor_profile = donor_profile
-        .canonicalize()
-        .with_context(|| format!("finding the donor's {}", donor_profile.display()))?;
-    let dest_target = dest_root.join("target");
-    let dest_profile = dest_target.join(profile);
-    if dest_profile
-        .canonicalize()
-        .is_ok_and(|own| own == donor_profile)
-    {
-        bail!(
-            "the current worktree builds in {} itself; pass --from <other-worktree>",
+impl SeedPlan {
+    /// Validates the profile and resolves the source and destination.
+    ///
+    /// # Errors
+    /// The profile is invalid, overlaps the donor, or cannot be accessed.
+    pub fn resolve(
+        files: &dyn FileSystem,
+        donor_root: &Path,
+        dest_root: &Path,
+        args: &SeedOptions,
+    ) -> Result<Self> {
+        let profile = Path::new(&args.profile);
+        if profile.as_os_str().is_empty()
+            || !profile
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        {
+            bail!(
+                "--profile takes a directory under target/, such as `debug`, not `{}`",
+                args.profile
+            );
+        }
+        let donor_profile = donor_root.join("target").join(profile);
+        let donor_profile = files
+            .canonicalize(&donor_profile)
+            .with_context(|| format!("finding the donor's {}", donor_profile.display()))?;
+        anyhow::ensure!(
+            files.is_dir(&donor_profile),
+            "the donor's {} is not a directory",
             donor_profile.display()
         );
-    }
-    let replaces = dest_profile.exists();
-    if replaces && !args.force {
-        bail!(
-            "{} already exists; pass --force to replace it",
-            dest_profile.display()
-        );
-    }
-
-    // A donor's build in progress would be copied half-written, and one of
-    // this worktree would lose its files. Every seed locks in the order of the
-    // paths, or two in opposite directions would wait for each other.
-    let mut locks = Vec::new();
-    let mut builds = vec![donor_profile.clone()];
-    if replaces {
-        let own = dest_profile.canonicalize();
-        builds.push(own.with_context(|| format!("finding {}", dest_profile.display()))?);
-    }
-    builds.sort();
-    for built in &builds {
-        let Some(held) = lock_profile(built, args.wait)? else {
-            bail!(
-                "a build holds {}; rerun with --wait or once it finishes",
-                built.display()
+        let dest_target = dest_root.join("target");
+        let dest_profile = dest_target.join(profile);
+        let replaces = present(files, &dest_profile)?;
+        let mut builds = vec![donor_profile.clone()];
+        if replaces {
+            let own = files
+                .canonicalize(&dest_profile)
+                .with_context(|| format!("finding {}", dest_profile.display()))?;
+            if own == donor_profile {
+                bail!(
+                    "the current worktree builds in {} itself; pass --from <other-worktree>",
+                    donor_profile.display()
+                );
+            }
+            anyhow::ensure!(
+                !own.starts_with(&donor_profile) && !donor_profile.starts_with(&own),
+                "the destination and donor profiles overlap"
             );
-        };
-        locks.extend(held);
+            anyhow::ensure!(
+                files.is_dir(&own),
+                "{} is not a build directory",
+                dest_profile.display()
+            );
+            anyhow::ensure!(
+                files.entry_kind(&dest_profile)? == EntryKind::Directory,
+                "{} is not a real build directory",
+                dest_profile.display()
+            );
+            anyhow::ensure!(
+                args.force,
+                "{} already exists; pass --force to replace it",
+                dest_profile.display()
+            );
+            builds.push(own);
+        }
+        let staging_parent = resolve_for_creation(files, &dest_target)
+            .with_context(|| format!("resolving {}", dest_target.display()))?;
+        anyhow::ensure!(
+            !staging_parent.starts_with(&donor_profile),
+            "the staging directory would be within the donor profile"
+        );
+        if !replaces {
+            let own = resolve_for_creation(files, &dest_profile)
+                .with_context(|| format!("resolving {}", dest_profile.display()))?;
+            anyhow::ensure!(
+                !own.starts_with(&donor_profile) && !donor_profile.starts_with(&own),
+                "the destination and donor profiles overlap"
+            );
+        }
+        // Both directions use the same order, preventing crossed waits.
+        builds.sort();
+        Ok(Self {
+            donor_profile,
+            dest_target,
+            dest_profile,
+            builds,
+            replaces,
+        })
     }
 
+    /// Canonical source of the copy.
+    pub fn donor(&self) -> &Path {
+        &self.donor_profile
+    }
+
+    /// Path of the installed profile.
+    pub fn destination(&self) -> &Path {
+        &self.dest_profile
+    }
+
+    /// Acquires the plan's build locks in canonical path order, releasing
+    /// any previously acquired locks if a later build is busy or errors.
+    ///
+    /// # Errors
+    /// A requested lock cannot be opened or acquired.
+    pub fn hold_locks<L: LockPort>(&self, locks: &L, wait: bool) -> Result<Vec<L::Guard>> {
+        let mut held = Vec::new();
+        for built in &self.builds {
+            let Some(profile) = lock_profile_files(locks, built, wait, LockAccess::Create)? else {
+                bail!(
+                    "a build holds {}; rerun with --wait or once it finishes",
+                    built.display()
+                );
+            };
+            held.extend(profile);
+        }
+        Ok(held)
+    }
+
+    /// Installs a completed copy. Existing Cargo lock files stay at their
+    /// original paths and retain their identity while the other entries move.
+    /// A failed installation restores the old contents or retains their
+    /// backup for recovery.
+    ///
+    /// # Errors
+    /// The staged copy or previous contents cannot be installed or restored.
+    pub fn install(&self, files: &mut dyn FileSystem, copy: &Path, backup: &Path) -> Result<()> {
+        if let Some(parent) = self.dest_profile.parent() {
+            files
+                .create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        anyhow::ensure!(
+            present(files, &self.dest_profile)? == self.replaces,
+            "{} changed while staging the copy",
+            self.dest_profile.display()
+        );
+        if !self.replaces {
+            return files
+                .rename(copy, &self.dest_profile)
+                .with_context(|| format!("moving the copy to {}", self.dest_profile.display()));
+        }
+        let own = files.canonicalize(&self.dest_profile)?;
+        anyhow::ensure!(
+            files.entry_kind(&self.dest_profile)? == EntryKind::Directory
+                && own != self.donor_profile
+                && self.builds.contains(&own),
+            "{} changed while staging the copy",
+            self.dest_profile.display()
+        );
+        replace_contents(files, copy, &self.dest_profile, backup)
+    }
+}
+
+/// Moves profile contents through a reversible sequence without replacing
+/// the directory or the inodes Cargo's waiters are already holding.
+fn replace_contents(
+    files: &mut dyn FileSystem,
+    copy: &Path,
+    destination: &Path,
+    backup: &Path,
+) -> Result<()> {
+    let names = |files: &dyn FileSystem, directory: &Path| -> Result<Vec<std::ffi::OsString>> {
+        let mut names: Vec<_> = files
+            .children(directory)?
+            .into_iter()
+            .filter_map(|path| path.file_name().map(std::ffi::OsStr::to_owned))
+            .filter(|name| !CARGO_LOCKS.iter().any(|lock| name.as_os_str() == *lock))
+            .collect();
+        names.sort();
+        Ok(names)
+    };
+    let rank = |name: &std::ffi::OsStr| match name.to_str() {
+        Some(".fingerprint") => 0,
+        Some("build") => 1,
+        _ => 2,
+    };
+    let mut old = names(files, destination)?;
+    let mut new = names(files, copy)?;
+    // Discard old fingerprints before outputs; publish the copied
+    // fingerprints only once all other contents have arrived.
+    old.sort_by_key(|name| rank(name));
+    new.sort_by_key(|name| std::cmp::Reverse(rank(name)));
+    files
+        .create_dir(backup)
+        .with_context(|| format!("creating backup {}", backup.display()))?;
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let transfers = old
+        .into_iter()
+        .map(|name| (destination.join(&name), backup.join(name)))
+        .chain(
+            new.into_iter()
+                .map(|name| (copy.join(&name), destination.join(name))),
+        );
+    for (from, to) in transfers {
+        if let Err(error) = files.rename(&from, &to) {
+            for (from, to) in moved.into_iter().rev() {
+                if let Err(restore) = files.rename(&to, &from) {
+                    // A failed reversal must not overwrite an installed entry
+                    // when restoring its old counterpart.
+                    bail!(
+                        "restoring the previous profile from {} failed at {}: {restore}; installation failed: {error}",
+                        backup.display(),
+                        from.display()
+                    );
+                }
+            }
+            files
+                .remove_tree(backup)
+                .with_context(|| format!("removing empty backup {}", backup.display()))?;
+            return Err(error)
+                .with_context(|| format!("moving {} to {}", from.display(), to.display()));
+        }
+        moved.push((from, to));
+    }
+    Ok(())
+}
+
+fn present(files: &dyn FileSystem, path: &Path) -> Result<bool> {
+    match files.entry_kind(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// Clone `target/<profile>` of `donor_root` into `dest_root`, preserving the
+/// previous profile until the copy is complete and installed.
+///
+/// # Errors
+/// The seed plan, locking, copy, or installation fails.
+pub fn seed(donor_root: &Path, dest_root: &Path, args: &SeedOptions) -> Result<()> {
+    let mut files = OsFiles;
+    let plan = SeedPlan::resolve(&files, donor_root, dest_root, args)?;
+    let _locks = plan.hold_locks(&OsLocks, args.wait)?;
     let started = std::time::Instant::now();
-    std::fs::create_dir_all(&dest_target)
-        .with_context(|| format!("creating {}", dest_target.display()))?;
+    files
+        .create_dir_all(&plan.dest_target)
+        .with_context(|| format!("creating {}", plan.dest_target.display()))?;
     let staging = tempfile::Builder::new()
         .prefix(".seed-")
-        .tempdir_in(&dest_target)
-        .with_context(|| format!("creating a directory in {}", dest_target.display()))?;
+        .tempdir_in(&plan.dest_target)
+        .with_context(|| format!("creating a directory in {}", plan.dest_target.display()))?;
     let copy = staging.path().join("profile");
-    let mode = copy_cow(&donor_profile, &copy)?;
-    if replaces {
-        std::fs::remove_dir_all(&dest_profile)
-            .with_context(|| format!("removing existing {}", dest_profile.display()))?;
+    let backup = staging.path().join("previous");
+    let mode = copy_cow(plan.donor(), &copy)?;
+    if let Err(error) = plan.install(&mut files, &copy, &backup) {
+        if present(&files, &backup).unwrap_or(true) {
+            let kept = staging.keep();
+            return Err(error).with_context(|| {
+                format!("the previous profile was retained in {}", kept.display())
+            });
+        }
+        return Err(error);
     }
-    if let Some(parent) = dest_profile.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
-    }
-    std::fs::rename(&copy, &dest_profile)
-        .with_context(|| format!("moving the copy to {}", dest_profile.display()))?;
-
     let _ = writeln!(
         std::io::stdout(),
         "Seeded {} from {} in {:.2}s ({mode}).",
-        dest_profile.display(),
-        donor_profile.display(),
+        plan.destination().display(),
+        plan.donor().display(),
         started.elapsed().as_secs_f64()
     );
     Ok(())
@@ -163,13 +358,32 @@ fn discover_donor_worktree(current: &Path, profile: &str) -> Result<PathBuf> {
         );
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let current_canon = current
-        .canonicalize()
+    select_donor(
+        &OsFiles,
+        current,
+        profile,
+        parse_porcelain_worktrees(&stdout),
+    )
+}
+
+/// Selects the first other worktree with a populated profile directory,
+/// resolving aliases before comparison with the current worktree.
+///
+/// # Errors
+/// No sibling has the requested profile.
+pub fn select_donor(
+    files: &dyn FileSystem,
+    current: &Path,
+    profile: &str,
+    candidates: impl IntoIterator<Item = PathBuf>,
+) -> Result<PathBuf> {
+    let current_canon = files
+        .canonicalize(current)
         .unwrap_or_else(|_| current.to_path_buf());
-    for candidate in parse_porcelain_worktrees(&stdout) {
-        let canon = candidate.canonicalize().unwrap_or(candidate);
-        if canon != current_canon && canon.join("target").join(profile).is_dir() {
-            return Ok(canon);
+    for candidate in candidates {
+        let canonical = files.canonicalize(&candidate).unwrap_or(candidate);
+        if canonical != current_canon && files.is_dir(&canonical.join("target").join(profile)) {
+            return Ok(canonical);
         }
     }
     bail!("no sibling git worktree holds target/{profile}; pass --from <worktree> explicitly");

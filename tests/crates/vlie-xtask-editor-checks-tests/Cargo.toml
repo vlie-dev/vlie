@@ -1,0 +1,25 @@
+[package]
+name = "vlie-xtask-editor-checks-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-xtask-editor-checks."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+regex = "1"
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-editor-checks = { path = "../../../crates/tools/vlie-xtask-editor-checks" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }

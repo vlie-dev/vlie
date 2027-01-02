@@ -30,24 +30,33 @@ use super::inputs::{Conditions, Unit};
 
 pub(super) const SCHEMA_VERSION: u32 = 1;
 
+/// Pipeline whose jobs and artifacts are reported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Pipeline {
+pub enum Pipeline {
+    /// Per-change verification.
     Ci,
+    /// Nightly verification.
     Nightly,
+    /// Preparation before a release tag.
     Prepare,
+    /// The release publishing pipeline.
     Release,
 }
 
 /// The run that the report is about.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Run {
-    pub(super) commit: Option<String>,
-    pub(super) id: Option<String>,
-    pub(super) url: Option<String>,
-    pub(super) event: Option<String>,
+pub struct Run {
+    /// Commit under verification.
+    pub commit: Option<String>,
+    /// Workflow run identifier.
+    pub id: Option<String>,
+    /// Link to the workflow run.
+    pub url: Option<String>,
+    /// Event that started the run.
+    pub event: Option<String>,
     /// When the report was written, in UTC.
-    pub(super) time: String,
+    pub time: String,
 }
 
 #[derive(Debug, Serialize)]

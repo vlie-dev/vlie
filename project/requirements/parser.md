@@ -651,10 +651,13 @@ Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/codegen.rs]
 
 Running the typed-CST code generator twice on the same `java.ungram` and
 `kotlin.ungram` MUST produce identical output.
+
+The drift check compares two independent generations of the checked-in
+grammars to the committed ASTs and accessor tables.
 
 ## REQ-8056
 

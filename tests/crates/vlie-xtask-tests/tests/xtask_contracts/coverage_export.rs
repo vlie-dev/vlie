@@ -38,3 +38,38 @@ mod cases {
         assert!(read(root, br#"{"data": []}"#, broken).is_err());
     }
 }
+
+#[test]
+fn malformed_counts_and_regions_cannot_become_coverage_hits() {
+    use serde_json::json;
+    use std::path::Path;
+    use vlie_xtask::ci::coverage::export::read;
+    let root = Path::new("/repo");
+    let empty = br#"{"data": []}"#;
+    for invalid in ["DA:3,abc", "DA:3,-1", "DA:0,1"] {
+        assert!(read(root, empty, &format!("SF:/repo/src/a.rs\n{invalid}\n")).is_err());
+    }
+    let files = read(
+        root,
+        empty,
+        "SF:/repo/src/a.rs\nDA:3,000\nDA:4,1\nSF:/outside/dep.rs\nDA:bad\n",
+    )
+    .unwrap();
+    assert_eq!(
+        files["src/a.rs"]
+            .lines
+            .hit
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [4]
+    );
+    for region in [
+        [1, 1, 1, 9, 1, 1, 0, 0],
+        [2, 1, 1, 9, 1, 0, 0, 0],
+        [0, 1, 1, 9, 1, 0, 0, 0],
+    ] {
+        let export = json!({"data":[{"functions":[{"count":1,"filenames":["src/a.rs"],"regions":[region]}]}]});
+        assert!(read(root, export.to_string().as_bytes(), "").is_err());
+    }
+}

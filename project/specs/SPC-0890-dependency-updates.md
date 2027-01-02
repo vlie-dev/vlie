@@ -48,7 +48,9 @@ default branch and uses `cargo xtask check-contribution` to prepare
 squash text. The contribution check accepts an open Dependabot pull
 request targeting `main` from the same repository when its commits match
 the reviewed head, are signed and verified by GitHub, and only modify
-supported files. Those are the manifests and lock files of each location
+supported files. The fetched PR must have the requested number, and
+complete commit and changed-file listings must contain unique commit IDs
+and file paths. Those are the manifests and lock files of each location
 in `.github/dependabot.yml`, which the check reads, the workflows, and
 the local actions. The configured root Cargo workspace includes the
 member manifests listed in its `Cargo.toml`. Also supported is
@@ -63,7 +65,11 @@ the commit, and the metadata job leaves it out, so each update is
 checked and prepared once. The metadata job has a write token, which
 only its last step gets. It checks out the default branch, and its
 `workflow_run` event belongs to that branch, so it reads only caches
-that `main` saved. Runs for one branch wait for each other.
+that `main` saved. Runs for one branch wait for each other. The metadata
+job resolves the open Dependabot PR for the completed run's branch and
+head. It finishes without an edit if there is no match or the PR already
+has valid squash text, and fails if several PRs match or the head
+changes.
 
 In the required CI, the contribution check of an update is built from
 the base commit, without a cache or a token, so an update can't change

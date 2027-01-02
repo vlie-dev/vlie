@@ -299,7 +299,13 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-workspace-extensions-tests", 61),
     ("vlie-workspace-git-tests", 61),
     ("vlie-workspace-tests", 61),
+    ("vlie-xtask-core-tests", 61),
+    ("vlie-xtask-editor-checks-tests", 61),
+    ("vlie-xtask-guide-tests", 61),
+    ("vlie-xtask-release-tests", 61),
+    ("vlie-xtask-test-stores-tests", 61),
     ("vlie-xtask-tests", 61),
+    ("vlie-xtask-verify-tests", 61),
     // Layer 62.
     ("vlie-lsp-session", 62),
     // Layer 63.

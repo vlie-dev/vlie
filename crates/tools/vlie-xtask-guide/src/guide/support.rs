@@ -8,13 +8,13 @@
 //! text; the workflow and the manifests are parsed.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use regex::Regex;
 use serde::Deserialize;
+use vlie_xtask_core::filesystem::effects::{EntryKind, FileSystem};
 
 const PAGE: &str = "guide/src/supported-platforms.md";
 
@@ -26,16 +26,19 @@ type Table = Vec<Vec<String>>;
 /// Fails when an editor client has no guide page, a guide page is missing from
 /// `SUMMARY.md`, or a table of the supported platforms page differs from what
 /// its sources give.
-pub fn check(root: &Path) -> Result<()> {
-    editor_pages(root)?;
-    summary_pages(root)?;
-    let page = read(root, PAGE)?;
+///
+/// # Errors
+/// Reports a missing, unreadable, malformed, or inconsistent guide source.
+pub fn check(root: &Path, fs: &dyn FileSystem) -> Result<()> {
+    editor_pages(root, fs)?;
+    summary_pages(root, fs)?;
+    let page = read(root, fs, PAGE)?;
     let expected = [
-        ("Operating systems and architectures", platforms(root)?),
-        ("Languages", languages(root)?),
-        ("JDKs and build tools", tools(root)?),
-        ("Editors", editors(root)?),
-        ("How long a release gets fixes", support_window(root)?),
+        ("Operating systems and architectures", platforms(root, fs)?),
+        ("Languages", languages(root, fs)?),
+        ("JDKs and build tools", tools(root, fs)?),
+        ("Editors", editors(root, fs)?),
+        ("How long a release gets fixes", support_window(root, fs)?),
     ];
     let mut differences = Vec::new();
     for (section, table) in expected {
@@ -56,8 +59,9 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read(root: &Path, file: &str) -> Result<String> {
-    fs::read_to_string(root.join(file)).with_context(|| format!("reading {file}"))
+fn read(root: &Path, fs: &dyn FileSystem, file: &str) -> Result<String> {
+    fs.read_text(&root.join(file))
+        .with_context(|| format!("reading {file}"))
 }
 
 /// The groups of the first match of `pattern` in `text`, which `file` holds.
@@ -68,13 +72,14 @@ fn capture(text: &str, file: &str, pattern: &str) -> Result<Vec<String>> {
     Ok(captures
         .iter()
         .skip(1)
-        .map(|group| group.map_or_else(String::new, |group| group.as_str().to_owned()))
+        .flatten()
+        .map(|group| group.as_str().to_owned())
         .collect())
 }
 
 /// The first group of the first match of `pattern` in `file`.
-fn value(root: &Path, file: &str, pattern: &str) -> Result<String> {
-    capture(&read(root, file)?, file, pattern)?
+fn value(root: &Path, fs: &dyn FileSystem, file: &str, pattern: &str) -> Result<String> {
+    capture(&read(root, fs, file)?, file, pattern)?
         .into_iter()
         .next()
         .with_context(|| format!("{file}: `{pattern}` captures nothing"))
@@ -126,18 +131,27 @@ struct Leg {
 }
 
 /// One row for each platform the release workflow builds.
-fn platforms(root: &Path) -> Result<Table> {
+fn platforms(root: &Path, fs: &dyn FileSystem) -> Result<Table> {
     const FILE: &str = ".github/workflows/release-build.yml";
     let workflow: Workflow =
-        oneyaml::from_str(&read(root, FILE)?).with_context(|| format!("parsing {FILE}"))?;
+        oneyaml::from_str(&read(root, fs, FILE)?).with_context(|| format!("parsing {FILE}"))?;
     let job = workflow.jobs.build;
     let mut rows = Vec::new();
+    let mut platforms = BTreeSet::new();
     for leg in &job.strategy.matrix.include {
         let platform = leg.platform.as_str();
+        ensure!(
+            platforms.insert(platform),
+            "{FILE}: duplicate platform `{platform}`"
+        );
         let mut parts = platform.split('-');
         let os = parts.next().unwrap_or_default();
         let arch = parts.next().unwrap_or_default();
         let libc = parts.next();
+        ensure!(
+            parts.next().is_none(),
+            "{FILE}: unknown platform `{platform}`"
+        );
         let cpu = match arch {
             "x64" => "x86_64",
             "arm64" => "aarch64",
@@ -187,9 +201,9 @@ fn platforms(root: &Path) -> Result<Table> {
     ))
 }
 
-fn languages(root: &Path) -> Result<Table> {
+fn languages(root: &Path, fs: &dyn FileSystem) -> Result<Table> {
     const FILE: &str = "crates/base/vlie-core/src/version.rs";
-    let source = read(root, FILE)?;
+    let source = read(root, fs, FILE)?;
     let group =
         |pattern: &str| -> Result<String> { Ok(capture(&source, FILE, pattern)?.join(".")) };
     let java_min = group(r"MIN: JavaVersion = JavaVersion\((\d+)\)")?;
@@ -216,11 +230,11 @@ fn languages(root: &Path) -> Result<Table> {
 
 /// The toolchain `mise.toml` pins, and the oldest one that the sync tests
 /// run on.
-fn tools(root: &Path) -> Result<Table> {
+fn tools(root: &Path, fs: &dyn FileSystem) -> Result<Table> {
     const OLDEST: &str = "tests/toolchains/sync/mise.toml";
-    let jdk = value(root, OLDEST, r#"(?m)^java = "temurin-(\d+)"#)?;
-    let gradle = value(root, OLDEST, r#"(?m)^gradle = "([\d.]+)""#)?;
-    let pinned = |pattern: &str| value(root, "mise.toml", pattern);
+    let jdk = value(root, fs, OLDEST, r#"(?m)^java = "temurin-(\d+)"#)?;
+    let gradle = value(root, fs, OLDEST, r#"(?m)^gradle = "([\d.]+)""#)?;
+    let pinned = |pattern: &str| value(root, fs, "mise.toml", pattern);
     let pinned_jdk = pinned(r#"(?m)^java = "temurin-(\d+)"#)?;
     let pinned_gradle = pinned(r#"(?m)^gradle = "([\d.]+)""#)?;
     let maven = pinned(r#"(?m)^maven = "([\d.]+)""#)?;
@@ -238,9 +252,9 @@ fn tools(root: &Path) -> Result<Table> {
 }
 
 /// The string at `pointer` in the JSON manifest `file`, without its `^`.
-fn minimum(root: &Path, file: &str, pointer: &str) -> Result<String> {
+fn minimum(root: &Path, fs: &dyn FileSystem, file: &str, pointer: &str) -> Result<String> {
     let manifest: serde_json::Value =
-        serde_json::from_str(&read(root, file)?).with_context(|| format!("parsing {file}"))?;
+        serde_json::from_str(&read(root, fs, file)?).with_context(|| format!("parsing {file}"))?;
     let range = manifest
         .pointer(pointer)
         .and_then(serde_json::Value::as_str)
@@ -253,14 +267,20 @@ fn minimum(root: &Path, file: &str, pointer: &str) -> Result<String> {
 
 /// One row for each editor client under `editors/`, where a shipped client has
 /// a README.
-fn editors(root: &Path) -> Result<Table> {
-    let vscode = minimum(root, "editors/vscode/package.json", "/engines/vscode")?;
+fn editors(root: &Path, fs: &dyn FileSystem) -> Result<Table> {
+    let vscode = minimum(root, fs, "editors/vscode/package.json", "/engines/vscode")?;
     let neovim = value(
         root,
+        fs,
         "editors/neovim/plugin/vlie.lua",
         r"has\('nvim-([\d.]+)'\)",
     )?;
-    let coc = minimum(root, "editors/vim/coc-vlie/package.json", "/engines/coc")?;
+    let coc = minimum(
+        root,
+        fs,
+        "editors/vim/coc-vlie/package.json",
+        "/engines/coc",
+    )?;
     let vim = format!("coc.nvim {coc}; ALE: no stated minimum");
     let clients = [
         ("vscode", "VS Code", vscode.as_str()),
@@ -272,10 +292,15 @@ fn editors(root: &Path) -> Result<Table> {
         ("zed", "Zed", NONE),
     ];
     let mut shipped = BTreeSet::new();
-    for entry in fs::read_dir(root.join("editors")).context("reading editors/")? {
-        let entry = entry?;
-        if entry.path().join("README.md").is_file() {
-            shipped.insert(entry.file_name().to_string_lossy().into_owned());
+    for entry in fs
+        .children(&root.join("editors"))
+        .context("reading editors/")?
+    {
+        if fs.file_len(&entry.join("README.md")).is_some() {
+            let name = entry
+                .file_name()
+                .context("an editor directory has a name")?;
+            shipped.insert(name.to_string_lossy().into_owned());
         }
     }
     let listed: BTreeSet<String> = clients
@@ -299,16 +324,24 @@ fn editors(root: &Path) -> Result<Table> {
 
 /// Every directory under `editors/` has the guide page
 /// `editors/<name>.md`, listed in `SUMMARY.md` and linked from its README.
-pub fn editor_pages(root: &Path) -> Result<()> {
-    let summary = links(&read(root, "guide/src/SUMMARY.md")?);
+fn editor_pages(root: &Path, fs: &dyn FileSystem) -> Result<()> {
+    let summary = links(&read(root, fs, "guide/src/SUMMARY.md")?);
     let mut missing = BTreeSet::new();
-    for entry in fs::read_dir(root.join("editors")).context("reading editors/")? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
+    for entry in fs
+        .children(&root.join("editors"))
+        .context("reading editors/")?
+    {
+        if fs.entry_kind(&entry)? != EntryKind::Directory {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !root.join(format!("guide/src/editors/{name}.md")).is_file() {
+        let name = entry
+            .file_name()
+            .context("an editor directory has a name")?
+            .to_string_lossy();
+        if fs
+            .file_len(&root.join(format!("guide/src/editors/{name}.md")))
+            .is_none()
+        {
             missing.insert(format!("no page `guide/src/editors/{name}.md`"));
         }
         let page = format!("editors/{name}.md");
@@ -316,7 +349,7 @@ pub fn editor_pages(root: &Path) -> Result<()> {
             missing.insert(format!("`SUMMARY.md` does not list `{page}`"));
         }
         let link = format!("https://vlie.dev/editors/{name}");
-        let readme = fs::read_to_string(entry.path().join("README.md")).unwrap_or_default();
+        let readme = fs.read_text(&entry.join("README.md")).unwrap_or_default();
         let linked = links(&readme)
             .iter()
             .any(|to| to.split('#').next() == Some(link.as_str()));
@@ -336,16 +369,17 @@ pub fn editor_pages(root: &Path) -> Result<()> {
 
 /// Every Markdown page under `guide/src/` other than `SUMMARY.md` is listed in
 /// `guide/src/SUMMARY.md`.
-fn summary_pages(root: &Path) -> Result<()> {
+fn summary_pages(root: &Path, fs: &dyn FileSystem) -> Result<()> {
     let src = root.join("guide/src");
-    let summary = links(&read(root, "guide/src/SUMMARY.md")?);
+    let summary = links(&read(root, fs, "guide/src/SUMMARY.md")?);
     let mut unlisted = BTreeSet::new();
     let mut stack = vec![src.clone()];
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
+        for path in fs
+            .children(&dir)
+            .with_context(|| format!("reading {}", dir.display()))?
+        {
+            if fs.entry_kind(&path)? == EntryKind::Directory {
                 stack.push(path);
                 continue;
             }
@@ -386,8 +420,8 @@ fn links(markdown: &str) -> BTreeSet<String> {
 }
 
 /// The supported versions table of the security policy.
-fn support_window(root: &Path) -> Result<Table> {
-    let table = section_table(&read(root, "SECURITY.md")?, "Supported versions");
+fn support_window(root: &Path, fs: &dyn FileSystem) -> Result<Table> {
+    let table = section_table(&read(root, fs, "SECURITY.md")?, "Supported versions");
     ensure!(
         !table.is_empty(),
         "SECURITY.md: no supported versions table"

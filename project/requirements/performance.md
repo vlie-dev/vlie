@@ -227,10 +227,10 @@ scheduling, not its cost.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-harness/src/compare.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/record_api.rs,
-  tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
+  tests/crates/vlie-xtask-core-tests/tests/it/report_api/comparison.rs]
 
 A benchmark comparison MUST flag a timing or memory figure as a
 regression exactly when its minimum exceeds the base's minimum by more
@@ -246,7 +246,8 @@ larger of the three is the smallest difference the runs can support.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
+- tests:
+  [tests/crates/vlie-xtask-core-tests/tests/it/report_api/comparison.rs]
 
 The conformance work SHOULD keep the warm whole-run minimum within 10%
 of the measurement of `main` at the point the work branched. Its peak
@@ -1677,11 +1678,11 @@ files changed and time of both.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests:
-  [tests/crates/vlie-xtask-tests/tests/release_contracts/first_use.rs,
-  tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
-  tests/crates/vlie-xtask-tests/tests/it/release_first_use.rs,
-  .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
+- tests: [.github/workflows/first-use.yml,
+  .github/workflows/release-verify.yml,
+  tests/crates/vlie-xtask-core-tests/tests/it/report_api/sections.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/first_use.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_first_use.rs]
 
 The first-use benchmark MUST measure installation, trust, project sync,
 first syntax diagnostics and first correct semantic diagnostics from an

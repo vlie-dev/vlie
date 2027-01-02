@@ -1,0 +1,22 @@
+[package]
+name = "vlie-xtask-test-stores-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-xtask-test-stores."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-test-stores = { path = "../../../crates/tools/vlie-xtask-test-stores" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["xtask"] }

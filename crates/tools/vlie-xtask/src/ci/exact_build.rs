@@ -24,7 +24,11 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use vlie_xtask_core::actions;
-use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::filesystem::{
+    OsFiles,
+    effects::{EntryKind, FileSystem},
+};
+use vlie_xtask_core::github::{GitHub, Transport};
 use vlie_xtask_core::workspace::workspace_root;
 
 pub const PREFIX: &str = "debug-build-v3-";
@@ -93,6 +97,9 @@ struct RestoreArgs {
     /// The folder with the downloaded build.
     #[arg(long)]
     directory: PathBuf,
+    /// Whether the build includes the determinism fixture tool.
+    #[arg(long, env = "TESTS", action = clap::ArgAction::Set, default_value_t = false)]
+    tests: bool,
 }
 
 #[derive(Args)]
@@ -121,7 +128,7 @@ pub fn run(args: &ExactBuildArgs) -> Result<()> {
     match &args.command {
         ExactBuildCommand::Find(args) => find(args),
         ExactBuildCommand::Restore(args) => {
-            let run = restore(&args.directory, &args.name);
+            let run = restore(&args.directory, &args.name, args.tests);
             if let Err(error) = &run {
                 writeln!(std::io::stdout(), "no exact build: {error:#}")
                     .expect("writing task output");
@@ -187,7 +194,17 @@ fn find(args: &FindArgs) -> Result<()> {
 }
 
 /// The run with the newest build `name` that `current` may take.
-fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Result<Option<u64>> {
+/// Finds the newest matching artifact from a run the current build may trust.
+///
+/// # Errors
+///
+/// Listing artifacts or describing a candidate run fails.
+pub fn newest(
+    github: &GitHub<impl Transport>,
+    name: &str,
+    current: &Current,
+    time: Timestamp,
+) -> Result<Option<u64>> {
     let endpoint = format!("actions/artifacts?name={name}&per_page=100");
     let artifacts = github.list(&endpoint, Some("artifacts"))?;
     newest_of(artifacts, name, time, OLDEST, |id| {
@@ -198,20 +215,25 @@ fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Re
 /// The run of the newest of `artifacts` that is named `name`, younger than
 /// `oldest`, and whose run `accepts` takes.
 pub fn newest_of(
-    mut artifacts: Vec<Value>,
+    artifacts: Vec<Value>,
     name: &str,
     time: Timestamp,
     oldest: SignedDuration,
     mut accepts: impl FnMut(u64) -> Result<bool>,
 ) -> Result<Option<u64>> {
-    artifacts.retain(|artifact| artifact["name"] == name && is_fresh(artifact, time, oldest));
-    artifacts.sort_by_key(|artifact| {
-        std::cmp::Reverse(artifact["created_at"].as_str().map(str::to_owned))
-    });
-    for artifact in artifacts {
-        let Some(id) = artifact["workflow_run"]["id"].as_u64() else {
-            continue;
-        };
+    let mut candidates: Vec<_> = artifacts
+        .into_iter()
+        .filter_map(|artifact| {
+            if artifact["name"] != name {
+                return None;
+            }
+            let created = fresh_created(&artifact, time, oldest)?;
+            let id = artifact["workflow_run"]["id"].as_u64()?;
+            Some((created, id))
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    for (_, id) in candidates {
         if accepts(id)? {
             return Ok(Some(id));
         }
@@ -219,12 +241,14 @@ pub fn newest_of(
     Ok(None)
 }
 
+fn fresh_created(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> Option<Timestamp> {
+    let created: Timestamp = artifact["created_at"].as_str()?.parse().ok()?;
+    (artifact["expired"] == false && created <= time && time.duration_since(created) < oldest)
+        .then_some(created)
+}
+
 pub fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
-    let created = artifact["created_at"]
-        .as_str()
-        .and_then(|created| created.parse::<Timestamp>().ok());
-    artifact["expired"] == false
-        && created.is_some_and(|created| time.duration_since(created) < oldest)
+    fresh_created(artifact, time, oldest).is_some()
 }
 
 impl Current {
@@ -263,23 +287,110 @@ impl Current {
     }
 }
 
-/// Checks that the build in `directory` is `name` and complete, and returns the
-/// run that has its programs. An artifact drops the file modes.
-pub fn restore(directory: &Path, name: &str) -> Result<u64> {
-    let path = directory.join(MANIFEST);
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let manifest: Manifest = serde_json::from_str(&text).context("parsing the manifest")?;
+/// Files and permissions of a downloaded exact build. Sizes identify
+/// regular files below the build directory, excluding symbolic links.
+pub trait BuildFiles {
+    /// Returns the size of a regular file, or None for a missing or invalid file.
+    ///
+    /// # Errors
+    ///
+    /// The file metadata cannot be read.
+    fn size(&self, path: &Path) -> Result<Option<u64>>;
+
+    /// Restores the executable mode of a program.
+    ///
+    /// # Errors
+    ///
+    /// The file permissions cannot be changed.
+    fn executable(&mut self, path: &Path) -> Result<()>;
+}
+
+struct DownloadedBuild<'a> {
+    directory: &'a Path,
+}
+
+impl BuildFiles for DownloadedBuild<'_> {
+    fn size(&self, path: &Path) -> Result<Option<u64>> {
+        let directory = std::fs::symlink_metadata(self.directory)?;
+        if !directory.is_dir() {
+            return Ok(None);
+        }
+        let mut current = self.directory.to_owned();
+        let mut parts = path.components().peekable();
+        while let Some(part) = parts.next() {
+            current.push(part.as_os_str());
+            let metadata = match std::fs::symlink_metadata(&current) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            if parts.peek().is_none() {
+                return Ok(metadata.is_file().then_some(metadata.len()));
+            }
+            if !metadata.is_dir() {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    fn executable(&mut self, path: &Path) -> Result<()> {
+        make_executable(&self.directory.join(path))
+    }
+}
+
+/// Checks the downloaded manifest before changing any program mode.
+///
+/// # Errors
+///
+/// A manifest is malformed, refers to another build, omits a required
+/// program, or names an invalid, missing, or empty file.
+pub fn restore_manifest(
+    text: &str,
+    name: &str,
+    tests: bool,
+    files: &mut impl BuildFiles,
+) -> Result<u64> {
+    let manifest: Manifest = serde_json::from_str(text).context("parsing the manifest")?;
     ensure!(manifest.name == name, "the build is {}", manifest.name);
+    let mut seen = BTreeSet::new();
     for file in &manifest.files {
-        let path = directory.join(file);
-        let size = std::fs::metadata(&path).map_or(0, |metadata| metadata.len());
-        ensure!(size > 0, "the build has no {file}");
+        ensure!(
+            !file.contains(['\\', ':'])
+                && file.split('/').all(|part| !matches!(part, "" | "." | "..")),
+            "invalid build file {file}"
+        );
+        ensure!(seen.insert(file.as_str()), "duplicate build file {file}");
+    }
+    let additional = if tests { &TEST_PROGRAMS[..] } else { &[] };
+    for required in PROGRAMS.into_iter().chain(additional.iter().copied()) {
+        ensure!(seen.contains(required), "the build has no {required}");
+    }
+    for file in &manifest.files {
+        ensure!(
+            files.size(Path::new(file))?.is_some_and(|size| size > 0),
+            "the build has no {file}"
+        );
+    }
+    for file in &manifest.files {
         if !file.contains('/') {
-            make_executable(&path)?;
+            files.executable(Path::new(file))?;
         }
     }
     Ok(manifest.run)
+}
+
+/// Checks that the build in the directory is the expected complete build,
+/// restores its program modes and returns its source run.
+///
+/// # Errors
+///
+/// Reading or validating the manifest or applying the file modes fails.
+pub fn restore(directory: &Path, name: &str, tests: bool) -> Result<u64> {
+    let path = directory.join(MANIFEST);
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    restore_manifest(&text, name, tests, &mut DownloadedBuild { directory })
 }
 
 #[cfg(unix)]
@@ -296,7 +407,7 @@ fn make_executable(_path: &Path) -> Result<()> {
 
 /// `cargo test` builds test harnesses. Build the ordinary executables that
 /// front ends, gold runners, and the separate integration test crates need.
-pub fn program_build_args(_root: &Path, tests: bool) -> Result<Vec<String>> {
+pub fn program_build_args(tests: bool) -> Vec<String> {
     let mut packages = BTreeSet::from([
         "vlie".to_owned(),
         "vlied".to_owned(),
@@ -314,7 +425,7 @@ pub fn program_build_args(_root: &Path, tests: bool) -> Result<Vec<String>> {
     for package in packages {
         args.extend(["-p".to_owned(), package]);
     }
-    Ok(args)
+    args
 }
 
 fn make(args: &MakeArgs) -> Result<()> {
@@ -322,42 +433,97 @@ fn make(args: &MakeArgs) -> Result<()> {
     std::fs::create_dir_all(&args.directory)
         .with_context(|| format!("creating {}", args.directory.display()))?;
     let mut cargo = Command::new("cargo");
-    cargo.args(program_build_args(&root, args.tests)?);
+    cargo.args(program_build_args(args.tests));
     cargo.arg("--message-format=json-render-diagnostics");
     let built = Built::parse(&captured(cargo, &root, "cargo build")?)?;
-    let mut files = Vec::new();
-    let mut copy = |name: &str, paths: &BTreeMap<String, PathBuf>| -> Result<()> {
-        let program = paths
-            .get(name)
-            .with_context(|| format!("the build made no {name}"))?;
-        std::fs::copy(program, args.directory.join(name))
-            .with_context(|| format!("copying {}", program.display()))?;
-        files.push(name.to_owned());
-        Ok(())
-    };
-    for name in PROGRAMS {
-        copy(name, &built.programs)?;
-    }
-    if args.tests {
-        for name in TEST_PROGRAMS {
-            copy(name, &built.programs)?;
-        }
-    }
+    publish_build(
+        &mut OsFiles,
+        &args.directory,
+        &args.name,
+        args.run,
+        args.tests,
+        &built,
+    )?;
     actions::summary(&format!(
         "Workspace targets built, including compiler cache hits: {}; up to date: {}.",
         built.compiled, built.fresh
     ))?;
 
+    Ok(())
+}
+
+/// Copies a complete set of ordinary programs, publishing the manifest last.
+/// A failed copy cannot leave a manifest certifying a partially replaced build.
+pub fn publish_build(
+    files: &mut impl FileSystem,
+    directory: &Path,
+    name: &str,
+    run: u64,
+    tests: bool,
+    built: &Built,
+) -> Result<()> {
+    ensure!(
+        files.entry_kind(directory)? == EntryKind::Directory,
+        "the build output is not a directory"
+    );
+    let additional = if tests { &TEST_PROGRAMS[..] } else { &[] };
+    let names = PROGRAMS
+        .into_iter()
+        .chain(additional.iter().copied())
+        .collect::<Vec<_>>();
+    for &name in &names {
+        let source = built
+            .programs
+            .get(name)
+            .with_context(|| format!("the build made no {name}"))?;
+        ensure!(
+            files.entry_kind(source)? == EntryKind::File
+                && files.file_len(source).is_some_and(|size| size > 0),
+            "invalid built program {}",
+            source.display()
+        );
+        let target = directory.join(name);
+        if files
+            .entry_kind(&target)
+            .is_ok_and(|kind| kind == EntryKind::File)
+        {
+            ensure!(
+                files.canonicalize(source)? != files.canonicalize(&target)?,
+                "build source is already the output {}",
+                target.display()
+            );
+        }
+    }
+    let manifest_path = directory.join(MANIFEST);
+    remove_old_file(files, &manifest_path)?;
+    for &name in &names {
+        let program = &built.programs[name];
+        let destination = directory.join(name);
+        remove_old_file(files, &destination)?;
+        files
+            .copy_file(program, &destination)
+            .with_context(|| format!("copying {}", program.display()))?;
+    }
     let manifest = Manifest {
-        name: args.name.clone(),
-        run: args.run,
-        files,
+        name: name.to_owned(),
+        run,
+        files: names.into_iter().map(str::to_owned).collect(),
     };
-    std::fs::write(
-        args.directory.join(MANIFEST),
-        serde_json::to_string_pretty(&manifest)?,
-    )
-    .context("writing the manifest")
+    if let Err(error) = files.write(&manifest_path, &serde_json::to_vec_pretty(&manifest)?) {
+        let _ = remove_old_file(files, &manifest_path);
+        return Err(error).context("writing the manifest");
+    }
+    Ok(())
+}
+
+fn remove_old_file(files: &mut impl FileSystem, path: &Path) -> Result<()> {
+    match files.entry_kind(path) {
+        Ok(EntryKind::File | EntryKind::Symlink) => files.remove_file(path)?,
+        Ok(_) => anyhow::bail!("{} is not a regular build file", path.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 /// The standard output of a command that succeeds. Its errors are shown.

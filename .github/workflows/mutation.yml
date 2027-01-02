@@ -1,0 +1,126 @@
+# Manual milestone mutation report. The resulting evidence never gates CI.
+name: "Check: Mutation"
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Comma-separated production crates to mutate"
+        type: string
+        required: true
+      test-packages:
+        description: "Comma-separated companion test crates exercising the selected crates"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-environment:
+    name: Test environment
+    uses: ./.github/workflows/test-environment.yml
+
+  mutation:
+    name: Mutate selected crates
+    needs: test-environment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      MUTATION_PACKAGES: ${{ inputs.packages }}
+      MUTATION_TEST_PACKAGES: ${{ inputs.test-packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: rust sccache cargo:cargo-mutants github:nextest-rs/nextest
+          limit: "300"
+      - uses: ./.github/actions/setup-xtask
+      - name: Plan the mutation selection
+        id: selection
+        run: mise run ci:mutation --plan
+      - name: Install the selected test tools
+        if: steps.selection.outputs.mise != ''
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: ${{ steps.selection.outputs.mise }}
+      - uses: ./.github/actions/setup-test-environment
+        with:
+          runner: true
+          jdk: true
+          gold: ${{ contains(fromJSON(steps.selection.outputs.tools), 'gold') }}
+      - name: Use kotlinc
+        if: contains(fromJSON(steps.selection.outputs.tools), 'kotlinc')
+        run: echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Prepare the Gradle test store
+        if: contains(fromJSON(steps.selection.outputs.tools), 'gradle')
+        run: |
+          store="$RUNNER_TEMP/gradle-test-store"
+          mise run gradle-test-store "$store"
+          echo "VLIE_TEST_GRADLE_STORE=$store" >> "$GITHUB_ENV"
+      - name: Install the oldest supported build tools
+        if: steps.selection.outputs.sync != ''
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: ${{ steps.selection.outputs.sync }}
+          directory: tests/toolchains/sync
+      - name: Use JDK 11
+        if: contains(fromJSON(steps.selection.outputs.tools), 'jdk-11')
+        run: echo "VLIE_TEST_JDK_11=$(mise -C tests/toolchains/sync where java)" >> "$GITHUB_ENV"
+      - name: Use Gradle 5
+        if: contains(fromJSON(steps.selection.outputs.tools), 'gradle-5')
+        run: echo "VLIE_TEST_GRADLE_5=$(mise -C tests/toolchains/sync which gradle)" >> "$GITHUB_ENV"
+      - name: Fill the Maven repository of the sync tests
+        if: contains(fromJSON(steps.selection.outputs.tools), 'maven')
+        run: tools/attempt.sh "Maven plugins" mise run maven-test-repository
+      - name: Use Bazel
+        if: contains(fromJSON(steps.selection.outputs.tools), 'bazel')
+        run: |
+          bazel_path=$(mise which bazel)
+          dirname "$bazel_path" >> "$GITHUB_PATH"
+          echo "VLIE_TEST_BAZEL_REPO_CACHE=$HOME/.cache/bazel-repo-cache" >> "$GITHUB_ENV"
+          printf 'common --downloader_config="%s"\n' \
+            "$GITHUB_WORKSPACE/.github/bazel/central-mirror.cfg" >> "$HOME/.bazelrc"
+      - name: Prepare the Android Bazel fixture dependencies
+        if: contains(fromJSON(steps.selection.outputs.tools), 'android')
+        run: |
+          fixture="$RUNNER_TEMP/bazel-android-fixture"
+          disk_cache="$HOME/.cache/bazel-android-disk-cache"
+          mkdir -p "$disk_cache"
+          cp -R tests/crates/vlie-project-tests/tests/fixtures/bazel-android "$fixture"
+          cd "$fixture"
+          ATTEMPT_LIMIT=600 "$GITHUB_WORKSPACE/tools/attempt.sh" "Android build tools" \
+            bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...
+          bazel build \
+            --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" \
+            --disk_cache="$disk_cache" \
+            -- //... -//:app
+          {
+            echo "VLIE_TEST_BAZEL_ANDROID_WORKSPACE=$fixture"
+            echo "VLIE_TEST_BAZEL_DISK_CACHE=$disk_cache"
+          } >> "$GITHUB_ENV"
+      - name: Download the Rust packages
+        run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Run the mutation analysis
+        id: mutate
+        env:
+          MUTATION_OUTPUT: ${{ runner.temp }}/mutation
+        run: mise run ci:mutation
+      - name: Keep the mutation results
+        if: ${{ !cancelled() && steps.mutate.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: ${{ runner.temp }}/mutation/mutants.out/
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error

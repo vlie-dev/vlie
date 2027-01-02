@@ -405,9 +405,8 @@ A syntax analysis check MUST read only the CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs,
-  tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/check_jobs.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs]
 
 `vlie check` MUST produce byte-identical output for every `jobs` value
@@ -538,7 +537,7 @@ one file and across files) MUST produce byte-identical diagnostics at
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs]
+  [tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/check_jobs.rs]
 
 CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and
 `--jobs N` and fail when any two of the three outputs differ.
@@ -648,8 +647,9 @@ A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/it/release_pgo.rs,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/passes.rs]
+- tests:
+  [tests/crates/vlie-xtask-release-tests/tests/release_contracts/passes.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_pgo.rs]
 
 Profile-guided optimization and BOLT SHOULD run in the release pipeline
 and not in developer builds.

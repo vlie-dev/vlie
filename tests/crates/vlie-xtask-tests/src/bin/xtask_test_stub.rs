@@ -34,10 +34,6 @@ fn run() -> Result<ExitCode> {
         "pgo-engine" => run_pgo_engine(),
         "pgo-trace" => run_pgo_trace(),
         "server-lsp-retries" => run_server_lsp_retries(),
-        "server-mcp-echo" => run_server_mcp_echo(),
-        "server-mcp-cancel" => run_server_mcp_cancel(),
-        "server-notices-cargo" => run_server_notices_cargo(),
-        "contribution-gh" => run_contribution_gh(),
         other => bail!("unknown VLIE_TEST_STUB_MODE: {other}"),
     }
 }
@@ -602,36 +598,6 @@ fn run_server_lsp_retries() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn run_server_mcp_echo() -> Result<ExitCode> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let mut reader = BufReader::new(stdin.lock());
-    let mut writer = stdout.lock();
-
-    while let Some(msg) = read_newline_json(&mut reader)? {
-        write_newline_json(
-            &mut writer,
-            &json!({"id": field(&msg, "id")?, "result": {"echo": field(&msg, "method")?}}),
-        )?;
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn run_server_mcp_cancel() -> Result<ExitCode> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let mut reader = BufReader::new(stdin.lock());
-    let mut writer = stdout.lock();
-
-    while let Some(msg) = read_newline_json(&mut reader)? {
-        write_newline_json(
-            &mut writer,
-            &json!({"id": field(&msg, "id")?, "error": {"code": -32802, "message": "busy"}}),
-        )?;
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
 fn run_first_use() -> Result<ExitCode> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -783,84 +749,4 @@ fn first_use_lsp() -> Result<()> {
         publish(&mut output, &app, "J08001", 9, "error")?;
     }
     Ok(())
-}
-
-/// The exact Cargo metadata, tree and license output used by the notice tests.
-fn run_server_notices_cargo() -> Result<ExitCode> {
-    let args: Vec<String> = env::args().skip(1).collect();
-    let root = env::current_dir()?;
-    let mut calls = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(root.join("cargo.calls"))?;
-    writeln!(calls, "{}", args.join(" "))?;
-    let output = match args.first().map(String::as_str) {
-        Some("about") => {
-            let fallback = if env::var("VLIE_NOTICES_FALLBACK").as_deref() == Ok("true") {
-                "  SPDX fallback: fixture 1.0.0 MIT\n"
-            } else {
-                ""
-            };
-            format!("  Crate: fixture 1.0.0\n{fallback}")
-        }
-        Some("metadata") => json!({
-            "packages": [
-                {"id": "workspace", "name": "vlie", "version": "2.0.0"},
-                {"id": "upstream", "name": "fixture", "version": "1.0.0",
-                 "manifest_path": root.join("upstream/Cargo.toml")},
-            ],
-            "workspace_members": ["workspace"],
-        })
-        .to_string(),
-        Some("tree") if args.iter().any(|arg| arg == "first-target") => "vlie v2.0.0\n".to_owned(),
-        Some("tree") if args.iter().any(|arg| arg == "empty-target") => String::new(),
-        Some("tree") if args.iter().any(|arg| arg == "unknown-target") => {
-            "vlie v2.0.0\nghost v3.0.0\n".to_owned()
-        }
-        Some("tree") => "fixture v1.0.0\n".to_owned(),
-        _ => bail!("unexpected notice Cargo arguments: {args:?}"),
-    };
-    write!(io::stdout(), "{output}")?;
-    Ok(ExitCode::SUCCESS)
-}
-
-/// Only the fixture API calls used by the contribution tests. A PATCH writes
-/// its payload locally, and never reaches a network service.
-fn run_contribution_gh() -> Result<ExitCode> {
-    use std::io::Read as _;
-    let root = env::current_dir()?;
-    if root.join("gh-error").is_file() {
-        write!(
-            io::stderr(),
-            "{}",
-            fs::read_to_string(root.join("gh-error"))?
-        )?;
-        return Ok(ExitCode::FAILURE);
-    }
-    let args: Vec<String> = env::args().skip(1).collect();
-    let method = args
-        .iter()
-        .position(|arg| arg == "--method")
-        .and_then(|i| args.get(i + 1))
-        .context("missing method")?;
-    let endpoint = args
-        .iter()
-        .find(|arg| arg.starts_with("repos/vlie-dev/vlie/pulls/241"))
-        .context("unexpected fixture endpoint")?;
-    if method == "PATCH" && endpoint == "repos/vlie-dev/vlie/pulls/241" {
-        let mut payload = String::new();
-        io::stdin().read_to_string(&mut payload)?;
-        fs::write(root.join("patch.json"), payload)?;
-        write!(io::stdout(), "{{}}")?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    ensure!(method == "GET", "unexpected fixture method: {method}");
-    let path = match endpoint.as_str() {
-        "repos/vlie-dev/vlie/pulls/241" => "pr.json",
-        "repos/vlie-dev/vlie/pulls/241/commits?per_page=100" => "commits.json",
-        "repos/vlie-dev/vlie/pulls/241/files?per_page=100" => "files.json",
-        _ => bail!("unexpected fixture endpoint: {endpoint}"),
-    };
-    write!(io::stdout(), "{}", fs::read_to_string(root.join(path))?)?;
-    Ok(ExitCode::SUCCESS)
 }

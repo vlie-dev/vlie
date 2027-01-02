@@ -18,14 +18,18 @@
 //!   simultaneously across all agents on the host.
 
 use std::collections::hash_map::DefaultHasher;
-use std::fs::{self, File, TryLockError};
+use std::ffi::OsString;
+use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+
+use crate::filesystem::{OsFiles, effects::FileSystem};
+use crate::locks::{LockAccess, LockError, LockMode, LockPort, LockState, OsLocks};
 
 /// Process-local monotonic sequence number so multiple leases acquired within
 /// the same process and nanosecond still get distinct lock filenames.
@@ -48,11 +52,91 @@ const POLL_BACKOFF_MAX: Duration = Duration::from_millis(350);
 /// Upper bound of the per-lease jitter added to each poll sleep.
 const POLL_JITTER_MAX: Duration = Duration::from_millis(50);
 
+/// Configuration of one verification invocation before acquiring its lease.
+pub struct AgentConfig {
+    /// Directory shared by coordinating agents.
+    pub directory: PathBuf,
+    /// Number of logical CPUs available on the host.
+    pub total_cpus: usize,
+    /// Optional explicit number of concurrent jobs.
+    pub jobs_override: Option<usize>,
+    /// Optional explicit number of host-wide build slots.
+    pub max_builds_override: Option<usize>,
+}
+
+impl AgentConfig {
+    /// Resolves resource overrides from an explicit environment source.
+    /// A command-line jobs override takes precedence over the environment.
+    pub fn from_environment(
+        total_cpus: usize,
+        jobs_override: Option<usize>,
+        temp: &Path,
+        mut variable: impl FnMut(&str) -> Option<OsString>,
+    ) -> Result<Self> {
+        let directory = variable("VLIE_AGENT_SLOTS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| temp.join("vlie-agent-slots"));
+        let mut count = |name| {
+            variable(name)
+                .map(|value| parse_count(name, &value.to_string_lossy()))
+                .transpose()
+        };
+        let max_builds_override = count("VLIE_MAX_CONCURRENT_BUILDS")?;
+        let jobs_env = count("VLIE_VERIFY_JOBS")?;
+        Ok(Self {
+            directory,
+            total_cpus,
+            jobs_override: jobs_override.or(jobs_env),
+            max_builds_override,
+        })
+    }
+}
+
+/// Unique identity of the lease before its filename is published.
+pub struct LeaseIdentity(String);
+
+impl LeaseIdentity {
+    /// Builds an identity from host, process and monotonic sequence inputs.
+    /// Host characters that cannot be used in a lease filename are removed.
+    pub fn new(host: &str, pid: u32, nanos: u128, sequence: u64) -> Self {
+        let clean_host: String = host
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(32)
+            .collect();
+        let host = if clean_host.is_empty() {
+            "host"
+        } else {
+            &clean_host
+        };
+        Self(format!("{host}-{pid}-{nanos}-{sequence}"))
+    }
+
+    fn current() -> Self {
+        let host = std::env::var("HOSTNAME")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| fs::read_to_string("/etc/hostname").ok())
+            .unwrap_or_else(|| "host".to_owned());
+        Self::new(
+            &host,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_nanos()),
+            LEASE_SEQ.fetch_add(1, Ordering::Relaxed),
+        )
+    }
+}
+
 /// Active resource lease for one `xtask verify` invocation.
-pub struct AgentBudget {
+pub struct AgentBudget<F: FileSystem = OsFiles, L: LockPort = OsLocks> {
+    files: F,
+    locks: L,
     dir: PathBuf,
     lease_path: PathBuf,
-    _lease_file: File,
+    _lease_file: L::Guard,
     /// Number of active agents holding leases (at least 1, including self).
     pub active_agents: usize,
     /// Host logical CPU count.
@@ -64,115 +148,135 @@ pub struct AgentBudget {
 }
 
 impl AgentBudget {
-    /// Acquire an agent lease in the default slots directory (`VLIE_AGENT_SLOTS_DIR`
-    /// or `<temp_dir>/vlie-agent-slots`) and compute the fair-share budget.
+    /// Acquire an agent lease in the configured slots directory and compute
+    /// the fair-share budget.
     pub fn acquire(jobs_override: Option<usize>) -> Result<Self> {
-        let dir = default_slots_dir();
         let total_cpus = std::thread::available_parallelism()
             .map(std::num::NonZeroUsize::get)
             .unwrap_or(4);
-        let max_builds_override = count_variable("VLIE_MAX_CONCURRENT_BUILDS")?;
-        let jobs_env = count_variable("VLIE_VERIFY_JOBS")?;
-        Self::acquire_in(
-            &dir,
+        let config = AgentConfig::from_environment(
             total_cpus,
-            jobs_override.or(jobs_env),
-            max_builds_override,
-        )
+            jobs_override,
+            &std::env::temp_dir(),
+            |name| std::env::var_os(name),
+        )?;
+        Self::acquire_with(OsFiles, OsLocks, config, LeaseIdentity::current())
     }
 
-    /// Acquire an agent lease inside an explicit directory (used by tests).
+    /// Acquire an agent lease inside an explicit directory.
     pub fn acquire_in(
         dir: &Path,
         total_cpus: usize,
         jobs_override: Option<usize>,
         max_builds_override: Option<usize>,
     ) -> Result<Self> {
-        fs::create_dir_all(dir)
+        let config = AgentConfig {
+            directory: dir.to_path_buf(),
+            total_cpus,
+            jobs_override,
+            max_builds_override,
+        };
+        Self::acquire_with(OsFiles, OsLocks, config, LeaseIdentity::current())
+    }
+}
+
+impl<F: FileSystem, L: LockPort> AgentBudget<F, L> {
+    /// Acquires an agent lease through explicit filesystem and lock ports.
+    /// The reserved name is locked before publication, and a failed
+    /// publication discards the temporary name before returning an error.
+    pub fn acquire_with(
+        mut files: F,
+        locks: L,
+        config: AgentConfig,
+        identity: LeaseIdentity,
+    ) -> Result<Self> {
+        let dir = config.directory;
+        files
+            .create_dir_all(&dir)
             .with_context(|| format!("creating agent slots directory {}", dir.display()))?;
-
-        let lease_id = unique_lease_id();
-        let lease_path = dir.join(format!("agent-{lease_id}.lock"));
-        // Another run removes a lease it finds unlocked, so the file gets the
-        // name of a lease only once it is locked.
-        let unlocked = dir.join(format!("new-{lease_id}.lock"));
-        let lease_file = open_lock(&unlocked)?;
-        lease_file
-            .lock()
-            .with_context(|| format!("locking agent lease {}", unlocked.display()))?;
-        fs::rename(&unlocked, &lease_path)
-            .with_context(|| format!("creating agent lease {}", lease_path.display()))?;
-
-        let active_agents = count_active_agents(dir, &lease_path);
-        let jobs = compute_jobs(total_cpus, active_agents, jobs_override);
-        let max_concurrent_builds = compute_build_slots(total_cpus, max_builds_override);
-
+        let mut name = identity.0;
+        name.push_str(".lock");
+        let unpublished = dir.join(format!("new-{name}"));
+        name.insert_str(0, "agent-");
+        let lease_path = dir.join(name);
+        let state = match locks.acquire(&unpublished, LockAccess::New, LockMode::Wait) {
+            Ok(state) => state,
+            Err(error) => {
+                if matches!(error, LockError::Acquire(_)) {
+                    let _ = files.remove_file(&unpublished);
+                }
+                return Err(error.at(&unpublished));
+            }
+        };
+        let LockState::Held(lease_file) = state else {
+            bail!("could not reserve agent lease {}", unpublished.display());
+        };
+        if let Err(error) = files.rename(&unpublished, &lease_path) {
+            drop(lease_file);
+            let _ = files.remove_file(&unpublished);
+            return Err(error)
+                .with_context(|| format!("creating agent lease {}", lease_path.display()));
+        }
+        let active_agents = count_active_agents(&mut files, &locks, &dir, &lease_path);
+        let budget = ResourceBudget::for_host(
+            config.total_cpus,
+            active_agents,
+            config.jobs_override,
+            config.max_builds_override,
+        );
         Ok(Self {
-            dir: dir.to_path_buf(),
+            files,
+            locks,
+            dir,
             lease_path,
             _lease_file: lease_file,
             active_agents,
-            total_cpus,
-            jobs,
-            max_concurrent_builds,
+            total_cpus: config.total_cpus,
+            jobs: budget.jobs,
+            max_concurrent_builds: budget.build_slots,
         })
     }
 
-    /// Acquire one of `max_concurrent_builds` build-slot locks so parallel
-    /// agents do not saturate linker RAM or thrash caches simultaneously.
-    ///
-    /// Polls every slot with non-blocking `try_lock`, starting at a slot hashed
-    /// from this agent's unique lease path so agents spread across slots, and
-    /// claims whichever slot frees up first. Blocking on one slot would stall
-    /// behind its holder even while sibling slots sit idle.
-    pub fn acquire_build_slot(&self) -> Result<BuildSlotGuard> {
+    /// Acquires one heavy-build slot, polling every slot each round.
+    pub fn acquire_build_slot(&self) -> Result<BuildSlotGuard<L::Guard>> {
+        self.acquire_build_slot_with(std::thread::sleep)
+    }
+
+    /// Waits for any build slot, using the supplied delay operation between
+    /// unsuccessful rounds. Idle sibling slots are never skipped.
+    pub fn acquire_build_slot_with(
+        &self,
+        mut pause: impl FnMut(Duration),
+    ) -> Result<BuildSlotGuard<L::Guard>> {
         let mut round = 0u32;
         loop {
             if let Some(guard) = self.try_acquire_build_slot()? {
                 return Ok(guard);
             }
-            std::thread::sleep(self.backoff(round));
+            pause(self.backoff(round));
             round = round.saturating_add(1);
         }
     }
 
-    /// Try every build slot once without blocking, obtaining an exclusive
-    /// guard if any slot is available. If all slots are held, return `None`.
-    pub fn try_acquire_build_slot(&self) -> Result<Option<BuildSlotGuard>> {
+    /// Tries every build slot once without blocking, obtaining an exclusive
+    /// guard if any slot is available.
+    pub fn try_acquire_build_slot(&self) -> Result<Option<BuildSlotGuard<L::Guard>>> {
         let slots = self.max_concurrent_builds.max(1);
         let start = hashed_start_slot(&self.lease_path, slots);
-        for offset in 0..slots {
-            let slot = (start + offset) % slots;
-            if let Some(file) = self.try_claim_slot(slot)? {
-                return Ok(Some(BuildSlotGuard { _file: file }));
+        for slot in (start..slots).chain(0..start) {
+            let path = self.dir.join(format!("build-slot-{slot}.lock"));
+            match self.locks.acquire(&path, LockAccess::Create, LockMode::Try) {
+                Ok(LockState::Held(file)) => return Ok(Some(BuildSlotGuard { _file: file })),
+                Ok(LockState::Busy) => {}
+                Err(LockError::Acquire(error)) if error.kind() == ErrorKind::Interrupted => {}
+                Ok(LockState::Missing) => bail!("could not create build slot {}", path.display()),
+                Err(error) => return Err(error.at(&path)),
             }
         }
         Ok(None)
     }
 
-    /// Open build slot `slot` and try to lock it without blocking, returning
-    /// the locked handle or `None` when another holder owns it.
-    ///
-    /// The handle of a busy slot is dropped before the next probe, so polling
-    /// keeps at most one slot descriptor open whatever the slot count. Each
-    /// open is an independent open file description, so the lock also
-    /// excludes other callers in this process.
-    fn try_claim_slot(&self, slot: usize) -> Result<Option<File>> {
-        let path = self.dir.join(format!("build-slot-{slot}.lock"));
-        let file = open_lock(&path)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(err)) if err.kind() == ErrorKind::Interrupted => Ok(None),
-            Err(TryLockError::Error(err)) => {
-                Err(err).with_context(|| format!("locking build slot {}", path.display()))
-            }
-        }
-    }
-
-    /// Sleep before poll round `round`: exponential from [`POLL_BACKOFF_MIN`]
-    /// up to [`POLL_BACKOFF_MAX`], plus deterministic per-lease jitter so
-    /// agents waiting together do not wake in lockstep.
+    /// Exponential backoff, capped before adding deterministic per-lease jitter.
     fn backoff(&self, round: u32) -> Duration {
         let base = POLL_BACKOFF_MIN
             .saturating_mul(1 << round.min(8))
@@ -185,105 +289,55 @@ impl AgentBudget {
     }
 }
 
-impl Drop for AgentBudget {
+impl<F: FileSystem, L: LockPort> Drop for AgentBudget<F, L> {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.lease_path);
+        let _ = self.files.remove_file(&self.lease_path);
     }
 }
 
 /// Exclusive build-slot guard released automatically on drop.
-pub struct BuildSlotGuard {
-    _file: File,
+pub struct BuildSlotGuard<G = File> {
+    _file: G,
 }
 
-/// Deterministic slot index in `0..slots` where a lease starts probing, so
-/// agents sharing one slots directory spread across slots.
 fn hashed_start_slot(lease_path: &Path, slots: usize) -> usize {
     let mut hasher = DefaultHasher::new();
     lease_path.hash(&mut hasher);
     (hasher.finish() as usize) % slots
 }
 
-fn open_lock(path: &Path) -> Result<File> {
-    File::options()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(path)
-        .with_context(|| format!("opening {}", path.display()))
-}
-
-/// Count currently locked `agent-*.lock` files (including `own_lease`),
-/// opportunistically unlinking unlocked stale files left behind by killed
-/// processes.
-fn count_active_agents(dir: &Path, own_lease: &Path) -> usize {
-    let mut active = 1usize; // self
-    let Ok(entries) = fs::read_dir(dir) else {
+/// Count published leases, removing only stale leases that can be locked.
+/// If a peer cannot be inspected, count it conservatively as active.
+fn count_active_agents<F: FileSystem, L: LockPort>(
+    files: &mut F,
+    locks: &L,
+    dir: &Path,
+    own_lease: &Path,
+) -> usize {
+    let mut active = 1;
+    let Ok(entries) = files.children(dir) else {
         return active;
     };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path == own_lease {
+    for path in entries {
+        if path == own_lease
+            || !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("agent-") && name.ends_with(".lock"))
+        {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !name.starts_with("agent-") || !name.ends_with(".lock") {
-            continue;
-        }
-        let Ok(file) = File::options().read(true).write(true).open(&path) else {
-            continue;
-        };
-        match file.try_lock() {
-            Ok(()) => {
-                // No live process holds this lease; remove the stale lockfile.
-                let _ = fs::remove_file(&path);
+        match locks.acquire(&path, LockAccess::Existing, LockMode::Try) {
+            Ok(LockState::Held(_guard)) => {
+                let _ = files.remove_file(&path);
             }
-            Err(_) => {
-                active += 1;
-            }
+            Ok(LockState::Missing) => {}
+            Ok(LockState::Busy) | Err(_) => active += 1,
         }
     }
     active
 }
 
-/// Build a lease identifier that stays unique across isolated Docker container
-/// PID namespaces sharing one bind-mounted `VLIE_AGENT_SLOTS_DIR`.
-fn unique_lease_id() -> String {
-    let host = std::env::var("HOSTNAME")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| fs::read_to_string("/etc/hostname").ok())
-        .unwrap_or_else(|| "host".to_owned());
-    let clean_host: String = host
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .take(32)
-        .collect();
-    let host_part = if clean_host.is_empty() {
-        "host"
-    } else {
-        clean_host.as_str()
-    };
-    let pid = std::process::id();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let seq = LEASE_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{host_part}-{pid}-{nanos}-{seq}")
-}
-
-/// The count the environment variable `name` sets, if any.
-fn count_variable(name: &str) -> Result<Option<usize>> {
-    std::env::var_os(name)
-        .map(|value| parse_count(name, &value.to_string_lossy()))
-        .transpose()
-}
-
-/// The count `value` of the environment variable `name`.
 fn parse_count(name: &str, value: &str) -> Result<usize> {
     value
         .trim()
@@ -293,32 +347,29 @@ fn parse_count(name: &str, value: &str) -> Result<usize> {
         .with_context(|| format!("{name} is `{value}`, not a whole number above zero"))
 }
 
-fn default_slots_dir() -> PathBuf {
-    std::env::var_os("VLIE_AGENT_SLOTS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("vlie-agent-slots"))
+/// The host capacity allocated to one verification invocation.
+pub struct ResourceBudget {
+    /// Number of parallel compilation and test jobs for this invocation.
+    pub jobs: usize,
+    /// Host-wide maximum number of concurrent heavy builds.
+    pub build_slots: usize,
 }
 
-/// Compute fair-share job count for `active_agents` sharing `total_cpus`.
-pub(crate) fn compute_jobs(
-    total_cpus: usize,
-    active_agents: usize,
-    override_jobs: Option<usize>,
-) -> usize {
-    if let Some(jobs) = override_jobs {
-        return jobs.max(1);
+impl ResourceBudget {
+    /// Computes the fair share of a host for the supplied active agent count.
+    /// Explicit overrides are independent and always have a minimum of one.
+    pub fn for_host(
+        total_cpus: usize,
+        active_agents: usize,
+        override_jobs: Option<usize>,
+        override_slots: Option<usize>,
+    ) -> Self {
+        let usable = total_cpus.saturating_sub(HEADROOM_CORES).max(MIN_JOBS);
+        let share = usable / active_agents.max(1);
+        Self {
+            jobs: override_jobs.map_or_else(|| share.clamp(MIN_JOBS, usable), |jobs| jobs.max(1)),
+            build_slots: override_slots
+                .map_or_else(|| (total_cpus / 4).clamp(1, 4), |slots| slots.max(1)),
+        }
     }
-    let usable = total_cpus.saturating_sub(HEADROOM_CORES).max(MIN_JOBS);
-    let share = usable / active_agents.max(1);
-    share.clamp(MIN_JOBS, usable)
-}
-
-/// Compute concurrent heavy build slots for `total_cpus` (4 on a 16-core /
-/// 64 GiB workstation, allowing up to 4 agents to build without queuing while
-/// bounding linker RAM spikes at 6–8+ agents).
-pub(crate) fn compute_build_slots(total_cpus: usize, override_slots: Option<usize>) -> usize {
-    if let Some(slots) = override_slots {
-        return slots.max(1);
-    }
-    (total_cpus / 4).clamp(1, 4)
 }

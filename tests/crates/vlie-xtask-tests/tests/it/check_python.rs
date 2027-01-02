@@ -4,61 +4,10 @@
 //! Integration tests for `cargo xtask check-python` and the no-Python toolchain policy.
 
 use std::fs;
-use std::process::Command;
 
 use anyhow::Result;
 
 use crate::support::repo_root;
-
-#[test]
-fn check_python_passes_on_repository_root() -> Result<()> {
-    let out = Command::new(crate::xtask())
-        .arg("check-python")
-        .current_dir(repo_root()?)
-        .output()?;
-    assert!(
-        out.status.success(),
-        "stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("0 disallowed"), "{stdout}");
-    Ok(())
-}
-
-#[test]
-fn check_python_cli_fails_when_new_python_file_is_tracked() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(root)
-            .status()?
-            .success()
-    );
-    fs::create_dir_all(root.join("tools"))?;
-    fs::write(root.join("tools/extra.py"), "print('nope')\n")?;
-    assert!(
-        Command::new("git")
-            .args(["add", "tools/extra.py"])
-            .current_dir(root)
-            .status()?
-            .success()
-    );
-
-    let out = Command::new(crate::xtask())
-        .arg("check-python")
-        .current_dir(root)
-        .output()?;
-    assert!(!out.status.success(), "expected failure for tools/extra.py");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("tools/extra.py"), "{stderr}");
-    assert!(stderr.contains("editors/sublime/plugin.py"), "{stderr}");
-    Ok(())
-}
 
 #[test]
 fn root_mise_has_no_python_and_policies_workflow_enforces_check_python() -> Result<()> {

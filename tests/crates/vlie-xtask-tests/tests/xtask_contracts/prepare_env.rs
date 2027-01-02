@@ -3,17 +3,34 @@
 
 mod cases {
     use std::path::{Path, PathBuf};
+    use vlie_test_mocks::xtask_effects::MemoryFileSystem;
+    use vlie_test_mocks::xtask_external::exit_status;
     use vlie_xtask::ci::prepare_env::*;
-    use vlie_xtask_core::workspace::workspace_root;
+    use vlie_xtask_core::filesystem::ReadFileSystem;
+
+    fn fixture() -> MemoryFileSystem {
+        let mut files = MemoryFileSystem::default();
+        files.put_file(
+            "repo/tests/oracle/reference.toml",
+            include_str!("../../../../../tests/oracle/reference.toml"),
+        );
+        files.put_file("repo/mise.toml", include_str!("../../../../../mise.toml"));
+        files.put_file(
+            "repo/tests/toolchains/gold/mise.toml",
+            include_str!("../../../../../tests/toolchains/gold/mise.toml"),
+        );
+        files
+    }
 
     /// The harness judges a fixture by the javac that recorded its verdict.
     #[test]
     fn a_jdk_is_pinned_for_every_reference_javac() {
-        let root = workspace_root().expect("the workspace");
-        let reference = Reference::load(&root).expect("the reference compilers");
-        let default = java_pins(&root, "").expect("the root pins");
+        let files = fixture();
+        let root = Path::new("repo");
+        let reference = Reference::read(&files, root).expect("the reference compilers");
+        let default = java_pins(&files, root, "").expect("the root pins");
         pin_of(&default, &reference.javac.version).expect("the default JDK");
-        let gold = java_pins(&root, GOLD_TOOLCHAINS).expect("the pins of the gold tests");
+        let gold = java_pins(&files, root, GOLD_TOOLCHAINS).expect("the pins of the gold tests");
         assert_eq!(gold.len(), reference.javac.releases.len());
         for (feature_release, version) in &reference.javac.releases {
             pin_of(&gold, version).expect("the JDK of an explicit release");
@@ -31,8 +48,8 @@ mod cases {
 
     #[test]
     fn the_reference_names_each_jar_with_its_checksum() {
-        let root = workspace_root().expect("the workspace");
-        let reference = Reference::load(&root).expect("the reference compilers");
+        let reference =
+            Reference::read(&fixture(), Path::new("repo")).expect("the reference compilers");
         let jars = reference.jars().expect("the JARs");
         assert_eq!(jars.len(), 3);
         let version = &reference.kotlinc.version;
@@ -47,8 +64,8 @@ mod cases {
 
     #[test]
     fn a_job_sees_only_the_layers_it_activates() {
-        let root = workspace_root().expect("the workspace");
-        let reference = Reference::load(&root).expect("the reference compilers");
+        let reference =
+            Reference::read(&fixture(), Path::new("repo")).expect("the reference compilers");
         let names = |layers: &[Layer]| -> Vec<String> {
             let environment = reference
                 .environment(Path::new("/env"), layers)
@@ -76,6 +93,116 @@ mod cases {
                 PathBuf::from("/env/runner"),
                 PathBuf::from("/env/jdk/jdk/bin")
             ]
+        );
+    }
+
+    #[test]
+    fn activation_requires_every_directory_and_regular_jar_before_returning_a_plan() {
+        let mut files = fixture();
+        let reference = Reference::read(&files, Path::new("repo")).unwrap();
+        let env = Path::new("env");
+        assert!(activate(&files, &reference, env, &[Layer::Jdk]).is_err());
+        files.put_directory("env/jdk/jdk/bin");
+        for jar in reference.jars().unwrap() {
+            files.put_directory(env.join("jdk").join(&jar.file));
+        }
+        assert!(activate(&files, &reference, env, &[Layer::Jdk]).is_err());
+        for jar in reference.jars().unwrap() {
+            files.put_file(env.join("jdk").join(jar.file), b"jar");
+        }
+        assert_eq!(
+            activate(&files, &reference, env, &[Layer::Jdk])
+                .unwrap()
+                .variables
+                .len(),
+            5
+        );
+        assert!(activate(&files, &reference, env, &[Layer::Runner, Layer::Jdk]).is_err());
+    }
+
+    #[test]
+    fn filling_layers_invokes_the_pinned_tools_and_propagates_failures() {
+        use std::process::Output;
+        let mut files = fixture();
+        files.put_file("tools/cargo-nextest", b"runner");
+        let root = Path::new("repo");
+        let reference = Reference::read(&files, root).unwrap();
+        let output = |code, stdout: &str| Output {
+            status: exit_status(code),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        };
+        let mut runners = Vec::new();
+        fill(
+            &mut files,
+            &mut |command| {
+                runners.push(command.get_program().to_owned());
+                Ok(output(0, "tools/cargo-nextest\n"))
+            },
+            root,
+            &reference,
+            Layer::Runner,
+            Path::new("env/runner"),
+        )
+        .unwrap();
+        assert_eq!(runners, ["mise"]);
+        assert_eq!(
+            files
+                .read_text(Path::new("env/runner/cargo-nextest"))
+                .unwrap(),
+            "runner"
+        );
+        let mut calls = Vec::new();
+        fill(
+            &mut files,
+            &mut |command| {
+                let program = command.get_program().to_owned();
+                let args = command
+                    .get_args()
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                calls.push((program.clone(), args));
+                Ok(output(
+                    0,
+                    if program == "mise" { "tools/jdk\n" } else { "" },
+                ))
+            },
+            root,
+            &reference,
+            Layer::Jdk,
+            Path::new("env/jdk"),
+        )
+        .unwrap();
+        assert_eq!(calls.len(), 5);
+        assert_eq!(calls[0].0, "mise");
+        assert_eq!(calls[0].1[0], "where");
+        assert_eq!(calls[1].0, "cp");
+        assert!(
+            calls[2..]
+                .iter()
+                .all(|(program, args)| program == "repo/tools/download.sh" && args[1].len() == 64)
+        );
+        assert!(
+            fill(
+                &mut files,
+                &mut |_| Ok(output(1, "")),
+                root,
+                &reference,
+                Layer::Gold,
+                Path::new("env/gold")
+            )
+            .is_err()
+        );
+        assert!(
+            fill(
+                &mut files,
+                &mut |_| Ok(output(0, "a\nb")),
+                root,
+                &reference,
+                Layer::Runner,
+                Path::new("env/runner")
+            )
+            .is_err()
         );
     }
 }

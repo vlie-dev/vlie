@@ -3,7 +3,6 @@
 
 //! `cargo xtask release sign-macos`, and the checks of a signed pair.
 
-use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,8 +16,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::archive::SIGNING;
+use super::canonical_path;
+use super::commands::{Commands, SystemCommands, capture, run as run_command};
 use super::platforms::Platform;
-use super::{canonical_path, capture, run_command};
+use vlie_xtask_core::filesystem::effects::FileSystem;
+use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem};
 
 /// The recorded status of a pair that Apple accepted.
 pub(super) const SIGNED: &str = "signed and notarized";
@@ -51,16 +53,92 @@ pub struct Secrets {
 /// the environment. Without any of them, the pair stays unsigned.
 pub(super) fn sign(args: &SignMacosArgs) -> Result<()> {
     let platform = Platform::find(&args.platform)?;
-    ensure!(platform.is_macos(), "{} is not a Mac", platform.name);
-    let binaries = platform.binaries().map(|name| args.binaries.join(name));
-    for binary in &binaries {
-        ensure!(binary.is_file(), "{} is missing", binary.display());
-        make_executable(binary)?;
+    let work = tempfile::tempdir()?;
+    sign_with(
+        &mut SystemMac(OsFiles),
+        platform,
+        &args.binaries,
+        &canonical_path(work.path())?,
+        SECRETS.map(|name| std::env::var(name).unwrap_or_default()),
+    )
+}
+
+/// File and command effects needed to sign and notarize the pair.
+pub trait MacIo: Commands {
+    /// File operations for the signing workspace.
+    fn files(&mut self) -> &mut impl FileSystem;
+    /// Restores the executable mode dropped by artifact download.
+    ///
+    /// # Errors
+    ///
+    /// The mode cannot be changed.
+    fn executable(&mut self, binary: &Path) -> Result<()> {
+        Ok(self.files().set_executable(binary)?)
     }
-    let secrets = secrets(SECRETS.map(|name| std::env::var(name).unwrap_or_default()))
-        .with_context(|| platform.name)?;
+}
+
+struct SystemMac(OsFiles);
+
+impl Commands for SystemMac {
+    fn status(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::ExitStatus> {
+        SystemCommands.status(command, timeout)
+    }
+    fn output(
+        &mut self,
+        command: &mut Command,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<std::process::Output> {
+        SystemCommands.output(command, timeout)
+    }
+}
+
+impl MacIo for SystemMac {
+    fn files(&mut self) -> &mut impl FileSystem {
+        &mut self.0
+    }
+    #[cfg(not(unix))]
+    fn executable(&mut self, _binary: &Path) -> Result<()> {
+        bail!("macOS binaries are signed on macOS")
+    }
+}
+
+/// Signs and notarizes the pair if complete credentials are supplied. A
+/// previous signing record is removed before starting so a failed run cannot
+/// leave stale evidence.
+///
+/// # Errors
+///
+/// The pair, credentials, signing, notarization, or file operations fail.
+pub fn sign_with(
+    io: &mut impl MacIo,
+    platform: &Platform,
+    directory: &Path,
+    work: &Path,
+    credentials: [String; 5],
+) -> Result<()> {
+    ensure!(platform.is_macos(), "{} is not a Mac", platform.name);
+    let record = directory.join(SIGNING);
+    match io.files().remove_file(&record) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let secrets = secrets(credentials).with_context(|| platform.name)?;
+    let binaries = platform.binaries().map(|name| directory.join(name));
+    for binary in &binaries {
+        ensure!(
+            io.files().file_len(binary).is_some(),
+            "{} is missing",
+            binary.display()
+        );
+        io.executable(binary)?;
+    }
     let status = if let Some(secrets) = secrets {
-        sign_with(&secrets, platform, &binaries)?;
+        sign_pair(io, &secrets, platform, &binaries, work)?;
         SIGNED
     } else {
         let _ = writeln!(
@@ -70,7 +148,8 @@ pub(super) fn sign(args: &SignMacosArgs) -> Result<()> {
         );
         "unsigned"
     };
-    fs::write(args.binaries.join(SIGNING), format!("{status}\n"))?;
+    io.files()
+        .write(&record, format!("{status}\n").as_bytes())?;
     Ok(())
 }
 
@@ -100,11 +179,16 @@ pub fn secrets(values: [String; 5]) -> Result<Option<Secrets>> {
     }))
 }
 
-fn sign_with(secrets: &Secrets, platform: &Platform, binaries: &[PathBuf]) -> Result<()> {
-    let work = tempfile::tempdir()?;
+fn sign_pair(
+    io: &mut impl MacIo,
+    secrets: &Secrets,
+    platform: &Platform,
+    binaries: &[PathBuf],
+    work: &Path,
+) -> Result<()> {
     {
         // The keychain is gone before the pair leaves this machine.
-        let keychain = Keychain::create(&canonical_path(work.path())?, secrets)?;
+        let mut keychain = Keychain::create(io, work, secrets)?;
         let identity = keychain.identity(&secrets.team)?;
         for binary in binaries {
             let mut command = Command::new("codesign");
@@ -116,43 +200,60 @@ fn sign_with(secrets: &Secrets, platform: &Platform, binaries: &[PathBuf]) -> Re
                 "--keychain",
             ]);
             command.arg(&keychain.path).args(["--sign", &identity]);
-            run_command("codesign --sign", command.arg(binary))?;
+            run_command(keychain.io, "codesign --sign", command.arg(binary))?;
             let mut command = Command::new("codesign");
             command.args(["--verify", "--strict", "--verbose=2"]);
-            run_command("codesign --verify", command.arg(binary))?;
+            run_command(keychain.io, "codesign --verify", command.arg(binary))?;
         }
+        keychain.finish()?;
     }
-    notarize(secrets, platform, binaries, work.path())
+    notarize(io, secrets, platform, binaries, work)
 }
 
-/// A keychain with the certificate alone. Dropping it deletes it, and gives
-/// back the list of keychains that `codesign` searches.
-struct Keychain {
+/// A keychain with the certificate alone. Dropping it deletes it and restores
+/// the prior search list if signing fails.
+struct Keychain<'a, I: MacIo> {
+    io: &'a mut I,
     path: PathBuf,
     searched: Vec<String>,
+    closed: bool,
 }
 
-impl Keychain {
-    fn create(directory: &Path, secrets: &Secrets) -> Result<Self> {
-        let password = capture(Command::new("openssl").args(["rand", "-hex", "32"]))?;
-        let searched = search_list(&capture(security("list-keychains").args(["-d", "user"]))?);
+impl<'a, I: MacIo> Keychain<'a, I> {
+    fn create(io: &'a mut I, directory: &Path, secrets: &Secrets) -> Result<Self> {
+        let password = capture(io, Command::new("openssl").args(["rand", "-hex", "32"]))?;
+        ensure!(
+            !password.is_empty(),
+            "openssl supplied no keychain password"
+        );
+        let searched = search_list(&capture(
+            io,
+            security("list-keychains").args(["-d", "user"]),
+        )?);
         let path = directory.join("vlie-signing.keychain-db");
         run_command(
+            io,
             "security create-keychain",
             security("create-keychain")
                 .args(["-p", &password])
                 .arg(&path),
         )?;
-        // From here on, a failure deletes the keychain.
-        let keychain = Self { path, searched };
+        let keychain = Self {
+            io,
+            path,
+            searched,
+            closed: false,
+        };
         let path = &keychain.path;
         run_command(
+            keychain.io,
             "security set-keychain-settings",
             security("set-keychain-settings")
                 .args(["-lut", "3600"])
                 .arg(path),
         )?;
         run_command(
+            keychain.io,
             "security unlock-keychain",
             security("unlock-keychain")
                 .args(["-p", &password])
@@ -162,19 +263,26 @@ impl Keychain {
         let decoded = BASE64_STANDARD
             .decode(encoded)
             .map_err(|_| anyhow::anyhow!("APPLE_CERTIFICATE_P12 is not Base64"))?;
-        let certificate = tempfile::NamedTempFile::new_in(directory)?;
-        fs::write(certificate.path(), decoded)?;
-        run_command(
+        ensure!(!decoded.is_empty(), "APPLE_CERTIFICATE_P12 is empty");
+        // The enclosing temporary directory is private. Remove the certificate
+        // immediately after import, including when import fails.
+        let certificate = directory.join("certificate.p12");
+        keychain.io.files().write(&certificate, &decoded)?;
+        let imported = run_command(
+            keychain.io,
             "security import",
             security("import")
-                .arg(certificate.path())
+                .arg(&certificate)
                 .args(["-f", "pkcs12", "-k"])
                 .arg(path)
                 .args(["-P", &secrets.certificate_password])
                 .args(["-T", "/usr/bin/codesign"]),
-        )?;
-        certificate.close()?;
+        );
+        let removed = keychain.io.files().remove_file(&certificate);
+        imported?;
+        removed?;
         run_command(
+            keychain.io,
             "security set-key-partition-list",
             security("set-key-partition-list")
                 .args(["-S", "apple-tool:,apple:,codesign:", "-s", "-k", &password])
@@ -182,6 +290,7 @@ impl Keychain {
                 .stdout(Stdio::null()),
         )?;
         run_command(
+            keychain.io,
             "security list-keychains",
             security("list-keychains")
                 .args(["-d", "user", "-s"])
@@ -190,8 +299,9 @@ impl Keychain {
         Ok(keychain)
     }
 
-    pub fn identity(&self, team: &str) -> Result<String> {
+    fn identity(&mut self, team: &str) -> Result<String> {
         let found = capture(
+            self.io,
             security("find-identity")
                 .args(["-v", "-p", "codesigning"])
                 .arg(&self.path),
@@ -200,16 +310,30 @@ impl Keychain {
             format!("no Developer ID Application identity for team {team} in the certificate")
         })
     }
-}
 
-impl Drop for Keychain {
-    fn drop(&mut self) {
+    fn cleanup(&mut self) -> Result<()> {
+        self.closed = true;
         let mut restore = security("list-keychains");
         restore.args(["-d", "user", "-s"]).args(&self.searched);
-        let restored = run_command("security list-keychains", &mut restore);
-        let mut delete = security("delete-keychain");
-        let deleted = run_command("security delete-keychain", delete.arg(&self.path));
-        for error in [restored.err(), deleted.err()].into_iter().flatten() {
+        let restored = run_command(self.io, "security list-keychains", &mut restore);
+        let deleted = run_command(
+            self.io,
+            "security delete-keychain",
+            security("delete-keychain").arg(&self.path),
+        );
+        restored.and(deleted)
+    }
+
+    fn finish(mut self) -> Result<()> {
+        self.cleanup()
+    }
+}
+
+impl<I: MacIo> Drop for Keychain<'_, I> {
+    fn drop(&mut self) {
+        if !self.closed
+            && let Err(error) = self.cleanup()
+        {
             let _ = writeln!(std::io::stderr(), "::warning::{error:#}");
         }
     }
@@ -243,31 +367,31 @@ pub fn identity<'a>(found: &'a str, team: &str) -> Option<&'a str> {
 /// `notarytool` takes a zip, and a bare executable can't hold a stapled ticket,
 /// so Gatekeeper asks Apple when the executable first runs.
 fn notarize(
+    io: &mut impl MacIo,
     secrets: &Secrets,
     platform: &Platform,
     binaries: &[PathBuf],
     work: &Path,
 ) -> Result<()> {
     let stage = work.join("notarize");
-    fs::create_dir(&stage)?;
+    io.files().create_dir(&stage)?;
     for binary in binaries {
-        fs::copy(
+        io.files().copy_file(
             binary,
-            stage.join(binary.file_name().context("a file name")?),
+            &stage.join(binary.file_name().context("a file name")?),
         )?;
     }
     let submission = work.join("vlie-notarize.zip");
     let mut ditto = Command::new("ditto");
     ditto.args(["-c", "-k"]).arg(&stage).arg(&submission);
-    run_command("ditto", &mut ditto)?;
+    run_command(io, "ditto", &mut ditto)?;
 
     let mut submit = notarytool(secrets, "submit", submission.as_os_str());
     submit.args(["--wait", "--timeout", "30m", "--output-format", "json"]);
     // A rejected or late submission fails the command, and its JSON still names
     // the submission, whose log says why.
-    let output = submit
-        .stderr(Stdio::inherit())
-        .output()
+    let output = io
+        .output(submit.stderr(Stdio::inherit()), None)
         .context("running notarytool")?;
     let text = String::from_utf8_lossy(&output.stdout);
     let (status, id) = submission_result(&text);
@@ -283,7 +407,7 @@ fn notarize(
     let _ = writeln!(std::io::stdout(), "{text}");
     if let Some(id) = &id {
         let mut log = notarytool(secrets, "log", id.as_ref());
-        if let Err(error) = run_command("notarytool log", &mut log) {
+        if let Err(error) = run_command(io, "notarytool log", &mut log) {
             let _ = writeln!(std::io::stdout(), "{error:#}");
         }
     }
@@ -311,47 +435,81 @@ pub fn submission_result(text: &str) -> (Option<String>, Option<String>) {
     (field("status"), field("id"))
 }
 
+/// Whether downloaded binaries require signature and notarization checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignatureCheck {
+    /// Verify only architecture.
+    Unsigned,
+    /// Verify architecture, quarantine, signature, and notarization.
+    Signed,
+}
+
 /// Checks the architecture and, for a signed pair, what a recipient's Mac
 /// checks (REQ-9961). Returns the name of this system.
-pub(super) fn verify(platform: &Platform, binaries: &[&Path], signed: bool) -> Result<String> {
-    let arch = capture(Command::new("uname").arg("-m"))?;
+pub(super) fn verify(
+    platform: &Platform,
+    binaries: &[&Path],
+    signature: SignatureCheck,
+) -> Result<String> {
+    verify_with(&mut SystemCommands, platform, binaries, signature, || {
+        Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
+    })
+}
+
+/// Verifies the running Mac architecture, both binary architectures, and each
+/// downloaded signature. The clock supplies the quarantine timestamp.
+///
+/// # Errors
+///
+/// Architecture, signature, notarization, or an external command fails.
+pub fn verify_with(
+    io: &mut impl Commands,
+    platform: &Platform,
+    binaries: &[&Path],
+    signature: SignatureCheck,
+    timestamp: impl Fn() -> Result<u64>,
+) -> Result<String> {
+    let arch = capture(io, Command::new("uname").arg("-m"))?;
     let runs = matches!(
         (platform.name, arch.as_str()),
         ("darwin-x64", "x86_64") | ("darwin-arm64", "arm64")
     );
     ensure!(runs, "this {arch} Mac can't run a {} binary", platform.name);
     for binary in binaries {
-        let archs = capture(Command::new("lipo").arg("-archs").arg(binary))?;
+        let archs = capture(io, Command::new("lipo").arg("-archs").arg(binary))?;
         ensure!(
             archs == arch,
             "{} is built for {archs}, not for {arch}",
             binary.display()
         );
-        if signed {
-            verify_signature(binary).with_context(|| binary.display().to_string())?;
+        if signature == SignatureCheck::Signed {
+            verify_signature(io, binary, timestamp()?)
+                .with_context(|| binary.display().to_string())?;
         }
     }
-    let system = capture(Command::new("sw_vers").arg("-productVersion"))?;
+    let system = capture(io, Command::new("sw_vers").arg("-productVersion"))?;
     Ok(format!("{arch} (macOS {system})"))
 }
 
-fn verify_signature(binary: &Path) -> Result<()> {
+fn verify_signature(io: &mut impl Commands, binary: &Path, now: u64) -> Result<()> {
     // What a browser leaves on a download.
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let mut quarantine = Command::new("xattr");
     quarantine.args([
         "-w",
         "com.apple.quarantine",
         &format!("0083;{now:x};Vlie verification;"),
     ]);
-    run_command("the quarantine", quarantine.arg(binary))?;
+    run_command(io, "the quarantine", quarantine.arg(binary))?;
     let mut verify = Command::new("codesign");
     verify.args(["--verify", "--strict", "--verbose=2"]);
-    run_command("the check of the signature", verify.arg(binary))?;
-    let display = Command::new("codesign")
-        .args(["--display", "--verbose=4"])
-        .arg(binary)
-        .output()
+    run_command(io, "the check of the signature", verify.arg(binary))?;
+    let display = io
+        .output(
+            Command::new("codesign")
+                .args(["--display", "--verbose=4"])
+                .arg(binary),
+            None,
+        )
         .context("running codesign")?;
     // The details go to standard error.
     let details = String::from_utf8_lossy(&display.stderr);
@@ -370,38 +528,28 @@ fn verify_signature(binary: &Path) -> Result<()> {
         "--check-notarization",
         "--test-requirement==notarized",
     ]);
-    run_command("the check of the notarization", notarized.arg(binary))
+    run_command(io, "the check of the notarization", notarized.arg(binary))
         .context("Apple has not notarized the binary")
 }
 
 pub fn check_details(details: &str) -> Result<()> {
-    let runtime = Regex::new(r"(?m)^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime")?;
+    let runtime =
+        Regex::new(r"(?m)^CodeDirectory .*flags=0x[0-9a-f]+\((?:[^)]*,)?runtime(?:,|\))")?;
     ensure!(
         runtime.is_match(details),
         "the hardened runtime flag is not set"
     );
     ensure!(
-        details
-            .lines()
-            .any(|line| line.starts_with("Authority=Developer ID Application:")),
+        details.lines().any(|line| line
+            .strip_prefix("Authority=Developer ID Application:")
+            .is_some_and(|identity| !identity.trim().is_empty())),
         "the binary is not signed by a Developer ID Application identity"
     );
     ensure!(
-        details.lines().any(|line| line.starts_with("Timestamp=")),
+        details.lines().any(|line| line
+            .strip_prefix("Timestamp=")
+            .is_some_and(|value| !value.trim().is_empty())),
         "the signature has no secure timestamp"
     );
     Ok(())
-}
-
-/// An artifact download drops the mode.
-#[cfg(unix)]
-fn make_executable(binary: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(binary, fs::Permissions::from_mode(0o755))
-        .with_context(|| format!("changing the mode of {}", binary.display()))
-}
-
-#[cfg(not(unix))]
-fn make_executable(_binary: &Path) -> Result<()> {
-    bail!("macOS binaries are signed on macOS")
 }

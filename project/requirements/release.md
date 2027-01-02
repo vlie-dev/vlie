@@ -124,7 +124,9 @@ access tokens.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
+- tests:
+  [tests/crates/vlie-xtask-release-tests/tests/release_contracts/npm.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
   tests/crates/vlie-xtask-tests/tests/it/release.rs,
   editors/vscode/test/package.test.ts]
 
@@ -185,10 +187,10 @@ extension.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/tools/vlie-xtask-release/src/release/acceptance.rs,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/acceptance.rs,
+- tests: [editors/vscode/scripts/e2e.ts,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/acceptance.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
-  editors/vscode/scripts/e2e.ts]
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/smoke.rs]
 
 Before each release, verify that the bundled Vlie server starts after
 installation from the release channel on macOS, Windows, Linux with
@@ -247,6 +249,18 @@ run an incompatible server without alerting the user.
 - revised: 2026-12-31
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-xtask-release-tests/tests/release_contracts/archive.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/smoke.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/publish.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/installer_smoke.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/notes.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/bundle.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/readiness.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/checksums.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/tools.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/version.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/commands.rs]
 
 A release MUST run in two stages separated by the signed `v<version>`
 tag. Before the tag is set, a manual release preparation workflow on a
@@ -329,16 +343,18 @@ let users verify the published files.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/sbom.rs,
-  tests/crates/vlie-xtask-tests/tests/it/release/sbom_public.rs,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/notes.rs,
-  tests/crates/vlie-xtask-tests/tests/it/release.rs,
-  editors/vscode/test/release-workflow.test.ts,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/installer_smoke.rs,
+- tests: [editors/vscode/test/release-workflow.test.ts,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/installer_smoke.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/notes.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/sbom.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers/channels.rs,
-  tests/crates/vlie-xtask-tests/tests/it/installers/smoke.rs]
+  tests/crates/vlie-xtask-tests/tests/it/installers/smoke.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release/sbom_public.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/publish.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/bundle.rs]
 
 A published release MUST include a CycloneDX SBOM for each server
 archive and each VSIX package, and a signed attestation that binds each
@@ -364,11 +380,13 @@ they install.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/it/server_notices.rs,
-  tests/crates/vlie-xtask-tests/tests/it/release_archives.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/release_archives.rs,
+  tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/server_notices.rs,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,
-  editors/vscode/test/package.test.ts, .github/workflows/policies.yml]
+  editors/vscode/test/package.test.ts, .github/workflows/policies.yml,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/archive.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/zip_archive.rs]
 
 Every server archive and VSIX that bundles the server MUST include
 `THIRD-PARTY-NOTICES.txt` beside the server executable. It MUST identify
@@ -408,6 +426,10 @@ upgrade path while keeping internal workspace crates unpublished.
 - revised: 2026-12-22
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-xtask-release-tests/tests/release_contracts/archive.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/macos.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/pair.rs]
 
 When the repository holds a platform's signing secrets, the release
 workflow MUST sign each `darwin` binary with a Developer ID Application
@@ -438,6 +460,8 @@ the same result the release records.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-xtask-release-tests/tests/release_contracts/macos.rs]
 
 When the repository holds none of a platform's signing secrets (such as
 macOS Developer ID / notarization credentials or Windows Authenticode
@@ -458,7 +482,7 @@ from shipping unnoticed.
 - tests: [.github/workflows/release-acceptance.yml,
   .github/workflows/release-package.yml,
   .github/workflows/release-prepare.yml,
-  tests/crates/vlie-xtask-tests/tests/release_contracts/linux.rs,
+  tests/crates/vlie-xtask-release-tests/tests/release_contracts/linux.rs,
   tests/crates/vlie-xtask-tests/tests/it/linux_packages.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs]
 

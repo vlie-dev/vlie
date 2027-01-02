@@ -26,7 +26,7 @@ fn pattern(source: &str) -> Regex {
 }
 
 /// The line-comment marker of a file that needs a header.
-pub(super) fn comment_for(path: &Path) -> Option<&'static [u8]> {
+fn comment_for(path: &Path) -> Option<&'static [u8]> {
     let parts: Vec<_> = path.iter().filter_map(|part| part.to_str()).collect();
     if parts.first() == Some(&"tests") || parts.starts_with(&["grammars", "corpus"]) {
         return None;
@@ -140,21 +140,56 @@ fn split_lines(mut contents: &[u8]) -> Vec<&[u8]> {
     lines
 }
 
-/// Returns `contents` with a complete header, or rejects a conflicting license.
-/// A missing copyright line needs `copyright` to be added.
-pub(super) fn change(
+/// The license header required for a repository source file.
+pub struct Header<'a> {
+    path: &'a Path,
+    comment: &'static [u8],
+}
+
+impl<'a> Header<'a> {
+    /// Selects source files and their comment syntax, excluding third-party
+    /// files and fixtures.
+    pub fn for_path(path: &'a Path) -> Option<Self> {
+        Some(Self {
+            path,
+            comment: comment_for(path)?,
+        })
+    }
+
+    /// Returns the original contents with a complete header, preserving
+    /// existing notices and the source's line endings.
+    ///
+    /// # Errors
+    /// Rejects conflicting licenses, existing non-SPDX notices, and a missing
+    /// copyright tag without a replacement notice.
+    pub fn update(&self, contents: &[u8], copyright: Option<&str>) -> Result<Vec<u8>> {
+        if copyright.is_some_and(|notice| !super::is_one_line_notice(notice)) {
+            bail!("copyright must be a non-empty single-line notice");
+        }
+        change(
+            self.path,
+            contents,
+            self.comment,
+            copyright.map(|notice| notice.trim_matches(super::is_blank)),
+        )
+    }
+}
+
+fn change(
     path: &Path,
     contents: &[u8],
     comment: &[u8],
     copyright: Option<&str>,
 ) -> Result<Vec<u8>> {
-    let first = contents.split(|&b| b == b'\n').next().unwrap_or_default();
-    let newline: &[u8] = if first.ends_with(b"\r") {
+    let lines = split_lines(contents.strip_prefix(UTF8_BOM).unwrap_or(contents));
+    let first = lines.first().copied().unwrap_or_default();
+    let newline: &[u8] = if first.ends_with(b"\r\n") {
         b"\r\n"
+    } else if first.ends_with(b"\r") {
+        b"\r"
     } else {
         b"\n"
     };
-    let lines = split_lines(contents.strip_prefix(UTF8_BOM).unwrap_or(contents));
     let extension = path.extension().and_then(|e| e.to_str());
     let line = |at: usize| lines.get(at).copied().unwrap_or_default();
     let mut start = 0;
@@ -220,7 +255,7 @@ pub(super) fn change(
     }
     let prefix = lines[..start].concat();
     result.extend_from_slice(&prefix);
-    if !prefix.is_empty() && !prefix.ends_with(b"\n") {
+    if !prefix.is_empty() && !prefix.ends_with(b"\n") && !prefix.ends_with(b"\r") {
         result.extend_from_slice(newline);
     }
     for tag in additions {
