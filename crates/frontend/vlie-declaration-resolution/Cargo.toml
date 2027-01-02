@@ -14,9 +14,6 @@ test-tools = ["jdk", "kotlinc"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-core = { path = "../../base/vlie-core" }

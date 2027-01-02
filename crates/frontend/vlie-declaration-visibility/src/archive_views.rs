@@ -299,6 +299,8 @@ fn compilation_class_view<'db>(
 /// Which declaration view a source reader takes (ADR-0679).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum SourceView {
+    /// Raw source declarations, read before extension output is computed.
+    Unaugmented,
     /// Each source file as its own language declares it, as Kotlin reads
     /// Kotlin.
     Declared,
@@ -524,9 +526,21 @@ impl<'db> ClassViewKey<'db> {
 
     /// This key with each source file as its language declares it, and the
     /// same library copies as the view in which a declared member is read.
+    /// The unaugmented view stays unaugmented while resolving declarations.
     pub fn declared(self) -> Self {
         Self {
-            source: SourceView::Declared,
+            source: match self.source {
+                SourceView::Unaugmented => SourceView::Unaugmented,
+                _ => SourceView::Declared,
+            },
+            ..self
+        }
+    }
+
+    /// The source declarations before extensions have been applied.
+    pub fn unaugmented(self) -> Self {
+        Self {
+            source: SourceView::Unaugmented,
             ..self
         }
     }

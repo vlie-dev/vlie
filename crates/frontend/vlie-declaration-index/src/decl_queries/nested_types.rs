@@ -127,7 +127,7 @@ pub fn declared_nested_type_id_in<'db>(
     match parent.origin(db) {
         DeclOrigin::Source(file_id) => {
             let source_file = db.lookup_file(file_id)?;
-            let tree = crate::declaration_resolver::source_declarations(db, source_file);
+            let tree = super::declarations_in(db, view.declared(), source_file);
             let loc = locate_class_path(tree, &fqn.class_path)?;
             let class = crate::decl_provider::navigate_class_item(tree, &loc)?;
             let declares = class.members.iter().any(|m| {
@@ -175,7 +175,7 @@ pub fn declared_nested_type_names_in<'db>(
             let Some(source_file) = db.lookup_file(file_id) else {
                 return Vec::new();
             };
-            let tree = crate::declaration_resolver::source_declarations(db, source_file);
+            let tree = super::declarations_in(db, view.declared(), source_file);
             let Some(loc) = locate_class_path(tree, &fqn.class_path) else {
                 return Vec::new();
             };

@@ -10,10 +10,10 @@ mod expand;
 mod expanded;
 mod identity;
 mod library;
-pub use library::lower_kotlin_type;
 mod lookup;
 mod subst;
 mod type_ref;
+pub(crate) use type_ref::count_type_ref_nodes;
 mod visibility;
 
 pub use expanded::{
@@ -23,10 +23,11 @@ pub use expanded::{
 pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 pub use lookup::{
     ClassifierLookup, ClassifierScope, companion_classifier_scope, lookup_kotlin_classifier,
-    lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
-    resolve_kotlin_classifier, resolve_kotlin_classifier_with_imports, star_imported_classifier,
+    lookup_kotlin_inherited_classifier, resolve_kotlin_classifier,
+    resolve_kotlin_classifier_with_imports, star_imported_classifier,
     value_of_ambiguous_classifier,
 };
+use visibility::Accepts;
 
 use std::sync::Arc;
 
@@ -34,13 +35,12 @@ use crate::type_aliases::type_ref::TypeRefMapExt;
 
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
-use vlie_type_model::Nullability;
 
 use vlie_declaration_index::decl_queries::{
     ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in,
 };
 use vlie_declaration_index::declaration_resolver::TypeScope;
-use vlie_declaration_index::source_callables::source_package_aliases;
+use vlie_declaration_index::source_callables::{SourceTypeAlias, source_package_aliases};
 use vlie_declaration_types::kotlin_metadata_type_ref;
 use vlie_item_tree::item_tree::{Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
 use vlie_item_tree::queries::item_tree;
@@ -105,79 +105,98 @@ pub fn kotlin_visibility(
     }
 }
 
-/// The top-level typealias `name` of `package` as the file `from` sees it:
-/// one its compilation sees in source, or one of the classpath. A private
-/// alias is found in its own file alone. Accessible source aliases rank above
-/// inaccessible `internal` source aliases from dependency compilations, which
-/// remain discoverable so `K04004` can report them as inaccessible rather than
-/// unresolved; library `internal` aliases still require friend access.
+/// The top-level typealias `name` of `package` as the file `from` sees it: an
+/// accessible one (`Accepts::ACCESSIBLE`), or else an `internal` one that
+/// source of a dependency declares, so an import of it binds and its use
+/// reports the access.
 pub fn package_type_alias<'db>(
     db: &'db dyn Db,
     from: FileId,
     package: &str,
     name: &str,
 ) -> Option<TypeAliasLoc<'db>> {
-    let source = source_package_aliases(db, package, name)
-        .find(|alias| alias.file == from)
-        .or_else(|| {
-            source_package_aliases(db, package, name).find(|alias| {
-                vlie_salsa::same_declaring_file(db, from, alias.file)
-                    && vlie_declaration_index::compilation_sees(db, from, alias.file)
-            })
-        })
-        .or_else(|| {
-            source_package_aliases(db, package, name).find(|alias| {
-                alias.visibility != Visibility::Private
-                    && (alias.visibility != Visibility::Internal
-                        || vlie_salsa::can_read_internal(db, from, alias.file))
-                    && vlie_declaration_index::compilation_sees(db, from, alias.file)
-            })
-        })
-        .or_else(|| {
-            source_package_aliases(db, package, name).find(|alias| {
+    let view = ClassViewKey::of_file(db, from);
+    package_alias(db, view, from, package, name, Accepts::ACCESSIBLE).or_else(|| {
+        source_package_aliases(db, package, name)
+            .find(|alias| {
                 alias.visibility == Visibility::Internal
                     && vlie_declaration_index::compilation_sees(db, from, alias.file)
             })
-        });
-    if let Some(alias) = source {
-        return Some(alias.loc());
+            .map(|alias| alias.loc())
+    })
+}
+
+/// The top-level typealias `name` of `package` that an import in the file
+/// `from` binds: one the file can use, or else one it can't. kotlinc asks an
+/// import for the access of the class the typealias stands for and not for
+/// the typealias's own, which each use reports.
+pub fn imported_type_alias<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Option<TypeAliasLoc<'db>> {
+    let view = ClassViewKey::of_file(db, from);
+    package_alias(db, view, from, package, name, Accepts::ANY)
+}
+
+/// The top-level typealias `name` of `package` that `accepts` takes: the file's
+/// own, then one its compilation sees in source, then one of the classpath. A
+/// private one is accessible in its own file alone, and an `internal` one of a
+/// library needs friend access.
+fn package_alias<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: FileId,
+    package: &str,
+    name: &str,
+    accepts: Accepts,
+) -> Option<TypeAliasLoc<'db>> {
+    let source = |accessible: &dyn Fn(&SourceTypeAlias<'db>) -> bool| {
+        source_package_aliases(db, package, name)
+            .find(|alias| {
+                vlie_declaration_index::compilation_sees(db, from, alias.file) && accessible(alias)
+            })
+            .map(|alias| alias.loc())
+    };
+    let found = source(&|alias| alias.file == from)
+        .or_else(|| source(&|alias| vlie_salsa::same_declaring_file(db, from, alias.file)))
+        .or_else(|| {
+            source(&|alias| match alias.visibility {
+                Visibility::Private => false,
+                Visibility::Internal => vlie_salsa::can_read_internal(db, from, alias.file),
+                _ => true,
+            })
+        })
+        .or_else(|| accepts.takes_inaccessible().then(|| source(&|_| true))?);
+    if found.is_some() {
+        return found;
     }
     // Avoid interning package names that no classpath archive can declare.
     let classpath = db.classpath()?;
     if !vlie_library_index::classpath_class_index(db, classpath).may_have_kotlin_facades(package) {
         return None;
     }
-    let view = ClassViewKey::of_file(db, from);
     let aliases =
         classpath_type_aliases(db, vlie_salsa::Name::new(db, SmolStr::new(package)), view);
     let start = aliases.partition_point(|(alias, ..)| &**alias < name);
-    for (alias, facade, index) in aliases.get(start..).unwrap_or(&[]) {
-        if &**alias != name {
-            break;
-        }
-        let vis = type_decl_in(db, view, *facade)
-            .kotlin_type_aliases()
-            .get(*index as usize)
-            .map_or(Visibility::Public, |item| {
-                kotlin_visibility(item.visibility)
-            });
-        let visible = match vis {
-            Visibility::Public | Visibility::Protected | Visibility::PackagePrivate => true,
-            Visibility::Private => false,
-            Visibility::Internal => vlie_declaration_index::is_friend_archive(db, view, *facade),
-        };
-        if visible {
-            return Some(TypeAliasLoc::Library {
-                facade: *facade,
-                index: *index,
-            });
-        }
-    }
-    None
+    let named = aliases[start..]
+        .iter()
+        .take_while(|(alias, ..)| &**alias == name)
+        .map(|&(_, facade, index)| (facade, TypeAliasLoc::Library { facade, index }));
+    named
+        .clone()
+        .find(|&(facade, alias)| visibility::library_alias_visible(db, view, facade, alias))
+        .or_else(|| accepts.takes_inaccessible().then(|| named.clone().next())?)
+        .map(|(_, alias)| alias)
 }
 
 /// The item of the source typealias at `item_index` of `file`.
-pub fn source_type_alias(db: &dyn Db, file: FileId, item_index: u32) -> Option<&TypeAliasItem> {
+pub(crate) fn source_type_alias(
+    db: &dyn Db,
+    file: FileId,
+    item_index: u32,
+) -> Option<&TypeAliasItem> {
     match item_tree(db, db.lookup_file(file)?)
         .items
         .get(item_index as usize)?
@@ -234,6 +253,29 @@ fn source_class_members<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<&'db
     Some(&vlie_declaration_types::item_nav::navigate_class_item(tree, &loc)?.members)
 }
 
+/// Names of the typealiases a class declares in the given view.
+pub fn declared_type_alias_names<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+) -> Vec<SmolStr> {
+    if owner.origin(db) == vlie_salsa::DeclOrigin::Bytecode {
+        return type_decl_in(db, view, owner)
+            .kotlin_type_aliases()
+            .iter()
+            .map(|alias| alias.name.as_str().into())
+            .collect();
+    }
+    source_class_members(db, owner)
+        .into_iter()
+        .flatten()
+        .filter_map(|member| match member {
+            MemberItem::TypeAlias(alias) => Some(alias.name.as_str().into()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The typealias `name` that the class `owner` itself declares, as the
 /// compilation `view` reads a library class.
 pub fn declared_type_alias<'db>(
@@ -282,7 +324,7 @@ pub fn type_alias_named<'db>(
         header: None,
         type_parameters: vlie_declaration_index::TypeParameterScope::for_file(db, file),
     };
-    lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
+    resolve_kotlin_classifier(db, scope, qualifier, name).as_alias()
 }
 
 /// The typealias `ty` names in the Kotlin file `file` through one of the
@@ -313,6 +355,30 @@ pub fn enclosing_type_alias_named_in_header<'db>(
     enclosing_type_alias_in_scope(db, scope, ty)
 }
 
+/// A simple alias in the class scopes being visited, with visibility checked
+/// at the lexical use and file scopes excluded.
+pub fn enclosing_type_alias_at<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    access: &[TypeId<'db>],
+    name: &Name,
+    available_only: bool,
+    enforce_visibility: bool,
+) -> Option<TypeAliasLoc<'db>> {
+    if !db.lookup_file(scope.file)?.language(db).is_kotlin() {
+        return None;
+    }
+    lookup::lookup_enclosing_at(
+        db,
+        classifier_scope(scope),
+        access,
+        name,
+        available_only,
+        enforce_visibility,
+    )
+    .as_alias()
+}
+
 /// The enclosing alias named at a declaration scope with explicit type
 /// parameter capture rules.
 pub fn enclosing_type_alias_in_scope<'db>(
@@ -335,9 +401,9 @@ pub fn enclosing_type_alias_in_scope<'db>(
     let file = scope.file;
     let scope = classifier_scope(scope);
     if qualifier.is_empty() {
-        return lookup::lookup_enclosing_simple(db, scope, name.as_str()).as_alias();
+        return lookup::lookup_enclosing_simple(db, scope, name).as_alias();
     }
-    let alias = lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()?;
+    let alias = resolve_kotlin_classifier(db, scope, qualifier, name).as_alias()?;
     // A package-qualified top-level alias (`pkg.Alias`) belongs to file scope
     // rather than an enclosing class; only class-declared member aliases
     // (`Outer.Alias`) resolve through `enclosing_type_alias_named`.
@@ -378,7 +444,38 @@ pub fn type_alias_in_declaration_scope<'db>(
     if scope.shadows_head(ty) {
         return None;
     }
-    lookup_kotlin_classifier(db, classifier_scope(scope), qualifier, name).as_alias()
+    resolve_kotlin_classifier(db, classifier_scope(scope), qualifier, name).as_alias()
+}
+
+/// The visibility that hides the typealias `ty` names in `scope` from there,
+/// `None` where the scope has access to it or `ty` names no typealias. The name
+/// binds all the same ([`type_alias_in_declaration_scope`]), and its use is
+/// what reports the access.
+pub fn hidden_type_alias_visibility<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<Visibility> {
+    let alias = type_alias_in_declaration_scope(db, scope, ty)?;
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = ty.unannotated()
+    else {
+        return None;
+    };
+    let accessible = lookup_kotlin_classifier(db, classifier_scope(scope), qualifier, name);
+    if accessible.as_alias() == Some(alias) {
+        return None;
+    }
+    // The header of a class is outside the scope of its members, but a
+    // qualified name there reaches the private ones.
+    if let TypeAliasLoc::Member { owner, .. } = alias
+        && scope.header == Some(owner)
+    {
+        return None;
+    }
+    let visibility = type_alias_decl(db, scope.file, alias)?.visibility;
+    (visibility != Visibility::Public).then_some(visibility)
 }
 
 fn classifier_scope<'a, 'db>(scope: TypeScope<'a, 'db>) -> ClassifierScope<'a, 'db> {
@@ -391,34 +488,24 @@ fn classifier_scope<'a, 'db>(scope: TypeScope<'a, 'db>) -> ClassifierScope<'a, '
     }
 }
 
-/// Whether a type parameter is what the first name of `ty` denotes in its
-/// nearest lexical classifier scope.
+/// Whether `ty` is the name of a type parameter of a class around it. A type
+/// parameter qualifies nothing, so a qualified name is never one.
 pub(crate) fn type_parameter_shadows_type<'db>(
     db: &'db dyn Db,
     scope: TypeScope<'_, 'db>,
     ty: &TypeRef,
 ) -> bool {
-    if scope.shadows_head(ty) {
-        return true;
-    }
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
     else {
         return false;
     };
-    let scope = TypeScope {
-        type_parameters: scope.type_parameters.at_head(ty),
-        ..scope
-    };
-    matches!(
-        lookup::lookup_enclosing_simple(
-            db,
-            classifier_scope(scope),
-            qualifier.first().unwrap_or(name).as_str()
-        ),
-        ClassifierLookup::EnclosingTypeParam { .. }
-    )
+    qualifier.is_empty()
+        && matches!(
+            lookup::lookup_enclosing_simple(db, classifier_scope(scope), name),
+            ClassifierLookup::EnclosingTypeParam { .. }
+        )
 }
 
 /// What a written Kotlin type's name denotes in its lexical declaration scope,
@@ -474,7 +561,7 @@ pub fn expand_enclosing_type_alias<'db>(
 }
 
 /// Expand a typealias named through the enclosing classes of a declaration scope.
-pub fn expand_enclosing_type_alias_in_scope<'db>(
+pub(crate) fn expand_enclosing_type_alias_in_scope<'db>(
     db: &'db dyn Db,
     scope: TypeScope<'_, 'db>,
     ty: &TypeRef,
@@ -607,19 +694,6 @@ pub fn alias_on_cycle<'db>(db: &'db dyn Db, loc: TypeAliasLoc<'db>) -> bool {
     source_alias_item(db, loc)
         .and_then(|(file, _)| db.lookup_file(file))
         .is_some_and(|declaring| expand::source_alias_expansion(db, declaring, loc).on_cycle)
-}
-
-/// Expand the typealias `loc` with already-resolved `type_args` and
-/// `use_nullability`, returning the resolved [`ExpandedAliasType`].
-pub fn expand_type_alias_loc_resolved<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    loc: TypeAliasLoc<'db>,
-    type_args: &[ExpandedTypeArg<'db>],
-    use_nullability: Nullability,
-) -> Option<Arc<ExpandedAliasType<'db>>> {
-    let decl = expanded_alias_decl(db, from, loc)?;
-    Some(decl.body.substitute(type_args, use_nullability))
 }
 
 /// The type the typealias `loc` stands for, projected to a [`TypeRef`] with its

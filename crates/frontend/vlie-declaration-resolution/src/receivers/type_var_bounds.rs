@@ -4,24 +4,44 @@
 //! Type-variable bound member and member-type selection (JLS 4.4, 4.9, 6.5.5.2,
 //! 15.11).
 
+use std::rc::Rc;
+
 use smol_str::SmolStr;
-use vlie_declaration_index::TypeParameterScope;
-use vlie_item_tree::{Name, TypeParam, TypeRef};
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{Modifiers, Name, TypeParam, TypeRef};
 use vlie_salsa::{Db, TypeId};
 
+use crate::hierarchy::java_scope_name;
 use crate::import_map::FileImportMap;
+use crate::type_imports::TypeImports;
 
-use super::class_scope::{
-    ClassScopeDenotes, VisitingTypeVar, innermost_class_scope_name, resolve_in_class_scope,
-};
+use super::class_scope::{JavaName, JavaScope, VisitingTypeVar, classes_on_path, java_class_named};
 
-/// Where a type variable's bounds are written: the class path they resolve
-/// against and the type parameters of the method or constructor declaring
-/// the variable, empty for a class's.
-#[derive(Copy, Clone)]
-pub(super) struct TypeVarScope<'a> {
-    pub(super) class_path: &'a [SmolStr],
-    pub(super) method_params: &'a [TypeParam],
+/// Where the bounds of a type variable are written: in the header of the
+/// class `enclosing_class_path` names, or in that class when the variable is
+/// one of `method_params`.
+fn declaring_scope<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    enclosing_class_path: &[SmolStr],
+    method_params: &[TypeParam],
+) -> JavaScope<'db> {
+    let view = ClassViewKey::of_file(db, file_import_map.file);
+    let enclosing = classes_on_path(db, file_import_map, enclosing_class_path);
+    match enclosing.split_first() {
+        Some((class, around)) if method_params.is_empty() => {
+            JavaScope::header_of(db, view, *class, around)
+        }
+        _ => JavaScope {
+            header: None,
+            params: method_params
+                .iter()
+                .map(|tp| (tp.name.clone(), tp.bounds.clone()))
+                .collect(),
+            enclosing,
+        },
+    }
 }
 
 /// The static member type `rest.name` selected from a type variable whose
@@ -40,64 +60,9 @@ pub fn type_var_member_type<'db>(
     rest: &[Name],
     name: &Name,
 ) -> Option<TypeId<'db>> {
-    bound_static_member_type(
-        db,
-        file_import_map,
-        TypeVarScope {
-            class_path: enclosing_class_path,
-            method_params,
-        },
-        bounds,
-        rest,
-        name,
-        &[],
-    )
-}
-
-/// The type variable the bound `bound`, written in `scope`, names by its
-/// simple name, as the key the recursion guard tracks it by, the scope its
-/// own bounds are written in, and those bounds: a type parameter of the
-/// declaring method first, then one an enclosing class declares where no
-/// member type of the name shadows it.
-fn bound_type_var<'db, 'a>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'a>,
-    bound: &TypeRef,
-) -> Option<(VisitingTypeVar<'db>, TypeVarScope<'a>, Box<[TypeRef]>)> {
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = bound.unannotated()
-    else {
-        return None;
-    };
-    if !qualifier.is_empty() {
-        return None;
-    }
-    if let Some(tp) = scope
-        .method_params
-        .iter()
-        .find(|tp| tp.name.as_str() == name.as_str())
-    {
-        return Some(((None, tp.name.clone()), scope, tp.bounds.clone()));
-    }
-    let type_parameters = TypeParameterScope::for_file(db, file_import_map.file);
-    let found = innermost_class_scope_name(
-        db,
-        file_import_map,
-        scope.class_path,
-        name.as_str(),
-        None,
-        type_parameters,
-    )?;
-    let ClassScopeDenotes::TypeVar(tp) = found.denotes else {
-        return None;
-    };
-    let outer = TypeVarScope {
-        class_path: &scope.class_path[..found.depth],
-        method_params: &[],
-    };
-    Some(((Some(found.class), tp.name), outer, tp.bounds))
+    let scope = declaring_scope(db, file_import_map, enclosing_class_path, method_params);
+    let imports = TypeImports::Map(file_import_map);
+    bound_static_member_type(db, imports, &scope, bounds, rest, name, &[])
 }
 
 /// The class and interface types a type variable with `bounds`, written in
@@ -108,57 +73,49 @@ fn bound_type_var<'db, 'a>(
 /// `class C<T extends U, U extends T>`.
 fn bound_class_ids<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'_>,
+    imports: TypeImports<'_, 'db>,
+    scope: &JavaScope<'db>,
     bounds: &[TypeRef],
     reading: &[VisitingTypeVar<'db>],
 ) -> Vec<TypeId<'db>> {
-    fn each_bound<'a, 'b>(
-        scope: TypeVarScope<'a>,
-        bounds: &'b [TypeRef],
-    ) -> impl DoubleEndedIterator<Item = (TypeVarScope<'a>, &'b TypeRef)> {
-        bounds
-            .iter()
-            .flat_map(|bound| match bound {
-                TypeRef::Intersection(parts) => parts.iter().collect::<Vec<_>>(),
-                bound => vec![bound],
-            })
-            .map(move |bound| (scope, bound))
-    }
-    let type_parameters = TypeParameterScope::for_file(db, file_import_map.file);
+    let view = imports.view(db);
     let mut found = Vec::new();
-    let mut visiting: Vec<VisitingTypeVar<'db>> = reading.to_vec();
-    // Each entry owns the bounds it still has to read, last first.
-    let mut work: Vec<(TypeVarScope<'_>, TypeRef)> = each_bound(scope, bounds)
-        .map(|(scope, bound)| (scope, bound.clone()))
-        .collect();
-    work.reverse();
+    let mut visiting = reading.to_vec();
+    // The bounds still to read, last first, each with its scope.
+    let mut work: Vec<(Rc<JavaScope<'db>>, TypeRef)> = Vec::new();
+    let push = |work: &mut Vec<_>, scope: JavaScope<'db>, bounds: &[TypeRef]| {
+        let scope = Rc::new(scope);
+        let each = bounds.iter().flat_map(|bound| match bound {
+            TypeRef::Intersection(parts) => &parts[..],
+            bound => std::slice::from_ref(bound),
+        });
+        let start = work.len();
+        work.extend(each.map(|bound| (Rc::clone(&scope), bound.clone())));
+        work[start..].reverse();
+    };
+    push(&mut work, scope.clone(), bounds);
     while let Some((scope, bound)) = work.pop() {
-        if let Some((var, var_scope, var_bounds)) =
-            bound_type_var(db, file_import_map, scope, &bound)
-        {
-            if visiting.contains(&var) {
-                continue;
+        let mut denotes_variable = None;
+        let class = java_class_named(db, imports, &bound, &visiting, |head| {
+            let denoted = java_scope_name(db, view, &scope, head);
+            if let Some(JavaName::TypeVar(variable)) = &denoted {
+                denotes_variable = Some(variable.clone());
             }
-            visiting.push(var);
-            let start = work.len();
-            work.extend(
-                each_bound(var_scope, &var_bounds).map(|(scope, bound)| (scope, bound.clone())),
-            );
-            work[start..].reverse();
-            continue;
-        }
-        if let Some(tid) = resolve_in_class_scope(
-            db,
-            file_import_map,
-            &bound,
-            scope.class_path,
-            None,
-            type_parameters,
-            &visiting,
-            0,
-        ) {
-            found.push(tid);
+            denoted
+        });
+        found.extend(class);
+        // A variable before a dot selects a member type, which is a class.
+        let is_simple = matches!(
+            bound.unannotated(),
+            TypeRef::Named { qualifier, .. } if qualifier.is_empty()
+        );
+        if let Some(variable) = denotes_variable.filter(|_| is_simple) {
+            let key = variable.key();
+            if !visiting.contains(&key) {
+                visiting.push(key);
+                let bounds = variable.bounds().to_vec();
+                push(&mut work, variable.declared_in, &bounds);
+            }
         }
     }
     found
@@ -172,48 +129,36 @@ fn bound_class_ids<'db>(
 /// bounds (JLS 4.9).
 pub(super) fn bound_static_member_type<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'_>,
+    imports: TypeImports<'_, 'db>,
+    scope: &JavaScope<'db>,
     bounds: &[TypeRef],
     rest: &[Name],
     name: &Name,
     visiting: &[VisitingTypeVar<'db>],
 ) -> Option<TypeId<'db>> {
-    let view = vlie_declaration_index::ClassViewKey::of_file(db, file_import_map.file);
-    let nested = |owner, segment: &Name| match crate::resolve_nested_type_in(
-        db,
-        view,
-        owner,
-        segment.as_str(),
-    ) {
-        vlie_declaration_index::NestedLookup::Declared(id)
-        | vlie_declaration_index::NestedLookup::Inherited { type_id: id, .. } => Some(id),
-        vlie_declaration_index::NestedLookup::Absent => None,
+    let view = imports.view(db);
+    let nested = |owner, segment: &Name| {
+        crate::resolve_nested_type_in(db, view, owner, segment.as_str()).type_id()
     };
-    for bound_tid in bound_class_ids(db, file_import_map, scope, bounds, visiting) {
-        let mut segments = rest.iter().chain([name]);
-        let Some(first_child) = segments.next().and_then(|first| nested(bound_tid, first)) else {
-            continue;
-        };
-        let child_decl = vlie_declaration_index::type_decl_in(db, view, first_child);
-        let is_static_member = matches!(
-            child_decl.kind(db),
-            vlie_declaration_types::DeclKind::Interface
-                | vlie_declaration_types::DeclKind::FunInterface
-                | vlie_declaration_types::DeclKind::Enum
-                | vlie_declaration_types::DeclKind::Record
-                | vlie_declaration_types::DeclKind::AnnotationDecl
-        ) || child_decl
-            .modifiers(db)
-            .contains(vlie_item_tree::Modifiers::STATIC);
-        if !is_static_member {
-            continue;
-        }
-        if let Some(walked) = segments.try_fold(first_child, &nested) {
-            return Some(walked);
-        }
-    }
-    None
+    bound_class_ids(db, imports, scope, bounds, visiting)
+        .into_iter()
+        .find_map(|bound| {
+            let mut segments = rest.iter().chain([name]);
+            let first = nested(bound, segments.next()?)?;
+            let decl = vlie_declaration_index::type_decl_in(db, view, first);
+            let is_static = matches!(
+                decl.kind(db),
+                DeclKind::Interface
+                    | DeclKind::FunInterface
+                    | DeclKind::Enum
+                    | DeclKind::Record
+                    | DeclKind::AnnotationDecl
+            ) || decl.modifiers(db).contains(Modifiers::STATIC);
+            if !is_static {
+                return None;
+            }
+            segments.try_fold(first, nested)
+        })
 }
 
 /// The namespace a selection `T.name` reads `name` in: `T.name(..)` names a
@@ -239,16 +184,9 @@ pub fn type_var_offers_member<'db>(
     name: &str,
     member_use: MemberUse,
 ) -> bool {
-    let classes = bound_class_ids(
-        db,
-        file_import_map,
-        TypeVarScope {
-            class_path: enclosing_class_path,
-            method_params,
-        },
-        bounds,
-        &[],
-    );
+    let scope = declaring_scope(db, file_import_map, enclosing_class_path, method_params);
+    let imports = TypeImports::Map(file_import_map);
+    let classes = bound_class_ids(db, imports, &scope, bounds, &[]);
     let sole_bound = classes.len() == 1;
     classes.into_iter().any(|bound| {
         bound_offers_member(
@@ -278,7 +216,7 @@ pub fn bound_offers_member<'db>(
     sole_bound: bool,
 ) -> bool {
     let invoked = member_use == MemberUse::Invocation;
-    let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
+    let view = ClassViewKey::of_file(db, from_file);
     if !invoked
         && crate::resolve_nested_type_in(db, view, bound, name)
             .type_id()

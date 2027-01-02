@@ -521,10 +521,10 @@ pub(super) fn collect_kt_param_list(node: &SyntaxNode) -> Box<[ParamItem]> {
         .collect()
 }
 
-/// The type of the property a `vararg` constructor parameter declares, whose
-/// written type `element` is that of one argument: `IntArray` for `Int` and
-/// `Array<out String>` for `String`.
-fn vararg_array_ref(element: TypeRef) -> TypeRef {
+/// The type of a `vararg` parameter, and of the property a constructor's one
+/// declares, whose written type `element` is that of one argument: `IntArray`
+/// for `Int` and `Array<out String>` for `String`.
+pub fn vararg_array_ref(element: TypeRef) -> TypeRef {
     let specialized = match &element {
         TypeRef::Named {
             qualifier,

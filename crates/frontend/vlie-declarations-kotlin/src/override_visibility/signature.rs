@@ -54,6 +54,11 @@ impl Erased {
         }
     }
 
+    /// A type variable, which erases to a class but is the same as none.
+    pub(super) fn variable() -> Self {
+        Self::qualified("<variable>")
+    }
+
     fn simple_name(&self) -> &str {
         self.name.rsplit('.').next().unwrap_or(&self.name)
     }
@@ -71,6 +76,12 @@ impl Erased {
             return Some(Fit::Exact);
         }
         (self.boxes(other) || other.boxes(self)).then_some(Fit::Boxed)
+    }
+
+    /// Whether `self` and `other` are one type, and not a primitive and its
+    /// wrapper.
+    pub(super) fn is_exactly(&self, other: &Self) -> bool {
+        self.fit(other) == Some(Fit::Exact)
     }
 
     /// Whether `self` is a wrapper that may stand for the primitive `other`.
@@ -208,6 +219,18 @@ impl Scope<'_> {
                 Some(self.class_name(qualifier, name, *nullable))
             }
             _ => None,
+        }
+    }
+
+    /// Whether `ty` is a type variable in scope.
+    pub(super) fn names_variable(&self, ty: &TypeRef) -> bool {
+        match ty.unannotated() {
+            TypeRef::TypeVariable { .. } => true,
+            TypeRef::DefinitelyNonNull(inner) => self.names_variable(inner),
+            TypeRef::Named {
+                qualifier, name, ..
+            } => qualifier.is_empty() && self.variable(name.as_str()).is_some(),
+            _ => false,
         }
     }
 

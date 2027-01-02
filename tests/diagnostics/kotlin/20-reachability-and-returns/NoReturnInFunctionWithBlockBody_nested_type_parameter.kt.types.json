@@ -1,0 +1,15 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"db27525df45afbf0",
+"files":["NoReturnInFunctionWithBlockBody_nested_type_parameter.kt"],
+"records":[
+["3:5-10","d","kotlin.Unit!"],
+["3:13-9:2","e","kotlin.Unit!"],
+["4:16-22","d","kotlin.Unit!"],
+["4:25-8:6","e","kotlin.Unit!"],
+["5:27-6:10","e","kotlin.Unit!"],
+["7:38-40","e","kotlin.Unit!"],
+["11:21-23","e","kotlin.Unit!"]
+]
+}

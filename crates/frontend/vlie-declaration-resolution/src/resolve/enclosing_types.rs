@@ -6,7 +6,8 @@
 use vlie_hir_queries::FunctionLoc;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
-/// The name a class member declares, if it declares one.
+/// The name of a method or a variable a class declares. A member class is
+/// neither.
 pub(super) fn member_name(member: &vlie_item_tree::MemberItem) -> Option<&str> {
     use vlie_item_tree::MemberItem;
     match member {
@@ -14,8 +15,10 @@ pub(super) fn member_name(member: &vlie_item_tree::MemberItem) -> Option<&str> {
         MemberItem::Field(f) => Some(f.name.as_str()),
         MemberItem::Property(p) => Some(p.name.as_str()),
         MemberItem::EnumConstant(c) => Some(c.name.as_str()),
-        MemberItem::Nested(c) => c.name.as_ref().map(|n| n.as_str()),
-        MemberItem::Constructor(_) | MemberItem::TypeAlias(_) | MemberItem::Initializer(_) => None,
+        MemberItem::Nested(_)
+        | MemberItem::Constructor(_)
+        | MemberItem::TypeAlias(_)
+        | MemberItem::Initializer(_) => None,
     }
 }
 

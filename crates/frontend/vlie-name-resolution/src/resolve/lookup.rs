@@ -17,8 +17,8 @@ use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{Namespace, ResolvedName};
 
 use super::enclosing::{
-    anonymous_class_scope, capture_site, enclosing_class_members, walk_implicit_receivers,
-    walk_scope_tower_locals,
+    MembersAsked, anonymous_class_scope, capture_site, enclosing_type_ids, members_of_enclosing,
+    walk_extension_receivers, walk_scope_tower_locals,
 };
 use super::{ResolutionFacts, kotlin_call_locals, resolve_name_via_import_map, shared};
 
@@ -425,7 +425,7 @@ impl<'db> Lookup<'_, 'db> {
         let ns = self.mode.namespace();
         let access = self.mode.check_access();
         if self.imports.language != Language::Java && ns != Namespace::Type {
-            let found = walk_implicit_receivers(
+            let found = walk_extension_receivers(
                 db,
                 &super::UseSite {
                     imports: self.imports,
@@ -435,24 +435,27 @@ impl<'db> Lookup<'_, 'db> {
                 },
                 name,
                 access,
-                self.mode == Mode::KotlinCallee(Namespace::Both),
                 &|found| self.keep(shared::filter_ns(found, ns)),
             );
             if !found.is_empty() {
                 return found;
             }
         }
-        let members = enclosing_class_members(
+        let members = members_of_enclosing(
             db,
-            self.func,
-            name,
-            ns,
-            access,
-            self.mode == Mode::KotlinCallee(Namespace::Both),
-            &|c| self.keep(shared::filter_ns(c, ns)),
+            &enclosing_type_ids(db, self.func),
+            &MembersAsked {
+                from_file: self.func.file(db),
+                from_package: &shared::package_to_string(&self.imports.package),
+                name,
+                ns,
+                enforce_visibility: access,
+                calls: self.mode == Mode::KotlinCallee(Namespace::Both),
+                keep: &|c| self.keep(shared::filter_ns(c, ns)),
+            },
         );
-        if !members.is_empty() {
-            return members;
+        if !members.reached.is_empty() {
+            return members.reached;
         }
         let asks = super::ImportLookup {
             ns,
@@ -460,8 +463,14 @@ impl<'db> Lookup<'_, 'db> {
             default_imports: self.default_imports,
             use_site: self.mode.api_use_site(),
         };
-        resolve_name_via_import_map(db, self.imports, self.func.file(db), name, asks, &|c| {
-            self.keep(c)
-        })
+        let file_level =
+            resolve_name_via_import_map(db, self.imports, self.func.file(db), name, asks, &|c| {
+                self.keep(c)
+            });
+        if file_level.is_empty() {
+            members.unheld
+        } else {
+            file_level
+        }
     }
 }

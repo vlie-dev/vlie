@@ -31,10 +31,6 @@
 ["9:16-35:10","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
 ["9:16-35:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
 ["11:17-22","e",[],["State"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
-["12:17-20","e",[],["State"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
-["15:27-32","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["15:27-38","e",["State"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["21:33-38","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["21:33-42","e",["State"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+["12:17-20","e",[],["State"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
 ]
 }

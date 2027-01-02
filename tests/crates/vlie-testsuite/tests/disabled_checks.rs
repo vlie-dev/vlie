@@ -234,7 +234,7 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             (
                 "a/b/lib.kt",
                 Language::Kotlin,
-                "package a.b\n\nobject Obj {\n    fun plus() {}\n}\n",
+                "package a.b\n\nobject Obj {\n    operator fun Int.plus(other: String) = this\n}\n",
             ),
             (
                 "test/main.kt",

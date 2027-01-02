@@ -103,7 +103,7 @@ fn check_outer_names<'db>(
             .get(&expr)
             .copied()
             .unwrap_or(body.scopes.root);
-        let Some(owner) = inaccessible_owner(cx, &mut receivers, scope, node, nested, outer) else {
+        let Some(owner) = inaccessible_owner(cx, &mut receivers, scope, expr, nested, outer) else {
             continue;
         };
         if reported.insert(range) {
@@ -142,7 +142,7 @@ fn inaccessible_owner<'db>(
     cx: &SemanticContext<'db>,
     receivers: &mut BodyReceivers<'_, 'db>,
     scope: ScopeIdx<'db>,
-    node: &Expr<'db>,
+    expr: ExprId<'db>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
 ) -> Option<TypeId<'db>> {
@@ -151,6 +151,7 @@ fn inaccessible_owner<'db>(
     let body = receivers.body;
     let file = func.file(db);
     let imports = cx.import_map();
+    let node = &body.body.exprs[expr];
     let (name, resolved) = match node {
         Expr::Call { method_name, .. } => (
             method_name,
@@ -188,7 +189,14 @@ fn inaccessible_owner<'db>(
         } => is_instance_member(cx, owner, member_index),
         _ => false,
     };
-    if resolved.is_empty() || !resolved.iter().all(instance_member) {
+    let extension = |candidate: &ResolvedName<'db>| requires_extension_receiver(cx, candidate);
+    // A named extension is only reachable when it has a receiver. A default
+    // import of an extension on an unrelated type must not hide an outer
+    // instance member from this diagnostic.
+    if resolved
+        .iter()
+        .any(|candidate| !instance_member(candidate) && !extension(candidate))
+    {
         return None;
     }
     // A name read with no call is answered by no function, wherever one is.
@@ -201,13 +209,20 @@ fn inaccessible_owner<'db>(
         }
     };
     let has_member = |class: TypeId<'db>| {
-        !answering(vlie_name_resolution::members_over_type_closure(
+        answering(vlie_name_resolution::members_over_type_closure(
             db, class, name, file,
         ))
-        .is_empty()
+        .iter()
+        .any(|candidate| !extension(candidate))
     };
     // Every object is its own instance.
-    let holder = outer.iter().copied().find(|&class| has_member(class))?;
+    let holder = outer.iter().copied().find(|&class| {
+        answering(vlie_name_resolution::members_over_type_closure(
+            db, class, name, file,
+        ))
+        .iter()
+        .any(instance_member)
+    })?;
     let is_object = |class: TypeId<'db>| {
         matches!(
             cx.type_decl(class).kind(db),
@@ -234,7 +249,7 @@ fn inaccessible_owner<'db>(
         .iter()
         .filter_map(|&class| vlie_declaration_index::companion_type_id(db, class))
         .any(has_member)
-        || !answering(vlie_name_resolution::resolve_name_in_class(
+        || answering(vlie_name_resolution::resolve_name_in_class(
             db,
             &imports,
             file,
@@ -242,14 +257,25 @@ fn inaccessible_owner<'db>(
             name,
             Namespace::Value,
         ))
-        .is_empty();
+        .iter()
+        .any(|candidate| !extension(candidate));
     if reachable {
         return None;
     }
     let inferred = receivers
         .inferred
         .get_or_init(|| vlie_inference_bodies::inference(db, func));
-    if in_lambda_of_unknown_call(inferred, body, scope, &mut receivers.unknown_call_lambdas) {
+    if inferred.call_resolutions.get(expr).is_some_and(|target| {
+        matches!(
+            target.kind,
+            vlie_hir_queries::DefKind::Function(member)
+                if extension(&ResolvedName::Member {
+                    owner: member.owner,
+                    member_index: member.index,
+                })
+        )
+    }) || in_lambda_of_unknown_call(inferred, body, scope, &mut receivers.unknown_call_lambdas)
+    {
         return None;
     }
     // A function literal's receiver, as `with(outer) { name }` gives one, and
@@ -267,6 +293,33 @@ fn inaccessible_owner<'db>(
             _ => true,
         });
     (!received).then_some(holder)
+}
+
+/// Whether a named declaration needs an extension receiver to be called.
+fn requires_extension_receiver<'db>(
+    cx: &SemanticContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    let db = cx.db();
+    match *candidate {
+        ResolvedName::Member { owner, member_index } => cx
+            .type_decl(owner)
+            .member(db, member_index)
+            .is_some_and(|member| matches!(
+                member.kind,
+                MemberDeclKind::Method { receiver_type_index: Some(_), .. }
+                    | MemberDeclKind::Property { receiver_type_index: Some(_), .. }
+            )),
+        ResolvedName::TopLevelFn { file, item_index } => db
+            .lookup_file(file)
+            .is_some_and(|source| {
+                let tree = vlie_declaration_index::declarations_in(db, cx.view().declared(), source);
+                matches!(tree.items.get(item_index as usize),
+                    Some(vlie_item_tree::Item::Function(function)) if function.receiver_type.is_some())
+            }),
+        ResolvedName::Extension { .. } => true,
+        _ => false,
+    }
 }
 
 /// Whether the member of `owner` at `member_index` is read from an instance.

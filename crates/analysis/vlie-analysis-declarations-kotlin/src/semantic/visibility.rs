@@ -29,7 +29,9 @@ use vlie_analysis_semantic_context::semantic::common::{
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
-use super::resolution::{TypePositions, is_type_node, type_heads, user_type_name_token};
+use super::resolution::{
+    TypePositions, annotation_name, is_type_node, type_heads, user_type_name_token,
+};
 
 /// Declarations whose header type references can leak a less-visible type.
 const DECL_KINDS: &[SyntaxKind] = &[
@@ -520,25 +522,31 @@ struct KotlinInaccessibleTypeVisitor;
 
 impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_USER_TYPE]
+        &[SyntaxKind::KT_USER_TYPE, SyntaxKind::KT_ANNOTATION_ENTRY]
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let type_ref = vlie_item_tree::kotlin_type_ref(node);
+        let written = if node.kind() == SyntaxKind::KT_ANNOTATION_ENTRY {
+            annotation_name(node)
+        } else {
+            user_type_name_token(node).map(|at| (vlie_item_tree::kotlin_type_ref(node), at))
+        };
+        let Some((type_ref, at)) = written else {
+            return;
+        };
         let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
-        let Some(class) = cx.resolve_type_ref_at(node, &type_ref) else {
-            return;
-        };
-        let hidden = match cx.type_alias_loc_at(node, &type_ref) {
-            Some(alias) => hidden_alias_visibility(cx, alias),
-            None => hidden_type_visibility(cx, node, class),
+        // A typealias hides by its own visibility, and one of a function type
+        // stands for no class.
+        let hidden = if cx.type_alias_loc_at(node, &type_ref).is_some() {
+            cx.hidden_type_alias_visibility_at(node, &type_ref)
+                .and_then(restricted_word)
+        } else {
+            cx.resolve_type_ref_at(node, &type_ref)
+                .and_then(|class| hidden_type_visibility(cx, node, class))
         };
         let Some(hidden) = hidden else {
-            return;
-        };
-        let Some(at) = user_type_name_token(node) else {
             return;
         };
         out.push(Diagnostic::with_args(
@@ -547,27 +555,6 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
             [SmolStr::new(name.as_str()), SmolStr::new_static(hidden)],
         ));
     }
-}
-
-/// The visibility of the source typealias `alias` when it hides the alias
-/// from this file. Name lookup leaves out a private one of another file.
-fn hidden_alias_visibility(
-    cx: &SemanticContext<'_>,
-    alias: vlie_declaration_index::TypeAliasLoc<'_>,
-) -> Option<&'static str> {
-    let db = cx.db();
-    let from = cx.file().file_id(db);
-    let declared = match alias {
-        vlie_declaration_index::TypeAliasLoc::Source { file, .. } => file,
-        vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => match owner.origin(db) {
-            DeclOrigin::Source(file) => file,
-            _ => return None,
-        },
-        vlie_declaration_index::TypeAliasLoc::Library { .. } => return None,
-    };
-    let visibility = vlie_declarations_kotlin::type_alias_decl(db, from, alias)?.visibility;
-    (visibility == Visibility::Internal && !vlie_salsa::can_read_internal(db, from, declared))
-        .then_some("internal")
 }
 
 /// The visibility of `class` when it hides the class from `at`, using
@@ -616,11 +603,20 @@ fn hidden_type_visibility(
     if vlie_name_resolution::visible_by_origin(db, class, visibility, from, &from_package) {
         return None;
     }
+    // Inference reports the use of a protected class.
+    (visibility != Visibility::Protected)
+        .then(|| restricted_word(visibility))
+        .flatten()
+}
+
+/// How a message names a visibility that can hide a declaration.
+fn restricted_word(visibility: Visibility) -> Option<&'static str> {
     match visibility {
         Visibility::Private => Some("private"),
+        Visibility::Protected => Some("protected"),
         Visibility::Internal => Some("internal"),
         Visibility::PackagePrivate => Some("package-private"),
-        _ => None,
+        Visibility::Public => None,
     }
 }
 

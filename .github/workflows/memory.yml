@@ -78,3 +78,23 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+
+  allocation-contracts:
+    name: Query allocation contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: github:nextest-rs/nextest
+      - name: Install Rust
+        run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - name: Measure query allocation growth
+        run: |
+          cargo nextest run --locked \
+            -p vlie-name-resolution-tests -p vlie-extension-declarations-tests \
+            --features vlie-name-resolution-tests/nightly-allocations,vlie-extension-declarations-tests/nightly-allocations \
+            nightly_kotlin_string_concat nightly_plugin_annotation_prefilter

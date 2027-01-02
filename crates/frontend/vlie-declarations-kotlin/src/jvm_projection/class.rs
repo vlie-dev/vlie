@@ -3,8 +3,6 @@
 
 //! Class, companion-object static forwarding, and file-facade JVM projection.
 
-#[cfg(feature = "test-utils")]
-use std::cell::Cell;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -13,59 +11,53 @@ use smol_str::SmolStr;
 
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{
-    ClassItem, ClassKind, FieldItem, FileAstId, Item, ItemTree, MemberItem, Modifiers, Name,
-    Nullability, TypeRef, Visibility,
+    ClassItem, ClassKind, FieldItem, FileAstId, FunctionItem, Item, ItemTree, MemberItem,
+    Modifiers, Name, Nullability, PropertyItem, TypeRef, Visibility,
 };
 use vlie_item_tree::jvm_names::{self, Container, JvmNameKind};
 
 use super::members::{
-    has_annotation, hidden, implicit_sealed_constructor, jvm_visibility, overload_params,
-    with_primary_defaults,
+    Site, has_annotation, hidden, is_interface, is_synthetic, jvm_visibility, overload_params,
+    private_constructor, with_primary_defaults, without_final,
 };
+use super::properties::{accessor_is_synthetic, field_is_synthetic, has_backing_field};
 use super::types::{Position, is_object};
 use super::wildcards::WildcardPolicy;
 use super::{AppendedMember, KotlinDecl, Members, Projector};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static COMPANION_APPENDED_SCANS: Cell<usize> = const { Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-/// Reset companion-member scan work on this thread.
-pub fn reset_companion_appended_scans() {
-    COMPANION_APPENDED_SCANS.with(|count| count.set(0));
-}
-
-#[cfg(feature = "test-utils")]
-/// Count of generated companion members scanned on this thread.
-pub fn companion_appended_scans() -> usize {
-    COMPANION_APPENDED_SCANS.with(Cell::get)
-}
-
 struct CompanionContext<'a> {
     companion: &'a ClassItem,
     projected: &'a ClassItem,
+    /// Whether the class around the companion is an interface.
+    in_interface: bool,
     outer: &'a ItemLoc,
     index: u32,
     path: &'a [Name],
-    appended_range: Range<usize>,
+    /// What the companion's own projection appended, in `Projector::appended`.
+    own_appended: Range<usize>,
 }
 
 impl Projector<'_> {
     /// The projection of `class`, the Kotlin class at `loc` whose class path
-    /// is `path`.
-    pub(super) fn class(&mut self, class: &ClassItem, loc: &ItemLoc, path: &[Name]) -> ClassItem {
+    /// is `path`, in a class of the kind `outer` unless it is top-level, with the
+    /// range of `self.appended` that holds the members appended to this class
+    /// itself, its nested classes' left out.
+    pub(super) fn class(
+        &mut self,
+        class: &ClassItem,
+        outer: Option<ClassKind>,
+        loc: &ItemLoc,
+        path: &[Name],
+    ) -> (ClassItem, Range<usize>) {
         let saved_wildcards = self.wildcards;
         let saved_scope_len = self.class_scope.len();
         let inherits_outer_tp =
             loc.nesting.is_empty() || class.modifiers.contains(Modifiers::INNER);
         let saved_type_params = (!inherits_outer_tp).then(|| std::mem::take(&mut self.type_params));
         let saved_tp_len = self.type_params.len();
-        self.wildcards = self.wildcards.apply(&class.annotations);
+        self.wildcards = WildcardPolicy::written(&class.annotations).or(self.wildcards);
         self.class_scope = path.to_vec();
-        self.type_params
-            .extend(class.type_params.iter().map(|tp| tp.name.clone()));
+        self.type_params.extend(class.type_params.iter().cloned());
         // An `actual` constructor has the defaults its `expect` one writes.
         let actualized;
         let class = if class.modifiers.contains(Modifiers::ACTUAL)
@@ -76,12 +68,17 @@ impl Projector<'_> {
         } else {
             class
         };
-        let container = match class.kind {
-            ClassKind::Object => Container::Object,
-            ClassKind::CompanionObject => Container::Companion,
-            _ => Container::Class,
+        let site = Site {
+            container: match class.kind {
+                ClassKind::Object => Container::Object,
+                ClassKind::CompanionObject => Container::Companion,
+                _ => Container::Class,
+            },
+            class: Some(class),
+            fields_on_outer: class.kind == ClassKind::CompanionObject
+                && !outer.is_some_and(is_interface),
         };
-        let in_interface = class.kind == ClassKind::Interface;
+        let parameter_policy = self.wildcards.unwrap_or(WildcardPolicy::Parameter);
         let record =
             class.kind == ClassKind::Class && has_annotation(&class.annotations, "JvmRecord");
         let components = if record {
@@ -89,10 +86,9 @@ impl Projector<'_> {
                 .members
                 .iter()
                 .find_map(|m| match m {
-                    MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => {
-                        let policy = self.wildcards.apply(&c.annotations).for_return_or_field();
-                        Some(self.params(&c.params, policy))
-                    }
+                    MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => Some(
+                        self.params(&c.params, self.wildcards.unwrap_or(WildcardPolicy::Return)),
+                    ),
                     _ => None,
                 })
                 .unwrap_or_default()
@@ -109,17 +105,14 @@ impl Projector<'_> {
                 member_index: Some(index as u32),
             };
             let slot = match member {
-                MemberItem::Method(f) => {
-                    self.method(f, container, in_interface, &kotlin, &mut members)
-                }
+                MemberItem::Method(f) => self.method(f, site, &kotlin, &mut members),
                 // An annotation class's parameter is an element, a method
                 // named as the property, as `@Ann(value = "x")` names it.
                 MemberItem::Property(p) if class.kind == ClassKind::AnnotationDecl => {
-                    MemberItem::Method(self.annotation_element(p, class))
+                    MemberItem::Method(self.annotation_element(p, class, loc))
                 }
                 MemberItem::Property(p) => {
-                    let mut member =
-                        self.property(p, container, in_interface, &kotlin, &mut members);
+                    let mut member = self.property(p, site, &kotlin, &mut members);
                     if let MemberItem::Method(getter) = &mut member
                         && components.iter().any(|component| component.name == p.name)
                     {
@@ -135,31 +128,26 @@ impl Projector<'_> {
                     }
                     member
                 }
-                // An annotation class or `@JvmSynthetic` constructor has no
-                // constructor Java can call.
+                // An annotation class has no constructor, and one that is
+                // deprecated as hidden is there for compiled callers only.
                 MemberItem::Constructor(c)
-                    if class.kind == ClassKind::AnnotationDecl
-                        || has_annotation(&c.annotations, "JvmSynthetic") =>
+                    if class.kind == ClassKind::AnnotationDecl || is_synthetic(&c.annotations) =>
                 {
                     hidden(c.ast_id)
                 }
                 MemberItem::Constructor(c) => {
                     let mut c = c.clone();
                     let overloads = overload_params(&c.params, &c.annotations);
-                    // A sealed class's constructors are private on the JVM.
-                    c.visibility = if class.modifiers.contains(Modifiers::SEALED) {
-                        Visibility::Private
-                    } else {
-                        jvm_visibility(c.visibility)
-                    };
-                    let ctor_policy = self.wildcards.apply(&c.annotations);
+                    let written = std::mem::take(&mut c.params);
                     c.throws = self.throws_of(&c.annotations);
-                    c.params = self.params(&c.params, ctor_policy);
                     for params in overloads {
                         let mut copy = c.clone();
-                        copy.params = self.params(&params, ctor_policy);
+                        copy.visibility = self.constructor_visibility(class, &copy, &params);
+                        copy.params = self.params(&params, parameter_policy);
                         members.append(MemberItem::Constructor(copy), kotlin.clone());
                     }
+                    c.visibility = self.constructor_visibility(class, &c, &written);
+                    c.params = self.params(&written, parameter_policy);
                     MemberItem::Constructor(c)
                 }
                 MemberItem::Nested(nested) => {
@@ -169,19 +157,19 @@ impl Projector<'_> {
                     } else if nested.kind == ClassKind::CompanionObject {
                         nested_path.push(Name::new("Companion"));
                     }
-                    let appended_start = self.appended.len();
-                    let projected =
-                        self.class(nested, &loc.clone().nested(index as u32), &nested_path);
+                    let nested_loc = loc.clone().nested(index as u32);
+                    let (projected, own_appended) =
+                        self.class(nested, Some(class.kind), &nested_loc, &nested_path);
                     if nested.kind == ClassKind::CompanionObject {
-                        let appended_range = appended_start..self.appended.len();
                         self.companion_statics(
                             CompanionContext {
                                 companion: nested,
                                 projected: &projected,
+                                in_interface: is_interface(class.kind),
                                 outer: loc,
                                 index: index as u32,
                                 path: &nested_path,
-                                appended_range,
+                                own_appended,
                             },
                             &mut members,
                         );
@@ -193,10 +181,10 @@ impl Projector<'_> {
             };
             members.slots.push(slot);
         }
-        if let Some((constructor, kotlin)) = implicit_sealed_constructor(class, loc) {
+        if let Some((constructor, kotlin)) = self.default_constructor(class, loc, &members) {
             members.append(MemberItem::Constructor(constructor), kotlin);
         }
-        if let Some((constructor, kotlin)) = self.default_constructor(class, loc, &members) {
+        if let Some((constructor, kotlin)) = private_constructor(class, loc, &members) {
             members.append(MemberItem::Constructor(constructor), kotlin);
         }
         if class.kind == ClassKind::Object {
@@ -250,6 +238,7 @@ impl Projector<'_> {
         if loc.nesting.is_empty() && projected.visibility == Visibility::Private {
             projected.visibility = Visibility::PackagePrivate;
         }
+        self.in_header = true;
         projected.type_params = self.type_params(&class.type_params);
         // A class file names its superclass, `java.lang.Object` included;
         // only an interface's is left out. A Kotlin class with none written
@@ -258,7 +247,7 @@ impl Projector<'_> {
         projected.superclass = class
             .superclass
             .as_ref()
-            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Suppress))
+            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Supertype))
             .filter(|t| !is_object(t))
             .or_else(|| {
                 matches!(projected.kind, ClassKind::Class).then(|| TypeRef::Named {
@@ -272,9 +261,11 @@ impl Projector<'_> {
         projected.interfaces = class
             .interfaces
             .iter()
-            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Suppress))
+            .map(|t| self.map_type(t, Position::Reference, WildcardPolicy::Supertype))
             .collect();
+        self.in_header = false;
         let base = members.slots.len() as u32;
+        let own_start = self.appended.len();
         for (offset, (_, kotlin)) in members.appended.iter().enumerate() {
             self.appended.push(AppendedMember {
                 class: loc.clone(),
@@ -292,7 +283,7 @@ impl Projector<'_> {
         } else {
             self.type_params.truncate(saved_tp_len);
         }
-        projected
+        (projected, own_start..self.appended.len())
     }
 
     /// The static members a companion object puts on its outer class: the
@@ -302,23 +293,21 @@ impl Projector<'_> {
         let CompanionContext {
             companion,
             projected,
+            in_interface,
             outer,
             index,
             path,
-            appended_range,
+            own_appended,
         } = ctx;
         let saved_wildcards = self.wildcards;
         let saved_scope = std::mem::replace(&mut self.class_scope, path.to_vec());
         let saved_type_params = std::mem::take(&mut self.type_params);
-        self.wildcards = self.wildcards.apply(&companion.annotations);
+        self.wildcards = WildcardPolicy::written(&companion.annotations).or(self.wildcards);
 
         let companion_loc = outer.clone().nested(index);
         let mut overloads_by_member: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
-        for appended in &self.appended[appended_range] {
-            #[cfg(feature = "test-utils")]
-            COMPANION_APPENDED_SCANS.with(|count| count.set(count.get() + 1));
-            if appended.class == companion_loc
-                && appended.kotlin.loc == companion_loc
+        for appended in &self.appended[own_appended] {
+            if appended.kotlin.loc == companion_loc
                 && let Some(member_index) = appended.kotlin.member_index
             {
                 overloads_by_member
@@ -331,21 +320,33 @@ impl Projector<'_> {
             .name
             .clone()
             .unwrap_or_else(|| Name::new("Companion"));
-        members.append(
-            MemberItem::Field(FieldItem {
-                ast_id: companion.ast_id,
-                name,
-                visibility: Visibility::Public,
-                modifiers: Modifiers::STATIC | Modifiers::FINAL,
-                type_ref: self.class_type(path),
-                annotations: Box::new([]),
-                has_initializer: true,
-            }),
-            KotlinDecl {
-                loc: outer.clone(),
-                member_index: Some(index),
-            },
-        );
+        // An interface's fields are public, so the field of a private
+        // companion is one only kotlinc's own code reads.
+        if !in_interface || companion.visibility != Visibility::Private {
+            members.append(
+                MemberItem::Field(FieldItem {
+                    ast_id: companion.ast_id,
+                    name,
+                    visibility: jvm_visibility(companion.visibility),
+                    modifiers: Modifiers::STATIC | Modifiers::FINAL,
+                    type_ref: self.class_type(path),
+                    annotations: Box::new([]),
+                    has_initializer: true,
+                }),
+                KotlinDecl {
+                    loc: outer.clone(),
+                    member_index: Some(index),
+                },
+            );
+        }
+        // No method of an interface is final.
+        let forwarded = |mut method: FunctionItem| {
+            method.modifiers |= Modifiers::STATIC;
+            if in_interface {
+                method.modifiers = without_final(method.modifiers);
+            }
+            MemberItem::Method(method)
+        };
         for (member_index, member) in companion.members.iter().enumerate() {
             let kotlin = KotlinDecl {
                 loc: companion_loc.clone(),
@@ -361,78 +362,49 @@ impl Projector<'_> {
                         }
                         None => p,
                     };
+                    // An interface has the fields that are public constants or
+                    // that `@JvmField` puts there; the others stay on the
+                    // companion's own class.
+                    let fields_here = !in_interface
+                        || jvm_names::property_field_has(p, "JvmField")
+                        || (p.modifiers.contains(Modifiers::CONST)
+                            && p.visibility != Visibility::Private);
                     let names = self.property_names(p, Container::Companion);
-                    let field_synthetic = jvm_names::property_field_has(p, "JvmSynthetic");
                     // kotlinc keeps a companion property's backing field on
                     // the outer class, private and static, so javac reports
                     // junit-style `Codec.INSTANCE` as inaccessible, not
                     // missing; a `const`, `@JvmField` or `lateinit` field is
                     // the named field below instead.
-                    let backing = !field_synthetic
-                        && !names.iter().any(|jvm| jvm.kind == JvmNameKind::Field)
-                        && p.receiver_type.is_none()
-                        && !p.has_delegate
-                        && !p.modifiers.contains(Modifiers::ABSTRACT)
-                        && (p.has_initializer || !p.has_getter);
-                    if backing {
-                        let mut field = self.field(p, p.name.as_str().into(), true);
-                        if let MemberItem::Field(f) = &mut field {
-                            f.visibility = Visibility::Private;
-                        }
-                        members.append(field, kotlin.clone());
+                    if fields_here && has_backing_field(p, &names) {
+                        members.append(self.backing_field(p, true), kotlin.clone());
                     }
-                    for jvm in names {
-                        match jvm.kind {
-                            JvmNameKind::Field if jvm.is_static && !field_synthetic => {
-                                members.append(self.field(p, jvm.name, true), kotlin.clone());
+                    for jvm in names.into_iter().filter(|jvm| jvm.is_static) {
+                        let member = match jvm.kind {
+                            JvmNameKind::Field if fields_here && !field_is_synthetic(p) => {
+                                self.field(p, jvm.name, true)
                             }
-                            JvmNameKind::Getter
-                                if jvm.is_static
-                                    && !jvm_names::property_accessor_has(
-                                        p,
-                                        false,
-                                        "JvmSynthetic",
-                                    ) =>
-                            {
-                                members.append(
-                                    MemberItem::Method(self.getter(p, jvm.name, true)),
-                                    kotlin.clone(),
-                                );
+                            JvmNameKind::Getter if !accessor_is_synthetic(p, false) => {
+                                forwarded(self.getter(p, jvm.name, true, &kotlin.loc))
                             }
-                            JvmNameKind::Setter
-                                if jvm.is_static
-                                    && !jvm_names::property_accessor_has(
-                                        p,
-                                        true,
-                                        "JvmSynthetic",
-                                    ) =>
-                            {
-                                members.append(
-                                    MemberItem::Method(self.setter(p, jvm.name, true)),
-                                    kotlin.clone(),
-                                );
+                            JvmNameKind::Setter if !accessor_is_synthetic(p, true) => {
+                                forwarded(self.setter(p, jvm.name, true))
                             }
-                            _ => {}
-                        }
+                            _ => continue,
+                        };
+                        members.append(member, kotlin.clone());
                     }
                 }
                 MemberItem::Method(f) if has_annotation(&f.annotations, "JvmStatic") => {
                     // The companion's own projection already holds the
                     // method (and any `@JvmOverloads` copies) with their JVM
                     // names and types; the outer class gets each static.
-                    if let Some(MemberItem::Method(m)) = projected.members.get(member_index) {
-                        let mut copy = m.clone();
-                        copy.modifiers |= Modifiers::STATIC;
-                        members.append(MemberItem::Method(copy), kotlin.clone());
-                    }
-                    if let Some(overload_indices) = overloads_by_member.get(&(member_index as u32))
+                    let copies = overloads_by_member.get(&(member_index as u32));
+                    for index in [member_index]
+                        .into_iter()
+                        .chain(copies.into_iter().flatten().copied())
                     {
-                        for &idx in overload_indices {
-                            if let Some(MemberItem::Method(m)) = projected.members.get(idx) {
-                                let mut copy = m.clone();
-                                copy.modifiers |= Modifiers::STATIC;
-                                members.append(MemberItem::Method(copy), kotlin.clone());
-                            }
+                        if let Some(MemberItem::Method(m)) = projected.members.get(index) {
+                            members.append(forwarded(m.clone()), kotlin.clone());
                         }
                     }
                 }
@@ -449,6 +421,13 @@ impl Projector<'_> {
     pub(super) fn facade(&mut self, tree: &ItemTree, name: &str, loc: &ItemLoc) -> ClassItem {
         let mut members = Vec::new();
         let mut ast_id = None;
+        let site = Site {
+            container: Container::TopLevel,
+            class: None,
+            fields_on_outer: false,
+        };
+        // javac sees no synthetic class, and so none of its members.
+        let synthetic = has_annotation(&tree.file_annotations, "JvmSynthetic");
         for (index, item) in tree.items.iter().enumerate() {
             let kotlin = KotlinDecl {
                 loc: ItemLoc::top_level(index as u32),
@@ -456,13 +435,20 @@ impl Projector<'_> {
             };
             let before = members.len();
             match item {
+                Item::Function(FunctionItem { ast_id: id, .. })
+                | Item::Property(PropertyItem { ast_id: id, .. })
+                    if synthetic =>
+                {
+                    ast_id.get_or_insert(*id);
+                    members.push(hidden(*id));
+                }
                 Item::Function(f) => {
                     ast_id.get_or_insert(f.ast_id);
                     let mut scratch = Members {
                         slots: Vec::new(),
                         appended: Vec::new(),
                     };
-                    let slot = self.method(f, Container::TopLevel, false, &kotlin, &mut scratch);
+                    let slot = self.method(f, site, &kotlin, &mut scratch);
                     members.push(slot);
                     members.extend(scratch.appended.into_iter().map(|(m, _)| m));
                 }
@@ -472,7 +458,7 @@ impl Projector<'_> {
                         slots: Vec::new(),
                         appended: Vec::new(),
                     };
-                    let slot = self.property(p, Container::TopLevel, false, &kotlin, &mut scratch);
+                    let slot = self.property(p, site, &kotlin, &mut scratch);
                     members.push(slot);
                     members.extend(scratch.appended.into_iter().map(|(m, _)| m));
                 }

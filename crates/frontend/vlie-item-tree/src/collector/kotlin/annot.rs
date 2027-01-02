@@ -214,6 +214,12 @@ fn kt_argument(arg: &SyntaxNode) -> AnnotationArgument {
     } else {
         arg.clone()
     };
+    // `*arrayOf(...)` gives a `vararg` the elements of the array.
+    let value = if value.kind() == SyntaxKind::KT_SPREAD_EXPR {
+        value.children().last().unwrap_or(value)
+    } else {
+        value
+    };
     let boolean = (value.kind() == SyntaxKind::KT_LITERAL_EXPR)
         .then(|| value.text().to_string().trim().parse::<bool>().ok())
         .flatten();

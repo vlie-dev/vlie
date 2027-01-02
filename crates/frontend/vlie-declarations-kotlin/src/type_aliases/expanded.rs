@@ -17,7 +17,6 @@ use vlie_type_model::Nullability;
 
 use vlie_item_tree::item_tree::{Name, PrimitiveType, TypeRef};
 
-use super::subst::subst_dag;
 use super::type_ref::project_type_ref;
 
 /// Maximum nested alias expansion depth before expansion stops with
@@ -58,6 +57,26 @@ pub enum ExpandedTypeArg<'db> {
     Contravariant(Arc<ExpandedAliasType<'db>>),
     /// Star projection (`*`).
     Star,
+}
+
+impl<'db> ExpandedTypeArg<'db> {
+    /// The projected type, `None` for a star projection.
+    pub(super) fn ty(&self) -> Option<&Arc<ExpandedAliasType<'db>>> {
+        match self {
+            Self::Invariant(ty) | Self::Covariant(ty) | Self::Contravariant(ty) => Some(ty),
+            Self::Star => None,
+        }
+    }
+
+    /// This projection of `ty`. A star projection has no type to replace.
+    pub(super) fn with_ty(&self, ty: Arc<ExpandedAliasType<'db>>) -> Self {
+        match self {
+            Self::Invariant(_) => Self::Invariant(ty),
+            Self::Covariant(_) => Self::Covariant(ty),
+            Self::Contravariant(_) => Self::Contravariant(ty),
+            Self::Star => Self::Star,
+        }
+    }
 }
 
 /// A Kotlin function type inside an [`ExpandedAliasType`].
@@ -135,8 +154,6 @@ pub enum ExpandedAliasType<'db> {
     Primitive(PrimitiveType),
     /// Kotlin's definitely non-null type (`T & Any`).
     DefinitelyNonNull(Arc<ExpandedAliasType<'db>>),
-    /// An intersection type (`A & B`).
-    Intersection(Arc<[Arc<ExpandedAliasType<'db>>]>),
     /// Recovery node for an unresolved, cyclic, or budget-exceeded expansion.
     Error(AliasError),
 }
@@ -269,14 +286,6 @@ impl<'db> PartialEq for ExpandedAliasType<'db> {
                 (Self::DefinitelyNonNull(a), Self::DefinitelyNonNull(b)) => {
                     stack.push((a.as_ref(), b.as_ref()));
                 }
-                (Self::Intersection(a), Self::Intersection(b)) => {
-                    if a.len() != b.len() {
-                        return false;
-                    }
-                    for (ap, bp) in a.iter().zip(b.iter()) {
-                        stack.push((ap.as_ref(), bp.as_ref()));
-                    }
-                }
                 (Self::Error(a), Self::Error(b)) => {
                     if a != b {
                         return false;
@@ -302,56 +311,15 @@ fn structural_hash(root: &ExpandedAliasType<'_>) -> u64 {
     }
     let mut memo: FxHashMap<*const ExpandedAliasType<'_>, u64> = FxHashMap::default();
     let mut stack: Vec<Step<'_, '_>> = vec![Step::Enter(root)];
-    let mut in_progress: FxHashSet<*const ExpandedAliasType<'_>> = FxHashSet::default();
 
     while let Some(step) = stack.pop() {
         match step {
             Step::Enter(node) => {
-                let ptr: *const ExpandedAliasType<'_> = node;
-                if memo.contains_key(&ptr) || !in_progress.insert(ptr) {
+                if memo.contains_key(&std::ptr::from_ref(node)) {
                     continue;
                 }
                 stack.push(Step::Leave(node));
-                match node {
-                    ExpandedAliasType::Class { args, outer, .. } => {
-                        if let Some(o) = outer {
-                            stack.push(Step::Enter(o));
-                        }
-                        for arg in args.iter().rev() {
-                            if let ExpandedTypeArg::Invariant(t)
-                            | ExpandedTypeArg::Covariant(t)
-                            | ExpandedTypeArg::Contravariant(t) = arg
-                            {
-                                stack.push(Step::Enter(t));
-                            }
-                        }
-                    }
-                    ExpandedAliasType::Function(func) => {
-                        stack.push(Step::Enter(&func.ret));
-                        for p in func.params.iter().rev() {
-                            stack.push(Step::Enter(p));
-                        }
-                        if let Some(r) = &func.receiver {
-                            stack.push(Step::Enter(r));
-                        }
-                        for c in func.context.iter().rev() {
-                            stack.push(Step::Enter(c));
-                        }
-                    }
-                    ExpandedAliasType::Array { element, .. }
-                    | ExpandedAliasType::DefinitelyNonNull(element) => {
-                        stack.push(Step::Enter(element));
-                    }
-                    ExpandedAliasType::Intersection(parts) => {
-                        for p in parts.iter().rev() {
-                            stack.push(Step::Enter(p));
-                        }
-                    }
-                    ExpandedAliasType::AliasParam { .. }
-                    | ExpandedAliasType::EnclosingTypeParam { .. }
-                    | ExpandedAliasType::Primitive(_)
-                    | ExpandedAliasType::Error(_) => {}
-                }
+                node.for_each_child(|child| stack.push(Step::Enter(child)));
             }
             Step::Leave(node) => {
                 let ptr: *const ExpandedAliasType<'_> = node;
@@ -431,12 +399,6 @@ fn structural_hash(root: &ExpandedAliasType<'_>) -> u64 {
                     ExpandedAliasType::DefinitelyNonNull(inner) => {
                         child_hash(inner, &memo).hash(&mut h);
                     }
-                    ExpandedAliasType::Intersection(parts) => {
-                        parts.len().hash(&mut h);
-                        for p in parts.iter() {
-                            child_hash(p, &memo).hash(&mut h);
-                        }
-                    }
                     ExpandedAliasType::Error(err) => err.hash(&mut h),
                 }
                 memo.insert(ptr, h.finish());
@@ -456,6 +418,10 @@ pub struct ExpandedAlias<'db> {
     pub body: Arc<ExpandedAliasType<'db>>,
 }
 
+/// An expansion in progress. An exceeded bound is the only error: it halts the
+/// whole expansion, where any other [`AliasError`] is a node of its result.
+pub(super) type Expansion<'db> = Result<Arc<ExpandedAliasType<'db>>, AliasError>;
+
 /// Shared node and depth budget for constructing or substituting an
 /// [`ExpandedAliasType`] DAG.
 pub(super) struct ExpansionBudget {
@@ -471,22 +437,14 @@ impl ExpansionBudget {
         }
     }
 
+    /// Takes one node, `false` when none is left.
     pub(super) fn allocate(&mut self) -> bool {
-        if let Some(next) = self.remaining_nodes.checked_sub(1) {
-            self.remaining_nodes = next;
-            true
-        } else {
-            false
-        }
+        take_one(&mut self.remaining_nodes)
     }
 
+    /// Enters one nested alias application, `false` at the deepest one.
     pub(super) fn enter_depth(&mut self) -> bool {
-        if let Some(next) = self.remaining_depth.checked_sub(1) {
-            self.remaining_depth = next;
-            true
-        } else {
-            false
-        }
+        take_one(&mut self.remaining_depth)
     }
 
     pub(super) fn leave_depth(&mut self) {
@@ -494,10 +452,16 @@ impl ExpansionBudget {
     }
 }
 
+fn take_one(remaining: &mut usize) -> bool {
+    let next = remaining.checked_sub(1);
+    *remaining = next.unwrap_or(0);
+    next.is_some()
+}
+
 impl<'db> ExpandedAliasType<'db> {
     /// Returns this type made nullable when `use_site` is
-    /// [`Nullability::Nullable`], leaving non-nullable and error types as they
-    /// are.
+    /// [`Nullability::Nullable`], leaving primitive and error types as they
+    /// are. `T & Any` made nullable is `T?`.
     pub fn or_nullable(self: &Arc<Self>, use_site: Nullability) -> Arc<Self> {
         if use_site != Nullability::Nullable {
             return Arc::clone(self);
@@ -566,10 +530,8 @@ impl<'db> ExpandedAliasType<'db> {
                     nullable: Nullability::Nullable,
                 })
             }
-            Self::Primitive(_)
-            | Self::DefinitelyNonNull(_)
-            | Self::Intersection(_)
-            | Self::Error(_) => Arc::clone(self),
+            Self::DefinitelyNonNull(inner) => inner.or_nullable(use_site),
+            Self::Primitive(_) | Self::Error(_) => Arc::clone(self),
         }
     }
 
@@ -591,39 +553,14 @@ impl<'db> ExpandedAliasType<'db> {
         }
     }
 
-    /// Substitute `alias_args` for [`Self::AliasParam`] occurrences throughout
-    /// this DAG, preserving structural sharing through pointer memoization and
-    /// enforcing [`MAX_ALIAS_EXPANSION_NODES`].
-    pub fn substitute(
-        self: &Arc<Self>,
-        alias_args: &[ExpandedTypeArg<'db>],
-        use_nullability: Nullability,
-    ) -> Arc<Self> {
-        let mut budget = ExpansionBudget::new();
-        self.substitute_with_budget(alias_args, use_nullability, &mut budget)
-    }
-
-    pub(super) fn substitute_with_budget(
-        self: &Arc<Self>,
-        alias_args: &[ExpandedTypeArg<'db>],
-        use_nullability: Nullability,
-        budget: &mut ExpansionBudget,
-    ) -> Arc<Self> {
-        if alias_args.is_empty() && !self.contains_alias_param() {
-            return self.or_nullable(use_nullability);
-        }
-        subst_dag(self, alias_args, use_nullability, budget)
-    }
-
     /// Count the number of distinct `Arc` nodes reachable in this DAG.
     pub fn unique_node_count(self: &Arc<Self>) -> usize {
         let mut seen: FxHashSet<*const Self> = FxHashSet::default();
-        let mut stack: Vec<Arc<Self>> = vec![Arc::clone(self)];
+        let mut stack: Vec<&Arc<Self>> = vec![self];
         while let Some(node) = stack.pop() {
-            if !seen.insert(Arc::as_ptr(&node)) {
-                continue;
+            if seen.insert(Arc::as_ptr(node)) {
+                node.for_each_child(|child| stack.push(child));
             }
-            push_children(&node, &mut stack);
         }
         seen.len()
     }
@@ -649,92 +586,60 @@ impl<'db> ExpandedAliasType<'db> {
         project_type_ref(db, self, &mut remaining).unwrap_or(TypeRef::Error)
     }
 
-    fn contains_alias_param(self: &Arc<Self>) -> bool {
-        let mut seen: FxHashSet<*const Self> = FxHashSet::default();
-        let mut stack: Vec<Arc<Self>> = vec![Arc::clone(self)];
-        while let Some(node) = stack.pop() {
-            if !seen.insert(Arc::as_ptr(&node)) {
-                continue;
-            }
-            if matches!(node.as_ref(), Self::AliasParam { .. }) {
-                return true;
-            }
-            push_children(&node, &mut stack);
+    /// This expansion, with the error of an exceeded bound taken out of the
+    /// type, so that it halts the expansion that reads it.
+    pub(super) fn or_halt(self: Arc<Self>) -> Expansion<'db> {
+        match self.as_ref() {
+            Self::Error(AliasError::LimitExceeded) => Err(AliasError::LimitExceeded),
+            _ => Ok(self),
         }
-        false
+    }
+
+    /// Passes each type this one holds directly to `visit`.
+    pub(super) fn for_each_child<'a>(&'a self, mut visit: impl FnMut(&'a Arc<Self>)) {
+        match self {
+            Self::Class { args, outer, .. } => {
+                outer.iter().for_each(&mut visit);
+                args.iter().filter_map(ExpandedTypeArg::ty).for_each(visit);
+            }
+            Self::Function(func) => {
+                func.context.iter().for_each(&mut visit);
+                func.receiver.iter().for_each(&mut visit);
+                func.params.iter().for_each(&mut visit);
+                visit(&func.ret);
+            }
+            Self::Array { element, .. } | Self::DefinitelyNonNull(element) => visit(element),
+            Self::AliasParam { .. }
+            | Self::EnclosingTypeParam { .. }
+            | Self::Primitive(_)
+            | Self::Error(_) => {}
+        }
     }
 }
 
-fn dag_depth<'db>(root: &Arc<ExpandedAliasType<'db>>) -> usize {
-    enum Step<'db> {
-        Enter(Arc<ExpandedAliasType<'db>>),
-        Leave(Arc<ExpandedAliasType<'db>>),
+fn dag_depth(root: &Arc<ExpandedAliasType<'_>>) -> usize {
+    enum Step<'a, 'db> {
+        Enter(&'a Arc<ExpandedAliasType<'db>>),
+        Leave(&'a Arc<ExpandedAliasType<'db>>),
     }
-    let mut memo: FxHashMap<*const ExpandedAliasType<'db>, usize> = FxHashMap::default();
-    let mut in_progress: FxHashSet<*const ExpandedAliasType<'db>> = FxHashSet::default();
-    let mut stack: Vec<Step<'db>> = vec![Step::Enter(Arc::clone(root))];
+    let mut memo: FxHashMap<*const ExpandedAliasType<'_>, usize> = FxHashMap::default();
+    let mut stack: Vec<Step<'_, '_>> = vec![Step::Enter(root)];
     while let Some(step) = stack.pop() {
         match step {
             Step::Enter(node) => {
-                let ptr = Arc::as_ptr(&node);
-                if memo.contains_key(&ptr) || !in_progress.insert(ptr) {
-                    continue;
-                }
-                let mut children = Vec::new();
-                push_children(&node, &mut children);
-                stack.push(Step::Leave(node));
-                for child in children {
-                    stack.push(Step::Enter(child));
+                if !memo.contains_key(&Arc::as_ptr(node)) {
+                    stack.push(Step::Leave(node));
+                    node.for_each_child(|child| stack.push(Step::Enter(child)));
                 }
             }
             Step::Leave(node) => {
-                let mut children = Vec::new();
-                push_children(&node, &mut children);
-                let depth = children
-                    .iter()
-                    .map(|c| 1 + memo.get(&Arc::as_ptr(c)).copied().unwrap_or(0))
-                    .max()
-                    .unwrap_or(0);
-                memo.insert(Arc::as_ptr(&node), depth);
+                let mut depth = 0;
+                node.for_each_child(|child| {
+                    depth = depth.max(1 + memo.get(&Arc::as_ptr(child)).copied().unwrap_or(0));
+                });
+                memo.insert(Arc::as_ptr(node), depth);
             }
         }
     }
     memo.get(&Arc::as_ptr(root)).copied().unwrap_or(0)
-}
-
-fn push_children<'db>(node: &ExpandedAliasType<'db>, stack: &mut Vec<Arc<ExpandedAliasType<'db>>>) {
-    match node {
-        ExpandedAliasType::Class { args, outer, .. } => {
-            if let Some(outer) = outer {
-                stack.push(Arc::clone(outer));
-            }
-            for arg in args.iter() {
-                if let ExpandedTypeArg::Invariant(t)
-                | ExpandedTypeArg::Covariant(t)
-                | ExpandedTypeArg::Contravariant(t) = arg
-                {
-                    stack.push(Arc::clone(t));
-                }
-            }
-        }
-        ExpandedAliasType::Function(func) => {
-            stack.extend(func.context.iter().cloned());
-            if let Some(r) = &func.receiver {
-                stack.push(Arc::clone(r));
-            }
-            stack.extend(func.params.iter().cloned());
-            stack.push(Arc::clone(&func.ret));
-        }
-        ExpandedAliasType::Array { element, .. }
-        | ExpandedAliasType::DefinitelyNonNull(element) => {
-            stack.push(Arc::clone(element));
-        }
-        ExpandedAliasType::Intersection(parts) => {
-            stack.extend(parts.iter().cloned());
-        }
-        ExpandedAliasType::AliasParam { .. }
-        | ExpandedAliasType::EnclosingTypeParam { .. }
-        | ExpandedAliasType::Primitive(_)
-        | ExpandedAliasType::Error(_) => {}
-    }
 }

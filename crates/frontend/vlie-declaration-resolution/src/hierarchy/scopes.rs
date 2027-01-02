@@ -3,22 +3,32 @@
 
 //! Lexical type-scope resolution for class headers, local and anonymous class
 //! headers, and expressions inside bodies.
+//!
+//! A name is searched from the scope it is written in outward: the classes
+//! around it, the bodies that declare those classes, and then the file. Java
+//! and Kotlin differ in what a class puts in scope and in what the rest of a
+//! qualified name can select, so each language has its own walk.
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_index::{ClassViewKey, TypeParameterScope, TypeScope};
+use vlie_declarations_kotlin::{ClassifierLookup, ClassifierScope, MAX_ALIAS_EXPANSION_DEPTH};
 use vlie_hir_queries::{FunctionLoc, declaring_body, function_body, local_class_type_id};
-use vlie_item_tree::{Name as WrittenName, TypeRef};
+use vlie_item_tree::{MemberItem, Name, TypeParam, TypeRef, Visibility};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
+use crate::receivers::{
+    JavaName, JavaScope, TypeVar, java_class_named, java_class_scope_name, java_member_types,
+};
 use crate::type_imports::{
-    HeaderScope, TypeImports, class_named_in_file_with_args, resolved_alias_loc_class,
+    HeaderScope, TypeImports, kotlin_class_named, kotlin_class_named_with_args,
+    resolved_alias_loc_class,
 };
 
-use super::nested::{declared_member, inherited_nested_types_in, resolve_nested_type_in};
+use super::nested::declared_member;
 use super::supertypes::body_supertype_type_refs;
-use super::{source_file, view_of};
+use super::{direct_supertypes_in, source_file, view_of};
 
 /// Resolve a written type reference inside the lexical header scope of a local
 /// or anonymous class `owner`, honoring own type parameters, local classes,
@@ -37,82 +47,41 @@ pub(crate) fn body_resolve_type_ref<'db>(
     class_in_body(db, &scope, owner, &enclosing, &own_params, ty)
 }
 
-/// Type parameters declared on the enclosing function/constructor and
-/// enclosing classes of a local or anonymous class `owner` (innermost first),
-/// as `(name, bounds)` pairs, so erasing supertype arguments erases shadowed
-/// type variables to their declared bounds instead of leaving raw identifier
-/// names.
+/// The type parameters in scope around the local or anonymous class `owner`,
+/// innermost first, as `(name, bounds)` pairs, so erasing supertype arguments
+/// erases shadowed type variables to their declared bounds instead of leaving
+/// raw identifier names. They are those of each class around `owner` whose
+/// parameters its code sees, and of the method, constructor or property whose
+/// body declares `owner` or one of those classes.
 pub(crate) fn body_enclosing_type_params(
     db: &dyn Db,
     owner: TypeId<'_>,
 ) -> Vec<(SmolStr, Box<[TypeRef]>)> {
-    let mut out = Vec::new();
-    let Some((func, _)) = declaring_body(db, owner) else {
-        return out;
+    let (Some((func, _)), Some(file)) = (declaring_body(db, owner), source_file(db, owner)) else {
+        return Vec::new();
     };
-    let push_tp = |out: &mut Vec<(SmolStr, Box<[TypeRef]>)>, name: &str, bounds: &[TypeRef]| {
-        out.push((SmolStr::new(name), bounds.into()));
+    let of_body = |class| {
+        declaring_body_scope(db, class)
+            .map(|(func, _)| declared_type_params(db, func))
+            .unwrap_or_default()
     };
-    if func.inner_class(db).is_some() {
-        if let Some((class, member_index)) = vlie_hir_queries::inner_method_member(db, func)
-            && let Some(members) = vlie_hir_queries::local_or_anon_members(db, class)
-        {
-            match members.get(member_index as usize) {
-                Some(vlie_item_tree::MemberItem::Method(f)) => {
-                    for tp in &f.type_params {
-                        push_tp(&mut out, tp.name.as_str(), &tp.bounds);
-                    }
-                }
-                Some(vlie_item_tree::MemberItem::Constructor(c)) => {
-                    for tp in &c.type_params {
-                        push_tp(&mut out, tp.name.as_str(), &tp.bounds);
-                    }
-                }
-                _ => {}
-            }
-        }
-    } else if let Some(file) = db.lookup_file(func.file(db))
-        && let Some(method) = func.declaration(db, vlie_item_tree::queries::item_tree(db, file))
-    {
-        for tp in &method.type_params {
-            push_tp(&mut out, tp.name.as_str(), &tp.bounds);
-        }
-    }
     let view = view_of(db, owner);
-    for enclosing in body_scopes(db, func, owner) {
-        if matches!(enclosing.origin(db), DeclOrigin::Local { .. }) {
-            if let Some(cls) = vlie_hir_queries::local_class_item(db, enclosing) {
-                for tp in &cls.type_params {
-                    push_tp(&mut out, tp.name.as_str(), &tp.bounds);
-                }
-            }
-        } else {
-            let decl = vlie_declaration_index::type_decl_in(db, view, enclosing);
-            for tp in decl.type_params(db).iter() {
-                push_tp(&mut out, tp.name.as_str(), &tp.bounds);
-            }
+    let enclosing = body_scopes(db, func, owner);
+    let mut out = of_body(owner);
+    for (class, parameters) in TypeParameterScope::for_file(db, file).classes(db, view, &enclosing)
+    {
+        if parameters.includes() {
+            out.extend(
+                vlie_hir_queries::class_type_params(db, view, class)
+                    .iter()
+                    .map(|tp| (tp.name.clone(), tp.bounds.clone())),
+            );
         }
+        out.extend(of_body(class));
     }
-    out
-}
-
-/// Walk enclosing body-class parents from `owner` with a cycle guard so
-/// malformed `parent_local_index` / `inner_class_type_id` chains terminate.
-pub fn collect_body_scope_chain<'db>(
-    owner: TypeId<'db>,
-    mut parent_of: impl FnMut(TypeId<'db>) -> Option<TypeId<'db>>,
-) -> Vec<TypeId<'db>> {
-    let mut scopes = Vec::new();
-    let mut visited = FxHashSet::from_iter([owner]);
-    let mut current = owner;
-    while let Some(parent) = parent_of(current) {
-        if !visited.insert(parent) {
-            break;
-        }
-        scopes.push(parent);
-        current = parent;
-    }
-    scopes
+    out.into_iter()
+        .map(|(name, bounds)| (SmolStr::new(name.as_str()), bounds))
+        .collect()
 }
 
 /// Enclosing classes, innermost first, including the member classes of
@@ -122,25 +91,33 @@ pub fn body_scopes<'db>(
     func: FunctionLoc<'db>,
     owner: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
-    let mut scopes = collect_body_scope_chain(owner, |current| {
-        let (creator, index) = declaring_body(db, current)?;
-        let body = &function_body(db, creator).body;
-        let parent = if matches!(current.origin(db), DeclOrigin::Local { .. }) {
-            body.local_classes.get(index as usize).and_then(|info| {
-                info.parent_local_index
-                    .and_then(|i| local_class_type_id(db, body, creator, i))
-                    .or_else(|| {
-                        info.parent_anonymous_index
-                            .map(|i| vlie_hir_queries::anonymous_class_type_id(db, creator, i))
-                    })
-            })
-        } else {
-            None
-        };
-        parent.or_else(|| vlie_hir_queries::inner_class_type_id(db, creator))
-    });
+    let mut scopes: Vec<_> = std::iter::successors(enclosing_body_class(db, owner), |&class| {
+        enclosing_body_class(db, class)
+    })
+    .collect();
     scopes.extend(crate::enclosing_type_ids(db, func));
     scopes
+}
+
+/// The local or anonymous class around the local or anonymous class `class`:
+/// the one it is a member of, or else the one whose member has the body that
+/// declares it.
+fn enclosing_body_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Option<TypeId<'db>> {
+    let (creator, index) = declaring_body(db, class)?;
+    let body = &function_body(db, creator).body;
+    let member_of = if matches!(class.origin(db), DeclOrigin::Local { .. }) {
+        body.local_classes.get(index as usize).and_then(|info| {
+            info.parent_local_index
+                .and_then(|i| local_class_type_id(db, body, creator, i))
+                .or_else(|| {
+                    info.parent_anonymous_index
+                        .map(|i| vlie_hir_queries::anonymous_class_type_id(db, creator, i))
+                })
+        })
+    } else {
+        None
+    };
+    member_of.or_else(|| vlie_hir_queries::inner_class_type_id(db, creator))
 }
 
 /// The body scope where a class is a statement or expression, rather
@@ -173,29 +150,51 @@ fn declaring_body_scope<'db>(
     }
 }
 
-/// What a scope makes of a simple type name: the class it binds it to, or
-/// nothing it can be, a type parameter or an ambiguous name, which hides the
-/// name from the scopes further out all the same.
-enum ScopeName<'db> {
-    Class(TypeId<'db>),
-    Shadowed,
-    Missing,
+/// The type parameters, each with its bounds, of the method, constructor or
+/// property whose body `func` is, none for another body.
+fn declared_type_params(db: &dyn Db, func: FunctionLoc<'_>) -> Vec<(Name, Box<[TypeRef]>)> {
+    let read = |params: &[TypeParam]| {
+        params
+            .iter()
+            .map(|tp| (tp.name.clone(), tp.bounds.clone()))
+            .collect()
+    };
+    let of_member = |member: Option<&MemberItem>| match member {
+        Some(MemberItem::Method(method)) => read(&method.type_params),
+        Some(MemberItem::Constructor(constructor)) => read(&constructor.type_params),
+        Some(MemberItem::Property(property)) => read(&property.type_params),
+        _ => Vec::new(),
+    };
+    if func.inner_class(db).is_some() {
+        let member = vlie_hir_queries::inner_method_member(db, func).and_then(|(class, index)| {
+            let members = vlie_hir_queries::local_or_anon_members(db, class)?;
+            members.into_iter().nth(index as usize)
+        });
+        return of_member(member.as_ref());
+    }
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return Vec::new();
+    };
+    let tree = vlie_item_tree::queries::item_tree(db, file);
+    match (func.function_item(db, tree), func.property_item(db, tree)) {
+        (Some(function), _) => read(&function.type_params),
+        (None, Some(property)) => read(&property.type_params),
+        (None, None) => of_member(func.class_member(db, tree)),
+    }
 }
 
-/// What `head` names among the local classes of `func`'s body in scope at
-/// `at` and, when `parameters` includes them, `func`'s type parameters.
-fn body_scope_name<'db>(
+/// The local class of `func`'s body that `head` names at `at`, or at any
+/// place in the body without one.
+fn local_class_named<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     at: Option<rowan::TextSize>,
-    parameters: TypeParameterScope,
     head: &str,
-) -> ScopeName<'db> {
+) -> Option<TypeId<'db>> {
     let body = &function_body(db, func).body;
     // JLS 6.3: only the local class declarations whose block encloses the
     // use and whose declaration starts before it are in scope.
-    let local = body
-        .local_classes
+    body.local_classes
         .iter()
         .enumerate()
         .filter(|(_, info)| {
@@ -212,99 +211,7 @@ fn body_scope_name<'db>(
             .then_some((i, scope.declared_in_body().start()))
         })
         .max_by_key(|(_, start)| *start)
-        .and_then(|(i, _)| u32::try_from(i).ok())
-        .and_then(|i| local_class_type_id(db, body, func, i));
-    if let Some(local) = local {
-        return ScopeName::Class(local);
-    }
-    if !parameters.includes() {
-        return ScopeName::Missing;
-    }
-    if func.inner_class(db).is_some() {
-        if let Some((class, member_index)) = vlie_hir_queries::inner_method_member(db, func)
-            && let Some(members) = vlie_hir_queries::local_or_anon_members(db, class)
-            && let Some(params) = match members.get(member_index as usize) {
-                Some(vlie_item_tree::MemberItem::Method(f)) => Some(&f.type_params),
-                Some(vlie_item_tree::MemberItem::Constructor(c)) => Some(&c.type_params),
-                Some(vlie_item_tree::MemberItem::Property(p)) => Some(&p.type_params),
-                _ => None,
-            }
-            && params.iter().any(|tp| tp.name.as_str() == head)
-        {
-            return ScopeName::Shadowed;
-        }
-    } else if let Some(file) = db.lookup_file(func.file(db)) {
-        let tree = vlie_item_tree::queries::item_tree(db, file);
-        if func
-            .declaration(db, tree)
-            .is_some_and(|method| method.type_params.iter().any(|tp| tp.name.as_str() == head))
-            || func
-                .property_item(db, tree)
-                .is_some_and(|prop| prop.type_params.iter().any(|tp| tp.name.as_str() == head))
-        {
-            return ScopeName::Shadowed;
-        }
-    }
-    ScopeName::Missing
-}
-
-/// What `head` names among the member types and type parameters of `class`,
-/// whose code the importing file holds.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal scope-walk helper threading alias arguments and depth"
-)]
-fn class_scope_name<'db>(
-    db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
-    class: TypeId<'db>,
-    parameters: TypeParameterScope,
-    head: &str,
-    head_args: &[TypeRef],
-    header: Option<TypeId<'db>>,
-    depth: usize,
-    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
-) -> ScopeName<'db> {
-    // A Kotlin class's code sees the typealiases it declares and inherits
-    // beside its nested classes.
-    if imports.language().is_kotlin() {
-        let written = TypeRef::named([], WrittenName::new(head));
-        let enclosing = [class];
-        let scope = TypeScope {
-            header,
-            type_parameters: parameters,
-            ..TypeScope::in_classes(db, imports.file(), &enclosing)
-        };
-        if let Some(loc) =
-            vlie_declarations_kotlin::enclosing_type_alias_in_scope(db, scope, &written)
-        {
-            return resolved_alias_loc_class(db, imports, loc, head_args, depth + 1, resolve_arg)
-                .map_or(ScopeName::Shadowed, ScopeName::Class);
-        }
-    }
-    let view = imports.view(db);
-    if let Some(member) = declared_member(db, view, class, head) {
-        return ScopeName::Class(member);
-    }
-    if parameters.includes()
-        && vlie_hir_queries::class_type_params(db, view, class)
-            .iter()
-            .any(|tp| tp.name.as_str() == head)
-    {
-        return ScopeName::Shadowed;
-    }
-    if imports.language().is_kotlin()
-        && let Some(companion) =
-            vlie_declarations_kotlin::companion_classifier_scope(db, view, class, header)
-        && let Some(member) = declared_member(db, view, companion, head)
-    {
-        return ScopeName::Class(member);
-    }
-    match inherited_nested_types_in(db, view, class, head).as_slice() {
-        [(member, _)] => ScopeName::Class(*member),
-        [] => ScopeName::Missing,
-        _ => ScopeName::Shadowed,
-    }
+        .and_then(|(i, _)| local_class_type_id(db, body, func, u32::try_from(i).ok()?))
 }
 
 /// The class `ty` names inside the classes of `written`, the answer
@@ -318,6 +225,16 @@ pub(super) fn class_named<'db>(
     class_in_scopes(db, &scope, written, ty)
 }
 
+/// Name lookup for plugin inputs, before any source extension output.
+pub(super) fn unaugmented_class_named<'db>(
+    db: &'db dyn Db,
+    written: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeId<'db>> {
+    let scope = HeaderScope::of(db, written.file)?.unaugmented();
+    class_in_scopes(db, &scope, written, ty)
+}
+
 /// The class `ty` names in `scope`'s file inside the `enclosing` classes,
 /// innermost first. JLS 6.3, 8.1.4: a class's own member types are not in
 /// scope in its header, so a clause passes the classes around its own.
@@ -327,145 +244,21 @@ pub(super) fn class_in_scopes<'db>(
     written: TypeScope<'_, 'db>,
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    class_in_scopes_bounded(db, scope, written, ty, 0)
-}
-
-fn class_in_scopes_bounded<'db>(
-    db: &'db dyn Db,
-    scope: &HeaderScope,
-    written: TypeScope<'_, 'db>,
-    ty: &TypeRef,
-    depth: usize,
-) -> Option<TypeId<'db>> {
-    if depth > vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH {
+    let imports = TypeImports::Header(scope);
+    if written.shadows_head(ty) {
         return None;
     }
-    let imports = TypeImports::Header(scope);
-    let view = imports.view(db);
-    let resolve_arg = |arg: &TypeRef, next_depth: usize| {
-        class_in_scopes_bounded(db, scope, written, arg, next_depth)
+    if scope.is_kotlin() {
+        return kotlin_class_named(db, imports, written, ty);
+    }
+    let around = JavaScope {
+        header: written.header,
+        params: Vec::new(),
+        enclosing: written.enclosing.to_vec(),
     };
-    let head_args = simple_type_args(ty);
-    resolve_from_head(
-        db,
-        imports,
-        written,
-        ty,
-        depth,
-        |head| {
-            first_binding(
-                written
-                    .type_parameters
-                    .at_head(ty)
-                    .classes(db, view, written.enclosing)
-                    .map(|(class, parameters)| {
-                        class_scope_name(
-                            db,
-                            imports,
-                            class,
-                            parameters,
-                            head,
-                            head_args,
-                            written.header,
-                            depth,
-                            &resolve_arg,
-                        )
-                    }),
-            )
-        },
-        || class_named_in_file_with_args(db, imports, ty, depth, &resolve_arg),
-        &resolve_arg,
-    )
-}
-
-/// The name in the body that declares `class` at its declaration site.
-fn declaring_body_scope_name<'db>(
-    db: &'db dyn Db,
-    class: TypeId<'db>,
-    parameters: TypeParameterScope,
-    head: &str,
-) -> ScopeName<'db> {
-    declaring_body_scope(db, class).map_or(ScopeName::Missing, |(func, at)| {
-        body_scope_name(db, func, at, parameters, head)
+    java_class_named(db, imports, ty, &[], |head| {
+        java_scope_name(db, imports.view(db), &around, head)
     })
-}
-
-/// Whether the body-local or anonymous class `class` captures outer class
-/// type parameters. In Kotlin, a nested class inside a local or anonymous
-/// class captures outer parameters only when declared `inner`.
-fn body_class_captures_outer(db: &dyn Db, class: TypeId<'_>, is_kotlin: bool) -> bool {
-    if !vlie_hir_queries::is_inner_body_class(db, class) {
-        return false;
-    }
-    if is_kotlin
-        && matches!(class.origin(db), DeclOrigin::Local { .. })
-        && let Some((func, index)) = declaring_body(db, class)
-    {
-        let body = &function_body(db, func).body;
-        if let Some(info) = body.local_classes.get(index as usize)
-            && (info.parent_local_index.is_some() || info.parent_anonymous_index.is_some())
-        {
-            return vlie_hir_queries::local_class_item(db, class)
-                .is_some_and(|item| item.modifiers.contains(vlie_item_tree::Modifiers::INNER));
-        }
-    }
-    true
-}
-
-/// The name within enclosing classes, including the captured local type
-/// declarations in the bodies that create those classes. `innermost` is the
-/// type parameter scope the name is written in.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal body-scope walk threading alias arguments and depth"
-)]
-fn body_class_scope_name<'db>(
-    db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
-    enclosing: &[TypeId<'db>],
-    innermost: TypeParameterScope,
-    head: &str,
-    head_args: &[TypeRef],
-    header: Option<TypeId<'db>>,
-    depth: usize,
-    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
-) -> ScopeName<'db> {
-    let mut parameters = innermost;
-    let view = imports.view(db);
-    let is_kotlin = imports.language().is_kotlin();
-    for &class in enclosing {
-        match class_scope_name(
-            db,
-            imports,
-            class,
-            parameters,
-            head,
-            head_args,
-            header,
-            depth,
-            resolve_arg,
-        ) {
-            ScopeName::Missing => {}
-            found => return found,
-        }
-        match declaring_body_scope_name(db, class, innermost, head) {
-            ScopeName::Missing => {}
-            found => return found,
-        }
-        parameters = if matches!(
-            class.origin(db),
-            DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-        ) {
-            if body_class_captures_outer(db, class, is_kotlin) {
-                parameters
-            } else {
-                parameters.without_capture()
-            }
-        } else {
-            parameters.outside(db, view, class)
-        };
-    }
-    ScopeName::Missing
 }
 
 /// The class `ty` names in the clause of the local or anonymous class
@@ -475,64 +268,76 @@ pub(super) fn class_in_body<'db>(
     scope: &HeaderScope,
     owner: TypeId<'db>,
     enclosing: &[TypeId<'db>],
-    own_params: &[vlie_item_tree::TypeParam],
+    own_params: &[TypeParam],
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    class_in_body_bounded(db, scope, owner, enclosing, own_params, ty, 0)
-}
-
-fn class_in_body_bounded<'db>(
-    db: &'db dyn Db,
-    scope: &HeaderScope,
-    owner: TypeId<'db>,
-    enclosing: &[TypeId<'db>],
-    own_params: &[vlie_item_tree::TypeParam],
-    ty: &TypeRef,
-    depth: usize,
-) -> Option<TypeId<'db>> {
-    if depth > vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH {
-        return None;
-    }
-    let imports = TypeImports::Header(scope);
     let own_names: Vec<&str> = own_params.iter().map(|tp| tp.name.as_str()).collect();
     let written = TypeScope {
         header: Some(owner),
         own_parameters: &own_names,
         ..TypeScope::in_classes(db, scope.file(), enclosing)
     };
-    let parameters = written.type_parameters.at_head(ty);
-    let resolve_arg = |arg: &TypeRef, next_depth: usize| {
-        class_in_body_bounded(db, scope, owner, enclosing, own_params, arg, next_depth)
-    };
-    let head_args = simple_type_args(ty);
-    resolve_from_head(
-        db,
-        imports,
-        written,
-        ty,
-        depth,
-        |head| match declaring_body_scope_name(db, owner, parameters, head) {
-            ScopeName::Missing => body_class_scope_name(
-                db,
-                imports,
-                enclosing,
-                parameters,
-                head,
-                head_args,
-                Some(owner),
-                depth,
-                &resolve_arg,
-            ),
-            found => found,
-        },
-        || class_named_in_file_with_args(db, imports, ty, depth, &resolve_arg),
-        &resolve_arg,
-    )
+    if scope.is_kotlin() {
+        return kotlin_class_in_body(db, scope, owner, written, ty, 0);
+    }
+    if written.shadows_head(ty) {
+        return None;
+    }
+    let imports = TypeImports::Header(scope);
+    let view = imports.view(db);
+    java_class_named(db, imports, ty, &[], |head| {
+        // An anonymous class has no header: the type it names is written in
+        // an expression.
+        let in_header = matches!(owner.origin(db), DeclOrigin::Local { .. });
+        let of_header = in_header
+            .then(|| {
+                local_class_beside(db, owner, head)
+                    .map(|class| JavaName::Members(smallvec::smallvec![class]))
+                    .or_else(|| java_header_members(db, view, enclosing, head))
+            })
+            .flatten();
+        of_header
+            .or_else(|| {
+                let (func, at) = declaring_body_scope(db, owner)?;
+                java_body_name(db, func, at, enclosing, head)
+            })
+            .or_else(|| java_classes_name(db, view, enclosing, head))
+    })
 }
 
-/// The class `ty` names at an expression in `func`'s body. A type name in
-/// an expression sees the local declarations at its position, the class's
-/// own members, then the scopes around its class, before file imports.
+/// The local class `head` names that the block declaring the local class
+/// `owner` declares too.
+fn local_class_beside<'db>(db: &'db dyn Db, owner: TypeId<'db>, head: &str) -> Option<TypeId<'db>> {
+    let (func, at) = declaring_body_scope(db, owner)?;
+    let found = local_class_named(db, func, at, head)?;
+    let block = |class| {
+        let (_, index) = declaring_body(db, class)?;
+        let sites = vlie_hir_queries::body_sites(db, func);
+        Some(
+            sites
+                .local_class_scope_in_body(index as usize)?
+                .block_in_body(),
+        )
+    };
+    (block(found)? == block(owner)?).then_some(found)
+}
+
+/// The member types `head` names in the header of a class directly inside the
+/// innermost of `enclosing`. javac's `TypeEnter.baseEnv` has those of the
+/// class around a header in scope before the type variables of that class and
+/// of a method around the header, unlike a body.
+fn java_header_members<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    enclosing: &[TypeId<'db>],
+    head: &str,
+) -> Option<JavaName<'db>> {
+    java_member_types(db, view, *enclosing.first()?, head)
+}
+
+/// The class `ty` names at an expression in `func`'s body, a Java one. A type
+/// name in an expression sees the local declarations at its position, the
+/// class's own members, then the scopes around its class, before file imports.
 pub fn class_in_expression<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -540,20 +345,6 @@ pub fn class_in_expression<'db>(
     at: Option<rowan::TextSize>,
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    class_in_expression_bounded(db, fim, func, at, ty, 0)
-}
-
-fn class_in_expression_bounded<'db>(
-    db: &'db dyn Db,
-    fim: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    at: Option<rowan::TextSize>,
-    ty: &TypeRef,
-    depth: usize,
-) -> Option<TypeId<'db>> {
-    if depth > vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH {
-        return None;
-    }
     let imports = TypeImports::Map(fim);
     let enclosing = match vlie_hir_queries::inner_class_type_id(db, func) {
         Some(owner) => {
@@ -563,153 +354,244 @@ fn class_in_expression_bounded<'db>(
         }
         None => crate::enclosing_type_ids(db, func),
     };
-    let source_start = enclosing
-        .iter()
-        .position(|class| matches!(class.origin(db), DeclOrigin::Source(_)))
-        .unwrap_or(enclosing.len());
-    let (body_classes, source_classes) = enclosing.split_at(source_start);
-    let source_path: &[SmolStr] = source_classes
-        .first()
-        .map_or(&[], |class| class.fqn_ref(db).class_path.as_ref());
-    let is_kotlin = fim.language.is_kotlin();
-    let mut remaining_params = TypeParameterScope::for_file(db, fim.file);
-    for &class in body_classes {
-        if !body_class_captures_outer(db, class, is_kotlin) {
-            remaining_params = remaining_params.without_capture();
-        }
-    }
-    let written = TypeScope::in_classes(db, fim.file, &enclosing);
-    let parameters = written.type_parameters.at_head(ty);
-    let resolve_arg = |arg: &TypeRef, next_depth: usize| {
-        class_in_expression_bounded(db, fim, func, at, arg, next_depth)
-    };
-    let head_args = simple_type_args(ty);
-    resolve_from_head(
-        db,
-        imports,
-        written,
-        ty,
-        depth,
-        |head| match body_scope_name(db, func, at, parameters, head) {
-            ScopeName::Missing => body_class_scope_name(
-                db,
-                imports,
-                body_classes,
-                parameters,
-                head,
-                head_args,
-                None,
-                depth,
-                &resolve_arg,
-            ),
-            found => found,
-        },
-        // The source-class lookup also follows a Java name through the
-        // bounds of a type variable, as in `T.Nested`, preserving any capture
-        // boundary cleared by non-`inner` local nested classes above.
-        || {
-            crate::receivers::resolve_type_ref_to_id_in_class_scope_with_params(
-                db,
-                fim,
-                ty,
-                source_path,
-                remaining_params,
-            )
-        },
-        &resolve_arg,
-    )
+    java_class_named(db, imports, ty, &[], |head| {
+        java_body_name(db, func, at, &enclosing, head)
+            .or_else(|| java_classes_name(db, imports.view(db), &enclosing, head))
+    })
 }
 
-fn simple_type_args(ty: &TypeRef) -> &[TypeRef] {
-    match ty.unannotated() {
-        TypeRef::Named {
-            qualifier,
-            type_args,
-            ..
-        } if qualifier.is_empty() => type_args.as_ref(),
-        _ => &[],
-    }
-}
-
-fn first_binding<'db>(mut scopes: impl Iterator<Item = ScopeName<'db>>) -> ScopeName<'db> {
-    scopes
-        .find(|name| !matches!(name, ScopeName::Missing))
-        .unwrap_or(ScopeName::Missing)
-}
-
-/// The class `ty` names when `in_classes` tells what its first name is in
-/// the classes and bodies around it. The rest of a qualified name follows
-/// the member types of the first (JLS 6.5.5.2). The caller resolves a name
-/// no inner scope binds through the remaining classes or file imports.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal head-resolution combinator threading alias expansion state"
-)]
-fn resolve_from_head<'db>(
+/// What the Java name `head` denotes in `scope`.
+pub(crate) fn java_scope_name<'db>(
     db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
+    view: ClassViewKey<'db>,
+    scope: &JavaScope<'db>,
+    head: &str,
+) -> Option<JavaName<'db>> {
+    if let Some(index) = scope.param(head) {
+        return Some(JavaName::TypeVar(TypeVar {
+            index,
+            declared_in: scope.clone(),
+        }));
+    }
+    let of_header = scope
+        .header
+        .and_then(|_| java_header_members(db, view, &scope.enclosing, head));
+    of_header.or_else(|| java_classes_name(db, view, &scope.enclosing, head))
+}
+
+/// What the Java name `head` denotes at `at` among the local classes of
+/// `func`'s body and the type parameters of the method or constructor it
+/// belongs to, which the `enclosing` classes surround.
+fn java_body_name<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    at: Option<rowan::TextSize>,
+    enclosing: &[TypeId<'db>],
+    head: &str,
+) -> Option<JavaName<'db>> {
+    if let Some(local) = local_class_named(db, func, at, head) {
+        return Some(JavaName::Members(smallvec::smallvec![local]));
+    }
+    let params = declared_type_params(db, func);
+    let index = params.iter().position(|(name, _)| name.as_str() == head)?;
+    Some(JavaName::TypeVar(TypeVar {
+        index,
+        declared_in: JavaScope {
+            header: None,
+            params,
+            enclosing: enclosing.to_vec(),
+        },
+    }))
+}
+
+/// What the Java name `head` denotes within the `enclosing` classes, innermost
+/// first, and the bodies that declare those of them that are local or
+/// anonymous.
+fn java_classes_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    enclosing: &[TypeId<'db>],
+    head: &str,
+) -> Option<JavaName<'db>> {
+    (0..enclosing.len()).find_map(|depth| {
+        let (class, around) = enclosing[depth..].split_first()?;
+        java_class_scope_name(db, view, *class, around, head).or_else(|| {
+            let (func, at) = declaring_body_scope(db, *class)?;
+            java_body_name(db, func, at, around, head)
+        })
+    })
+}
+
+/// What a scope of a Kotlin body makes of a type name that starts with a name
+/// it has: the class the whole name selects, or a type parameter, which hides
+/// the name from the scopes further out.
+enum ScopeName<'db> {
+    Class(TypeId<'db>),
+    Shadowed,
+    Missing,
+}
+
+/// The class the Kotlin type `ty` names in the clause of the local or
+/// anonymous class `owner`. The bodies and the classes they declare are
+/// searched here, outward from `owner`, and the classes of the file around
+/// them with the file itself by [`kotlin_class_named_with_args`]. As there, a
+/// scope whose class lacks the rest of a qualified name leaves the name to the
+/// next one.
+fn kotlin_class_in_body<'db>(
+    db: &'db dyn Db,
+    scope: &HeaderScope,
+    owner: TypeId<'db>,
     written: TypeScope<'_, 'db>,
     ty: &TypeRef,
     depth: usize,
-    in_classes: impl Fn(&str) -> ScopeName<'db>,
-    fallback: impl FnOnce() -> Option<TypeId<'db>>,
-    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
 ) -> Option<TypeId<'db>> {
-    if written.shadows_head(ty) {
+    if depth > MAX_ALIAS_EXPANSION_DEPTH || written.shadows_head(ty) {
         return None;
     }
-    let Some(head) = type_head(ty) else {
-        return fallback();
+    let imports = TypeImports::Header(scope);
+    let resolve_arg = |arg: &TypeRef, next_depth: usize| {
+        kotlin_class_in_body(db, scope, owner, written, arg, next_depth)
     };
-    let found = match in_classes(head) {
-        ScopeName::Class(start) => {
-            let view = imports.view(db);
-            follow_tail(db, view, start, ty)
-        }
-        ScopeName::Shadowed => None,
-        ScopeName::Missing => fallback(),
-    };
-    // `Outer.Alias` names no class, and denotes the one the alias stands for.
-    let qualified = matches!(
-        ty.unannotated(),
-        TypeRef::Named { qualifier, .. } if !qualifier.is_empty()
-    );
-    if found.is_none() && qualified && imports.language().is_kotlin() {
-        let loc = vlie_declarations_kotlin::enclosing_type_alias_in_scope(db, written, ty)?;
-        let use_args = match ty.unannotated() {
-            TypeRef::Named { type_args, .. } => type_args.as_ref(),
-            _ => &[],
-        };
-        return resolved_alias_loc_class(db, imports, loc, use_args, depth + 1, resolve_arg);
-    }
-    found
-}
-
-fn type_head(ty: &TypeRef) -> Option<&str> {
-    match ty.unannotated() {
-        TypeRef::Named {
-            qualifier, name, ..
-        } => Some(qualifier.first().unwrap_or(name).as_str()),
-        _ => None,
-    }
-}
-
-fn follow_tail<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    start: TypeId<'db>,
-    ty: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let TypeRef::Named {
-        qualifier, name, ..
+    let body_classes = written
+        .enclosing
+        .iter()
+        .take_while(|&&class| vlie_hir_queries::is_local_or_anonymous(db, class))
+        .count();
+    let (body_classes, source_classes) = written.enclosing.split_at(body_classes);
+    if let TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
     } = ty.unannotated()
-    else {
-        return None;
+    {
+        let (head, rest) = match qualifier.split_first() {
+            Some((head, rest)) => (head.as_str(), Some(rest)),
+            None => (name.as_str(), None),
+        };
+        let parameters = written.type_parameters.at_head(ty);
+        let select = |start| match rest {
+            None => Some(start),
+            Some(rest) => rest.iter().chain([name]).try_fold(start, |owner, segment| {
+                declared_member(db, scope.view(db), owner, segment.as_str())
+            }),
+        };
+        let alias = |loc| {
+            // An alias qualifies nothing.
+            if rest.is_some() {
+                return ScopeName::Missing;
+            }
+            resolved_alias_loc_class(db, imports, loc, type_args, depth + 1, &resolve_arg)
+                .map_or(ScopeName::Shadowed, ScopeName::Class)
+        };
+        let in_class = |class| {
+            let written = TypeScope {
+                type_parameters: parameters,
+                ..written
+            };
+            kotlin_class_scope_name(db, imports, written, class, head, &select, alias)
+        };
+        let in_body = |class| {
+            let Some((func, at)) = declaring_body_scope(db, class) else {
+                return ScopeName::Missing;
+            };
+            if let Some(class) = local_class_named(db, func, at, head).and_then(select) {
+                return ScopeName::Class(class);
+            }
+            let is_parameter = parameters.includes()
+                && declared_type_params(db, func)
+                    .iter()
+                    .any(|(name, _)| name.as_str() == head);
+            if is_parameter {
+                ScopeName::Shadowed
+            } else {
+                ScopeName::Missing
+            }
+        };
+        let layers = std::iter::once_with(|| in_body(owner)).chain(
+            body_classes
+                .iter()
+                .flat_map(|&class| [in_class(class), in_body(class)]),
+        );
+        for found in layers {
+            match found {
+                ScopeName::Class(class) => return Some(class),
+                ScopeName::Shadowed => return None,
+                ScopeName::Missing => {}
+            }
+        }
+    }
+    let around = TypeScope {
+        enclosing: source_classes,
+        ..written
     };
-    let Some((_, rest)) = qualifier.split_first() else {
-        return Some(start);
+    kotlin_class_named_with_args(db, imports, around, ty, depth, &resolve_arg)
+}
+
+/// What the Kotlin name `head` is among the type parameters and nested
+/// classes of the local or anonymous `class` and the classifiers it inherits
+/// from its superclasses. `select` gives the class that the rest of the name
+/// selects from one of them, and `alias` tells what an inherited typealias is.
+/// Such a class has no companion object and no typealias of its own.
+fn kotlin_class_scope_name<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    written: TypeScope<'_, 'db>,
+    class: TypeId<'db>,
+    head: &str,
+    select: &dyn Fn(TypeId<'db>) -> Option<TypeId<'db>>,
+    alias: impl FnOnce(vlie_declaration_index::TypeAliasLoc<'db>) -> ScopeName<'db>,
+) -> ScopeName<'db> {
+    let view = imports.view(db);
+    if written.type_parameters.includes()
+        && vlie_hir_queries::class_type_params(db, view, class)
+            .iter()
+            .any(|tp| tp.name.as_str() == head)
+    {
+        return ScopeName::Shadowed;
+    }
+    if let Some(found) = declared_member(db, view, class, head).and_then(select) {
+        return ScopeName::Class(found);
+    }
+    // The superclasses that bodies declare come first, and the lookup the
+    // other classes share takes it from the last of them.
+    let mut visited = FxHashSet::from_iter([class]);
+    let mut last = class;
+    while let Some(superclass) = direct_supertypes_in(db, view, last).superclass
+        && vlie_hir_queries::is_local_or_anonymous(db, superclass)
+        && visited.insert(superclass)
+    {
+        if let Some(member) = declared_member(db, view, superclass, head)
+            && vlie_hir_queries::local_class_item(db, member)
+                .is_some_and(|item| item.visibility != Visibility::Private)
+            && let Some(found) = select(member)
+        {
+            return ScopeName::Class(found);
+        }
+        last = superclass;
+    }
+    let scope = ClassifierScope {
+        file: imports.file(),
+        enclosing: written.enclosing,
+        type_params: &[],
+        header: None,
+        type_parameters: written.type_parameters,
     };
-    rest.iter().chain([name]).try_fold(start, |owner, segment| {
-        resolve_nested_type_in(db, view, owner, segment.as_str()).type_id()
-    })
+    loop {
+        let member = match vlie_declarations_kotlin::lookup_kotlin_inherited_classifier(
+            db, scope, last, head,
+        ) {
+            Some(ClassifierLookup::Class { type_id, .. }) => type_id,
+            Some(ClassifierLookup::Alias(loc)) => return alias(loc),
+            _ => return ScopeName::Missing,
+        };
+        if let Some(found) = select(member) {
+            return ScopeName::Class(found);
+        }
+        // The superclass that declares it, above which the next one can be.
+        match vlie_declaration_index::enclosing_class_type_id_in(db, view, member) {
+            Some(declaring) if visited.insert(declaring) => last = declaring,
+            _ => return ScopeName::Missing,
+        }
+    }
 }

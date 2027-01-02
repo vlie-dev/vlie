@@ -29,6 +29,12 @@
 //!   [`nullability_flow`] — shared Java and Kotlin Salsa queries for
 //!   single-write locals and fields, collection mutations, and per-use
 //!   nullability flow.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Generated constructor assignments reach definite assignment and report at their cause. | port contract or isolated crate boundary | REQ-1509 | `tests/crates/vlie-analysis-tests/tests/it/extensions.rs::generated_nested_class_checks_constructor_assignments` |
 
 mod collection_mutation;
 mod effective_finality;

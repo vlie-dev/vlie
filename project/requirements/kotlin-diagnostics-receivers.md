@@ -94,6 +94,7 @@ has an implementation, the supertypes that declare the member.
 - tests:
   [crates/analysis/vlie-analysis-hir-kotlin/src/hir/outer_receivers.rs,
   tests/crates/vlie-analysis-tests/tests/it/kotlin_outer_receiver_diagnostics.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_scopes_of_a_class_out_of_reach.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,

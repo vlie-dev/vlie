@@ -107,14 +107,5 @@
 [1,"38:52-64","x","kotlin.Int!"]
 ],
 "known_differences":[
-[1,"28:22-63","e",["kotlin.Int!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
-[1,"28:22-63","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-[1,"28:22-77","e",["kotlin.Int!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
-[1,"28:22-77","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-[1,"28:46-56","e",["kotlin.String!"],["kotlin.Any!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."],
-[1,"28:46-56","s",["f(kotlin.String!;;kotlin.String!)"],["f(kotlin.String!;;kotlin.Any!)"],3785,"The selected callable signature differs in its declaration formals/result; retain the complete declaration-order parameter and receiver mapping after selection."],
-[1,"28:46-63","e",["kotlin.Int!"],[":error"],3789,"The rejected invocation has a different recovery candidate/result or attributable signature; preserve K2-compatible rejected-call attribution independently of its diagnostic."],
-[1,"28:46-63","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-[1,"28:66-77","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

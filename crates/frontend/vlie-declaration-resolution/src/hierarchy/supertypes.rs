@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use vlie_declaration_index::{ClassViewKey, DirectSupertypes, TypeScope};
+use vlie_declaration_index::{ClassViewKey, DirectSupertypes, SourceView, TypeScope};
 use vlie_declaration_types::DeclKind;
 use vlie_hir_queries::{declaring_body, function_body};
 use vlie_item_tree::TypeRef;
@@ -26,7 +26,7 @@ fn supertypes_initial<'db>(
     _id: salsa::Id,
     _previous: Option<&DirectSupertypes<'db>>,
     _owner: TypeId<'db>,
-    _jvm: bool,
+    _source_view: SourceView,
 ) -> DirectSupertypes<'db> {
     DirectSupertypes::default()
 }
@@ -40,7 +40,7 @@ fn supertypes_recover<'db>(
     _last: &DirectSupertypes<'db>,
     value: DirectSupertypes<'db>,
     _owner: TypeId<'db>,
-    _jvm: bool,
+    _source_view: SourceView,
 ) -> DirectSupertypes<'db> {
     if cycle.iteration() < MAX_CLAUSE_ITERATIONS {
         value
@@ -59,19 +59,24 @@ fn supertypes_recover<'db>(
 pub(super) fn source_supertypes<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
-    jvm: bool,
+    source_view: SourceView,
 ) -> DirectSupertypes<'db> {
-    let Some(scope) = source_file(db, owner).and_then(|file| HeaderScope::of(db, file)) else {
+    let Some(mut scope) = source_file(db, owner).and_then(|file| HeaderScope::of(db, file)) else {
         return DirectSupertypes::default();
     };
     if !matches!(owner.origin(db), DeclOrigin::Source(_)) {
         return body_supertypes(db, &scope, owner);
     }
-    let decl = if jvm {
-        vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL.jvm(), owner)
-    } else {
-        vlie_declaration_index::type_decl(db, owner)
+    let jvm = source_view == SourceView::Jvm;
+    let view = match source_view {
+        SourceView::Jvm => ClassViewKey::POOL.jvm(),
+        SourceView::Declared => ClassViewKey::POOL,
+        SourceView::Unaugmented => {
+            scope = scope.unaugmented();
+            ClassViewKey::POOL.unaugmented()
+        }
     };
+    let decl = vlie_declaration_index::type_decl_in(db, view, owner);
     // A file facade writes no clause.
     if let Some(supertypes) = decl.binary_supertypes(db) {
         return supertypes;

@@ -82,16 +82,16 @@ map MUST report K03005 ConflictingImport at the later directive.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_disabled_by_config.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_file_suppressed.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/OperatorRenamedOnImport_operator_aliased_to_operator.kt]
 
-When a Kotlin import aliases an operator-convention name to a different
-operator-convention name, the import map MUST report K03006
-OperatorRenamedOnImport.
+When a Kotlin import names a function that is an operator and aliases it
+to a different operator-convention name, the import map MUST report
+K03006 OperatorRenamedOnImport.
 
 ## REQ-5707
 

@@ -3,6 +3,8 @@
 
 //! Class, field and member type resolution, implicit receivers, property cycles, and callable receiver attribution.
 
+/// Reports the typealiases an expression names without access.
+pub mod alias_access;
 /// Finds the receiver scopes that precede an unqualified call candidate.
 pub mod bare_call_receiver_scope;
 /// Computes the receiver type retained in a selected candidate result.

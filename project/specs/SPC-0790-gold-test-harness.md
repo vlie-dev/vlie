@@ -336,10 +336,13 @@ the tests again.
   whole-package and split-package declarations. Each job checks its own
   nextest inventory against all subjects of the packages it builds, so
   every runnable test belongs to one subject and every companion crate
-  has a subject. The dependencies and executable inputs of those tests,
-  together with the gold runners, reach every workspace crate. Gold jobs
-  group fixtures by language and diagnostic subject, with pipeline and
-  layer jobs by language. The names begin with
+  has a subject. Kotlin declaration and extension declaration tests run
+  in Declarations and library indexes. Constant evaluation, declaration
+  resolution, body name resolution, and name completion tests run in HIR
+  and name resolution. The dependencies and executable inputs of those
+  tests, together with the gold runners, reach every workspace crate.
+  Gold jobs group fixtures by language and diagnostic subject, with
+  pipeline and layer jobs by language. The names begin with
   `Gold diagnostics / Java:`, `Gold layers / Java`, or
   `Gold pipeline / Java`, with Kotlin jobs following the same scheme.
   `cargo xtask test-jobs` validates its listing, subject ownership, and

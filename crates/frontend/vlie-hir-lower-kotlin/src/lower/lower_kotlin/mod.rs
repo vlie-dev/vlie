@@ -368,7 +368,13 @@ pub(super) fn function_signature<'db>(
         .and_then(KtParamList::cast)
         .and_then(|list| list.params().position(|param| is_vararg(param.syntax())))
         .and_then(|index| params.get(index).copied());
-    if receiver_type.is_none()
+    let is_operator = child_node(node, SyntaxKind::KT_MODIFIER_LIST).is_some_and(|mods| {
+        mods.children_with_tokens()
+            .filter_map(NodeOrToken::into_token)
+            .any(|token| token.text() == "operator")
+    });
+    if !is_operator
+        && receiver_type.is_none()
         && context_params.is_empty()
         && type_params.is_empty()
         && param_defaults.is_empty()
@@ -382,6 +388,7 @@ pub(super) fn function_signature<'db>(
         None => type_params,
     };
     Some(Box::new(FunctionSignature {
+        is_operator,
         receiver_type,
         context_params,
         type_params,

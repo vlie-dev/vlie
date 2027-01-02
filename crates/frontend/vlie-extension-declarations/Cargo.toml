@@ -11,9 +11,6 @@ description = "Runtime-neutral ExtensionHost declaration adapter, API model, and
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-item-tree = { path = "../vlie-item-tree" }
 vlie-declaration-index = { path = "../vlie-declaration-index" }

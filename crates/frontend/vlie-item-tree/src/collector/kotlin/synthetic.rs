@@ -24,6 +24,7 @@ fn named(path: &str, type_args: Box<[TypeRef]>) -> TypeRef {
 fn method(
     ast_id: FileAstId,
     name: &str,
+    visibility: Visibility,
     modifiers: Modifiers,
     params: Box<[ParamItem]>,
     result: TypeRef,
@@ -33,7 +34,7 @@ fn method(
         name: Name::new(name),
         modifiers: modifiers | Modifiers::SYNTHETIC,
         params,
-        visibility: Visibility::Public,
+        visibility,
         return_type: Some(result),
         receiver_type: None,
         type_params: Box::default(),
@@ -65,6 +66,7 @@ pub(super) fn append(class: &mut ClassItem) {
         members.push(method(
             id,
             "values",
+            Visibility::Public,
             Modifiers::STATIC,
             Box::default(),
             named("kotlin.Array", Box::new([owner.clone()])),
@@ -72,6 +74,7 @@ pub(super) fn append(class: &mut ClassItem) {
         members.push(method(
             id,
             "valueOf",
+            Visibility::Public,
             Modifiers::STATIC,
             Box::new([ParamItem {
                 name: Name::new("value"),
@@ -103,6 +106,7 @@ pub(super) fn append(class: &mut ClassItem) {
         }));
     } else if let Some(MemberItem::Constructor(ctor)) = members.first() {
         let mut params = ctor.params.clone();
+        let constructor_visibility = ctor.visibility;
         let mut methods = Vec::new();
         for (index, param) in params.iter_mut().enumerate() {
             let Some(MemberItem::Property(property)) = members.get(index + 1) else {
@@ -117,6 +121,7 @@ pub(super) fn append(class: &mut ClassItem) {
             methods.push(method(
                 property.ast_id,
                 &format!("component{}", index + 1),
+                property.visibility,
                 Modifiers::OPERATOR,
                 Box::default(),
                 param.type_ref.clone(),
@@ -124,7 +129,17 @@ pub(super) fn append(class: &mut ClassItem) {
         }
         if !params.is_empty() && methods.len() == params.len() {
             members.extend(methods);
-            members.push(method(id, "copy", Modifiers(0), params, owner));
+            // `copy` has the constructor's visibility only on request.
+            let copy = if class
+                .annotations
+                .iter()
+                .any(|a| a.simple_name_is("ConsistentCopyVisibility"))
+            {
+                constructor_visibility
+            } else {
+                Visibility::Public
+            };
+            members.push(method(id, "copy", copy, Modifiers(0), params, owner));
         }
     }
     class.members = members.into_boxed_slice();

@@ -110,8 +110,9 @@ pub fn is_internal_proprietary(db: &dyn Db, tid: TypeId<'_>, from: FileId) -> bo
 pub use vlie_declaration_visibility::ClassCopy;
 
 /// The item tree holding `file`'s declarations in the view `key` reads
-/// (ADR-0417, ADR-0679): the file's own tree in the declared view, and a
-/// Kotlin file's JVM projection in the JVM view. Every reader of a source
+/// (ADR-0417, ADR-0679): the effective tree in the declared view, the
+/// raw item tree in the unaugmented view, and a Kotlin file's JVM
+/// projection in the JVM view. Every reader of a source
 /// origin's declarations reads them through it.
 pub fn declarations_in<'db>(
     db: &'db dyn Db,
@@ -119,6 +120,7 @@ pub fn declarations_in<'db>(
     file: vlie_salsa::SourceFile,
 ) -> &'db Arc<vlie_item_tree::ItemTree> {
     match key.source_view() {
+        SourceView::Unaugmented => vlie_item_tree::queries::item_tree(db, file),
         SourceView::Jvm if is_kotlin_source(db, file) => {
             crate::declaration_resolver::jvm_projection_tree(db, file)
         }
@@ -270,6 +272,27 @@ fn jvm_type_decl<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<TypeDecl> {
         )),
         None => Arc::new(TypeDecl::error(0)),
     }
+}
+
+/// A source class before plugins are evaluated. The query also lets import
+/// resolution inspect a plugin's own file without depending on its output.
+#[salsa::tracked(returns(clone))]
+fn unaugmented_type_decl<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<TypeDecl> {
+    let DeclOrigin::Source(file) = tid.origin(db) else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    let Some(source) = db.lookup_file(file) else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    let tree = vlie_item_tree::queries::item_tree(db, source);
+    let Some(loc) = locate_class_path(tree, &tid.fqn(db).class_path) else {
+        return Arc::new(TypeDecl::error(0));
+    };
+    Arc::new(TypeDecl::source(
+        vlie_item_tree::queries::file_header(db, source),
+        tree,
+        loc,
+    ))
 }
 
 /// Whether a read of `tid`'s own declaration can differ between class
@@ -443,7 +466,11 @@ pub fn type_decl_in<'db>(
     tid: TypeId<'db>,
 ) -> Arc<TypeDecl> {
     let copies = class_copies(db, tid);
-    let base = if key.source_view() == SourceView::Jvm && kotlin_source_file(db, tid).is_some() {
+    let base = if key.source_view() == SourceView::Unaugmented
+        && matches!(tid.origin(db), DeclOrigin::Source(_))
+    {
+        unaugmented_type_decl(db, tid)
+    } else if key.source_view() == SourceView::Jvm && kotlin_source_file(db, tid).is_some() {
         jvm_type_decl(db, tid)
     } else if copies.len() < 2 {
         type_decl(db, tid)
@@ -455,7 +482,7 @@ pub fn type_decl_in<'db>(
     };
     let base = match key.source_view() {
         SourceView::Jvm => base.with_jvm_view(),
-        SourceView::Declared => base,
+        SourceView::Declared | SourceView::Unaugmented => base,
     };
     match key.compilation_view(db) {
         Some(_)

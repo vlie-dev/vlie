@@ -49,10 +49,11 @@ whole-catalog contract lives in `SPC-1500`.
   `item_tree` backdates. A body edit that leaves the imports and their
   locations unchanged preserves the map.
 - Other Kotlin diagnostics emitted during `file_import_map` belong to
-  their subject themes: imports of inaccessible top-level declarations
-  and Java static members report `K04002` (theme `04`), and corrupt or
-  missing-dependency classpath imports report `K06013` and `K06014`
-  (theme `06`).
+  their subject themes: imports of inaccessible top-level declarations,
+  members of objects and Java static members, imports through an
+  inaccessible class, and star imports of one report `K04002` (theme
+  `04`), and corrupt or missing-dependency classpath imports report
+  `K06013` and `K06014` (theme `06`).
 - `K03007` is specific to Kotlin and has no Java counterpart because
   Java's cross-file `J05001` (`DuplicateClass`) flags duplicate
   top-level declarations (and Java reports on-demand or inherited type
@@ -108,8 +109,8 @@ whole-catalog contract lives in `SPC-1500`.
 ### K03004 CannotAllUnderImportFromSingleton
 
 - **Trigger**: In `file_import_map`, a Kotlin `ImportItem::Star`
-  resolves through `resolve_type_path` to a type whose `DeclKind` is
-  `Object` or `CompanionObject` (`is_object_decl`) (`REQ-5704`).
+  resolves to an `object` or companion object, nested ones and a
+  typealias of one included, or to an enum entry (`REQ-5704`).
 - **Message**:
   `"Cannot import on demand from object '{0}'. Import its members individually."`
 - **Compiler ref**: `kotlinc` `CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON`.
@@ -132,8 +133,8 @@ whole-catalog contract lives in `SPC-1500`.
   on `vlie_salsa::check_enabled`), an `import ... as ...` directive has
   a final path segment and an alias that are both recognized
   operator-convention names (`is_operator_name`) and differ from each
-  other (`REQ-5706`). This check is name-based and runs independently of
-  target resolution.
+  other, and the import binds a function that is an operator
+  (`REQ-5706`).
 - **Level**: `Warning` (`REQ-9200`, configurable; counts its own check
   executions when enabled, `REQ-3915`).
 - **Message**:
@@ -214,9 +215,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `K03005` | `continues-after-conflict`                      | `recovery`   | the conflict is reported once and ambiguous type uses report K06008 without being resolved                     |
 | `K03006` | `operator-aliased-to-operator`                  | `fires`      | a named import renames one operator-convention name (`plus`) to another (`minus`)                              |
 | `K03006` | `operator-aliased-to-non-operator`              | `near-miss`  | a named import renames an operator-convention name (`plus`) to a non-operator alias (`add`)                    |
-| `K03006` | -                                               | `unknown`    | check inspects the written import path and alias names only; no symbol resolution                              |
+| `K03006` | -                                               | `unknown`    | an import that binds no function stays silent                                                                  |
 | `K03006` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
-| `K03006` | -                                               | `binary`     | check inspects the written import directive names only, never class files                                      |
+| `K03006` | -                                               | `binary`     | an operator function of a class file counts like one of source                                                 |
 | `K03006` | `disabled-by-config`                            | `configured` | disabling `K03006` in configuration silences the warning                                                       |
 | `K03006` | `file-suppressed`                               | `suppressed` | `@file:Suppress("OPERATOR_RENAMED_ON_IMPORT")` silences the warning                                            |
 | `K03006` | `other-code-suppression-fires`                  | `suppressed` | `@file:Suppress("UNUSED_VARIABLE")` leaves `K03006` enabled on the equivalent import                           |

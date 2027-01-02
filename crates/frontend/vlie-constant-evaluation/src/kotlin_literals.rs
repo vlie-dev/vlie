@@ -37,6 +37,25 @@ pub fn is_of_integer_literals<'db>(
                 pending.push((*rhs, true));
                 pending.push((*lhs, true));
             }
+            // The named forms of the operators, and the ones that have no
+            // other form.
+            Expr::Call {
+                receiver: Some(receiver),
+                method_name,
+                args,
+                ..
+            } if allow_binary => {
+                match (method_name.as_str(), args.as_ref()) {
+                    (
+                        "plus" | "minus" | "times" | "div" | "rem" | "shl" | "shr" | "ushr" | "and"
+                        | "or" | "xor",
+                        [argument],
+                    ) => pending.push((*argument, true)),
+                    ("unaryMinus" | "unaryPlus" | "inv", []) => {}
+                    _ => return false,
+                }
+                pending.push((*receiver, true));
+            }
             _ => return false,
         }
     }

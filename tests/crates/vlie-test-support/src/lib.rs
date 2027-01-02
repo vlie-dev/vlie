@@ -36,7 +36,9 @@
 //! | `workspace_bin` honors nextest/cargo env vars, exact-build siblings, and once-per-process Cargo refresh. | configuration, project-model or command-line parsing | — | `tests/it/workspace_and_env.rs::workspace_bin_refreshes_stale_local_binary_once_per_process` |
 //! | `installed_jdk` prefers explicit env vars before `JAVA_HOME` siblings and canonicalizes results. | configuration, project-model or command-line parsing | — | `tests/it/workspace_and_env.rs::installed_jdk_prefers_explicit_env_then_java_home_siblings_and_canonicalizes` |
 //! | `lacks` skips off CI and panics on CI when a prerequisite is missing. | error path that no source file can reach | — | `tests/it/workspace_and_env.rs::lacks_returns_false_when_present_skips_off_ci_and_panics_on_ci` |
+//! | The bytes a call allocates are counted for its own thread alone | concurrency or cancellation | — | `tests/it/allocations.rs::a_call_is_charged_for_its_own_thread_alone` |
 
+pub mod allocations;
 mod config_home;
 #[cfg(feature = "prerequisites")]
 mod prerequisites;

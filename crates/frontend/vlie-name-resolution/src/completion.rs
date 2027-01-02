@@ -55,36 +55,19 @@ fn completion_reader<'a, 'db>(
 }
 
 /// How a statement completes, assuming it is reachable (JLS 14.22).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Completion {
+struct Completion {
     /// The statement can complete normally.
-    pub can_complete_normally: bool,
+    can_complete_normally: bool,
     /// A reachable `break` exits the statement with the statement as its
     /// target, which JLS 6.3.2.3 to 6.3.2.7 read for loops and labeled
     /// statements.
-    pub breaks_to_itself: bool,
+    breaks_to_itself: bool,
 }
 
-/// How the statement `stmt` of the Java body `bwsm` completes, taking it as
+/// How the statement `stmt` completes as `reader` judges it, taking it as
 /// reachable (JLS 14.22). `stmt` is a statement-shaped expression: a block,
 /// an `if`, a loop, a `switch`, a `try`, a jump, or an expression statement,
 /// which completes normally.
-pub fn completion<'db>(
-    db: &'db dyn Db,
-    fim: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    bwsm: &BodyWithSourceMap<'db>,
-    stmt: ExprId<'db>,
-) -> Completion {
-    completion_with(
-        completion_reader(db, fim, func, bwsm, graph_for_body(db, func, bwsm), &|_| {
-            false
-        }),
-        stmt,
-    )
-}
-
-/// [`completion`] of a structural graph region with the caller's Java rules.
 fn completion_with<'db>(
     mut reader: CompletionReader<
         '_,
@@ -109,7 +92,10 @@ pub fn can_complete_normally<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     stmt: ExprId<'db>,
 ) -> bool {
-    completion(db, fim, func, bwsm, stmt).can_complete_normally
+    let graph = graph_for_body(db, func, bwsm);
+    !completion_reader(db, fim, func, bwsm, graph, &|_| false)
+        .expr(stmt, Liveness::Alive)
+        .is_dead()
 }
 
 /// Whether a resolved selector type makes its Java switch statement enhanced
@@ -308,29 +294,6 @@ pub struct BodyReachability<'db> {
     /// ones included, as javac's `Flow.AliveAnalyzer.visitTry` warns
     /// `finally.cannot.complete` for each.
     pub abrupt_finallies: Vec<ExprId<'db>>,
-}
-
-/// The reachability of the statements of the Java body `bwsm` (JLS 14.22),
-/// with `exhaustive` as [`body_walks`] reads it.
-pub fn body_reachability<'db>(
-    db: &'db dyn Db,
-    fim: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    bwsm: &BodyWithSourceMap<'db>,
-    exhaustive: &FxHashSet<ExprId<'db>>,
-) -> BodyReachability<'db> {
-    match bwsm.body.body_expr {
-        Some(root) => Roots {
-            db,
-            fim,
-            func,
-            bwsm,
-            exhaustive,
-            graph: graph_for_body(db, func, bwsm),
-        }
-        .read(root),
-        None => BodyReachability::of_no_block(),
-    }
 }
 
 /// Whether javac's flow analysis is other than dead at the end of the block

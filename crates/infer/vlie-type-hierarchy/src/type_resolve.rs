@@ -943,6 +943,13 @@ fn resolve_nested_in_lexical_scope<'db>(
         if let Some(tid) = vlie_hir_queries::local_or_anon_member_type(db, o, name) {
             return Some(tid);
         }
+        if let vlie_salsa::DeclOrigin::Source(file) = o.origin(db)
+            && db
+                .lookup_file(file)
+                .is_some_and(|source| source.language(db).is_kotlin())
+        {
+            return kotlin_enclosing_classifier(db, file, o, name);
+        }
         if let Some(tid) = vlie_name_resolution::resolve_nested_type_in(db, view, o, name).type_id()
         {
             return Some(tid);
@@ -961,6 +968,34 @@ fn resolve_nested_in_lexical_scope<'db>(
         });
     }
     None
+}
+
+/// The class that the Kotlin name `name` is among the classifiers of `owner`
+/// and the classes around it. An interface passes no classifier on to the
+/// classes that implement it, a companion object's classifiers are in scope
+/// in its class, and a type parameter in scope hides the name.
+fn kotlin_enclosing_classifier<'db>(
+    db: &'db dyn Db,
+    file: vlie_salsa::FileId,
+    owner: vlie_salsa::TypeId<'db>,
+    name: &str,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let enclosing = vlie_declarations_kotlin::class_and_enclosing(db, owner);
+    let scope = vlie_declarations_kotlin::ClassifierScope {
+        file,
+        enclosing: &enclosing,
+        type_params: &[],
+        header: None,
+        type_parameters: vlie_declaration_index::TypeParameterScope::for_file(db, file),
+    };
+    let name = vlie_item_tree::Name::new(name);
+    match vlie_declarations_kotlin::resolve_kotlin_classifier(db, scope, &[], &name) {
+        vlie_declarations_kotlin::ClassifierLookup::Class {
+            type_id,
+            via_enclosing: Some(_),
+        } => Some(type_id),
+        _ => None,
+    }
 }
 
 /// Resolve an `Outer.Inner`-shaped name whose *qualifier* is itself reachable
@@ -989,7 +1024,12 @@ fn resolve_qualified_in_lexical_scope<'db>(
     let head = qualifier.first()?;
     // A head the lexical scope declares shadows every other type of its name
     // (JLS 6.4.1), so a segment missing below it leaves the name unresolved.
-    if let Some(current) = resolve_nested_in_lexical_scope(db, view, owner, head.as_str()) {
+    // In Kotlin the name goes on to the next scope, as the lookup below reads.
+    let is_kotlin_class = file_import_map.language.is_kotlin()
+        && matches!(owner.origin(db), vlie_salsa::DeclOrigin::Source(_));
+    if !is_kotlin_class
+        && let Some(current) = resolve_nested_in_lexical_scope(db, view, owner, head.as_str())
+    {
         return member_type_path(db, view, current, qualifier[1..].iter().chain([name]));
     }
     let class_path = &owner.fqn(db).class_path;

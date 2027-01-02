@@ -3434,6 +3434,58 @@ fn instanceof_pattern_prefers_enclosing_classs_own_nested_type_over_same_package
     );
 }
 
+/// kotlinc's scopes of a class: an interface passes no classifier on, a
+/// private one of the superclass is not inherited, and a type parameter
+/// comes before a classifier of its class.
+#[test]
+fn a_kotlin_type_name_in_a_member_follows_the_classifier_scopes_of_its_class() {
+    for (source, resolves) in [
+        (
+            "class N { val top = 0 }
+             interface S { class N { val inner = 0 } }
+             class O : S { fun f(n: N) = n.top }",
+            true,
+        ),
+        (
+            "class N { val top = 0 }
+             open class S { private class N { val inner = 0 } }
+             class O : S() { fun f(n: N) = n.top }",
+            true,
+        ),
+        (
+            "class N { val top = 0 }
+             open class S { class N { val inner = 0 } }
+             class O : S() { fun f(n: N) = n.inner }",
+            true,
+        ),
+        (
+            "class N { val top = 0 }
+             class O { companion object { class N { val inner = 0 } }\n fun f(n: N) = n.inner }",
+            true,
+        ),
+        (
+            "class N { val top = 0 }
+             open class S { class N { val inner = 0 } }
+             class O : S() { fun f(n: N) = n.top }",
+            false,
+        ),
+        (
+            "open class Bound { val bound = 0 }
+             class O<N : Bound> { class N { val inner = 0 }\n fun f(n: N) = n.bound }",
+            true,
+        ),
+    ] {
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_kotlin(source);
+        db.seal_workspace();
+        let diags = type_diagnostics(db.db(), sf);
+        let has_unresolved = diags
+            .iter()
+            .any(|d| d.kind == vlie_diagnostics::DiagnosticKind::KUnresolvedReference);
+        assert_eq!(!has_unresolved, resolves, "{source}");
+    }
+}
+
 /// Regression test (JLS §6.5.5/§6.4.1 member-type-shadows-package-type):
 /// a sibling nested type's `extends` clause must resolve an unqualified
 /// supertype name against the enclosing class's own member types before

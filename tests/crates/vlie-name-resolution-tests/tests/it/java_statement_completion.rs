@@ -7,12 +7,12 @@
 //! it unreachable (`unreachable.stmt`). REQ-2544 reads the answer to scope
 //! pattern variables.
 
-use vlie_hir_queries::{Expr, FunctionLoc, Stmt, function_body};
+use vlie_hir_queries::{FunctionLoc, function_body};
 use vlie_salsa::TestDb;
 
 use rustc_hash::FxHashSet;
 use vlie_hir_queries::flow::FlowControl;
-use vlie_name_resolution::completion::{body_ends_alive, body_reachability, completion};
+use vlie_name_resolution::completion::{body_ends_alive, body_walks};
 use vlie_name_resolution::file_import_map;
 use vlie_statement_flow::graph_for_body;
 
@@ -110,13 +110,13 @@ fn method_body_reachability(name: &str) -> (bool, bool, usize) {
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, sf);
     let exhaustive = FxHashSet::default();
-    let reach = body_reachability(db, &fim, func, &bwsm, &exhaustive);
+    let reach = body_walks(db, &fim, func, &bwsm, &exhaustive).body;
     // Synthetic initializer bodies use the same graph projection without
     // a memo. Exercise both entry points for every statement rule.
     let synthetic = bwsm.as_ref().clone();
     assert_eq!(
         reach,
-        body_reachability(db, &fim, func, &synthetic, &exhaustive),
+        body_walks(db, &fim, func, &synthetic, &exhaustive).body,
         "cached and synthetic completion differ for {name}"
     );
     (
@@ -227,47 +227,6 @@ fn a_statement_after_a_return_is_unreachable() {
 /// A loop's own `break` is what JLS 6.3.2.3 reads; one targeting an inner
 /// loop isn't.
 #[test]
-fn a_loop_breaks_to_itself_only_by_its_own_break() {
-    let mut db = TestDb::new();
-    let (sf, _) = db.add_java(SOURCE);
-    db.seal_workspace();
-    let db = db.db();
-    let class = vlie_declaration_index::resolve_type_id(db, "", "C").unwrap();
-    let loop_of = |name: &str| {
-        let member_index = vlie_declaration_index::type_decl(db, class)
-            .members(db)
-            .iter()
-            .find(|m| m.name.as_str() == name)
-            .unwrap()
-            .member_index;
-        let func = FunctionLoc::of_member(
-            db,
-            sf.file_id(db),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            member_index,
-        );
-        let bwsm = function_body(db, func);
-        let fim = file_import_map(db, sf);
-        let Some(root) = bwsm.body.body_expr else {
-            panic!("{name} has a body");
-        };
-        let Expr::Block { stmts, .. } = &bwsm.body.exprs[root] else {
-            panic!("{name}'s body is a block");
-        };
-        let Stmt::Expr(first) = &bwsm.body.stmts[stmts[0]] else {
-            panic!("{name} starts with a statement");
-        };
-        let result = completion(db, &fim, func, &bwsm, *first);
-        let synthetic = bwsm.as_ref().clone();
-        assert_eq!(result, completion(db, &fim, func, &synthetic, *first));
-        result
-    };
-    assert!(loop_of("whileTrueBreak").breaks_to_itself);
-    assert!(!loop_of("innerBreak").breaks_to_itself);
-    assert!(!loop_of("whileCond").breaks_to_itself);
-}
-
-#[test]
 fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
     for name in [
         "loopAfterDead",
@@ -348,7 +307,7 @@ fn colon_form_switch_group_is_not_treated_as_switch_rule_and_preserves_recovery(
                     .is_some_and(Option::is_some)
             })
             .collect();
-        let reach = body_reachability(db, &fim, func, &bwsm, &exhaustive);
+        let reach = body_walks(db, &fim, func, &bwsm, &exhaustive).body;
         let ends_alive = body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
         (arm_has_source, reach, ends_alive)
     };

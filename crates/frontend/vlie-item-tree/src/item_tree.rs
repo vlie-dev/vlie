@@ -336,12 +336,19 @@ impl Annotation {
 
     /// The class-literal targets of this annotation's arguments — the written
     /// name segments of each `Foo::class` argument (see
-    /// [`AnnotationArgument::class_literal`]). Non-class-literal arguments are
-    /// skipped. Used to read the marker list of an `@OptIn(A::class, B::class)`.
+    /// [`AnnotationArgument::class_literal`]), in an array included: Kotlin
+    /// writes `@Throws(A::class)` and `@Throws(exceptionClasses = [A::class])`
+    /// for one thing. Any other argument is skipped.
     pub fn class_literal_args(&self) -> impl Iterator<Item = &[Name]> {
-        self.arguments
-            .iter()
-            .filter_map(|a| a.class_literal.as_deref())
+        fn collect<'a>(arguments: &'a [AnnotationArgument], found: &mut Vec<&'a [Name]>) {
+            for argument in arguments {
+                found.extend(argument.class_literal.as_deref());
+                collect(argument.elements.as_deref().unwrap_or_default(), found);
+            }
+        }
+        let mut found = Vec::new();
+        collect(&self.arguments, &mut found);
+        found.into_iter()
     }
 }
 
@@ -1026,7 +1033,14 @@ impl TypeRef {
                         *nullable = Nullability::Nullable;
                         break;
                     }
-                    TypeRef::Annotated { inner, .. } => ty = inner,
+                    TypeRef::Annotated { inner, .. }
+                    | TypeRef::Wildcard {
+                        bound: Some((_, inner)),
+                    } => ty = inner,
+                    TypeRef::DefinitelyNonNull(inner) => {
+                        let inner = std::mem::replace(&mut **inner, TypeRef::Error);
+                        *ty = inner;
+                    }
                     _ => break,
                 }
             }

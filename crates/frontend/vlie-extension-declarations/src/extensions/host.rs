@@ -4,8 +4,6 @@
 //! Host discovery, annotation-processor filtering, and per-plugin evaluation
 //! for Java declaration extensions.
 
-#[cfg(feature = "test-utils")]
-use std::cell::Cell;
 use std::panic::AssertUnwindSafe;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -16,34 +14,12 @@ use vlie_salsa::{Db, SourceFile};
 use crate::api_model::class_decl;
 use vlie_declaration_index::decl_queries::{ClassViewKey, archives_in};
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::item_tree::{Annotation, ClassItem, ImportItem, Item, ItemTree, MemberItem};
+use vlie_item_tree::item_tree::{Annotation, ClassItem, Item, ItemTree, MemberItem};
 
 use super::config::{extension_config, file_context};
 
 /// The service a processor provides.
 const PROCESSOR_SERVICE: &str = "javax.annotation.processing.Processor";
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static PREFILTER_FILE_CONTEXT_CALLS: Cell<usize> = const { Cell::new(0) };
-    static PREFILTER_CLASS_DECL_CALLS: Cell<usize> = const { Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-/// Reset per-thread prefilter work counters.
-pub fn reset_prefilter_counters() {
-    PREFILTER_FILE_CONTEXT_CALLS.with(|c| c.set(0));
-    PREFILTER_CLASS_DECL_CALLS.with(|c| c.set(0));
-}
-
-#[cfg(feature = "test-utils")]
-/// Number of file contexts and class declarations constructed.
-pub fn prefilter_counters() -> (usize, usize) {
-    (
-        PREFILTER_FILE_CONTEXT_CALLS.with(Cell::get),
-        PREFILTER_CLASS_DECL_CALLS.with(Cell::get),
-    )
-}
 
 /// The structural description of one extension. This query backdates when
 /// another extension's identity changes.
@@ -83,14 +59,13 @@ fn processor_runs(db: &dyn Db, file: SourceFile, processor: &str) -> bool {
         // An entry the build makes, such as another project's processor,
         // may be missing when Vlie reads the path; it can't stop an
         // archive that was read from holding the processor.
-        let Some(options) = db.compiler_options() else {
-            return false;
-        };
-        return options
-            .processor_archives(db)
-            .iter()
-            .filter(|entry| path.contains(&entry.path))
-            .any(|entry| lists_it(entry.jar_id(db)));
+        return db.compiler_options().is_some_and(|options| {
+            options
+                .processor_archives(db)
+                .iter()
+                .filter(|entry| path.contains(&entry.path))
+                .any(|entry| lists_it(entry.jar_id(db)))
+        });
     }
     let Some(classpath) = db.classpath() else {
         return false;
@@ -132,13 +107,11 @@ pub(super) fn enabled_extensions(db: &dyn Db, file: SourceFile) -> Box<[SmolStr]
 
 pub(super) type PluginOutputs = FxHashMap<ItemLoc, Result<api::PluginOutput, api::PluginFailure>>;
 
-/// Whether `class` (its header, record components, fields, properties,
+/// Whether the Java class `class` (its header, record components, fields,
 /// methods, or constructors) carries an annotation whose simple name is in
-/// `simple_names`.
+/// `simple_names`. Java has no import alias, so an annotation that means a
+/// plugin's is written with its simple name.
 fn class_may_mention_annotation(class: &ClassItem, simple_names: &FxHashSet<&str>) -> bool {
-    if simple_names.is_empty() {
-        return false;
-    }
     let hit = |annotations: &[Annotation]| {
         annotations
             .iter()
@@ -148,12 +121,12 @@ fn class_may_mention_annotation(class: &ClassItem, simple_names: &FxHashSet<&str
         || class.record_components.iter().any(|c| hit(&c.annotations))
         || class.members.iter().any(|member| match member {
             MemberItem::Field(f) => hit(&f.annotations),
-            MemberItem::Property(p) => hit(&p.annotations),
             MemberItem::Method(m) => hit(&m.annotations),
             MemberItem::Constructor(c) => hit(&c.annotations),
             MemberItem::EnumConstant(_)
             | MemberItem::Initializer(_)
             | MemberItem::Nested(_)
+            | MemberItem::Property(_)
             | MemberItem::TypeAlias(_) => false,
         })
 }
@@ -161,9 +134,6 @@ fn class_may_mention_annotation(class: &ClassItem, simple_names: &FxHashSet<&str
 /// Whether any class in `tree` (nested classes included) carries an
 /// annotation whose simple name is in `simple_names`.
 fn tree_may_mention_annotation(tree: &ItemTree, simple_names: &FxHashSet<&str>) -> bool {
-    if simple_names.is_empty() {
-        return false;
-    }
     let mut stack: Vec<&ClassItem> = tree
         .items
         .iter()
@@ -213,19 +183,10 @@ pub(super) fn plugin_outputs<'db>(
                 .map_or(name.as_str(), |(_, last)| last)
         })
         .collect();
-    if config.is_empty() && simple_names.is_empty() {
-        return PluginOutputs::default();
-    }
     let base = vlie_declaration_index::source_nullability::normalized_java_declarations(db, file);
-    let has_import_alias = base
-        .imports
-        .iter()
-        .any(|import| matches!(import, ImportItem::Named { alias: Some(_), .. }));
-    if config.is_empty() && !has_import_alias && !tree_may_mention_annotation(base, &simple_names) {
+    if config.is_empty() && !tree_may_mention_annotation(base, &simple_names) {
         return PluginOutputs::default();
     }
-    #[cfg(feature = "test-utils")]
-    PREFILTER_FILE_CONTEXT_CALLS.with(|c| c.set(c.get() + 1));
     let context = file_context(db, file, base);
     let mut outputs = PluginOutputs::default();
     let mut pending = Vec::new();
@@ -236,12 +197,7 @@ pub(super) fn plugin_outputs<'db>(
     }
     while let Some((class, loc, enclosing)) = pending.pop() {
         let Some(name) = &class.name else { continue };
-        if !config.is_empty()
-            || has_import_alias
-            || class_may_mention_annotation(class, &simple_names)
-        {
-            #[cfg(feature = "test-utils")]
-            PREFILTER_CLASS_DECL_CALLS.with(|c| c.set(c.get() + 1));
+        if !config.is_empty() || class_may_mention_annotation(class, &simple_names) {
             let mut decl = class_decl(class, name.as_str(), &enclosing, &context);
             decl.config.clone_from(&config);
             if decl.is_extension_candidate(&extension.annotations) {

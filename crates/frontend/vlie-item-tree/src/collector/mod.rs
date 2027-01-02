@@ -16,6 +16,7 @@ pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
 pub(crate) use kotlin::annot::{
     kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,
 };
+pub use kotlin::decl::vararg_array_ref as kotlin_vararg_type;
 pub use types::primitive_from_name;
 pub use types::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,

@@ -76,9 +76,6 @@
 "known_differences":[
 ["6:13-14","e",[],["L"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
 ["6:13-14","s",[],["f(;;:void)"],3801,"Vlie’s synthetic constructor call uses a bare written enum constant name, whereas javac has no corresponding written invocation signature at that name."],
-["28:17-18","e",[],["Outer.Nested"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."],
-["31:40-46","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["31:40-51","e",[":int"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["31:40-55","e",[":int"],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
+["28:17-18","e",[],["Outer.Nested"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]
 ]
 }

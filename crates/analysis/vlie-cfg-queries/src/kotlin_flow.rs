@@ -8,7 +8,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
     BindingId, Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, Pat, Stmt,
 };
-use vlie_item_tree::{Modifiers, TypeRef, queries::item_tree};
+use vlie_item_tree::{Modifiers, Name, TypeParam, TypeRef, queries::item_tree};
 use vlie_salsa::Db;
 
 use crate::Cfg;
@@ -456,16 +456,27 @@ fn missing_returns<'db>(
         .item_loc(db)
         .map(|loc| vlie_declarations_kotlin::item_loc_class_path(tree, loc))
         .unwrap_or_default();
+    let declaration = func.declaration(db, tree);
+    let type_params = declaration.as_deref().map_or(&[][..], |f| &f.type_params);
     // A fall-through is no missing `return` for a type that expands to `Unit`
-    // or `Nothing` through typealiases, which kotlinc sees through.
-    let returns_value = |ty: &TypeRef| {
-        matches!(
-            vlie_declarations_kotlin::expand_kotlin_type(db, func.file(db), &class_path, ty),
-            vlie_declarations_kotlin::ExpandedType::Other
-        )
+    // or `Nothing` through typealiases, which kotlinc sees through. A type
+    // parameter with one of these names is another type: one of the function,
+    // or one of `own`, those of a local function.
+    let returns_value = |ty: &TypeRef, lexical: &[&TypeParam]| {
+        let hides = |name: &Name| {
+            type_params
+                .iter()
+                .chain(lexical.iter().copied())
+                .any(|p| p.name == *name)
+        };
+        simple_name(ty).is_some_and(hides)
+            || matches!(
+                vlie_declarations_kotlin::expand_kotlin_type(db, func.file(db), &class_path, ty),
+                vlie_declarations_kotlin::ExpandedType::Other
+            )
     };
 
-    let declared = match func.declaration(db, tree) {
+    let declared = match declaration.as_deref() {
         Some(f) if f.has_body && !f.has_expression_body => f
             .return_type
             .as_ref()
@@ -474,7 +485,7 @@ fn missing_returns<'db>(
         None => getter_type(db, func, tree).and_then(|(name, ty)| Some((name, ty?))),
     };
     if let Some((name, ty)) = declared
-        && returns_value(&ty)
+        && returns_value(&ty, &[])
         && let Some(body) = bwsm.body.body_expr
         && is_block(bwsm, body)
         && cfg.reaches_body_end()
@@ -485,8 +496,15 @@ fn missing_returns<'db>(
     // A `finally` copies the code it holds, lambdas included.
     let mut seen = FxHashSet::default();
     let mut local_fun_names: Option<FxHashMap<ExprId<'db>, smol_str::SmolStr>> = None;
-    for graph in crate::graphs_with_lambdas(cfg) {
+    let mut pending = vec![(cfg, Vec::new())];
+    while let Some((graph, enclosing)) = pending.pop() {
         for nested in &graph.nested {
+            let mut lexical = enclosing.clone();
+            if let Expr::Lambda { signature, .. } = &bwsm.body.exprs[nested.lambda]
+                && let Some(signature) = signature
+            {
+                lexical.extend(signature.type_params.iter());
+            }
             if let Expr::Lambda {
                 return_type: Some(ty),
                 body,
@@ -494,7 +512,7 @@ fn missing_returns<'db>(
             } = &bwsm.body.exprs[nested.lambda]
                 && bwsm.is_function_expression(nested.lambda)
                 && is_block(bwsm, *body)
-                && returns_value(ty)
+                && returns_value(ty, &lexical)
                 && seen.insert(nested.lambda)
                 && nested.graph.reaches_body_end()
             {
@@ -505,7 +523,19 @@ fn missing_returns<'db>(
                     .unwrap_or("<anonymous>");
                 report(*body, name, ty);
             }
+            pending.push((&nested.graph, lexical));
         }
+    }
+}
+
+/// The name of a type that is written without a qualifier.
+fn simple_name(ty: &TypeRef) -> Option<&Name> {
+    match ty {
+        TypeRef::Named {
+            qualifier, name, ..
+        } if qualifier.is_empty() => Some(name),
+        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => simple_name(inner),
+        _ => None,
     }
 }
 

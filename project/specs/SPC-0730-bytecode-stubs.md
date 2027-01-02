@@ -162,7 +162,7 @@ flowchart LR
 
 `crates/frontend/vlie-binary-declarations/src/class_stub.rs` defines the
 serialized stub model (persisted in `vlie-store`'s `stubs` table via
-`rkyv`, `CACHE_FORMAT_VERSION = 94`):
+`rkyv`, `CACHE_FORMAT_VERSION = 95`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -598,8 +598,9 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
 - The property copies its `signature.return_type` and `deprecation` from
   the getter, or from the field when there is no getter (`const val`);
   its nullability is its Kotlin type's.
-- The structural accessors and field stay in `ClassStub::members`, so
-  Java callers resolve `getName`; each carries
+- The metadata property is Kotlin-only. Its structural accessors and
+  field stay in `ClassStub::members`, so Java callers resolve `getName`
+  and accessible JVM fields. Each structural member carries
   `KotlinMemberInfo::PropertyPart` naming the property and its role.
   Both the getter and setter record leading context-parameter,
   context-receiver, and extension-receiver parameter nullabilities from

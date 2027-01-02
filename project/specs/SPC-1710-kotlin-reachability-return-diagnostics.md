@@ -76,12 +76,15 @@ only under `-Wextra`.
   other files, star imports, then the default imports) and follows
   typealiases of any file, so a nested class that shadows an alias, a
   nullable alias target such as `Unit?` and a type that doesn't resolve
-  all keep the report. A missing return type defaults to `Unit` and is
-  excluded, as is a lambda literal. A `break@label` or `continue@label`
-  jumps to the loop the label is written on, never to the function's
-  exit, so it is no fall-through path. Neither is a `break` or
-  `continue` with no loop to go to, outside one or to a label nothing
-  has. (REQ-6551)
+  all keep the report. A lexical type parameter named `Unit` or
+  `Nothing`, including one declared by an enclosing local function,
+  shadows the built-in type and requires a return. A qualified Kotlin
+  built-in remains exempt. A missing return type defaults to `Unit` and
+  is excluded, as is a lambda literal. A `break@label` or
+  `continue@label` jumps to the loop the label is written on, never to
+  the function's exit, so it is no fall-through path. Neither is a
+  `break` or `continue` with no loop to go to, outside one or to a label
+  nothing has. (REQ-6551)
 - **Stage and range**: flow analysis
   (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`); anchored on
   the body block's closing brace (`closing_brace_range`).
@@ -185,6 +188,7 @@ only under `-Wextra`.
 | `K20001` | `getter`                                | `fires`      | a block getter of a top-level, member or object property                                                                          |
 | `K20001` | `nullable-return-type`                  | `fires`      | a nullable return type                                                                                                            |
 | `K20001` | `function-type-return`                  | `fires`      | a function type as return type                                                                                                    |
+| `K20001` | `lexical-type-parameter`                | `fires`      | a return type denotes the type parameter of an enclosing local function                                                           |
 | `K20001` | `shadowed-alias`                        | `fires`      | a nested class shadows an alias to `Unit`                                                                                         |
 | `K20001` | `nullable-unit-alias`                   | `fires`      | an alias to `Unit?`                                                                                                               |
 | `K20001` | `unresolved-return-type`                | `fires`      | a return type that does not resolve is still not `Unit`                                                                           |

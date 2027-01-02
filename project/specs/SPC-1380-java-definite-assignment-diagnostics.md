@@ -139,7 +139,11 @@ duplicate assignments (`J21002`, or `J21003` across a loop back edge):
   initializer blocks run in source order, then each named field is
   assigned once, reporting unassigned blank `final` fields (`J21001`)
   and already-assigned fields (`J21002`) at the constructor's `origin`
-  annotation (or its cause declaration when `origin` is omitted).
+  annotation (or its cause declaration when `origin` is omitted). The
+  same flow body is constructed for a wholly synthetic nested class
+  whose constructor carries `assigns`. Its blank final instance fields
+  come from the augmented declaration tree, and their source sites come
+  from the generated fields' recorded causes.
 - Fields made `final` by a processor plugin (`modify(final = True)`,
   such as `@Value` and `@FieldDefaults(makeFinal = true)`) count as
   blank `final` fields in `field_init`, reporting `J21004` at the field

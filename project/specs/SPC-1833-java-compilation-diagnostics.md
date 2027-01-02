@@ -845,14 +845,14 @@ engine cannot apply (such as `add_supertype`), the class receives none
 of that plugin's members and reports `J33058` at the class's name
 (`REQ-1448`). Emitted by
 `crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
-`vlie_def::extensions::java_declarations`'s failure table. It carries
-`Counterpart::VlieOnly` (the one processor-extension failure warning in
-compilation theme `33` without a `javac` counterpart). The fixture
-`ExtensionFailed_lombok_tick_budget.java` reports it from the bundled
-Lombok plugin passing its tick budget on a class javac accepts. Tests in
-`tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin the tick
-and heap budget messages and the attribution of unsupported outputs.
-Tests in `vlie-extension-starlark` and
+`vlie_extension_declarations::java_declarations`'s failure table. It
+carries `Counterpart::VlieOnly` (the one processor-extension failure
+warning in compilation theme `33` without a `javac` counterpart). The
+fixture `ExtensionFailed_lombok_tick_budget.java` reports it from the
+bundled Lombok plugin passing its tick budget on a class javac accepts.
+Tests in `tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin
+the tick and heap budget messages and the attribution of unsupported
+outputs. Tests in `vlie-extension-starlark` and
 `tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs`
 cover the failure causes. A WebAssembly pack that exhausts fuel, exceeds
 its linear memory cap or traps gives the same warning, with the pack and
@@ -866,13 +866,15 @@ its attribution and isolation. Level: Warning. Message:
 A bundled processor plugin reports a processor error through
 `report(message, cause, error = True)` (`SPC-0330`), emitted at the
 field, record component, annotation (`slot`), local/parameter
-(`report_uses`, `REQ-1490`), or class name (REQ-1487). For example, the
-Lombok plugin emits `J33059` when `lombok.config` sets
+(`report_uses`, `REQ-1490`), or class name (REQ-1487). A record
+component report is positioned at the component's name, or at the
+component's own named annotation when an annotation is supplied. For
+example, the Lombok plugin emits `J33059` when `lombok.config` sets
 `flagUsage = ERROR` or when `@Getter(lazy = true)` is applied to a
 non-`private final` field (`SPC-0331`). Emitted by
 `crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
-`vlie_def::extensions::java_declarations`'s side table. Level: Error.
-javac ref: `compiler.err.proc.messager`. Message:
+`vlie_extension_declarations::java_declarations`'s side table. Level:
+Error. javac ref: `compiler.err.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
 ### J33060 ExtensionWarning
@@ -880,24 +882,28 @@ javac ref: `compiler.err.proc.messager`. Message:
 A bundled processor plugin reports a processor warning through
 `report(message, cause, error = False)` (`SPC-0330`), emitted at the
 field, record component, annotation (`slot`), local/parameter
-(`report_uses`, `REQ-1490`), or class name (REQ-1488). For example, the
-Lombok plugin emits `J33060` for `flagUsage = WARNING`,
-`@Accessors(prefix)` mismatches, `callSuper`/`@With` warnings, and
-`@Jacksonized` version warnings (`SPC-0331`). Emitted by
+(`report_uses`, `REQ-1490`), or class name (REQ-1488). A record
+component report selects the component's name or its own specified
+annotation, as for J33059. For example, the Lombok plugin emits `J33060`
+for `flagUsage = WARNING`, `@Accessors(prefix)` mismatches,
+`callSuper`/`@With` warnings, and `@Jacksonized` version warnings
+(`SPC-0331`). Emitted by
 `crates/analysis/vlie-analysis-compilation/src/extensions.rs` from
-`vlie_def::extensions::java_declarations`'s side table. Level: Warning.
-Lint: `always` (on by default). javac ref:
+`vlie_extension_declarations::java_declarations`'s side table. Level:
+Warning. Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
-| Code     | Condition                             | Fixture                                                                                                 | verdict          |
-| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |
-| `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                 | reports an error |
-| `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`                                                          | warns            |
-| `J33059` | lombok-lazy-requires-private-final    | `ExtensionError_lombok_lazy_requires_private_final.java`                                                | reports an error |
-| `J33060` | lombok-flag-usage-at-each-use         | `ExtensionWarning_lombok_flag_usage_everywhere.java`                                                    | warns            |
-| `J33060` | lombok-call-super-and-with-warnings   | `ExtensionWarning_lombok_call_super_and_with.java`, `ExtensionWarning_lombok_to_string_call_super.java` | warns            |
-| `J33060` | lombok-jacksonized-asks-for-a-version | `ExtensionWarning_lombok_jacksonized_version.java`                                                      | warns            |
+| Code     | Condition                             | Fixture                                                                                                 | verdict                             |
+| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `J33059` | lombok-record-component-position      | `ExtensionError_lombok_record_component.java`                                                           | reports at the component annotation |
+| `J33060` | lombok-record-component-position      | `ExtensionWarning_lombok_record_component.java`                                                         | reports at the component annotation |
+| `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                 | reports an error                    |
+| `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`                                                          | warns                               |
+| `J33059` | lombok-lazy-requires-private-final    | `ExtensionError_lombok_lazy_requires_private_final.java`                                                | reports an error                    |
+| `J33060` | lombok-flag-usage-at-each-use         | `ExtensionWarning_lombok_flag_usage_everywhere.java`                                                    | warns                               |
+| `J33060` | lombok-call-super-and-with-warnings   | `ExtensionWarning_lombok_call_super_and_with.java`, `ExtensionWarning_lombok_to_string_call_super.java` | warns                               |
+| `J33060` | lombok-jacksonized-asks-for-a-version | `ExtensionWarning_lombok_jacksonized_version.java`                                                      | warns                               |
 
 ### J33061 IncompleteClasspath
 

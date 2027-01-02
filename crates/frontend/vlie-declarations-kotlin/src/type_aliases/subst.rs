@@ -10,42 +10,37 @@
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_declaration_index::kotlin_builtin_type_id_from;
+use vlie_salsa::{Db, FileId};
 use vlie_type_model::Nullability;
 
 use super::expanded::{
-    AliasError, ExpandedAliasType, ExpandedFunctionType, ExpandedTypeArg, ExpansionBudget,
+    AliasError, ExpandedAliasType, ExpandedFunctionType, ExpandedTypeArg, Expansion,
+    ExpansionBudget,
 };
 
-type SubstMemo<'db> =
-    FxHashMap<(*const ExpandedAliasType<'db>, Nullability), Arc<ExpandedAliasType<'db>>>;
-type NullWrapMemo<'db> = FxHashMap<*const ExpandedAliasType<'db>, Arc<ExpandedAliasType<'db>>>;
-
+/// `root` with each alias parameter replaced by its argument in `alias_args`,
+/// made nullable when `use_nullability` is, as the file `from` sees the
+/// Kotlin builtins.
 pub(super) fn subst_dag<'db>(
+    db: &'db dyn Db,
+    from: FileId,
     root: &Arc<ExpandedAliasType<'db>>,
     alias_args: &[ExpandedTypeArg<'db>],
     use_nullability: Nullability,
     budget: &mut ExpansionBudget,
-) -> Arc<ExpandedAliasType<'db>> {
-    if is_identity_substitution(root, alias_args) {
-        return if use_nullability == Nullability::Nullable {
-            if !budget.allocate() {
-                return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-            }
-            root.or_nullable(use_nullability)
-        } else {
-            Arc::clone(root)
-        };
-    }
-    let mut memo: SubstMemo<'db> = FxHashMap::default();
-    let mut null_memo: NullWrapMemo<'db> = FxHashMap::default();
-    subst_node(
-        root,
+) -> Expansion<'db> {
+    let mut substitution = Substitution {
+        db,
+        from,
         alias_args,
-        use_nullability,
         budget,
-        &mut memo,
-        &mut null_memo,
-    )
+        memo: FxHashMap::default(),
+    };
+    if is_identity_substitution(root, alias_args) {
+        return substitution.with_nullability(root, use_nullability);
+    }
+    substitution.node(root, use_nullability)
 }
 
 /// Returns `true` when every `AliasParam` reachable in `root` is mapped to an
@@ -55,392 +50,234 @@ fn is_identity_substitution<'db>(
     alias_args: &[ExpandedTypeArg<'db>],
 ) -> bool {
     let mut seen: FxHashSet<*const ExpandedAliasType<'db>> = FxHashSet::default();
-    let mut stack: Vec<Arc<ExpandedAliasType<'db>>> = vec![Arc::clone(root)];
+    let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if !seen.insert(Arc::as_ptr(&node)) {
+        if !seen.insert(Arc::as_ptr(node)) {
             continue;
         }
-        match node.as_ref() {
-            ExpandedAliasType::AliasParam { index, name, .. } => {
-                let Some(ExpandedTypeArg::Invariant(arg)) = alias_args.get(*index as usize) else {
-                    return false;
-                };
-                match arg.as_ref() {
+        if let ExpandedAliasType::AliasParam { index, name, .. } = node.as_ref() {
+            let same = matches!(
+                alias_args.get(usize::from(*index)),
+                Some(ExpandedTypeArg::Invariant(arg)) if matches!(
+                    arg.as_ref(),
                     ExpandedAliasType::AliasParam {
-                        index: arg_idx,
+                        index: arg_index,
                         name: arg_name,
                         nullable: Nullability::NotNull,
-                    } if arg_idx == index && arg_name == name => {}
-                    _ => return false,
-                }
+                    } if arg_index == index && arg_name == name
+                )
+            );
+            if !same {
+                return false;
             }
-            ExpandedAliasType::Class { args, outer, .. } => {
-                if let Some(o) = outer {
-                    stack.push(Arc::clone(o));
-                }
-                for arg in args.iter() {
-                    if let ExpandedTypeArg::Invariant(t)
-                    | ExpandedTypeArg::Covariant(t)
-                    | ExpandedTypeArg::Contravariant(t) = arg
-                    {
-                        stack.push(Arc::clone(t));
-                    }
-                }
-            }
-            ExpandedAliasType::Function(func) => {
-                stack.extend(func.context.iter().cloned());
-                if let Some(r) = &func.receiver {
-                    stack.push(Arc::clone(r));
-                }
-                stack.extend(func.params.iter().cloned());
-                stack.push(Arc::clone(&func.ret));
-            }
-            ExpandedAliasType::Array { element, .. }
-            | ExpandedAliasType::DefinitelyNonNull(element) => {
-                stack.push(Arc::clone(element));
-            }
-            ExpandedAliasType::Intersection(parts) => {
-                stack.extend(parts.iter().cloned());
-            }
-            ExpandedAliasType::EnclosingTypeParam { .. }
-            | ExpandedAliasType::Primitive(_)
-            | ExpandedAliasType::Error(_) => {}
         }
+        node.for_each_child(|child| stack.push(child));
     }
     true
 }
 
-fn subst_node<'db>(
-    node: &Arc<ExpandedAliasType<'db>>,
-    alias_args: &[ExpandedTypeArg<'db>],
-    extra_nullability: Nullability,
-    budget: &mut ExpansionBudget,
-    memo: &mut SubstMemo<'db>,
-    null_memo: &mut NullWrapMemo<'db>,
+/// The type a star projection leaves at a part of a function type. Nothing can
+/// be passed for a parameter, and the result can be anything, as kotlinc reads
+/// `Function1<*, *>`.
+pub(super) fn starred_function_part<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    is_result: bool,
 ) -> Arc<ExpandedAliasType<'db>> {
-    let key = (Arc::as_ptr(node), extra_nullability);
-    if let Some(cached) = memo.get(&key) {
-        return Arc::clone(cached);
-    }
-    if !budget.allocate() {
-        return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-    }
-    let result = match node.as_ref() {
-        ExpandedAliasType::AliasParam {
-            index, nullable, ..
-        } => {
-            let combined = combine_nullability(*nullable, extra_nullability);
-            match alias_args.get(*index as usize) {
-                Some(
-                    ExpandedTypeArg::Invariant(arg)
-                    | ExpandedTypeArg::Covariant(arg)
-                    | ExpandedTypeArg::Contravariant(arg),
-                ) => apply_nullability_memoized(arg, combined, budget, null_memo).unwrap_or_else(
-                    || Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded)),
-                ),
-                Some(ExpandedTypeArg::Star) | None => {
-                    Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
-                }
-            }
-        }
-        ExpandedAliasType::Class {
-            type_id,
-            args,
-            outer,
-            nullable,
-        } => {
-            let mut new_args = Vec::with_capacity(args.len());
-            for arg in args.iter() {
-                let mapped = subst_arg(arg, alias_args, budget, memo, null_memo);
-                if matches!(
-                    &mapped,
-                    ExpandedTypeArg::Invariant(t)
-                        | ExpandedTypeArg::Covariant(t)
-                        | ExpandedTypeArg::Contravariant(t)
-                        if t.error_kind() == Some(AliasError::LimitExceeded)
-                ) {
-                    return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-                }
-                new_args.push(mapped);
-            }
-            let new_outer = match outer {
-                Some(outer) => {
-                    let mapped = subst_node(
-                        outer,
-                        alias_args,
-                        Nullability::NotNull,
-                        budget,
-                        memo,
-                        null_memo,
-                    );
-                    if mapped.error_kind() == Some(AliasError::LimitExceeded) {
-                        return mapped;
-                    }
-                    Some(mapped)
-                }
-                None => None,
-            };
-            Arc::new(ExpandedAliasType::Class {
-                type_id: *type_id,
-                args: Arc::from(new_args),
-                outer: new_outer,
-                nullable: combine_nullability(*nullable, extra_nullability),
-            })
-        }
-        ExpandedAliasType::Function(func) => {
-            let Some(context) = subst_slice(&func.context, alias_args, budget, memo, null_memo)
-            else {
-                return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-            };
-            let receiver = match &func.receiver {
-                Some(r) => {
-                    let mapped =
-                        subst_node(r, alias_args, Nullability::NotNull, budget, memo, null_memo);
-                    if mapped.error_kind() == Some(AliasError::LimitExceeded) {
-                        return mapped;
-                    }
-                    Some(mapped)
-                }
-                None => None,
-            };
-            let Some(params) = subst_slice(&func.params, alias_args, budget, memo, null_memo)
-            else {
-                return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-            };
-            let ret = subst_node(
-                &func.ret,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            );
-            if ret.error_kind() == Some(AliasError::LimitExceeded) {
-                return ret;
-            }
-            Arc::new(ExpandedAliasType::Function(Arc::new(
-                ExpandedFunctionType {
-                    context,
-                    receiver,
-                    params,
-                    ret,
-                    suspend: func.suspend,
-                    nullable: combine_nullability(func.nullable, extra_nullability),
-                },
-            )))
-        }
-        ExpandedAliasType::Array { element, nullable } => {
-            let mapped = subst_node(
-                element,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            );
-            if mapped.error_kind() == Some(AliasError::LimitExceeded) {
-                return mapped;
-            }
-            Arc::new(ExpandedAliasType::Array {
-                element: mapped,
-                nullable: combine_nullability(*nullable, extra_nullability),
-            })
-        }
-        ExpandedAliasType::DefinitelyNonNull(inner) => {
-            let mapped = subst_node(
-                inner,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            );
-            if mapped.error_kind() == Some(AliasError::LimitExceeded) {
-                return mapped;
-            }
-            Arc::new(ExpandedAliasType::DefinitelyNonNull(mapped))
-        }
-        ExpandedAliasType::Intersection(parts) => {
-            let Some(out) = subst_slice(parts, alias_args, budget, memo, null_memo) else {
-                return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-            };
-            Arc::new(ExpandedAliasType::Intersection(out))
-        }
-        ExpandedAliasType::EnclosingTypeParam { .. }
-        | ExpandedAliasType::Primitive(_)
-        | ExpandedAliasType::Error(_) => node.or_nullable(extra_nullability),
+    let (name, nullable) = if is_result {
+        ("Any", Nullability::Nullable)
+    } else {
+        ("Nothing", Nullability::NotNull)
     };
-    memo.insert(key, Arc::clone(&result));
-    result
+    Arc::new(kotlin_builtin_type_id_from(db, from, name).map_or(
+        ExpandedAliasType::Error(AliasError::Unresolved),
+        |type_id| ExpandedAliasType::Class {
+            type_id,
+            args: Arc::from([]),
+            outer: None,
+            nullable,
+        },
+    ))
 }
 
-fn subst_slice<'db>(
-    items: &[Arc<ExpandedAliasType<'db>>],
-    alias_args: &[ExpandedTypeArg<'db>],
-    budget: &mut ExpansionBudget,
-    memo: &mut SubstMemo<'db>,
-    null_memo: &mut NullWrapMemo<'db>,
-) -> Option<Arc<[Arc<ExpandedAliasType<'db>>]>> {
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        let mapped = subst_node(
-            item,
-            alias_args,
-            Nullability::NotNull,
-            budget,
-            memo,
-            null_memo,
-        );
-        if mapped.error_kind() == Some(AliasError::LimitExceeded) {
-            return None;
-        }
-        out.push(mapped);
-    }
-    Some(Arc::from(out))
+/// One substitution in progress.
+struct Substitution<'a, 'db> {
+    db: &'db dyn Db,
+    from: FileId,
+    alias_args: &'a [ExpandedTypeArg<'db>],
+    budget: &'a mut ExpansionBudget,
+    memo: FxHashMap<(*const ExpandedAliasType<'db>, Nullability), Arc<ExpandedAliasType<'db>>>,
 }
 
-fn subst_arg<'db>(
-    arg: &ExpandedTypeArg<'db>,
-    alias_args: &[ExpandedTypeArg<'db>],
-    budget: &mut ExpansionBudget,
-    memo: &mut SubstMemo<'db>,
-    null_memo: &mut NullWrapMemo<'db>,
-) -> ExpandedTypeArg<'db> {
-    match arg {
-        ExpandedTypeArg::Star => ExpandedTypeArg::Star,
-        ExpandedTypeArg::Invariant(inner) => {
-            if let ExpandedAliasType::AliasParam {
-                index, nullable, ..
-            } = inner.as_ref()
-            {
-                return match alias_args.get(*index as usize) {
-                    Some(ExpandedTypeArg::Invariant(t)) => {
-                        match apply_nullability_memoized(t, *nullable, budget, null_memo) {
-                            Some(mapped) => ExpandedTypeArg::Invariant(mapped),
-                            None => ExpandedTypeArg::Invariant(Arc::new(ExpandedAliasType::Error(
-                                AliasError::LimitExceeded,
-                            ))),
-                        }
-                    }
-                    Some(ExpandedTypeArg::Covariant(t)) => {
-                        match apply_nullability_memoized(t, *nullable, budget, null_memo) {
-                            Some(mapped) => ExpandedTypeArg::Covariant(mapped),
-                            None => ExpandedTypeArg::Covariant(Arc::new(ExpandedAliasType::Error(
-                                AliasError::LimitExceeded,
-                            ))),
-                        }
-                    }
-                    Some(ExpandedTypeArg::Contravariant(t)) => {
-                        match apply_nullability_memoized(t, *nullable, budget, null_memo) {
-                            Some(mapped) => ExpandedTypeArg::Contravariant(mapped),
-                            None => ExpandedTypeArg::Contravariant(Arc::new(
-                                ExpandedAliasType::Error(AliasError::LimitExceeded),
-                            )),
-                        }
-                    }
-                    Some(ExpandedTypeArg::Star) => ExpandedTypeArg::Star,
-                    None => ExpandedTypeArg::Invariant(Arc::new(ExpandedAliasType::Error(
-                        AliasError::Unresolved,
-                    ))),
-                };
-            }
-            ExpandedTypeArg::Invariant(subst_node(
-                inner,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            ))
+impl<'db> Substitution<'_, 'db> {
+    fn node(&mut self, node: &Arc<ExpandedAliasType<'db>>, added: Nullability) -> Expansion<'db> {
+        let key = (Arc::as_ptr(node), added);
+        if let Some(cached) = self.memo.get(&key) {
+            return Ok(Arc::clone(cached));
         }
-        ExpandedTypeArg::Covariant(inner) => {
-            if let ExpandedAliasType::AliasParam {
+        let result = match node.as_ref() {
+            ExpandedAliasType::AliasParam {
                 index, nullable, ..
-            } = inner.as_ref()
-            {
-                return match alias_args.get(*index as usize) {
-                    Some(ExpandedTypeArg::Invariant(t) | ExpandedTypeArg::Covariant(t)) => {
-                        match apply_nullability_memoized(t, *nullable, budget, null_memo) {
-                            Some(mapped) => ExpandedTypeArg::Covariant(mapped),
-                            None => ExpandedTypeArg::Covariant(Arc::new(ExpandedAliasType::Error(
-                                AliasError::LimitExceeded,
-                            ))),
-                        }
+            } => {
+                let arg = self.alias_args.get(usize::from(*index));
+                match arg.and_then(ExpandedTypeArg::ty) {
+                    Some(arg) => {
+                        self.with_nullability(arg, combine_nullability(*nullable, added))?
                     }
-                    Some(ExpandedTypeArg::Contravariant(_) | ExpandedTypeArg::Star) => {
-                        ExpandedTypeArg::Star
-                    }
-                    None => ExpandedTypeArg::Covariant(Arc::new(ExpandedAliasType::Error(
-                        AliasError::Unresolved,
-                    ))),
-                };
+                    None => Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
+                }
             }
-            ExpandedTypeArg::Covariant(subst_node(
-                inner,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            ))
+            ExpandedAliasType::Class {
+                type_id,
+                args,
+                outer,
+                nullable,
+            } => {
+                self.allocate()?;
+                let args = args
+                    .iter()
+                    .map(|arg| self.arg(arg))
+                    .collect::<Result<Arc<[_]>, _>>()?;
+                let outer = outer
+                    .as_ref()
+                    .map(|outer| self.node(outer, Nullability::NotNull))
+                    .transpose()?;
+                Arc::new(ExpandedAliasType::Class {
+                    type_id: *type_id,
+                    args,
+                    outer,
+                    nullable: combine_nullability(*nullable, added),
+                })
+            }
+            ExpandedAliasType::Function(func) => {
+                self.allocate()?;
+                let context = self.parameters(&func.context)?;
+                let receiver = func
+                    .receiver
+                    .as_ref()
+                    .map(|receiver| self.function_part(receiver, false))
+                    .transpose()?;
+                let params = self.parameters(&func.params)?;
+                let ret = self.function_part(&func.ret, true)?;
+                Arc::new(ExpandedAliasType::Function(Arc::new(
+                    ExpandedFunctionType {
+                        context,
+                        receiver,
+                        params,
+                        ret,
+                        suspend: func.suspend,
+                        nullable: combine_nullability(func.nullable, added),
+                    },
+                )))
+            }
+            ExpandedAliasType::Array { element, nullable } => {
+                self.allocate()?;
+                Arc::new(ExpandedAliasType::Array {
+                    element: self.node(element, Nullability::NotNull)?,
+                    nullable: combine_nullability(*nullable, added),
+                })
+            }
+            ExpandedAliasType::DefinitelyNonNull(inner) => {
+                self.allocate()?;
+                let inner = self.node(inner, Nullability::NotNull)?;
+                Arc::new(ExpandedAliasType::DefinitelyNonNull(inner)).or_nullable(added)
+            }
+            ExpandedAliasType::EnclosingTypeParam { .. }
+            | ExpandedAliasType::Primitive(_)
+            | ExpandedAliasType::Error(_) => self.with_nullability(node, added)?,
+        };
+        self.memo.insert(key, Arc::clone(&result));
+        Ok(result)
+    }
+
+    /// The type argument `arg` of a class. The projection of an alias's
+    /// argument stays on the parameter it replaces: `List<T>` of `out A` is
+    /// `List<out A>`. Two projections that conflict, which is an error at the
+    /// use of the alias, leave nothing known about the argument.
+    fn arg(&mut self, arg: &ExpandedTypeArg<'db>) -> Result<ExpandedTypeArg<'db>, AliasError> {
+        let Some(ty) = arg.ty() else {
+            return Ok(ExpandedTypeArg::Star);
+        };
+        let written = replacement(self.alias_args, ty);
+        if matches!(written, Some(ExpandedTypeArg::Star)) {
+            return Ok(ExpandedTypeArg::Star);
         }
-        ExpandedTypeArg::Contravariant(inner) => {
-            if let ExpandedAliasType::AliasParam {
-                index, nullable, ..
-            } = inner.as_ref()
+        let ty = self.node(ty, Nullability::NotNull)?;
+        Ok(match (written, arg) {
+            (None | Some(ExpandedTypeArg::Invariant(_)), _) => arg.with_ty(ty),
+            (Some(written), ExpandedTypeArg::Invariant(_)) => written.with_ty(ty),
+            (Some(written), _)
+                if std::mem::discriminant(written) == std::mem::discriminant(arg) =>
             {
-                return match alias_args.get(*index as usize) {
-                    Some(ExpandedTypeArg::Invariant(t) | ExpandedTypeArg::Contravariant(t)) => {
-                        match apply_nullability_memoized(t, *nullable, budget, null_memo) {
-                            Some(mapped) => ExpandedTypeArg::Contravariant(mapped),
-                            None => ExpandedTypeArg::Contravariant(Arc::new(
-                                ExpandedAliasType::Error(AliasError::LimitExceeded),
-                            )),
-                        }
-                    }
-                    Some(ExpandedTypeArg::Covariant(_) | ExpandedTypeArg::Star) => {
-                        ExpandedTypeArg::Star
-                    }
-                    None => ExpandedTypeArg::Contravariant(Arc::new(ExpandedAliasType::Error(
-                        AliasError::Unresolved,
-                    ))),
-                };
+                arg.with_ty(ty)
             }
-            ExpandedTypeArg::Contravariant(subst_node(
-                inner,
-                alias_args,
-                Nullability::NotNull,
-                budget,
-                memo,
-                null_memo,
-            ))
+            _ => ExpandedTypeArg::Star,
+        })
+    }
+
+    fn parameters(
+        &mut self,
+        types: &[Arc<ExpandedAliasType<'db>>],
+    ) -> Result<Arc<[Arc<ExpandedAliasType<'db>>]>, AliasError> {
+        types
+            .iter()
+            .map(|ty| self.function_part(ty, false))
+            .collect()
+    }
+
+    /// A parameter, receiver or result of a function type. `in` at a parameter
+    /// and `out` at the result repeat the variance of the function class, so
+    /// only a star projection changes the type.
+    fn function_part(
+        &mut self,
+        ty: &Arc<ExpandedAliasType<'db>>,
+        is_result: bool,
+    ) -> Expansion<'db> {
+        if matches!(
+            replacement(self.alias_args, ty),
+            Some(ExpandedTypeArg::Star)
+        ) {
+            self.allocate()?;
+            return Ok(starred_function_part(self.db, self.from, is_result));
+        }
+        self.node(ty, Nullability::NotNull)
+    }
+
+    fn with_nullability(
+        &mut self,
+        ty: &Arc<ExpandedAliasType<'db>>,
+        added: Nullability,
+    ) -> Expansion<'db> {
+        let nullable = ty.or_nullable(added);
+        if !Arc::ptr_eq(&nullable, ty) {
+            self.allocate()?;
+        }
+        Ok(nullable)
+    }
+
+    fn allocate(&mut self) -> Result<(), AliasError> {
+        if self.budget.allocate() {
+            Ok(())
+        } else {
+            Err(AliasError::LimitExceeded)
         }
     }
 }
 
-fn apply_nullability_memoized<'db>(
-    node: &Arc<ExpandedAliasType<'db>>,
-    added: Nullability,
-    budget: &mut ExpansionBudget,
-    null_memo: &mut NullWrapMemo<'db>,
-) -> Option<Arc<ExpandedAliasType<'db>>> {
-    if added != Nullability::Nullable {
-        return Some(Arc::clone(node));
+/// The argument for the alias parameter that `ty` is, `T & Any` included.
+fn replacement<'a, 'db>(
+    alias_args: &'a [ExpandedTypeArg<'db>],
+    ty: &ExpandedAliasType<'db>,
+) -> Option<&'a ExpandedTypeArg<'db>> {
+    match ty {
+        ExpandedAliasType::AliasParam { index, .. } => alias_args.get(usize::from(*index)),
+        ExpandedAliasType::DefinitelyNonNull(inner) => replacement(alias_args, inner),
+        _ => None,
     }
-    let ptr = Arc::as_ptr(node);
-    if let Some(cached) = null_memo.get(&ptr) {
-        return Some(Arc::clone(cached));
-    }
-    let wrapped = node.or_nullable(Nullability::Nullable);
-    if !Arc::ptr_eq(&wrapped, node) && !budget.allocate() {
-        return None;
-    }
-    null_memo.insert(ptr, Arc::clone(&wrapped));
-    Some(wrapped)
 }
 
 fn combine_nullability(base: Nullability, added: Nullability) -> Nullability {
-    if added == Nullability::Nullable || base == Nullability::Nullable {
+    if added == Nullability::Nullable {
         Nullability::Nullable
     } else {
         base

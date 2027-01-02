@@ -66,7 +66,8 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
   the file resolves to a function the import names: the top-level
   function of the imported package, the member of the imported class or
   object, or, for an import from an object, a member of that name its
-  supertype declares.
+  supertype declares. The compound `!in` operator calls `contains`; its
+  exclamation mark does not call `not`.
 - **Undecided constructs**: The import is kept when the file leaves the
   call open. That is so when a body reports an error or the tree holds a
   syntax error node; when an operand of an operator that could call the
@@ -91,6 +92,7 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 
 | Code     | Condition                     | What the fixture shows                                                                                                                                                                                                                                                                                         |
 | -------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K50001` | `not-beside-a-negated-in`     | The `!` of `!in` does not use a `not` import.                                                                                                                                                                                                                                                                  |
 | `K50001` | `named-import-unused`         | a class, property, aliased function and operator function nothing uses                                                                                                                                                                                                                                         |
 | `K50001` | `name-spelled`                | near miss: names used as a type, a call, a template entry, an extension call and a backticked name                                                                                                                                                                                                             |
 | `K50001` | `shadowed-name`               | imports whose name only locals, parameters, type parameters, nested classifiers and other members write                                                                                                                                                                                                        |

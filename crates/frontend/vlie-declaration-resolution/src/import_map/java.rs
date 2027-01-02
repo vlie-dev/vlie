@@ -3,10 +3,8 @@
 
 //! Java import resolution: single-type, static, and nested-type walks.
 
-#[cfg(feature = "test-utils")]
-use std::cell::Cell;
-
-use smallvec::SmallVec;
+use rustc_hash::FxHashSet;
+use smallvec::{SmallVec, smallvec};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -17,102 +15,258 @@ use crate::types::ImportTarget;
 
 use super::{ImportAt, dotted, package_name, resolve_type_path};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Number of owner path steps on the current thread.
-    pub static OWNER_SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+/// What the qualified name of a type in an import of a Java file names.
+pub(crate) enum ImportedName<'db> {
+    Class(ImportedClass<'db>),
+    /// The name at this index of the path names two member types that the
+    /// class before it inherits (JLS 8.5).
+    Ambiguous(usize),
+    Missing,
 }
 
-#[cfg(feature = "test-utils")]
-fn bump_owner_scan_step() {
-    OWNER_SCAN_STEPS.with(|steps| steps.set(steps.get() + 1));
+impl<'db> ImportedName<'db> {
+    pub(crate) fn class(self) -> Option<ImportedClass<'db>> {
+        match self {
+            Self::Class(class) => Some(class),
+            Self::Ambiguous(_) | Self::Missing => None,
+        }
+    }
 }
 
-/// An import whose path goes through a class the importing file can't use.
-pub(super) struct HiddenImport {
-    /// J04006 at that class.
-    pub(super) diagnostic: Diagnostic,
-    /// Whether a single-type import binds the class it names all the same, so
-    /// that each use of the name reports on its own: javac recovers the class
-    /// it can't use where the import names it, and finds nothing in a member
-    /// class it can't use.
-    pub(super) binds: bool,
+/// The class an import names.
+pub(crate) struct ImportedClass<'db> {
+    pub(crate) class: TypeId<'db>,
+    /// Whether the path reaches the class through a type that only inherits
+    /// it, which J03005 reports.
+    pub(super) noncanonical: bool,
+    /// The first class of the path that the importing file can't use.
+    pub(super) hidden: Option<HiddenClass>,
 }
 
-/// The first class of the import path `path` that the importing file can't
-/// use, where the path names `class` (JLS 6.6.1, 7.5). javac reads an import
-/// from outside every class, so a `private` member class is out of reach even
-/// in its own file, and a `protected` one in another package.
+impl ImportedClass<'_> {
+    /// Whether a single-type import binds the class. javac recovers a class
+    /// the file can't use where the import names it, so that each use of the
+    /// name reports on its own, and finds nothing in a member class the file
+    /// can't use.
+    pub(crate) fn binds(&self) -> bool {
+        self.hidden.as_ref().is_none_or(|hidden| hidden.binds)
+    }
+
+    /// Whether the file can use each class of the path, which an import of
+    /// the class's members needs.
+    pub(crate) fn is_usable(&self) -> bool {
+        self.hidden.is_none()
+    }
+}
+
+/// A class of an import's path that the importing file can't use (JLS 6.6.1,
+/// 7.5).
+pub(crate) struct HiddenClass {
+    /// Where the path selects the class.
+    segment: usize,
+    name: SmolStr,
+    access: &'static str,
+    /// Whether an import that isn't static takes the class's name for a
+    /// package's, as javac does for a top-level class it can't use.
+    pub(super) reads_as_package: bool,
+    binds: bool,
+}
+
+impl HiddenClass {
+    /// J04006 at the class.
+    pub(super) fn diagnostic(&self, at: ImportAt<'_, '_>) -> Diagnostic {
+        Diagnostic::with_args(
+            DiagnosticKind::InaccessibleType,
+            at.span(),
+            [self.name.clone(), SmolStr::new_static(self.access)],
+        )
+        .with_reported_at(at.segment(self.segment))
+    }
+}
+
+/// J06003 for the name at `segment` of an import's path, which names two
+/// member types.
+pub(super) fn ambiguous_segment(segment: usize, at: ImportAt<'_, '_>) -> Diagnostic {
+    Diagnostic::new(DiagnosticKind::AmbiguousReference, at.span())
+        .with_reported_at(at.segment(segment))
+}
+
+/// The class the qualified name `path` names in an import of the Java file
+/// `index` reads for: a top-level type of a package, or a member type of the
+/// class before it.
 ///
-/// A top-level class that isn't `public` is no class to an import that isn't
-/// static: javac reads its name as a package and reports the class selected
-/// from it. `None` as well when the path reaches the class through a type
-/// that only inherits it, which J03005 reports.
-pub(super) fn inaccessible_import<'db>(
+/// No import reaches a type of the unnamed package (JLS 7.5). javac resolves
+/// a file's imports while it completes the first class the file declares,
+/// before any class of the file has its supertypes (`TypeEnter.ImportsPhase`
+/// runs ahead of `HierarchyPhase`), so a member type the import reaches only
+/// through the supertypes of a class declared in that same file isn't found
+/// there. A class of another file completes before the importing one when
+/// javac reads that file first, and Vlie reads every other file as completed.
+pub(crate) fn imported_class<'db>(
     db: &'db dyn Db,
-    file: SourceFile,
     path: &[Name],
-    class: TypeId<'db>,
+    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
     is_static: bool,
-    at: ImportAt<'_, '_>,
-) -> Option<HiddenImport> {
-    let importing = file.file_id(db);
-    let from_package = package_name(db, file);
-    let fqn = class.fqn(db);
-    let same_package = fqn.package.as_str() == from_package;
-    let class_path = &fqn.class_path;
-    let canonical = path.len() >= class_path.len()
-        && path[path.len() - class_path.len()..]
-            .iter()
-            .map(Name::as_str)
-            .eq(class_path.iter().map(SmolStr::as_str));
-    if !canonical || same_package && class_path.len() == 1 {
-        return None;
+) -> ImportedName<'db> {
+    if path.len() > 1
+        && let Some(top) = resolve_type_path(db, path, index)
+    {
+        let chain = smallvec![top];
+        return classify(db, path, index, is_static, &ClassChain::of(chain));
     }
-    let view = vlie_declaration_index::ClassViewKey::of_file(db, importing);
-    let mut enclosing = None;
-    for (depth, name) in class_path.iter().enumerate() {
-        let current = if depth + 1 == class_path.len() {
-            class
-        } else {
-            match enclosing {
-                None => vlie_declaration_index::resolve_type_id_from(
-                    db,
-                    importing,
-                    &fqn.package,
-                    name.as_str(),
-                ),
-                Some(outer) => vlie_declaration_index::declared_nested_type_id_in(
-                    db,
-                    view,
-                    outer,
-                    name.as_str(),
-                ),
-            }?
+    let importing = index.from();
+    // A class header resolves its imports through this walk, and a header
+    // never reads a JVM projection, which reads headers itself.
+    let view = index.view();
+    let mut ambiguous = None;
+    for split in 1..path.len().saturating_sub(1) {
+        let Some(top) = resolve_type_path(db, &path[..=split], index) else {
+            continue;
         };
-        enclosing = Some(current);
-        let access = match vlie_declaration_index::type_decl_from(db, importing, current)
-            .visibility(db)
+        let mut found = ClassChain::of(smallvec![top]);
+        let mut owner = top;
+        for (at, name) in path.iter().enumerate().skip(split + 1) {
+            let members = member_types_of(db, view, importing, owner, name.as_str());
+            match members.as_slice() {
+                [] => break,
+                [(member, reached)] => {
+                    found.noncanonical |= *reached != Reached::Declared;
+                    if *reached == Reached::NotInherited {
+                        found.not_inherited.get_or_insert(found.classes.len());
+                    }
+                    found.classes.push(*member);
+                    owner = *member;
+                }
+                _ => {
+                    ambiguous.get_or_insert(at);
+                    break;
+                }
+            }
+        }
+        if found.classes.len() == path.len() - split {
+            return classify(db, path, index, is_static, &found);
+        }
+    }
+    ambiguous.map_or(ImportedName::Missing, ImportedName::Ambiguous)
+}
+
+/// How a class has a member type of a name.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Reached {
+    Declared,
+    Inherited,
+    /// A superclass declares it and the class can't inherit it.
+    NotInherited,
+}
+
+/// The classes that the last names of an import's path select, outermost
+/// first.
+struct ClassChain<'db> {
+    classes: SmallVec<[TypeId<'db>; 3]>,
+    /// Whether a class of the path doesn't declare the next one.
+    noncanonical: bool,
+    /// The first of `classes` that the one before it can't inherit.
+    not_inherited: Option<usize>,
+}
+
+impl<'db> ClassChain<'db> {
+    fn of(classes: SmallVec<[TypeId<'db>; 3]>) -> Self {
+        Self {
+            classes,
+            noncanonical: false,
+            not_inherited: None,
+        }
+    }
+}
+
+/// The member types `name` of `owner` that an import of the file `importing`
+/// finds. One that `owner`'s superclass declares and `owner` can't inherit is
+/// found all the same, as the class that is there and can't be used
+/// (`Resolve.findMemberType`).
+fn member_types_of<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    importing: FileId,
+    owner: TypeId<'db>,
+    name: &str,
+) -> SmallVec<[(TypeId<'db>, Reached); 1]> {
+    if let Some(member) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, name)
+    {
+        return smallvec![(member, Reached::Declared)];
+    }
+    if owner.origin(db) == DeclOrigin::Source(importing)
+        && view.source_view() != vlie_declaration_index::SourceView::Unaugmented
+    {
+        return SmallVec::new();
+    }
+    let inherited = crate::inherited_nested_types_in(db, view, owner, name);
+    if !inherited.is_empty() {
+        return inherited
+            .into_iter()
+            .map(|(class, _)| (class, Reached::Inherited))
+            .collect();
+    }
+    let mut seen = FxHashSet::default();
+    std::iter::successors(Some(owner), |&class| {
+        crate::resolved_superclass_in(db, view, class)
+    })
+    .skip(1)
+    .take_while(|&class| seen.insert(class))
+    .find_map(|class| vlie_declaration_index::declared_nested_type_id_in(db, view, class, name))
+    .map(|member| (member, Reached::NotInherited))
+    .into_iter()
+    .collect()
+}
+
+/// The class at the end of `chain`, the classes the last names of `path`
+/// select, and the first of them the importing file can't use. javac reads
+/// an import from outside every class, so a `private` member class is out of
+/// reach even in its own file, and a `protected` one in another package.
+fn classify<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
+    is_static: bool,
+    found: &ClassChain<'db>,
+) -> ImportedName<'db> {
+    let chain = &found.classes;
+    let Some(&class) = chain.last() else {
+        return ImportedName::Missing;
+    };
+    let importing = index.from();
+    let package = db
+        .lookup_file(importing)
+        .map(|file| package_name(db, file))
+        .unwrap_or_default();
+    let view = index.view();
+    let hidden = chain.iter().enumerate().find_map(|(depth, &class)| {
+        let visibility = crate::type_imports::java_type_visibility(db, view, class);
+        if found.not_inherited != Some(depth)
+            && crate::resolve::java_import_reaches(db, class, visibility, &package)
         {
-            // kotlinc gives a private top-level class package access.
-            Visibility::Private if depth > 0 => "private",
-            Visibility::Private | Visibility::PackagePrivate if !same_package => "package-private",
-            Visibility::Protected if !same_package => "protected",
-            _ => continue,
+            return None;
+        }
+        let access = match visibility {
+            Visibility::Private => "private",
+            Visibility::Protected => "protected",
+            _ => "package-private",
         };
-        let reported = if depth == 0 && !is_static { 1 } else { depth };
-        let segment = path.len() - class_path.len() + reported.min(class_path.len() - 1);
-        return Some(HiddenImport {
-            diagnostic: Diagnostic::with_args(
-                DiagnosticKind::InaccessibleType,
-                at.span(),
-                [name.clone(), SmolStr::new_static(access)],
-            )
-            .with_reported_at(at.segment(segment)),
-            binds: depth == 0 || depth + 1 == class_path.len(),
-        });
-    }
-    None
+        let reads_as_package = depth == 0 && !is_static;
+        // javac reports such a class at the name after it.
+        let selected = (depth + usize::from(reads_as_package)).min(chain.len() - 1);
+        Some(HiddenClass {
+            segment: path.len() - chain.len() + selected,
+            name: class.fqn(db).class_path.last().cloned().unwrap_or_default(),
+            access,
+            reads_as_package,
+            binds: depth == 0 || depth + 1 == chain.len(),
+        })
+    });
+    ImportedName::Class(ImportedClass {
+        class,
+        noncanonical: found.noncanonical,
+        hidden,
+    })
 }
 
 /// Whether the file declares a top-level type named `name`.
@@ -142,10 +296,11 @@ pub(super) fn is_own_top_level_type(
     fqn.package.as_str() == package && fqn.class_path.len() == 1 && fqn.class_path[0] == name
 }
 
-/// Resolve a dotted import path like `["com", "example", "Foo"]` to an `ImportTarget`.
-///
-/// Treats `path[..n-1]` as the package and `path[n-1]` as the type name. Emits
-/// `J03001` if no type is found in the workspace index or classpath.
+/// The class the single-type import of `path` binds, with a diagnostic for
+/// what is wrong with the name: `J03001` when it names no type, `J04006` or
+/// `J06003` at a name of the path that can't be used or names two types, and
+/// `J03005` when a type that only inherits the class stands in the path. That
+/// import binds the class all the same, so that its uses resolve.
 pub(super) fn resolve_import_path<'db>(
     db: &'db dyn Db,
     path: &[Name],
@@ -154,71 +309,43 @@ pub(super) fn resolve_import_path<'db>(
     importing: FileId,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> ImportTarget<'db> {
-    let Some((last, owner)) = path.split_last() else {
-        return ImportTarget::Unresolved;
-    };
-    let name = last.as_str();
-    let package = dotted(owner);
-
     // A class that only encloses the imported one, which javac can't
     // complete, is the import's one fault.
-    if report_uncompletable_owner(db, path, owner.len(), at, index, importing, diagnostics) {
-        return resolve_java_import_owner(db, path, index, importing)
-            .map_or(ImportTarget::Unresolved, |(tid, _)| ImportTarget::Type(tid));
-    }
-
-    let hits = index.lookup(&package, name);
-    match hits.as_slice() {
-        [] => {
-            // Not a source type — try the classpath (JDK / dependency JARs).
-            if let Some(tid) =
-                vlie_declaration_index::classpath_type_id_from(db, index.from(), &package, name)
-            {
-                report_uncompletable_import(db, tid, path, at, importing, diagnostics);
-                return ImportTarget::Type(tid);
-            }
-            // A nested-type import (`a.b.Outer.Inner`) — the last segment is not a
-            // top-level type in `a.b.Outer`; re-interpret the tail as a nested
-            // chain rooted at a top-level type. Also where J03005 is decided.
-            if let Some(target) = resolve_nested_import(db, path, at, importing, diagnostics) {
-                return target;
-            }
+    let owner = path.len().saturating_sub(1);
+    let incomplete = report_uncompletable_owner(db, path, owner, at, index, importing, diagnostics);
+    let found = match imported_class(db, path, index, false) {
+        ImportedName::Class(found) => found,
+        ImportedName::Ambiguous(_) | ImportedName::Missing if incomplete => {
+            return ImportTarget::Unresolved;
+        }
+        ImportedName::Ambiguous(segment) => {
+            diagnostics.push(ambiguous_segment(segment, at));
+            return ImportTarget::Unresolved;
+        }
+        ImportedName::Missing => {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::UnresolvedImport,
                 at.span(),
                 [SmolStr::new(dotted(path))],
             ));
-            ImportTarget::Unresolved
+            return ImportTarget::Unresolved;
         }
-        [single] => ImportTarget::Type(*single),
-        // Multiple hits — ambiguous; store the first, caller can check
-        [first, ..] => ImportTarget::Type(*first),
+    };
+    let target = if found.binds() {
+        ImportTarget::Type(found.class)
+    } else {
+        ImportTarget::Unresolved
+    };
+    if incomplete {
+        return target;
     }
-}
-
-/// Re-interpret a dotted import path as `package + top-level type + nested chain`
-/// when the plain `package.Type` split failed to resolve.
-///
-/// Finds the shortest prefix that names a top-level type, then walks each
-/// remaining segment as a nested type ([`crate::resolve_nested_type_in`]). If any
-/// segment is reached through a subtype that merely *inherits* it — and that
-/// subtype is a **source** type, where declared-vs-inherited is reliable — the
-/// written name is non-canonical: emit `J03005` with the canonical FQN. The
-/// import still binds to the (canonical) type so uses resolve. Returns `None`
-/// when no nested interpretation resolves.
-fn resolve_nested_import<'db>(
-    db: &'db dyn Db,
-    path: &[Name],
-    at: ImportAt<'_, '_>,
-    importing: FileId,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Option<ImportTarget<'db>> {
-    let (current, noncanonical) = walk_nested_type_path(db, path, importing, true)?;
-    if noncanonical {
-        push_requires_canonical(db, current, at, diagnostics);
+    match found.hidden {
+        Some(hidden) => diagnostics.push(hidden.diagnostic(at)),
+        None if found.noncanonical => push_requires_canonical(db, found.class, at, diagnostics),
+        None => {}
     }
-    report_uncompletable_import(db, current, path, at, importing, diagnostics);
-    Some(ImportTarget::Type(current))
+    report_uncompletable_import(db, found.class, path, at, importing, diagnostics);
+    target
 }
 
 /// The first of the `len` prefixes of a qualified name that names a class
@@ -255,29 +382,18 @@ pub(super) fn report_uncompletable_owner<'db>(
     importing: FileId,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> bool {
-    let len = len.min(path.len());
-    // A top-level class of the unnamed package can't be imported.
-    if len <= 1 {
-        return false;
-    }
     let view = vlie_declaration_index::ClassViewKey::of_file(db, importing).declared();
     let mut pkg = String::new();
     let mut chains: SmallVec<[TypeId<'db>; 2]> = SmallVec::new();
     for (i, segment) in path[..len].iter().enumerate() {
         let seg = segment.as_str();
-        #[cfg(feature = "test-utils")]
-        bump_owner_scan_step();
-        let top = if i == 0 {
-            vlie_declaration_index::resolve_type_id_from(db, importing, "", seg)
-        } else {
-            index.lookup(&pkg, seg).first().copied().or_else(|| {
-                vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)
-            })
-        };
+        // A name alone is a package, because no import reaches a class of
+        // the unnamed one (JLS 7.5).
         if i > 0 {
+            let top = index.lookup(&pkg, seg).first().copied().or_else(|| {
+                vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)
+            });
             chains.retain_mut(|current| {
-                #[cfg(feature = "test-utils")]
-                bump_owner_scan_step();
                 match crate::resolve_nested_type_in(db, view, *current, seg) {
                     vlie_declaration_index::NestedLookup::Declared(child) => {
                         *current = child;
@@ -304,11 +420,7 @@ pub(super) fn report_uncompletable_owner<'db>(
                 );
                 return true;
             }
-        }
-        if let Some(tid) = top
-            && i + 1 < len
-        {
-            chains.push(tid);
+            chains.extend(top);
         }
         if !pkg.is_empty() {
             pkg.push('.');
@@ -372,41 +484,29 @@ pub(super) fn push_requires_canonical(
     ));
 }
 
-/// Re-interpret a dotted path as `package + top-level type + nested chain`,
-/// walking each remaining segment as a nested type
-/// ([`crate::resolve_nested_type_in`]). Returns the resolved `TypeId` plus
-/// whether the path reached it through an *inherited* (non-canonical) member
-/// of a source supertype, mirroring [`resolve_nested_import`]'s own
-/// canonical-name check — shared so [`resolve_static_member`] can resolve a
-/// static import whose owner is itself a nested type
-/// (`import static a.b.Outer.Inner.CONST`), not just a top-level one. Also
-/// reused by [`crate::resolve_type_ref_to_id`] for a qualified
-/// `Outer.Inner` value-position type reference (`new Outer.Inner()`), which
-/// otherwise only tries `Outer` as a *package* name.
-///
+/// The class a qualified name `package.Outer.Inner` names in the file `from`,
+/// for a name that isn't a top-level type of a package: the shortest prefix
+/// that names a top-level type, then a member type for each name after it.
 /// The top-level type is the one `from`'s module and compilation see, so a
 /// file of guava's `android/` reactor reaches its own copy of a class the
 /// main reactor declares too (ADR-0387).
 pub(crate) fn resolve_nested_type_path<'db>(
     db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
     path: &[Name],
     from: FileId,
-) -> Option<(TypeId<'db>, bool)> {
-    walk_nested_type_path(db, path, from, false)
-}
-
-/// An import's owner path in a Java file: a package and a top-level type, or
-/// a nested chain as [`walk_nested_type_path`] reads it from `importing`,
-/// with whether the chain is non-canonical.
-pub(crate) fn resolve_java_import_owner<'db>(
-    db: &'db dyn Db,
-    path: &[Name],
-    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
-    importing: FileId,
-) -> Option<(TypeId<'db>, bool)> {
-    resolve_type_path(db, path, index)
-        .map(|type_id| (type_id, false))
-        .or_else(|| walk_nested_type_path(db, path, importing, true))
+) -> Option<TypeId<'db>> {
+    // A class header resolves its names through this walk, and a header
+    // never reads a JVM projection, which reads headers itself.
+    let first = usize::from(!sees_unnamed_package(db, from));
+    (first..path.len().saturating_sub(1)).find_map(|split| {
+        let package = dotted(&path[..split]);
+        let top =
+            vlie_declaration_index::resolve_type_id_from(db, from, &package, path[split].as_str())?;
+        path[split + 1..].iter().try_fold(top, |owner, name| {
+            crate::resolve_nested_type_in(db, view, owner, name.as_str()).type_id()
+        })
+    })
 }
 
 /// Whether a proper prefix of `path` names a type, so a name after it that
@@ -420,8 +520,6 @@ pub(super) fn prefix_names_type<'db>(
     let mut pkg = String::new();
     for segment in &path[..path.len().saturating_sub(1)] {
         let seg = segment.as_str();
-        #[cfg(feature = "test-utils")]
-        bump_owner_scan_step();
         let found = !index.lookup(&pkg, seg).is_empty()
             || vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)
                 .is_some();
@@ -434,74 +532,6 @@ pub(super) fn prefix_names_type<'db>(
         pkg.push_str(seg);
     }
     false
-}
-
-/// [`resolve_nested_type_path`] as the file `from` sees it, read for an
-/// import of that file when `import` is set. javac resolves a file's imports
-/// while it completes the first class the file declares, before any class of
-/// the file has its supertypes (`TypeEnter.ImportsPhase` runs ahead of
-/// `HierarchyPhase`), so a member type the import reaches only through the
-/// supertypes of a class declared in that same file isn't found there. A
-/// class of another file completes before the importing one when javac reads
-/// that file first, and Vlie reads every other file as completed.
-fn walk_nested_type_path<'db>(
-    db: &'db dyn Db,
-    path: &[Name],
-    from: FileId,
-    import: bool,
-) -> Option<(TypeId<'db>, bool)> {
-    // A class header resolves its imports through this walk, and a header
-    // never reads a JVM projection, which reads headers itself.
-    let view = vlie_declaration_index::ClassViewKey::of_file(db, from).declared();
-    let importing = import.then_some(from);
-    let first = usize::from(!import && !sees_unnamed_package(db, from));
-    for split in first..path.len().saturating_sub(1) {
-        let pkg = dotted(&path[..split]);
-        let top_name = path[split].as_str();
-        let Some(mut current) =
-            vlie_declaration_index::resolve_type_id_from(db, from, &pkg, top_name)
-        else {
-            continue;
-        };
-
-        let mut noncanonical = false;
-        let mut resolved = true;
-        for seg in &path[split + 1..] {
-            match crate::resolve_nested_type_in(db, view, current, seg.as_str()) {
-                vlie_declaration_index::NestedLookup::Declared(child) => current = child,
-                vlie_declaration_index::NestedLookup::Inherited { .. }
-                    if importing
-                        .is_some_and(|file| current.origin(db) == DeclOrigin::Source(file)) =>
-                {
-                    resolved = false;
-                    break;
-                }
-                vlie_declaration_index::NestedLookup::Inherited { type_id, .. } => {
-                    // The path names the member type through a type that only
-                    // inherits it when the type found isn't nested in that
-                    // type, which its own name tells for a class file too.
-                    let outer = current.fqn(db);
-                    let found = type_id.fqn(db);
-                    if found.package != outer.package
-                        || found.class_path.split_last().map(|(_, o)| o)
-                            != Some(&outer.class_path[..])
-                    {
-                        noncanonical = true;
-                    }
-                    current = type_id;
-                }
-                vlie_declaration_index::NestedLookup::Absent => {
-                    resolved = false;
-                    break;
-                }
-            }
-        }
-        if !resolved {
-            continue;
-        }
-        return Some((current, noncanonical));
-    }
-    None
 }
 
 /// Whether a name in `file` can start with a top-level type of the unnamed
@@ -552,9 +582,8 @@ pub(super) fn resolve_static_member<'db>(
     let from_file = file.file_id(db);
     // A static import's owner may itself be a nested type
     // (`import static a.b.Outer.Inner.CONST`), which the plain
-    // package+top-level-type split in `resolve_type_path` cannot see — fall
-    // back to the same nested-chain walk `resolve_nested_import` uses for
-    // ordinary type imports.
+    // package+top-level-type split in `resolve_type_path` cannot see, so
+    // the walk of ordinary type imports, `imported_class`, finds it.
     // javac reports a static import whose owner it can't complete as it
     // reports one whose owner is no class.
     if report_uncompletable_owner(
@@ -569,58 +598,52 @@ pub(super) fn resolve_static_member<'db>(
         diagnostics.push(static_import_not_from_class(class_path, at));
         return SmallVec::new();
     }
-    let owner = resolve_java_import_owner(db, class_path, index, from_file);
-    let hidden = match owner {
-        Some((tid, false)) => inaccessible_import(db, file, class_path, tid, true, at),
-        _ => None,
-    };
-    let type_id = match owner {
-        Some((tid, noncanonical)) if hidden.is_none() => {
-            if noncanonical {
-                push_requires_canonical(db, tid, at, diagnostics);
-            }
-            tid
-        }
-        _ => {
-            // The owner names no class or interface the file can use, the
-            // one a static import must name (JLS 7.5.3). javac reports that
-            // beside the name it can't resolve or use, both for this one
-            // fault.
-            diagnostics.push(static_import_not_from_class(class_path, at));
-            diagnostics.extend(hidden.map(|hidden| hidden.diagnostic));
-            return SmallVec::new();
-        }
-    };
-
-    let package = package_name(db, file);
-    let mut targets = java_static_members(db, file, type_id, member.as_str());
-
-    // A member type is a static member too (JLS 8.5.1), so the same import
-    // brings a member type of the name into scope beside the fields and
-    // methods: `import static io.vavr.API.Match;` imports both the method
-    // `Match` and the class `API.Match`, as javac's
-    // `TypeEnter.importNamedStatic` does. It imports one the whole package
-    // can use alone, and finds no other (`Check.importAccessible`).
-    let member_type = match crate::resolve_nested_type_in(
-        db,
-        vlie_declaration_index::ClassViewKey::of_file(db, from_file),
-        type_id,
-        member.as_str(),
-    ) {
-        vlie_declaration_index::NestedLookup::Declared(nested) => Some(nested),
-        vlie_declaration_index::NestedLookup::Inherited { type_id, .. } => Some(type_id),
-        vlie_declaration_index::NestedLookup::Absent => None,
-    };
-    targets.extend(
-        member_type
-            .filter(|&nested| {
-                crate::resolve::java_import_reaches(
+    let fault = match imported_class(db, class_path, index, true) {
+        ImportedName::Class(owner) => match owner.hidden {
+            Some(hidden) => Some(hidden.diagnostic(at)),
+            None => {
+                if owner.noncanonical {
+                    push_requires_canonical(db, owner.class, at, diagnostics);
+                }
+                return static_members_of(
                     db,
-                    nested,
-                    vlie_declaration_index::type_decl_from(db, from_file, nested).visibility(db),
-                    &package,
-                )
-            })
+                    file,
+                    owner.class,
+                    class_path,
+                    member,
+                    at,
+                    diagnostics,
+                );
+            }
+        },
+        ImportedName::Ambiguous(segment) => Some(ambiguous_segment(segment, at)),
+        ImportedName::Missing => None,
+    };
+    // The owner names no class or interface the file can use, the one a
+    // static import must name (JLS 7.5.3). javac reports that beside the name
+    // it can't resolve or use, both for this one fault.
+    diagnostics.push(static_import_not_from_class(class_path, at));
+    diagnostics.extend(fault);
+    SmallVec::new()
+}
+
+/// What a static import of `member` from the class `type_id`, which it names
+/// as `class_path`, binds in `file`, or `J03001` for nothing.
+fn static_members_of<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    type_id: TypeId<'db>,
+    class_path: &[Name],
+    member: &Name,
+    at: ImportAt<'_, '_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> SmallVec<[ImportTarget<'db>; 1]> {
+    let from_file = file.file_id(db);
+    let mut targets = java_static_members(db, file, type_id, member.as_str());
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
+    targets.extend(
+        static_member_types(db, view, type_id, member.as_str(), &package_name(db, file))
+            .into_iter()
             .map(ImportTarget::Type),
     );
     // No static member of the name: javac's `cant.resolve.location`, when the
@@ -637,6 +660,49 @@ pub(super) fn resolve_static_member<'db>(
         ));
     }
     targets
+}
+
+/// The member types `name` of `owner` that a static import of a Java file in
+/// `package` binds.
+///
+/// A member type is a static member too (JLS 8.5.1), so the same import
+/// brings it into scope beside the fields and methods: `import static
+/// io.vavr.API.Match;` imports both the method `Match` and the class
+/// `API.Match`, as javac's `TypeEnter.importNamedStatic` does. It imports one
+/// that is static and that the whole package can use, and finds no other
+/// (`Check.importAccessible`). Of two that `owner` inherits it imports both,
+/// and only a use of the name is ambiguous.
+pub(crate) fn static_member_types<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    name: &str,
+    package: &str,
+) -> SmallVec<[TypeId<'db>; 1]> {
+    let mut types = static_types_of(db, view, owner, name);
+    types.retain(|class| crate::type_imports::is_java_importable_type(db, view, *class, package));
+    types
+}
+
+/// The static member types `name` that `owner` declares or else inherits,
+/// whoever can use them.
+pub(crate) fn static_types_of<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    name: &str,
+) -> SmallVec<[TypeId<'db>; 1]> {
+    let mut types: SmallVec<[TypeId<'db>; 1]> =
+        match vlie_declaration_index::declared_nested_type_id_in(db, view, owner, name) {
+            Some(declared) => smallvec![declared],
+            None => crate::inherited_nested_types_in(db, view, owner, name)
+                .into_iter()
+                .map(|(class, _)| class)
+                .collect(),
+        };
+    types
+        .retain(|class| !vlie_declaration_index::type_decl_in(db, view, *class).is_inner_class(db));
+    types
 }
 
 /// The static members `name` of `owner` that a static import of the Java
@@ -662,7 +728,7 @@ pub(super) fn java_static_members<'db>(
         owner,
         name,
         from,
-        false,
+        true,
         crate::resolve::ParamKeys::Written,
     )
     .into_iter()

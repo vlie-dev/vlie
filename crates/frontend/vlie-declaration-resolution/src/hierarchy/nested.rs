@@ -13,7 +13,8 @@ use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use super::{direct_supertypes_in, source_file};
 
-pub(super) fn declared_member<'db>(
+/// The member type `name` that `owner`, a class of any kind, itself declares.
+pub(crate) fn declared_member<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,

@@ -10,18 +10,21 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_extension_abi as api;
-use vlie_salsa::Db;
+use vlie_salsa::{Db, DeclOrigin};
 
 use vlie_declaration_index::decl_queries::{ClassViewKey, class_copy_named, workspace_type_index};
+use vlie_declaration_index::{locate_class_path, module_import_packages};
+use vlie_item_tree::collector::kotlin_vararg_type;
 use vlie_item_tree::item_tree::{
     Annotation, AnnotationArgument, ClassItem, ClassKind, ConstructorItem, FieldItem, FunctionItem,
     ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType,
     TypeParam, TypeRef, Visibility, WildcardBound,
 };
+use vlie_item_tree::queries::item_tree;
 
 /// What a plugin's view of a class needs from its file: the package, the
 /// imports, and a way to tell which class a written annotation name means.
-pub struct FileContext<'a> {
+pub(crate) struct FileContext<'a> {
     language: vlie_salsa::Language,
     db: &'a dyn Db,
     key: ClassViewKey<'a>,
@@ -40,7 +43,7 @@ impl<'a> FileContext<'a> {
     /// The context of the declarations in `tree`, a workspace file's or a
     /// library document's, read in the view `key` and without configuration
     /// files.
-    pub fn of_tree(
+    pub(crate) fn of_tree(
         db: &'a dyn Db,
         key: ClassViewKey<'a>,
         language: vlie_salsa::Language,
@@ -108,9 +111,160 @@ impl<'a> FileContext<'a> {
         }
     }
 
+    /// The declaring identity of a type read before extension evaluation.
+    /// Java type lookup uses the same imports and enclosing classifier scopes
+    /// as declaration resolution, including inherited static member types.
+    pub(crate) fn resolve_written_class(
+        &self,
+        enclosing: &[vlie_salsa::TypeId<'_>],
+        ty: &TypeRef,
+    ) -> Option<SmolStr> {
+        let scope =
+            vlie_declaration_index::TypeScope::in_classes(self.db, self.tree.file, enclosing);
+        let class = vlie_declaration_index::declaration_resolver::unaugmented_class_named(
+            self.db, scope, ty,
+        )?;
+        Some(class.fqn_ref(self.db).display().into())
+    }
+
+    /// The identity of a class in the extension's evolving tree.
+    pub(crate) fn class_id<'db>(&'db self, path: &[Name]) -> vlie_salsa::TypeId<'db> {
+        let fqn = vlie_salsa::FqName::new(
+            self.package.clone(),
+            path.iter().map(|n| n.as_str().into()).collect(),
+        );
+        vlie_salsa::TypeId::new(self.db, DeclOrigin::Source(self.tree.file), fqn)
+    }
+
+    /// The qualified identity of a class in the extension's evolving tree.
+    pub(crate) fn path_name(&self, path: &[Name]) -> SmolStr {
+        self.class_name(self.class_id(path))
+    }
+
+    pub(crate) fn class_name(&self, class: vlie_salsa::TypeId<'_>) -> SmolStr {
+        class.fqn_ref(self.db).display().into()
+    }
+
+    /// The member classifier the raw declaration or hierarchy contributes.
+    pub(crate) fn raw_nested_class(&self, path: &[Name], name: &Name) -> Option<SmolStr> {
+        let class = vlie_declaration_index::declaration_resolver::unaugmented_nested_class_named(
+            self.db,
+            self.key,
+            self.class_id(path),
+            name.as_str(),
+        )?;
+        Some(self.class_name(class))
+    }
+
+    /// The declaration resolver's Java scope lookup, supplied with the
+    /// classifiers and parameters of the class being merged.
+    pub(crate) fn raw_scope_head<'db>(
+        &'db self,
+        path: &[Name],
+        declared: Option<vlie_salsa::TypeId<'db>>,
+        parameters: &[vlie_item_tree::TypeParam],
+        name: &Name,
+    ) -> Option<vlie_declaration_index::declaration_resolver::JavaScopeHead<'db>> {
+        vlie_declaration_index::declaration_resolver::unaugmented_java_scope_head(
+            self.db,
+            self.key,
+            self.class_id(path),
+            declared,
+            parameters,
+            name.as_str(),
+        )
+    }
+
+    /// The identity of each lexical class along `path`, innermost first.
+    pub(crate) fn enclosing<'db>(&'db self, path: &[Name]) -> Vec<vlie_salsa::TypeId<'db>> {
+        (1..=path.len())
+            .rev()
+            .map(|len| self.class_id(&path[..len]))
+            .collect()
+    }
+
+    /// The source members' enclosing classes at the plugin's input location.
+    pub(crate) fn outer_classes(&self, loc: &vlie_declaration_types::ItemLoc) -> Vec<&ClassItem> {
+        (0..loc.nesting.len())
+            .filter_map(|len| {
+                let outer = vlie_declaration_types::ItemLoc {
+                    top_level: loc.top_level,
+                    nesting: loc.nesting[..len].into(),
+                };
+                vlie_declaration_index::navigate_class_item(self.tree, &outer)
+            })
+            .collect()
+    }
+
+    /// The qualified name of the class `name` that an import binds only when
+    /// what it names declares such a class: a single-static-import, then an
+    /// on-demand import, then a module import, each shadowed by the ones
+    /// before it (JLS 6.4.1).
+    fn imported_by_search(&self, name: &str) -> Option<SmolStr> {
+        if self.language == vlie_salsa::Language::Java {
+            let ty = TypeRef::named([], Name::new(name));
+            return self.resolve_written_class(&[], &ty);
+        }
+        self.imports
+            .iter()
+            .filter(|i| i.star)
+            .map(|i| &i.path)
+            .find(|container| self.container_declares(container, name))
+            .cloned()
+            .or_else(|| {
+                self.tree.imports.iter().find_map(|import| {
+                    let ImportItem::Module { name: module } = import else {
+                        return None;
+                    };
+                    module_import_packages(self.db, self.tree.file, &joined(module))?
+                        .iter()
+                        .find(|package| self.class_exists(package, name))
+                        .cloned()
+                })
+            })
+            .map(|container| format_smolstr!("{container}.{name}"))
+    }
+
+    /// Whether `container`, a package or a class an import names, declares a
+    /// class `name` (JLS 7.5.2 to 7.5.4).
+    fn container_declares(&self, container: &str, name: &str) -> bool {
+        if self.class_exists(container, name) {
+            return true;
+        }
+        // The container is a class: its last segments name it and the
+        // classes around it, and the segments before them its package.
+        let segments: Vec<&str> = container.split('.').collect();
+        let index = workspace_type_index(self.db);
+        (0..segments.len()).any(|split| {
+            let package = segments[..split].join(".");
+            let class_path: Vec<SmolStr> = segments[split..]
+                .iter()
+                .chain(std::iter::once(&name))
+                .map(SmolStr::new)
+                .collect();
+            let in_source = index.lookup(&package, segments[split]).iter().any(|top| {
+                let DeclOrigin::Source(file) = top.origin(self.db) else {
+                    return false;
+                };
+                self.db.lookup_file(file).is_some_and(|source| {
+                    locate_class_path(item_tree(self.db, source), &class_path).is_some()
+                })
+            });
+            in_source || {
+                let nested = class_path.join("$");
+                let binary = if package.is_empty() {
+                    nested
+                } else {
+                    format!("{package}.{nested}")
+                };
+                class_copy_named(self.db, self.key, &binary).is_some()
+            }
+        })
+    }
+
     /// Whether a class `package.name` exists in the workspace or on the
     /// class path the file reads.
-    pub fn class_exists(&self, package: &str, name: &str) -> bool {
+    fn class_exists(&self, package: &str, name: &str) -> bool {
         if !workspace_type_index(self.db)
             .lookup(package, name)
             .is_empty()
@@ -126,7 +280,7 @@ impl<'a> FileContext<'a> {
 
     /// The qualified name a written annotation name means, as the file's
     /// declarations and imports give it, or `None` when none does.
-    pub fn qualify(&self, written: &[&str]) -> Option<SmolStr> {
+    pub(crate) fn qualify(&self, written: &[&str]) -> Option<SmolStr> {
         let (first, rest) = written.split_first()?;
         let base: Option<SmolStr> = if let Some(import) = self.single_imports.get(first) {
             Some(import.clone())
@@ -140,11 +294,7 @@ impl<'a> FileContext<'a> {
                 format_smolstr!("{}.{first}", self.package)
             })
         } else {
-            self.imports
-                .iter()
-                .filter(|i| i.star && !i.is_static)
-                .find(|i| self.class_exists(&i.path, first))
-                .map(|i| format_smolstr!("{}.{first}", i.path))
+            self.imported_by_search(first)
         };
         match base {
             Some(base) if rest.is_empty() => Some(base),
@@ -220,7 +370,7 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
 }
 
 /// The API's form of a type the source writes.
-pub fn api_type(ty: &TypeRef) -> api::Type {
+pub(crate) fn api_type(ty: &TypeRef) -> api::Type {
     match ty {
         TypeRef::Named {
             qualifier,
@@ -337,9 +487,15 @@ fn annotations(list: &[Annotation], file: &FileContext<'_>) -> Vec<api::Annotati
 }
 
 fn param_decl(p: &ParamItem, file: &FileContext<'_>) -> api::ParamDecl {
+    // Java's collector already gives `String...` its array type.
+    let ty = if file.language.is_kotlin() && p.modifiers.contains(Modifiers::VARARG) {
+        api_type(&kotlin_vararg_type(p.type_ref.clone()))
+    } else {
+        api_type(&p.type_ref)
+    };
     api::ParamDecl {
         name: p.name.as_str().into(),
-        ty: api_type(&p.type_ref),
+        ty,
         annotations: annotations(&p.annotations, file),
     }
 }
@@ -427,7 +583,7 @@ pub(crate) fn class_kind(kind: ClassKind, modifiers: Modifiers) -> api::ClassKin
         ClassKind::Enum => api::ClassKind::Enum,
         ClassKind::Record => api::ClassKind::Record,
         ClassKind::AnnotationDecl => api::ClassKind::Annotation,
-        ClassKind::Class if modifiers.contains(Modifiers::VALUE) => api::ClassKind::ValueClass,
+        ClassKind::Class if modifiers.is_value_class() => api::ClassKind::ValueClass,
         ClassKind::Class => api::ClassKind::Class,
         ClassKind::Object => api::ClassKind::Object,
         ClassKind::CompanionObject => api::ClassKind::CompanionObject,
@@ -493,30 +649,33 @@ fn method_decl(
 fn constructor_decl(
     slot: u32,
     c: &ConstructorItem,
+    owner: &ClassItem,
     file: &FileContext<'_>,
 ) -> api::ConstructorDecl {
+    // A constructor of an enum is private in both languages (JLS 8.9.2), and
+    // one of a Kotlin sealed class is protected unless it says otherwise.
+    let visibility = if owner.kind == ClassKind::Enum {
+        Visibility::Private
+    } else if file.language.is_kotlin()
+        && owner.modifiers.contains(Modifiers::SEALED)
+        && c.visibility == Visibility::Public
+    {
+        Visibility::Protected
+    } else {
+        c.visibility
+    };
     api::ConstructorDecl {
         slot,
         params: c.params.iter().map(|p| param_decl(p, file)).collect(),
-        access: access(c.visibility),
+        access: access(visibility),
         annotations: annotations(&c.annotations, file),
         type_params: c.type_params.iter().map(type_param_decl).collect(),
         throws: c.throws.iter().map(api_type).collect(),
     }
 }
 
-/// The name a class is reached by: its own, or `Companion` for a companion
-/// object without one.
-fn class_name(class: &ClassItem) -> Option<&str> {
-    class
-        .name
-        .as_ref()
-        .map(Name::as_str)
-        .or_else(|| (class.kind == ClassKind::CompanionObject).then_some("Companion"))
-}
-
 /// The extension API's view of `class`, nested in `enclosing`.
-pub fn class_decl(
+pub(crate) fn class_decl(
     class: &ClassItem,
     name: &str,
     enclosing: &[SmolStr],
@@ -557,7 +716,8 @@ pub fn class_decl(
             }
             MemberItem::Method(m) => decl.methods.push(method_decl(slot, m, class.kind, file)),
             MemberItem::Constructor(c) => {
-                decl.constructors.push(constructor_decl(slot, c, file));
+                decl.constructors
+                    .push(constructor_decl(slot, c, class, file));
             }
             MemberItem::TypeAlias(alias) => decl.nested.push(api::NestedDecl {
                 slot,
@@ -565,10 +725,10 @@ pub fn class_decl(
                 kind: api::ClassKind::TypeAlias,
             }),
             MemberItem::Nested(n) => {
-                if let Some(name) = class_name(n) {
+                if let Some(name) = &n.name {
                     decl.nested.push(api::NestedDecl {
                         slot,
-                        name: name.into(),
+                        name: name.as_str().into(),
                         kind: class_kind(n.kind, n.modifiers),
                     });
                 }
@@ -611,7 +771,7 @@ pub(crate) fn member_declaration(
             api::Declaration::Method(Box::new(method_decl(slot, m, class.kind, file)))
         }
         MemberItem::Constructor(c) => {
-            api::Declaration::Constructor(Box::new(constructor_decl(slot, c, file)))
+            api::Declaration::Constructor(Box::new(constructor_decl(slot, c, class, file)))
         }
         MemberItem::EnumConstant(c) => {
             api::Declaration::EnumConstant(Box::new(api::EnumConstantDecl {

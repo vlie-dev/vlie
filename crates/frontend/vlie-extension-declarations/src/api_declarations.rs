@@ -10,9 +10,10 @@
 //! metadata, a parameter without a recorded name is `p0`, and annotations
 //! are currently limited to `Deprecated`.
 
-use smol_str::format_smolstr;
+use smol_str::{SmolStr, format_smolstr};
+use vlie_binary_declarations::KotlinClassInfo;
 use vlie_binary_declarations::kotlin_model::{
-    KotlinFunction, KotlinMemberInfo, KotlinValueParameter,
+    KotlinFunction, KotlinMemberInfo, KotlinModality, KotlinTypeParameter, KotlinValueParameter,
 };
 use vlie_extension_abi as api;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
@@ -22,12 +23,13 @@ use crate::api_model::{
     modifier_names,
 };
 use vlie_declaration_index::decl_provider::TypeDecl;
-use vlie_declaration_index::decl_queries::{ClassViewKey, type_decl_in};
-use vlie_declaration_types::{DeclKind, MemberDecl, MemberDeclKind};
+use vlie_declaration_index::decl_queries::{ClassViewKey, enclosing_class_type_id, type_decl_in};
+use vlie_declaration_index::declaration_resolver::{TypeScope, class_named};
 use vlie_declaration_types::{
-    TypeParamDecl, kotlin_metadata_type_ref, stub_type_ref_to_def_type_ref,
+    DeclKind, MemberDecl, MemberDeclKind, TypeParamDecl, kotlin_metadata_type_ref,
+    stub_type_ref_to_def_type_ref,
 };
-use vlie_item_tree::TypeRef;
+use vlie_item_tree::item_tree::{ClassItem, ClassKind, TypeRef};
 
 /// The type `tid` declares, as `view` reads its library copy, or `None` for
 /// a file facade, a local or anonymous class and a type nothing declares.
@@ -42,13 +44,65 @@ pub fn class_declaration(
         let tree = crate::extensions::source_declarations(db, source);
         let class = vlie_declaration_index::class_item_for_fqn(tree, &fqn)?;
         let context = source_context(db, source, tree);
-        return Some(class_decl(class, name, enclosing, &context));
+        let mut declaration = class_decl(class, name, enclosing, &context);
+        if source.language(db).is_kotlin() {
+            separate_kotlin_superclass(db, tid, source, class, &mut declaration);
+        }
+        return Some(declaration);
     }
     let decl = type_decl_in(db, view, tid);
     if matches!(decl.kind(db), DeclKind::Error) || decl.is_kotlin_file_facade(db) {
         return None;
     }
-    Some(library_class(db, view, tid, &decl))
+    Some(library_class(
+        db,
+        view,
+        tid,
+        &decl,
+        name.clone(),
+        enclosing.to_vec(),
+    ))
+}
+
+/// Put the superclass of the Kotlin class `tid` in its place. Its item has
+/// the supertypes in the order they are written, the first as the
+/// superclass, and only what each one names tells an interface from a class.
+/// A name that means nothing stands for a class where the declaration can
+/// extend one.
+fn separate_kotlin_superclass(
+    db: &dyn Db,
+    tid: TypeId<'_>,
+    source: SourceFile,
+    class: &ClassItem,
+    declaration: &mut api::ClassDecl,
+) {
+    let enclosing: Vec<_> = std::iter::successors(enclosing_class_type_id(db, tid), |&class| {
+        enclosing_class_type_id(db, class)
+    })
+    .collect();
+    let own_names: Vec<&str> = class.type_params.iter().map(|p| p.name.as_str()).collect();
+    let scope = TypeScope::for_header(db, source.file_id(db), tid, &enclosing, &own_names);
+    let is_class = |ty: &TypeRef| {
+        class_named(db, scope, ty).is_none_or(|named| {
+            let view = ClassViewKey::of_file(db, source.file_id(db));
+            let kind = type_decl_in(db, view, named).kind(db);
+            !kind.is_interface_like() && kind != DeclKind::AnnotationDecl
+        })
+    };
+    let may_extend = !matches!(class.kind, ClassKind::Interface | ClassKind::Enum);
+    let superclass = class
+        .superclass
+        .iter()
+        .chain(&class.interfaces)
+        .position(|ty| may_extend && is_class(ty));
+    let mut written = declaration
+        .superclass
+        .take()
+        .into_iter()
+        .collect::<Vec<_>>();
+    written.append(&mut declaration.interfaces);
+    declaration.superclass = superclass.map(|index| written.remove(index));
+    declaration.interfaces = written;
 }
 
 /// The member at `index` of `owner` in `view`, or `None` for a member of a
@@ -113,18 +167,7 @@ pub fn alias_declaration<'db>(
                 values: Vec::new(),
             })
             .collect(),
-        type_params: alias
-            .type_parameters
-            .iter()
-            .map(|p| api::TypeParamDecl {
-                name: p.name.clone(),
-                bounds: p
-                    .upper_bounds
-                    .iter()
-                    .map(|ty| api_type(&kotlin_metadata_type_ref(ty)))
-                    .collect(),
-            })
-            .collect(),
+        type_params: kotlin_type_params(&alias.type_parameters),
         aliased: alias
             .underlying_type
             .as_ref()
@@ -173,52 +216,108 @@ fn deprecated(
     }]
 }
 
+/// The type parameters a class file's signature declares. It gives a
+/// parameter without a bound the bound `Object` (JLS 4.4), which the
+/// declaration leaves out.
 fn type_params(params: &[TypeParamDecl]) -> Vec<api::TypeParamDecl> {
     params
         .iter()
         .map(|p| api::TypeParamDecl {
             name: p.name.as_str().into(),
-            bounds: p.bounds.iter().map(api_type).collect(),
+            bounds: match &p.bounds[..] {
+                [
+                    TypeRef::Named {
+                        qualifier, name, ..
+                    },
+                ] if name.as_str() == "Object" && dotted_eq(qualifier, "java.lang") => Vec::new(),
+                bounds => bounds.iter().map(api_type).collect(),
+            },
         })
         .collect()
 }
 
-fn is_root_superclass(ty: &TypeRef) -> bool {
-    matches!(
-        ty,
-        TypeRef::Named { qualifier, name, .. }
-            if (name.as_str() == "Object"
-                && qualifier.iter().map(vlie_item_tree::Name::as_str).eq(["java", "lang"]))
-                || (name.as_str() == "Any"
-                    && qualifier.iter().map(vlie_item_tree::Name::as_str).eq(["kotlin"]))
+/// The type parameters Kotlin metadata declares, with Kotlin's bounds.
+fn kotlin_type_params(params: &[KotlinTypeParameter]) -> Vec<api::TypeParamDecl> {
+    params
+        .iter()
+        .map(|p| api::TypeParamDecl {
+            name: p.name.clone(),
+            bounds: p
+                .upper_bounds
+                .iter()
+                .map(|ty| api_type(&kotlin_metadata_type_ref(ty)))
+                .collect(),
+        })
+        .collect()
+}
+
+/// Whether `ty` is a superclass its class has by its kind alone. No
+/// declaration may write one of these (JLS 8.1.4) but `Object` and `Any`,
+/// whose class extends the same with or without it.
+fn is_implied_superclass(ty: &TypeRef) -> bool {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = ty
+    else {
+        return false;
+    };
+    match name.as_str() {
+        "Object" | "Record" => dotted_eq(qualifier, "java.lang"),
+        "Any" => dotted_eq(qualifier, "kotlin"),
+        "Enum" => dotted_eq(qualifier, "java.lang") || dotted_eq(qualifier, "kotlin"),
+        _ => false,
+    }
+}
+
+/// The superclass and the interfaces the declaration of a library class or
+/// Kotlin builtin writes, `metadata` being a Kotlin class's own facts.
+fn supertypes(
+    decl: &TypeDecl,
+    kind: api::ClassKind,
+    metadata: Option<&KotlinClassInfo>,
+) -> (Option<api::Type>, Vec<api::Type>) {
+    let superclass = decl.superclass().filter(|ty| !is_implied_superclass(ty));
+    // An annotation interface extends `Annotation` and writes nothing (JLS 9.6).
+    if kind == api::ClassKind::Annotation {
+        return (superclass.as_ref().map(api_type), Vec::new());
+    }
+    let Some(metadata) = metadata else {
+        return (
+            superclass.as_ref().map(api_type),
+            decl.interfaces().iter().map(api_type).collect(),
+        );
+    };
+    // Metadata lists every supertype as Kotlin names it, and the class file
+    // tells which one is the superclass.
+    let is_superclass = |ty: &TypeRef| {
+        matches!(
+            (ty, &superclass),
+            (
+                TypeRef::Named { qualifier, name, .. },
+                Some(TypeRef::Named { qualifier: jvm_qualifier, name: jvm_name, .. }),
+            ) if name == jvm_name
+                && (qualifier == jvm_qualifier
+                    || (dotted_eq(qualifier, "kotlin") && dotted_eq(jvm_qualifier, "java.lang")))
+        )
+    };
+    let (superclass, interfaces): (Vec<_>, Vec<_>) = metadata
+        .supertypes
+        .iter()
+        .map(kotlin_metadata_type_ref)
+        .filter(|ty| !is_implied_superclass(ty))
+        .partition(is_superclass);
+    (
+        superclass.first().map(api_type),
+        interfaces.iter().map(api_type).collect(),
     )
 }
 
-/// The superclass and the interfaces a library class or Kotlin builtin writes,
-/// without the roots every class has.
-fn supertypes(decl: &TypeDecl, is_interface: bool) -> (Option<TypeRef>, Vec<TypeRef>) {
-    if let Some(stub) = decl.class_stub() {
-        let superclass = stub
-            .superclass
-            .as_ref()
-            .filter(|ty| {
-                !is_interface
-                    && !matches!(ty, vlie_binary_declarations::TypeRef::Single(name) if name == "java.lang.Object")
-            })
-            .map(stub_type_ref_to_def_type_ref);
-        let interfaces = stub
-            .interfaces
-            .iter()
-            .map(stub_type_ref_to_def_type_ref)
-            .collect();
-        return (superclass, interfaces);
-    }
-    let superclass = (!is_interface)
-        .then(|| decl.superclass())
-        .flatten()
-        .filter(|ty| !is_root_superclass(ty));
-    let interfaces = decl.interfaces().into_vec();
-    (superclass, interfaces)
+/// Whether `qualifier` is the dotted name `path`.
+fn dotted_eq(qualifier: &[vlie_item_tree::Name], path: &str) -> bool {
+    qualifier
+        .iter()
+        .map(vlie_item_tree::Name::as_str)
+        .eq(path.split('.'))
 }
 
 fn class_kind(kind: DeclKind) -> api::ClassKind {
@@ -235,43 +334,80 @@ fn class_kind(kind: DeclKind) -> api::ClassKind {
     }
 }
 
+/// The kind of a library class. A class file marks a Java record by its
+/// superclass alone, which a Kotlin `@JvmRecord` class has too.
+fn library_kind(db: &dyn Db, decl: &TypeDecl) -> api::ClassKind {
+    let is_record = || {
+        decl.superclass().is_some_and(|ty| {
+            ty == TypeRef::named(
+                ["java", "lang"].map(vlie_item_tree::Name::new),
+                vlie_item_tree::Name::new("Record"),
+            )
+        })
+    };
+    match class_kind(decl.kind(db)) {
+        api::ClassKind::Class if !decl.is_kotlin_class(db) && is_record() => api::ClassKind::Record,
+        kind => kind,
+    }
+}
+
+/// The modality of a class that states none: a class file marks each that is
+/// final or abstract, and a builtin, which has no class file, follows Kotlin.
+fn unwritten_modality(decl: &TypeDecl, kind: api::ClassKind) -> api::Modality {
+    match kind {
+        api::ClassKind::Interface | api::ClassKind::Annotation => api::Modality::Abstract,
+        _ if decl.class_stub().is_none() => api::Modality::Final,
+        _ => api::Modality::Open,
+    }
+}
+
 fn library_class(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     tid: TypeId<'_>,
     decl: &TypeDecl,
+    name: SmolStr,
+    enclosing: Vec<SmolStr>,
 ) -> api::ClassDecl {
-    let fqn = tid.fqn(db);
-    let kind = class_kind(decl.kind(db));
-    let is_interface = matches!(
-        kind,
-        api::ClassKind::Interface | api::ClassKind::FunInterface | api::ClassKind::Annotation
-    );
+    let kind = library_kind(db, decl);
     let modifiers = decl.modifiers(db);
-    let (superclass, interfaces) = supertypes(decl, is_interface);
-    let (name, enclosing) = match fqn.class_path.split_last() {
-        Some((name, enclosing)) => (name.clone(), enclosing.to_vec()),
-        None => Default::default(),
-    };
+    // Metadata states a Kotlin class's own modality, type parameters and
+    // supertypes: its class file marks an annotation class abstract and
+    // names the Java class a Kotlin one maps to.
+    let metadata = decl
+        .kotlin_class_info()
+        .filter(|info| !info.metadata_undecoded);
+    let (superclass, interfaces) = supertypes(decl, kind, metadata);
     let mut out = api::ClassDecl {
         name,
         kind,
-        modality: modality(modifiers, api::Modality::Open),
+        modality: metadata.map_or_else(
+            || modality(modifiers, unwritten_modality(decl, kind)),
+            |info| match info.modality {
+                KotlinModality::Final => api::Modality::Final,
+                KotlinModality::Open => api::Modality::Open,
+                KotlinModality::Abstract => api::Modality::Abstract,
+                KotlinModality::Sealed => api::Modality::Sealed,
+            },
+        ),
         properties: Vec::new(),
         access: access(decl.visibility(db)),
         modifiers: modifier_names(modifiers),
         annotations: deprecated(db, decl, decl.deprecation(db)),
-        type_params: type_params(&decl.type_params(db)),
+        type_params: metadata.map_or_else(
+            || type_params(&decl.type_params(db)),
+            |info| kotlin_type_params(&info.type_parameters),
+        ),
         fields: Vec::new(),
         record_components: Vec::new(),
         constructors: Vec::new(),
         methods: Vec::new(),
         nested: nested_classes(db, view, tid),
         enclosing,
-        package: fqn.package,
+        package: tid.fqn(db).package,
         imports: Vec::new(),
-        superclass: superclass.as_ref().map(api_type),
-        interfaces: interfaces.iter().map(api_type).collect(),
+        superclass,
+        interfaces,
         config: Vec::new(),
     };
     let alias_base = out.nested.len() as u32;
@@ -320,7 +456,7 @@ fn nested_classes(db: &dyn Db, view: ClassViewKey<'_>, tid: TypeId<'_>) -> Vec<a
         .filter(|name| !name.starts_with(|c: char| c.is_ascii_digit()))
         .filter_map(|name| {
             let nested = vlie_declaration_index::declared_nested_type_id_in(db, view, tid, &name)?;
-            Some((name, class_kind(type_decl_in(db, view, nested).kind(db))))
+            Some((name, library_kind(db, &type_decl_in(db, view, nested))))
         })
         .enumerate()
         .map(|(slot, (name, kind))| api::NestedDecl {
@@ -452,7 +588,8 @@ fn library_member(
                 access: access(member.visibility),
                 modifiers: modifier_names(member.modifiers),
                 annotations,
-                type_params: own_type_params(),
+                type_params: function
+                    .map_or_else(own_type_params, |f| kotlin_type_params(&f.type_parameters)),
                 throws: throws(),
             };
             if !decl.is_kotlin_file_facade(db) {

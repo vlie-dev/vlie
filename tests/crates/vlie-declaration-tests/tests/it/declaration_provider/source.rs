@@ -10,7 +10,7 @@ use vlie_declaration_index::{
     ClassViewKey, TypeDecl, kotlin_builtin_type_id, type_decl, type_decl_in,
 };
 use vlie_declaration_types::{InlineParamKind, ItemLoc, SupertypeTypeArg};
-use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
+use vlie_item_tree::item_tree::{Name, TypeRef};
 use vlie_item_tree::queries::{file_header, item_tree};
 use vlie_salsa::{
     Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId,
@@ -134,70 +134,6 @@ fn source_enum_supertype_type_args_canonicalizes_own_type_id() {
         *decl.supertype_type_args(db, enum_super),
         [SupertypeTypeArg::Concrete(actual_tid, Arc::from([]), None)]
     );
-}
-
-#[test]
-fn value_class_representation_preserves_nullable_bound() {
-    let mut fixture = TestDb::new();
-    fixture.add_kotlin(
-        r#"
-        package p
-        import other.Token
-        @JvmInline value class NullableImported<T : Token>(val value: T?)
-        @JvmInline value class NullableChain<T : U, U : Token>(val value: T?)
-        @JvmInline value class NullableUnbounded<T : U, U>(val value: T?)
-        @JvmInline value class NullableUnresolved<T : Local>(val value: T?)
-        @JvmInline value class NonNullImported<T : Token>(val value: T)
-        "#,
-    );
-    fixture.seal_workspace();
-    let db = fixture.db();
-
-    let rep = |name: &str| {
-        decl_for_in(db, "p", name)
-            .value_class_representation(db)
-            .expect("value class has representation")
-    };
-    assert!(matches!(
-        rep("NullableImported"),
-        TypeRef::Named {
-            ref name,
-            nullable: Nullability::Nullable,
-            ..
-        } if name.as_str() == "Token"
-    ));
-    assert!(matches!(
-        rep("NullableChain"),
-        TypeRef::Named {
-            ref name,
-            nullable: Nullability::Nullable,
-            ..
-        } if name.as_str() == "Token"
-    ));
-    assert!(matches!(
-        rep("NullableUnbounded"),
-        TypeRef::Named {
-            ref name,
-            nullable: Nullability::Nullable,
-            ..
-        } if name.as_str() == "Object"
-    ));
-    assert!(matches!(
-        rep("NullableUnresolved"),
-        TypeRef::Named {
-            ref name,
-            nullable: Nullability::Nullable,
-            ..
-        } if name.as_str() == "Local"
-    ));
-    assert!(matches!(
-        rep("NonNullImported"),
-        TypeRef::Named {
-            ref name,
-            nullable: Nullability::NotNull,
-            ..
-        } if name.as_str() == "Token"
-    ));
 }
 
 #[test]

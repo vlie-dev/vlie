@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Name resolution, completion, constants, source indexing, and statement flow contract tests."
+description = "Body name lookup, constants, source indexing, and statement flow contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]
@@ -14,7 +14,11 @@ test-tools = ["jdk", "kotlinc"]
 [lints]
 workspace = true
 
+[features]
+nightly-allocations = []
+
 [dev-dependencies]
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations" }
 serde_json = { workspace = true }
 vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
 vlie-constant-evaluation = { path = "../../../crates/frontend/vlie-constant-evaluation" }
@@ -42,8 +46,8 @@ vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
-vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution", features = ["test-utils"] }
-vlie-declaration-resolution = { path = "../../../crates/frontend/vlie-declaration-resolution", features = ["test-utils"] }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-declaration-resolution = { path = "../../../crates/frontend/vlie-declaration-resolution" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }

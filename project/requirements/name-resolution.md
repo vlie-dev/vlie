@@ -95,7 +95,7 @@ member type of the name is private or package-private in another package
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
@@ -120,13 +120,15 @@ When only a function body in a file changes, the file's
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
-When a Java named import's path matches more than one type, the resolver
-MUST NOT report an ambiguity diagnostic at the import, and binds the
-import to the first match.
+When a Java named import's path matches more than one declaration of the
+same qualified name, the resolver MUST NOT report an ambiguity
+diagnostic at the import, and binds the import to the first match. When
+the path ends in a member type that two supertypes of its owner declare,
+the resolver MUST report J06003 at the import (JLS 8.5).
 
 ## REQ-2505
 
@@ -173,7 +175,21 @@ not resolve, the resolver MUST NOT report a diagnostic.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/import_agreement.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/import_kotlin_types.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/import_on_demand.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/import_type_lookup.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/kotlin_scopes.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_locals.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_members.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/constant_java_scopes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/constant_kotlin_bodies.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_captures.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_extensions.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_java.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_kotlin.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_paths.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -197,13 +213,13 @@ Kotlin file and only for a lookup outside the type namespace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
-Simple-name resolution MUST return the candidates of the first scope
-step that yields a candidate in the requested namespace, never combining
-candidates across steps.
+For each requested namespace, simple-name resolution MUST return the
+candidates of the first scope step that yields a candidate in that
+namespace, never combining candidates of one namespace across steps.
 
 ## REQ-2511
 
@@ -312,7 +328,9 @@ imports and package.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_qualified_permits_entry_negative.java,
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy_scopes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/sealed_types.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_qualified_permits_entry_negative.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_type_variable_before_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_member_in_permits.java,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -344,7 +362,11 @@ In a qualified class instance creation `outer.new Inner()`, the name
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+  [tests/crates/vlie-name-completion-tests/tests/it/visible_agreement.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_imports.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_members.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_types.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
@@ -357,7 +379,10 @@ highest-priority layer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-name-completion-tests/tests/it/visible_agreement.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_reuse.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a completion request carries a name prefix, the visible-names query
 MUST return only candidates whose names start with that prefix.
@@ -366,15 +391,23 @@ MUST return only candidates whose names start with that prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-name-resolution-tests/tests/it/member_closure_erasure.rs,
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/member_closure_erasure.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/members_java_closure.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/members_kotlin_closure.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/members_shapes.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegateReplacesOnlyItsOwnSignature.kt,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 A member found at a shallower level of a type's supertype closure MUST
-keep every same-shape member at a deeper level out of the candidate set.
+keep every same-shape member at a deeper level out of the candidate set,
+unless neither declaring type is a supertype of the other and neither
+member overrides the other. Members of such unrelated supertypes MUST
+stay beside each other at every depth, so that a call can take the more
+specific return type (JLS 8.4.8, 15.12.2.5).
 
 ## REQ-2523
 
@@ -819,9 +852,9 @@ language of the file being resolved, Java or Kotlin.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
 
 Name resolution MUST list every name visible at a given scope position,
@@ -1174,10 +1207,22 @@ name to a different declaration than kotlinc does.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/kotlin_typealias_recovery.rs,
-  tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs,
-  tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/type_aliases.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/alias_classifier_lookup.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/alias_declarations.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/alias_enclosing_scopes.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/alias_identity.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/alias_visibility.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/expansion_library_metadata.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/expansion_source_aliases.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/expansion_type_references.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/jvm_types.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/kotlin_metadata_alias_lowering.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/kotlin_type_aliases.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/type_aliases.rs,
+  tests/crates/vlie-name-completion-tests/tests/it/visible_types.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/lookup_kotlin.rs,
+  tests/diagnostics/kotlin/06-resolution/OuterClassifierShadowsFileAliasIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasLexicalShadowingIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,

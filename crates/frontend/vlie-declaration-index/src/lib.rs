@@ -23,6 +23,7 @@
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_bytecode_view_members.rs::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_availability.rs::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_internal_annotations.rs::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
+//! | The unaugmented type query reuses edits inside bodies and invalidates declaration changes. | incremental recomputation | — | `tests/crates/vlie-extension-declarations-tests/tests/it/extension_model_name_scope.rs::raw_declaration_query_reuses_body_edits_and_invalidates_changed_members` |
 
 pub mod actuals;
 pub mod canonical;

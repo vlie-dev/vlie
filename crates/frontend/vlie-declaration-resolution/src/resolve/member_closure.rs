@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_declaration_types::FieldScope as ClosureFieldScope;
@@ -18,11 +18,12 @@ use super::enclosing_types::member_name;
 use super::is_kotlin_callable_available;
 pub use super::member_shape::supertypes_of;
 use super::member_shape::{
-    MemberShape, ParamKeys, Shape, Substitution, closure_member_flags, is_interface_type,
-    member_signature, member_signature_by_index, reaches_supertype, supertype_edges_of,
+    MemberFlags, MemberShape, ParamKeys, Shape, Substitution, closure_member_flags,
+    is_interface_type, member_signature, member_signature_by_index, reaches_supertype,
+    supertype_edges_of,
 };
-use super::shared::{self, is_visible};
-use super::visibility::{decl_source_file, visible_by_origin};
+use super::shared;
+use super::visibility::visible_by_origin;
 
 /// Visible [`ResolvedName::Member`] candidates named `name` declared on
 /// `owner` or inherited across its transitive supertype closure, filtered by
@@ -230,264 +231,252 @@ pub(super) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) 
 #[salsa::tracked(lru = 1024, returns(clone))]
 fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[ClosureMember<'db>]> {
     let owner = key.owner(db);
-    let name = key.name(db).as_str();
     let from_file = key.from_file(db);
-    let from_package = db
-        .lookup_file(from_file)
+    let source = db.lookup_file(from_file);
+    let from_package = source
         .map(|sf| shared::package_to_string(&vlie_item_tree::queries::file_header(db, sf).package))
         .unwrap_or_default();
-    let from_package = from_package.as_str();
-    let enforce_visibility = key.enforce_visibility(db);
-    let field_scope = key.field_scope(db);
     let keys = match key.keys(db) {
         ParamKeys::Written if matches!(owner.origin(db), DeclOrigin::Bytecode) => {
             ParamKeys::ClassFile
         }
         keys => keys,
     };
-    let root_subst = Substitution::default();
-    let (own, owner_declares_field) = visible_members_of(
-        db,
-        owner,
-        name,
-        from_file,
-        from_package,
-        enforce_visibility,
-        keys,
-        field_scope,
-        &root_subst,
-    );
-
-    let owner_is_interface = is_interface_type(db, owner);
-    let mut state = ClosureState::seed_own_members(db, owner, from_file, owner_is_interface, own);
     let ctx = ClosureContext {
         db,
-        owner_is_interface,
+        name: key.name(db).as_str(),
+        owner_is_interface: is_interface_type(db, owner),
         from_file,
-        from_package,
-        enforce_visibility,
+        from_package: from_package.as_str(),
+        language: source.map_or(Language::Java, |sf| sf.language(db)),
+        enforce_visibility: key.enforce_visibility(db),
         keys,
-        field_scope,
-        is_java: db
-            .lookup_file(from_file)
-            .is_some_and(|sf| sf.language(db) == Language::Java),
+        field_scope: key.field_scope(db),
     };
-    let mut visited: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
-    visited.insert(owner, false);
-    let owner_hides = enforce_visibility && owner_declares_field;
-    let mut frontier: Vec<(TypeId<'db>, Substitution, bool)> =
-        supertype_edges_of(db, from_file, owner, keys, &root_subst)
+    let mut state = ClosureState::default();
+    let mut visited = FxHashMap::default();
+    visited.insert((owner, None), false);
+    let above = |below: &Visit<'db>, declares_field: bool| {
+        let fields_hidden = below.fields_hidden || (ctx.enforce_visibility && declares_field);
+        let delegated = if ctx.language.is_kotlin() {
+            crate::hierarchy::delegated_interfaces(
+                db,
+                vlie_declaration_index::ClassViewKey::of_file(db, from_file),
+                below.tid,
+            )
+        } else {
+            Vec::new()
+        };
+        supertype_edges_of(db, from_file, below.tid, keys, &below.subst)
             .into_iter()
-            .map(|(tid, subst)| (tid, subst, owner_hides))
-            .collect();
-    let mut level: usize = 0;
+            .map(|(tid, subst)| Visit {
+                tid,
+                subst,
+                fields_hidden,
+                delegator: below
+                    .delegator
+                    .or_else(|| delegated.contains(&tid).then_some(below.tid)),
+                package: package_of(db, tid)
+                    .filter(|package| below.package.as_ref() == Some(package)),
+            })
+            .collect::<Vec<_>>()
+    };
+    let root = Visit {
+        tid: owner,
+        subst: Substitution::default(),
+        fields_hidden: false,
+        delegator: None,
+        package: package_of(db, owner),
+    };
+    let (own, declares_field) = visible_members_of(&ctx, owner, &root.subst);
+    state.keep_own_members(
+        own,
+        is_kotlin_declared(db, from_file, owner),
+        ctx.language.is_kotlin(),
+    );
+    let mut frontier = above(&root, declares_field);
     while !frontier.is_empty() {
-        let mut level_new = Vec::new();
         let mut next = Vec::new();
-        for (tid, subst, fields_hidden) in frontier {
-            let fields_only = match visited.get(&tid) {
+        for visit in frontier {
+            if visit.tid == owner {
+                continue;
+            }
+            let key = (visit.tid, visit.delegator);
+            let fields_only = match visited.get(&key) {
                 None => false,
-                Some(true) if !fields_hidden => true,
+                Some(true) if !visit.fields_hidden => true,
                 Some(_) => continue,
             };
-            visited.insert(tid, fields_hidden);
-            let tid_declares_field = state.collect_supertype_members(
-                &ctx,
-                tid,
-                name,
-                &subst,
-                fields_hidden,
-                fields_only,
-                &mut level_new,
-            );
-            let hides_supertypes = fields_hidden || (enforce_visibility && tid_declares_field);
-            next.extend(
-                supertype_edges_of(db, from_file, tid, keys, &subst)
-                    .into_iter()
-                    .map(|(next_tid, next_subst)| (next_tid, next_subst, hides_supertypes)),
-            );
+            visited.insert(key, visit.fields_hidden);
+            let declares_field = state.keep_inherited_members(&ctx, &visit, fields_only);
+            next.extend(above(&visit, declares_field));
         }
-        level = level.saturating_add(1);
-        state.commit_level_claims(level, level_new);
+        state.end_level();
         frontier = next;
     }
     state.out.into_iter().flatten().collect()
 }
 
+/// A supertype on a path of the walk.
+struct Visit<'db> {
+    tid: TypeId<'db>,
+    subst: Substitution<'db>,
+    /// Whether a class below on the path declares a field of the name.
+    fields_hidden: bool,
+    /// The class implementing this interface path by delegation, if any.
+    delegator: Option<TypeId<'db>>,
+    /// The package of `tid` when every class below on the path is in it, as
+    /// inheriting a package-private member takes (JLS 8.2).
+    package: Option<SmolStr>,
+}
+
+/// The package a class is declared in, the one of its file for a local or an
+/// anonymous class.
+fn package_of(db: &dyn Db, tid: TypeId<'_>) -> Option<SmolStr> {
+    match tid.origin(db) {
+        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+            let header = vlie_item_tree::queries::file_header(db, db.lookup_file(file)?);
+            Some(shared::package_to_string(&header.package))
+        }
+        _ => Some(SmolStr::new(tid.fqn(db).package.as_str())),
+    }
+}
+
+/// Whether Kotlin declares `tid`, so its parameter types are Kotlin's.
+fn is_kotlin_declared(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
+    match tid.origin(db) {
+        DeclOrigin::Source(file)
+        | DeclOrigin::Local { file, .. }
+        | DeclOrigin::Anonymous { file, .. } => db
+            .lookup_file(file)
+            .is_some_and(|source| source.language(db).is_kotlin()),
+        DeclOrigin::Bytecode => {
+            let fqn = tid.fqn(db);
+            fqn.package == "kotlin"
+                || fqn.package.starts_with("kotlin.")
+                || vlie_declaration_index::type_decl_from(db, from, tid).is_kotlin_class(db)
+        }
+        _ => false,
+    }
+}
+
 struct ClosureContext<'a, 'db> {
     db: &'db dyn Db,
+    name: &'a str,
     owner_is_interface: bool,
     from_file: FileId,
     from_package: &'a str,
+    language: Language,
     enforce_visibility: bool,
     keys: ParamKeys,
     field_scope: ClosureFieldScope,
-    is_java: bool,
 }
 
-type LevelEntry<'db> = (MemberNamespace, MemberShape, ClosureMember<'db>, bool, bool);
-
+#[derive(Default)]
 struct ClosureState<'db> {
     out: SmallVec<[Option<ClosureMember<'db>>; 1]>,
-    claims: FxHashMap<Shape, ShapeClaim<'db>>,
-    any_seen: [bool; 3],
+    claims: FxHashMap<(MemberNamespace, Shape, bool), ShapeClaim<'db>>,
+    mixed: FxHashMap<(Vec<SmolStr>, bool), FxHashSet<Shape>>,
+    /// The namespaces a class below the current level has a member in.
+    seen_below: [bool; 3],
+    /// The namespaces the current level added a member to.
+    seen_in_level: [bool; 3],
 }
 
 impl<'db> ClosureState<'db> {
-    fn seed_own_members(
-        db: &'db dyn Db,
-        owner: TypeId<'db>,
-        from_file: FileId,
-        owner_is_interface: bool,
-        own: SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>,
-    ) -> Self {
-        let mut state = Self {
-            out: SmallVec::new(),
-            claims: FxHashMap::default(),
-            any_seen: [false, false, false],
-        };
-        for (ns, sig, resolved) in own {
-            state.any_seen[ns.idx()] = true;
-            if let Some(shape) = sig {
-                let claim = state.claims.entry(shape).or_default();
-                if ns == MemberNamespace::Method && !owner_is_interface {
-                    claim.by_class = true;
-                    if closure_member_flags(db, from_file, owner, resolved.member_index)
-                        .is_some_and(|(_, modifiers, _)| {
-                            !modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT)
-                                && !modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-                        })
-                    {
-                        claim.by_concrete_class = true;
-                    }
+    fn keep_own_members(&mut self, own: VisibleMembers<'db>, kotlin: bool, mixed_language: bool) {
+        for (ns, shape, member) in own {
+            self.seen_below[ns.idx()] = true;
+            if let Some(shape) = shape {
+                if mixed_language && ns == MemberNamespace::Method {
+                    self.mixed
+                        .entry((shape.mixed_key(), kotlin))
+                        .or_default()
+                        .insert(shape.clone());
                 }
-                claim.seen[ns.idx()] = true;
+                let claim = self.claims.entry((ns, shape, kotlin)).or_default();
+                claim.own = true;
             }
-            state.out.push(Some(resolved));
+            self.out.push(Some(member));
         }
-        state
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal BFS step threading supertype visibility state"
-    )]
-    fn collect_supertype_members(
+    fn end_level(&mut self) {
+        for (below, level) in self.seen_below.iter_mut().zip(&mut self.seen_in_level) {
+            *below |= std::mem::take(level);
+        }
+    }
+
+    /// Keep the members of `visit` that the owner inherits and no kept one
+    /// overrides or hides. Returns whether the supertype declares a field of
+    /// the name.
+    fn keep_inherited_members(
         &mut self,
         ctx: &ClosureContext<'_, 'db>,
-        tid: TypeId<'db>,
-        name: &str,
-        subst: &Substitution,
-        fields_hidden: bool,
+        visit: &Visit<'db>,
         fields_only: bool,
-        level_new: &mut Vec<LevelEntry<'db>>,
     ) -> bool {
         let db = ctx.db;
+        let tid = visit.tid;
         let tid_is_interface = is_interface_type(db, tid);
-        let hiding = ctx.enforce_visibility;
-        let (members, declares_field) = visible_members_of(
-            db,
-            tid,
-            name,
-            ctx.from_file,
-            ctx.from_package,
-            ctx.enforce_visibility,
-            ctx.keys,
-            ctx.field_scope,
-            subst,
-        );
-        for (ns, sig, r) in members {
-            let walked = match ns {
-                MemberNamespace::Value => {
-                    !fields_hidden
-                        || (!ctx.is_java
-                            && is_kotlin_property_member(
-                                db,
-                                ctx.from_file,
-                                r.owner,
-                                r.member_index,
-                            ))
-                }
-                MemberNamespace::ExtensionProperty => !fields_hidden || !ctx.is_java,
-                MemberNamespace::Method => !fields_only,
-            };
-            if !walked {
+        let is_java = ctx.language == Language::Java;
+        let (members, declares_field) = visible_members_of(ctx, tid, &visit.subst);
+        for (ns, shape, member) in members {
+            // A Java field hides the fields above it. It hides no Kotlin
+            // property, which a Kotlin file reads on every path.
+            let hidden_by_field = ns != MemberNamespace::Method
+                && visit.fields_hidden
+                && (is_java || (ns == MemberNamespace::Value && shape.is_none()));
+            if hidden_by_field || (fields_only && ns == MemberNamespace::Method) {
                 continue;
             }
-            let mut is_concrete_class_method = false;
-            if let Some((visibility, modifiers, is_method)) =
-                closure_member_flags(db, ctx.from_file, tid, r.member_index)
-            {
-                let interface_static_method = is_method
-                    && modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-                    && tid_is_interface;
-                let non_public_object_member = ctx.owner_is_interface
-                    && !tid_is_interface
-                    && (visibility != vlie_item_tree::Visibility::Public
-                        || modifiers.contains(vlie_item_tree::Modifiers::STATIC));
-                if interface_static_method
-                    || non_public_object_member
-                    || (ctx.enforce_visibility && visibility == vlie_item_tree::Visibility::Private)
-                {
-                    continue;
-                }
-                if ns == MemberNamespace::Method && !tid_is_interface {
-                    is_concrete_class_method = visibility == vlie_item_tree::Visibility::Public
-                        && !modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT)
-                        && !modifiers.contains(vlie_item_tree::Modifiers::STATIC);
-                }
-            }
-            let claim = sig.as_ref().and_then(|shape| self.claims.get(shape));
-            if ns == MemberNamespace::Method
-                && tid_is_interface
-                && claim.is_some_and(|c| c.by_concrete_class)
+            let flags = closure_member_flags(db, ctx.from_file, tid, member.member_index);
+            if flags.is_some_and(|flags| !is_inherited_member(ctx, visit, tid_is_interface, flags))
             {
                 continue;
             }
-            let beside_unrelated = ns == MemberNamespace::Method
-                && tid_is_interface
-                && claim.is_some_and(|c| {
-                    !c.by_class
-                        && !c.interface_entries.is_empty()
-                        && c.interface_entries.iter().all(|&(_, earlier)| {
-                            earlier != tid
-                                && !reaches_supertype(db, ctx.from_file, earlier, tid)
-                                && !reaches_supertype(db, ctx.from_file, tid, earlier)
-                        })
-                });
-            let shadowed = match &sig {
-                _ if ctx.is_java && hiding && ns == MemberNamespace::Value => {
-                    self.out.iter().flatten().any(|seen| seen == &r)
+            match shape {
+                Some(shape) => {
+                    let kotlin = is_kotlin_declared(db, ctx.from_file, tid);
+                    let delegated = visit.delegator.filter(|_| {
+                        tid_is_interface
+                            && flags.is_some_and(|(visibility, modifiers, _)| {
+                                visibility == vlie_item_tree::Visibility::Public
+                                    && !modifiers.contains(vlie_item_tree::Modifiers::FINAL)
+                                    && !modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+                                    && (kotlin
+                                        || modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT))
+                            })
+                    });
+                    let declaration = Inherited {
+                        member,
+                        by_class: delegated.is_some() || !tid_is_interface,
+                        by_concrete_class: delegated.is_some()
+                            || !tid_is_interface
+                                && flags.is_some_and(|(visibility, modifiers, _)| {
+                                    visibility == vlie_item_tree::Visibility::Public
+                                        && !modifiers.contains(vlie_item_tree::Modifiers::ABSTRACT)
+                                        && !modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+                                }),
+                        kotlin,
+                    };
+                    self.keep_unless_overridden(
+                        ctx,
+                        delegated.unwrap_or(tid),
+                        ns,
+                        shape,
+                        &declaration,
+                    );
                 }
-                Some(_) => claim.is_some_and(|c| c.seen[ns.idx()]) && !beside_unrelated,
-                None => self.any_seen[ns.idx()],
-            };
-            if !shadowed {
-                level_new.push((ns, sig, r, tid_is_interface, is_concrete_class_method));
-            } else if ns == MemberNamespace::Method
-                && !ctx.owner_is_interface
-                && is_concrete_class_method
-                && sig.is_some()
-                && !claim.is_some_and(|c| c.by_class)
-            {
-                // A concrete superclass method overrides any shallower
-                // interface method of the same shape (JLS 8.4.8).
-                level_new.push((ns, sig, r, false, true));
-            } else if ns == MemberNamespace::Method
-                && let Some(shape) = &sig
-                && let Some(claim) = self.claims.get_mut(shape)
-                && let Some((position, earlier)) = claim.claimed_by
-                && earlier != tid
-                && self.out.get(position).is_some_and(Option::is_some)
-                && reaches_supertype(db, ctx.from_file, tid, earlier)
-            {
-                if let Some(slot) = self.out.get_mut(position) {
-                    *slot = Some(r);
-                }
-                claim.claimed_by = Some((position, tid));
-                for (_, claimer) in &mut claim.interface_entries {
-                    if *claimer == earlier {
-                        *claimer = tid;
+                None => {
+                    let shadowed =
+                        if is_java && ctx.enforce_visibility && ns == MemberNamespace::Value {
+                            self.out.iter().flatten().any(|kept| kept == &member)
+                        } else {
+                            self.seen_below[ns.idx()]
+                        };
+                    if !shadowed {
+                        self.push(ns, member);
                     }
                 }
             }
@@ -495,103 +484,245 @@ impl<'db> ClosureState<'db> {
         declares_field
     }
 
-    fn commit_level_claims(&mut self, level: usize, level_new: Vec<LevelEntry<'db>>) {
-        for (ns, sig, _, tid_is_interface, is_concrete_class_method) in &level_new {
-            if *ns == MemberNamespace::Method
-                && !*tid_is_interface
-                && let Some(shape) = sig
-            {
-                let mark =
-                    |claim: &mut ShapeClaim<'db>,
-                     out: &mut SmallVec<[Option<ClosureMember<'db>>; 1]>| {
-                        claim.by_class = true;
-                        if *is_concrete_class_method {
-                            claim.by_concrete_class = true;
-                            claim.concrete_class_level = Some(level);
-                            for (pos, _) in std::mem::take(&mut claim.interface_entries) {
-                                if let Some(slot) = out.get_mut(pos) {
-                                    *slot = None;
-                                }
-                            }
-                        }
+    fn push(&mut self, ns: MemberNamespace, member: ClosureMember<'db>) -> usize {
+        self.seen_in_level[ns.idx()] = true;
+        self.out.push(Some(member));
+        self.out.len() - 1
+    }
+
+    /// Keep a member with a shape unless a kept one overrides it, in place of
+    /// the kept ones it overrides (JLS 8.4.8, 9.4.1).
+    ///
+    /// The owner's own member overrides each of its shape, a class's method
+    /// each of the classes above, and a concrete one of a class each of an
+    /// interface, wherever the interface is. Beside these, a method overrides
+    /// the methods of its own supertypes alone, so abstract methods of
+    /// unrelated supertypes stay together.
+    fn keep_unless_overridden(
+        &mut self,
+        ctx: &ClosureContext<'_, 'db>,
+        tid: TypeId<'db>,
+        ns: MemberNamespace,
+        shape: Shape,
+        declared: &Inherited<'db>,
+    ) {
+        let reaches = |sub, sup| reaches_supertype(ctx.db, ctx.from_file, sub, sup);
+        let overridden = |claim: &ShapeClaim<'db>| {
+            claim.own
+                || claim.kept.iter().any(|kept| {
+                    let class_wins = if declared.by_class {
+                        kept.by_class
+                    } else {
+                        kept.by_concrete_class
                     };
-                match self.claims.get_mut(shape) {
-                    Some(claim) => mark(claim, &mut self.out),
-                    None => mark(self.claims.entry(shape.clone()).or_default(), &mut self.out),
-                }
-            }
+                    let same = self.out.get(kept.position) == Some(&Some(declared.member));
+                    if class_wins || same {
+                        kept.owner == tid || !reaches(tid, kept.owner)
+                    } else {
+                        kept.owner != tid && reaches(kept.owner, tid)
+                    }
+                })
+        };
+        let mut keys = vec![
+            (ns, shape.clone(), declared.kotlin),
+            (ns, shape.clone(), !declared.kotlin),
+        ];
+        let mixed_language = ctx.language.is_kotlin() && ns == MemberNamespace::Method;
+        if mixed_language
+            && let Some(mixed) = self.mixed.get(&(shape.mixed_key(), !declared.kotlin))
+        {
+            keys.extend(
+                mixed
+                    .iter()
+                    .filter(|claimed| {
+                        *claimed != &shape
+                            && if declared.kotlin {
+                                shape.matches_java(claimed)
+                            } else {
+                                claimed.matches_java(&shape)
+                            }
+                    })
+                    .map(|claimed| (ns, claimed.clone(), !declared.kotlin)),
+            );
         }
-        for (ns, sig, r, tid_is_interface, _) in level_new {
-            if ns == MemberNamespace::Method
-                && tid_is_interface
-                && let Some(shape) = &sig
-                && self
-                    .claims
-                    .get(shape)
-                    .is_some_and(|c| c.concrete_class_level == Some(level))
-            {
+        if keys
+            .iter()
+            .filter_map(|key| self.claims.get(key))
+            .any(overridden)
+        {
+            return;
+        }
+        // A property of the name that has no shape, a Java field, hides it.
+        if ns == MemberNamespace::Value
+            && self.seen_below[ns.idx()]
+            && !self
+                .claims
+                .contains_key(&(ns, shape.clone(), declared.kotlin))
+            && !self
+                .claims
+                .contains_key(&(ns, shape.clone(), !declared.kotlin))
+        {
+            return;
+        }
+        let mut position = None;
+        for key in keys {
+            let Some(claim) = self.claims.get_mut(&key) else {
                 continue;
-            }
-            self.any_seen[ns.idx()] = true;
-            let pos = self.out.len();
-            if let Some(shape) = sig {
-                let claim = self.claims.entry(shape).or_default();
-                if ns == MemberNamespace::Method {
-                    claim.claimed_by = Some((pos, r.owner));
-                    if tid_is_interface {
-                        claim.interface_entries.push((pos, r.owner));
+            };
+            claim.kept.retain(|kept| {
+                let overrides = (declared.by_concrete_class && !kept.by_class)
+                    || (kept.owner != tid && reaches(tid, kept.owner));
+                if overrides && let Some(slot) = self.out.get_mut(kept.position) {
+                    *slot = None;
+                    position.get_or_insert(kept.position);
+                }
+                !overrides
+            });
+            if !claim.own && claim.kept.is_empty() {
+                self.claims.remove(&key);
+                if mixed_language {
+                    let mixed_key = (key.1.mixed_key(), key.2);
+                    if let Some(bucket) = self.mixed.get_mut(&mixed_key) {
+                        bucket.remove(&key.1);
+                        if bucket.is_empty() {
+                            self.mixed.remove(&mixed_key);
+                        }
                     }
                 }
-                claim.seen[ns.idx()] = true;
             }
-            self.out.push(Some(r));
+        }
+        if mixed_language {
+            self.mixed
+                .entry((shape.mixed_key(), declared.kotlin))
+                .or_default()
+                .insert(shape.clone());
+        }
+        let claim = self.claims.entry((ns, shape, declared.kotlin)).or_default();
+        self.seen_in_level[ns.idx()] = true;
+        let position = match position {
+            Some(position) => position,
+            None => {
+                self.out.push(None);
+                self.out.len() - 1
+            }
+        };
+        if let Some(slot) = self.out.get_mut(position) {
+            *slot = Some(declared.member);
+        }
+        claim.kept.push(Kept {
+            position,
+            owner: tid,
+            by_class: declared.by_class,
+            by_concrete_class: declared.by_concrete_class,
+        });
+    }
+}
+
+/// The inheritance conditions of a member's path from the receiving type
+/// (JLS 8.2, 8.4.8, 9.2). Completion and individual name lookup use the
+/// same decision.
+pub struct InheritancePath {
+    /// The language reading the member.
+    pub language: Language,
+    /// Whether the receiving type is an interface.
+    pub root_is_interface: bool,
+    /// Whether the member's declaring type is an interface.
+    pub declaring_is_interface: bool,
+    /// Whether every type along the path shares the declaring package.
+    pub same_package: bool,
+    /// Whether the lookup excludes inaccessible private members.
+    pub enforce_visibility: bool,
+}
+
+impl InheritancePath {
+    /// Whether a member with these declaration flags is inherited.
+    pub fn allows(
+        &self,
+        visibility: vlie_item_tree::Visibility,
+        modifiers: vlie_item_tree::Modifiers,
+        is_method: bool,
+    ) -> bool {
+        use vlie_item_tree::Visibility;
+        let is_static = modifiers.contains(vlie_item_tree::Modifiers::STATIC);
+        let interface_static_method = is_method && is_static && self.declaring_is_interface;
+        let non_public_object_member = self.root_is_interface
+            && !self.declaring_is_interface
+            && (visibility != Visibility::Public || is_static);
+        let inaccessible = match visibility {
+            Visibility::Private => self.enforce_visibility,
+            // kotlinc reads a Java member by the package of the file alone.
+            Visibility::PackagePrivate => {
+                self.enforce_visibility && self.language == Language::Java && !self.same_package
+            }
+            _ => false,
+        };
+        !interface_static_method && !non_public_object_member && !inaccessible
+    }
+}
+
+/// Classes reachable from `root` through paths staying in its package.
+/// The individual member closure carries this fact along each path;
+/// completion needs the set for all names.
+pub fn same_package_supertypes<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    root: TypeId<'db>,
+) -> FxHashSet<TypeId<'db>> {
+    let package = package_of(db, root);
+    let mut pending = vec![root];
+    let mut seen = FxHashSet::default();
+    while let Some(class) = pending.pop() {
+        if package.is_some() && package_of(db, class) == package && seen.insert(class) {
+            pending.extend(supertypes_of(db, from, class));
         }
     }
+    seen
+}
+
+/// Whether the owner inherits a member with `flags` that `visit` declares.
+fn is_inherited_member(
+    ctx: &ClosureContext<'_, '_>,
+    visit: &Visit<'_>,
+    tid_is_interface: bool,
+    (visibility, modifiers, is_method): MemberFlags,
+) -> bool {
+    InheritancePath {
+        language: ctx.language,
+        root_is_interface: ctx.owner_is_interface,
+        declaring_is_interface: tid_is_interface,
+        same_package: visit.package.is_some(),
+        enforce_visibility: ctx.enforce_visibility,
+    }
+    .allows(visibility, modifiers, is_method)
+}
+
+/// A member with a shape that a supertype declares.
+struct Inherited<'db> {
+    member: ClosureMember<'db>,
+    by_class: bool,
+    by_concrete_class: bool,
+    kotlin: bool,
 }
 
 /// What a closure walk has claimed of one [`Shape`].
 #[derive(Default)]
 struct ShapeClaim<'db> {
-    seen: [bool; 3],
-    claimed_by: Option<(usize, TypeId<'db>)>,
-    by_class: bool,
-    by_concrete_class: bool,
-    concrete_class_level: Option<usize>,
-    interface_entries: Vec<(usize, TypeId<'db>)>,
+    /// The owner of the closure declares it.
+    own: bool,
+    kept: SmallVec<[Kept<'db>; 1]>,
 }
 
-/// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
-/// Java field or enum constant).
-fn is_kotlin_property_member<'db>(
-    db: &'db dyn Db,
-    from_file: FileId,
+/// An inherited member in the answer.
+struct Kept<'db> {
+    position: usize,
     owner: TypeId<'db>,
-    member_index: u32,
-) -> bool {
-    if matches!(
-        owner.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        return vlie_hir_queries::local_or_anon_members(db, owner).is_some_and(|members| {
-            matches!(
-                members.get(member_index as usize),
-                Some(vlie_item_tree::MemberItem::Property(_))
-            )
-        });
-    }
-    vlie_declaration_index::type_decl_from(db, from_file, owner)
-        .member(db, member_index)
-        .is_some_and(|m| {
-            matches!(
-                m.kind,
-                vlie_declaration_types::MemberDeclKind::Property { .. }
-            )
-        })
+    by_class: bool,
+    by_concrete_class: bool,
 }
 
 /// The member namespaces a bare name can occupy (JLS 6.5.6.1 plus Kotlin
 /// extension properties).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum MemberNamespace {
     Method,
     Value,
@@ -608,70 +739,57 @@ impl MemberNamespace {
     }
 }
 
-/// Visible member candidates declared directly on `owner`, paired with their
-/// [`MemberShape`], plus whether `owner` declares any field named `name`
-/// allowed by `field_scope` (regardless of visibility, for JLS 8.3 hiding).
+/// Visible member candidates declared directly on a class, each with its
+/// [`MemberShape`]. A property a Kotlin file reads has the empty shape, since
+/// one overrides another by its name.
 type VisibleMembers<'db> = SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal closure helper threading lookup context"
-)]
+/// The visible members `owner` declares, and whether it declares a field of
+/// the name the field scope allows, whatever its access (JLS 8.3).
 fn visible_members_of<'db>(
-    db: &'db dyn Db,
+    ctx: &ClosureContext<'_, 'db>,
     owner: TypeId<'db>,
-    name: &str,
-    from_file: vlie_core::FileId,
-    from_package: &str,
-    enforce_visibility: bool,
-    keys: ParamKeys,
-    field_scope: ClosureFieldScope,
-    subst: &Substitution,
+    subst: &Substitution<'db>,
 ) -> (VisibleMembers<'db>, bool) {
+    let db = ctx.db;
     let mut found = SmallVec::new();
     let mut declares_field = false;
-    if matches!(
-        owner.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        if let Some(members) = vlie_hir_queries::local_or_anon_members(db, owner) {
-            for (i, m) in members.iter().enumerate() {
-                if member_name(m) != Some(name) {
-                    continue;
-                }
-                if let vlie_item_tree::MemberItem::Field(f) = m
-                    && field_scope.allows_field(f.modifiers)
-                {
-                    declares_field = true;
-                }
-                let in_scope = match m {
-                    vlie_item_tree::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
-                    vlie_item_tree::MemberItem::Property(p) => field_scope
-                        .allows_property(vlie_declaration_types::DeclKind::Class, p.modifiers),
-                    vlie_item_tree::MemberItem::EnumConstant(_) => {
-                        field_scope != ClosureFieldScope::InstanceOnly
+    let property_shape = || ctx.language.is_kotlin().then(Shape::default);
+    if let Some(members) = vlie_hir_queries::local_or_anon_members(db, owner) {
+        for (i, m) in members.iter().enumerate() {
+            let Ok(member_index) = u32::try_from(i) else {
+                break;
+            };
+            if member_name(m) != Some(ctx.name) {
+                continue;
+            }
+            let shape = || {
+                member_signature_by_index(db, ctx.from_file, owner, member_index, ctx.keys, subst)
+            };
+            let (in_scope, ns, shape) = match m {
+                vlie_item_tree::MemberItem::Method(_) => (true, MemberNamespace::Method, shape()),
+                vlie_item_tree::MemberItem::Property(p) => {
+                    let in_scope = ctx
+                        .field_scope
+                        .allows_property(vlie_declaration_types::DeclKind::Class, p.modifiers);
+                    if p.receiver_type.is_some() {
+                        (in_scope, MemberNamespace::ExtensionProperty, shape())
+                    } else {
+                        (in_scope, MemberNamespace::Value, property_shape())
                     }
-                    _ => true,
-                };
-                if !in_scope {
-                    continue;
                 }
-                let Ok(member_index) = u32::try_from(i) else {
-                    continue;
-                };
-                let ns = match m {
-                    vlie_item_tree::MemberItem::Method(_) => MemberNamespace::Method,
-                    vlie_item_tree::MemberItem::Property(p) if p.receiver_type.is_some() => {
-                        MemberNamespace::ExtensionProperty
-                    }
-                    _ => MemberNamespace::Value,
-                };
-                let shape = match ns {
-                    MemberNamespace::Method | MemberNamespace::ExtensionProperty => {
-                        member_signature_by_index(db, from_file, owner, member_index, keys, subst)
-                    }
-                    MemberNamespace::Value => None,
-                };
+                vlie_item_tree::MemberItem::Field(f) => {
+                    let in_scope = ctx.field_scope.allows_field(f.modifiers);
+                    declares_field |= in_scope;
+                    (in_scope, MemberNamespace::Value, None)
+                }
+                _ => (
+                    ctx.field_scope != ClosureFieldScope::InstanceOnly,
+                    MemberNamespace::Value,
+                    None,
+                ),
+            };
+            if in_scope {
                 found.push((
                     ns,
                     shape,
@@ -684,49 +802,40 @@ fn visible_members_of<'db>(
         }
         return (found, declares_field);
     }
-    let language = db
-        .lookup_file(from_file)
-        .map_or(Language::Java, |file| file.language(db));
     for part in vlie_declaration_index::source_facade_parts(db, owner) {
-        let decl = vlie_declaration_index::type_decl_from(db, from_file, part);
-        let part_fqn = part.fqn(db);
-        let part_file = decl_source_file(db, part);
+        let decl = vlie_declaration_index::type_decl_from(db, ctx.from_file, part);
         let decl_kind = decl.kind(db);
-        for m in decl.members_named_in(db, language, &Name::new(name)).iter() {
-            if matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. })
-                && field_scope.allows_field(m.modifiers)
+        for m in decl
+            .members_named_in(db, ctx.language, &Name::new(ctx.name))
+            .iter()
+        {
+            if !ctx.field_scope.allows_member(decl_kind, m) {
+                continue;
+            }
+            declares_field |=
+                matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. });
+            if ctx.enforce_visibility
+                && !visible_by_origin(db, part, m.visibility, ctx.from_file, ctx.from_package)
             {
-                declares_field = true;
-            }
-            if !field_scope.allows_member(decl_kind, m) {
                 continue;
             }
-            let visible = !enforce_visibility
-                || match part_file {
-                    Some(of) => is_visible(
-                        db,
-                        m.visibility,
-                        of,
-                        &part_fqn.package,
-                        from_file,
-                        from_package,
-                    ),
-                    None => visible_by_origin(db, part, m.visibility, from_file, from_package),
-                };
-            if !visible {
-                continue;
-            }
-            let ns = match m.kind {
-                vlie_declaration_types::MemberDeclKind::Method { .. } => MemberNamespace::Method,
+            let shape = || member_signature(db, ctx.from_file, part, m, ctx.keys, subst);
+            let (ns, shape) = match m.kind {
+                vlie_declaration_types::MemberDeclKind::Method { .. } => {
+                    (MemberNamespace::Method, shape())
+                }
                 vlie_declaration_types::MemberDeclKind::Property {
                     receiver_type_index: Some(_),
                     ..
-                } => MemberNamespace::ExtensionProperty,
-                _ => MemberNamespace::Value,
+                } => (MemberNamespace::ExtensionProperty, shape()),
+                vlie_declaration_types::MemberDeclKind::Property { .. } => {
+                    (MemberNamespace::Value, property_shape())
+                }
+                _ => (MemberNamespace::Value, None),
             };
             found.push((
                 ns,
-                member_signature(db, from_file, part, m, keys, subst),
+                shape,
                 ClosureMember {
                     owner: part,
                     member_index: m.member_index,

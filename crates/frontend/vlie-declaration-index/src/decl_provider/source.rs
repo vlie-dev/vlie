@@ -270,7 +270,7 @@ impl DeclProvider for SourceTypeDecl {
     }
 
     fn kind(&self, _db: &dyn Db) -> DeclKind {
-        if self.class.modifiers.contains(Modifiers::VALUE) {
+        if self.class.modifiers.is_value_class() {
             return DeclKind::ValueClass;
         }
         if self.class.kind == ClassKind::Interface && self.class.modifiers.contains(Modifiers::FUN)

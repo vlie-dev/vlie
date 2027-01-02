@@ -131,6 +131,21 @@ pub fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
     }
 }
 
+impl ConventionName {
+    /// The functions the operator `token` can call where it stands: those
+    /// [`operator_functions`] gives its kind, except that the `!` of `!in`
+    /// belongs to that one operator, which calls `contains` and never `not`.
+    pub fn called_by(token: &SyntaxToken) -> &'static [Self] {
+        let negates = token
+            .parent()
+            .is_some_and(|node| node.kind() == SyntaxKind::KT_UNARY_EXPR);
+        if token.kind() == SyntaxKind::BANG && !negates {
+            return &[];
+        }
+        operator_functions(token.kind())
+    }
+}
+
 /// The tokens of the Kotlin operator expression `node` that can call a
 /// function by convention; none for any other node, a type argument list's
 /// `<` or a collection literal's `[` included.

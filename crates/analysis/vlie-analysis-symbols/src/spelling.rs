@@ -384,7 +384,7 @@ pub fn use_token(node: &SyntaxNode, spellings: &Spellings) -> Option<UseToken> {
 /// lists.
 pub fn operator_use(node: &SyntaxNode, spellings: &Spellings) -> Option<SyntaxToken> {
     operator_tokens(node).find(|token| {
-        operator_functions(token.kind())
+        ConventionName::called_by(token)
             .iter()
             .any(|function| spellings.spells(function.as_str()))
     })

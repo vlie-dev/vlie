@@ -15,7 +15,8 @@ use vlie_item_tree::item_tree::{
     Annotation, ClassItem, ClassKind, FileAstId, MemberItem, Modifiers, Name, TypeRef, Visibility,
 };
 
-use super::convert::{cause_id, item_annotations, member_item, signature, type_ref, visibility};
+use super::convert::{Cause, cause_of, item_annotations, member_item, type_ref, visibility};
+use super::erasure::{ClassScopes, clashes};
 use super::host::PluginOutputs;
 use super::{
     ClassFact, ExtensionFact, ExtensionFailure, ExtensionReport, MemberExtras,
@@ -67,10 +68,10 @@ pub(super) fn extend_class(
             continue;
         };
         let message = match result {
-            Ok(output) => match Checked::of(class, output.clone(), file) {
+            Ok(output) => match Checked::of(&original, class, output.clone(), file) {
                 Ok(checked) => {
                     if checked.changes_class() {
-                        checked.apply(Arc::make_mut(class), &original, loc, id, out);
+                        checked.apply(Arc::make_mut(class), &original, loc, id, file, out);
                     } else {
                         checked.record_only(class, loc, id, out);
                     }
@@ -162,35 +163,6 @@ fn validate_modified_modifiers(
     Ok(())
 }
 
-/// The annotations of the declaration `at` of `class` names as a cause: a
-/// record component when `cause` names one, the class's own when `at` is the
-/// class's declaration, or a field's.
-fn cause_annotations<'a>(
-    class: &'a ClassItem,
-    at: FileAstId,
-    cause: Option<&str>,
-) -> &'a [Annotation] {
-    if at == class.ast_id {
-        if let Some(name) = cause
-            && let Some(component) = class
-                .record_components
-                .iter()
-                .find(|c| c.name.as_str() == name)
-        {
-            return &component.annotations[..];
-        }
-        return &class.annotations[..];
-    }
-    class
-        .members
-        .iter()
-        .find_map(|m| match m {
-            MemberItem::Field(f) if f.ast_id == at => Some(&f.annotations[..]),
-            _ => None,
-        })
-        .unwrap_or(&class.annotations[..])
-}
-
 /// The index among `annotations` of the one whose qualified name is `name`,
 /// which the plugin's `what` names.
 fn annotation_index(
@@ -211,7 +183,9 @@ fn annotation_index(
 /// The checked field assignments of a plugin constructor `c` of `class`,
 /// or `None` when the plugin names none (ADR-0694).
 fn constructor_init(
-    class: &ClassItem,
+    cause_owner: &ClassItem,
+    declared_members: &[MemberItem],
+    generated_members: &[MemberItem],
     c: &api::ConstructorOut,
     file: &FileContext<'_>,
 ) -> Result<Option<PluginConstructorInit>, String> {
@@ -222,9 +196,9 @@ fn constructor_init(
         return Ok(None);
     };
     for name in assigns {
-        let declared = class
-            .members
+        let declared = declared_members
             .iter()
+            .chain(generated_members)
             .any(|m| matches!(m, MemberItem::Field(f) if f.name.as_str() == name.as_str()));
         if !declared {
             return Err(format!(
@@ -232,18 +206,11 @@ fn constructor_init(
             ));
         }
     }
-    let at = cause_id(class, c.cause.as_ref())?;
+    let cause = cause_of(cause_owner, c.cause.as_ref())?;
     let origin = c
         .origin
         .as_deref()
-        .map(|name| {
-            annotation_index(
-                cause_annotations(class, at, c.cause.as_deref()),
-                name,
-                file,
-                "a constructor",
-            )
-        })
+        .map(|name| annotation_index(cause.annotations, name, file, "a constructor"))
         .transpose()?;
     Ok(Some(PluginConstructorInit {
         assigns: assigns.iter().cloned().collect(),
@@ -251,10 +218,59 @@ fn constructor_init(
     }))
 }
 
+/// Checks constructor initialization throughout a converted output, against
+/// the class that will contain the constructor. Causes always name source
+/// declarations of the class the plugin read.
+fn check_initialization(
+    cause_owner: &ClassItem,
+    declared: &[MemberItem],
+    generated: &[MemberItem],
+    output: &Member,
+    item: &MemberItem,
+    extras: &mut MemberExtras,
+    file: &FileContext<'_>,
+) -> Result<(), String> {
+    match (output, item) {
+        (Member::Constructor(c), _) => {
+            extras.constructor_init = constructor_init(cause_owner, declared, generated, c, file)?;
+        }
+        (Member::NestedClass(n), MemberItem::Nested(class)) => {
+            let existing = declared
+                .iter()
+                .find_map(|member| match member {
+                    MemberItem::Nested(old) if old.name == class.name && old.kind == class.kind => {
+                        Some(old.members.as_ref())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
+            for ((output, item), extras) in n
+                .members
+                .iter()
+                .zip(class.members.iter())
+                .zip(extras.members.iter_mut())
+            {
+                check_initialization(
+                    cause_owner,
+                    existing,
+                    &class.members,
+                    output,
+                    item,
+                    extras,
+                    file,
+                )?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// A report checked against the class: the declaration it names and the
 /// index of its annotation the report is at, if one.
 struct CheckedReport {
     at: FileAstId,
+    component: Option<u32>,
     annotation: Option<u32>,
     message: String,
     error: bool,
@@ -271,8 +287,12 @@ struct Checked {
 }
 
 impl Checked {
+    /// Checks `output` against `class`, the class the plugin read, so what an
+    /// earlier plugin added to it, which `extended` has, can't make a slot or
+    /// a name valid.
     fn of(
         class: &ClassItem,
+        extended: &ClassItem,
         output: api::PluginOutput,
         file: &FileContext<'_>,
     ) -> Result<Checked, String> {
@@ -281,9 +301,7 @@ impl Checked {
             .iter()
             .map(|m| {
                 let (item, mut extras) = member_item(class, m, class.kind)?;
-                if let Member::Constructor(c) = m {
-                    extras.constructor_init = constructor_init(class, c, file)?;
-                }
+                check_initialization(class, &class.members, &[], m, &item, &mut extras, file)?;
                 Ok((item, extras))
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -323,9 +341,13 @@ impl Checked {
                         );
                     }
                     let slot = slot.map(|s| s as usize);
-                    let target = slot.map(|at| (at, class.members.get(at)));
+                    // An earlier plugin's change to a modifier stands.
+                    let target = slot.map(|at| {
+                        let declared = at < class.members.len();
+                        (at, declared.then(|| &extended.members[at]))
+                    });
                     let base_mods = match target {
-                        None => class.modifiers,
+                        None => extended.modifiers,
                         Some((_, Some(MemberItem::Field(field)))) => field.modifiers,
                         Some((_, Some(MemberItem::Method(method)))) => method.modifiers,
                         Some((_, Some(MemberItem::Nested(nested)))) => nested.modifiers,
@@ -423,31 +445,34 @@ impl Checked {
                     slot,
                     annotation,
                 } => {
-                    let (at, annotations) = match (slot, &cause) {
+                    let member = |at, annotations| Cause {
+                        at,
+                        component: None,
+                        annotations,
+                    };
+                    let cause = match (slot, &cause) {
                         (Some(_), Some(_)) => {
                             return Err("a report names both a cause and a slot".into());
                         }
                         (Some(slot), None) => match class.members.get(slot as usize) {
-                            Some(MemberItem::Field(f)) => (f.ast_id, &f.annotations[..]),
-                            Some(MemberItem::Method(m)) => (m.ast_id, &m.annotations[..]),
-                            Some(MemberItem::Constructor(c)) => (c.ast_id, &c.annotations[..]),
-                            Some(MemberItem::Nested(n)) => (n.ast_id, &n.annotations[..]),
+                            Some(MemberItem::Field(f)) => member(f.ast_id, &f.annotations),
+                            Some(MemberItem::Method(m)) => member(m.ast_id, &m.annotations),
+                            Some(MemberItem::Constructor(c)) => member(c.ast_id, &c.annotations),
+                            Some(MemberItem::Nested(n)) => member(n.ast_id, &n.annotations),
                             _ => {
                                 return Err(format!(
                                     "report names slot {slot}, which no member of the class holds"
                                 ));
                             }
                         },
-                        (None, cause) => {
-                            let at = cause_id(class, cause.as_ref())?;
-                            (at, cause_annotations(class, at, cause.as_deref()))
-                        }
+                        (None, cause) => cause_of(class, cause.as_ref())?,
                     };
                     let annotation = annotation
-                        .map(|name| annotation_index(annotations, &name, file, "report"))
+                        .map(|name| annotation_index(cause.annotations, &name, file, "report"))
                         .transpose()?;
                     checked.reports.push(CheckedReport {
-                        at,
+                        at: cause.at,
+                        component: cause.component,
                         annotation,
                         message,
                         error,
@@ -464,6 +489,7 @@ impl Checked {
         original: &ClassItem,
         loc: &ItemLoc,
         extension: &str,
+        file: &FileContext<'_>,
         out: &mut Extended,
     ) {
         let mut retyped_slots: Vec<usize> = Vec::new();
@@ -537,7 +563,19 @@ impl Checked {
                 });
             }
         }
-        append(class, loc, extension, self.members, out);
+        let scopes = ClassScopes::at(file, loc, class);
+        append(
+            class,
+            loc,
+            extension,
+            self.members.into_iter(),
+            false,
+            &MergeContext {
+                file,
+                scopes: &scopes,
+            },
+            out,
+        );
     }
 
     /// Whether applying this output changes the class itself, and not only
@@ -575,6 +613,7 @@ fn record_facts_and_reports(
     for r in reports {
         out.reports.push(ExtensionReport {
             at: r.at,
+            component: r.component,
             annotation: r.annotation,
             extension: extension.into(),
             message: r.message,
@@ -583,63 +622,75 @@ fn record_facts_and_reports(
     }
 }
 
-/// Appends `items` to `class`, a nested class whose name and kind the class
-/// already declares adding its members to that class, and records each one.
+struct MergeContext<'a, 'db> {
+    file: &'a FileContext<'db>,
+    scopes: &'a ClassScopes,
+}
+
+/// Appends `items` to `class` and records each one. A nested class whose
+/// name and kind the class already declares adds its members to that class,
+/// less those that clash with a member there, which `merging` says `class`
+/// is.
 fn append(
     class: &mut ClassItem,
     loc: &ItemLoc,
     extension: &str,
-    items: Vec<(MemberItem, MemberExtras)>,
+    items: impl Iterator<Item = (MemberItem, MemberExtras)>,
+    merging: bool,
+    context: &MergeContext<'_, '_>,
     out: &mut Extended,
 ) {
+    let items: Vec<_> = items.collect();
+    let scopes = context
+        .scopes
+        .with_members(items.iter().map(|(item, _)| item));
+    let context = MergeContext {
+        file: context.file,
+        scopes: &scopes,
+    };
     let mut members = std::mem::take(&mut class.members).into_vec();
     for (item, extras) in items {
-        let existing = match &item {
-            MemberItem::Nested(new) => members.iter().position(|m| {
-                matches!(
-                    m,
-                    MemberItem::Nested(old)
-                        if old.name.is_some()
-                            && old.name == new.name
-                            && old.kind == new.kind
-                )
-            }),
-            _ => None,
-        };
-        match (existing, item) {
-            (Some(at), MemberItem::Nested(new)) => {
-                let MemberItem::Nested(old) = &mut members[at] else {
-                    continue;
-                };
-                let old = Arc::make_mut(old);
-                let new = Arc::unwrap_or_clone(new);
-                let nested_loc = loc.clone().nested(at as u32);
-                let mut old_members = std::mem::take(&mut old.members).into_vec();
-                for (member, extras) in new
-                    .members
-                    .into_vec()
-                    .into_iter()
-                    .zip(nested_extras(extras.members))
-                {
-                    let clash = signature(&member).is_some_and(|sig| {
-                        old_members
-                            .iter()
-                            .any(|m| signature(m).is_some_and(|old_sig| old_sig.matches(&sig)))
-                    });
-                    if clash {
-                        continue;
-                    }
-                    let index = old_members.len() as u32;
-                    record(&nested_loc, index, extension, &member, extras, out);
-                    old_members.push(member);
-                }
-                old.members = old_members.into_boxed_slice();
-            }
-            (_, item) => {
-                record(loc, members.len() as u32, extension, &item, extras, out);
-                members.push(item);
-            }
+        if merging
+            && members
+                .iter()
+                .any(|m| clashes(context.file, context.scopes, m, &item))
+        {
+            continue;
         }
+        let item = match item {
+            MemberItem::Nested(new) => {
+                let declared = members.iter_mut().enumerate().find_map(|(at, m)| match m {
+                    MemberItem::Nested(old) if old.name == new.name && old.kind == new.kind => {
+                        Some((at, old))
+                    }
+                    _ => None,
+                });
+                if let Some((at, old)) = declared {
+                    let new = Arc::unwrap_or_clone(new);
+                    let nested_scope = context.scopes.nested(old);
+                    append(
+                        Arc::make_mut(old),
+                        &loc.clone().nested(at as u32),
+                        extension,
+                        new.members
+                            .into_vec()
+                            .into_iter()
+                            .zip(nested_extras(extras.members)),
+                        true,
+                        &MergeContext {
+                            file: context.file,
+                            scopes: &nested_scope,
+                        },
+                        out,
+                    );
+                    continue;
+                }
+                MemberItem::Nested(new)
+            }
+            item => item,
+        };
+        record(loc, members.len() as u32, extension, &item, extras, out);
+        members.push(item);
     }
     class.members = members.into_boxed_slice();
 }

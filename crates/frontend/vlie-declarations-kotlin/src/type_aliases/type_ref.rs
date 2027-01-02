@@ -9,6 +9,7 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_salsa::Db;
 
+use vlie_declaration_types::starred_function_part;
 use vlie_item_tree::item_tree::{Name, TypeRef, WildcardBound};
 
 use super::expanded::{ExpandedAliasType, ExpandedTypeArg, MAX_TYPE_REF_NODES};
@@ -31,13 +32,19 @@ pub(super) trait TypeRefMapExt {
 impl TypeRefMapExt for TypeRef {
     fn map_named(&self, f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction) -> TypeRef {
         let mut remaining = MAX_TYPE_REF_NODES;
-        map_named_bounded(self, f, &mut remaining).unwrap_or(TypeRef::Error)
+        let mapped = map_named_bounded(self, f, &mut remaining).unwrap_or(TypeRef::Error);
+        // An alias of its own parameter stands for the type of the argument,
+        // and a star projection has none.
+        match split_projection(mapped) {
+            Ok(bound) => bound.map_or(TypeRef::Error, |(_, ty)| *ty),
+            Err(ty) => ty,
+        }
     }
 }
 
 /// Count the total number of [`TypeRef`] nodes in `root`, returning `None` as
 /// soon as the count exceeds `limit`.
-pub(super) fn count_type_ref_nodes(root: &TypeRef, limit: usize) -> Option<usize> {
+pub(crate) fn count_type_ref_nodes(root: &TypeRef, limit: usize) -> Option<usize> {
     let mut count = 0usize;
     let mut stack = vec![root];
     while let Some(ty) = stack.pop() {
@@ -146,44 +153,85 @@ fn map_named_bounded(
             suspend,
             nullable,
         } => {
-            let context = list(context, f, remaining)?;
+            let parameters = |types: Box<[TypeRef]>| -> Box<[TypeRef]> {
+                types
+                    .into_iter()
+                    .map(|ty| function_part(ty, false))
+                    .collect()
+            };
+            let context = parameters(list(context, f, remaining)?);
             let receiver = match receiver.as_deref() {
-                Some(r) => Some(Box::new(map_named_bounded(r, f, remaining)?)),
+                Some(r) => {
+                    let mapped = map_named_bounded(r, f, remaining)?;
+                    Some(Box::new(function_part(mapped, false)))
+                }
                 None => None,
             };
-            let params = list(params, f, remaining)?;
-            let ret = Box::new(map_named_bounded(ret, f, remaining)?);
+            let params = parameters(list(params, f, remaining)?);
+            let ret = function_part(map_named_bounded(ret, f, remaining)?, true);
             Some(TypeRef::Function {
                 context,
                 receiver,
                 params,
-                ret,
+                ret: Box::new(ret),
                 suspend: *suspend,
                 nullable: *nullable,
             })
         }
-        TypeRef::Wildcard { bound } => Some(TypeRef::Wildcard {
-            bound: match bound {
-                Some((kind, inner)) => {
-                    Some((*kind, Box::new(map_named_bounded(inner, f, remaining)?)))
-                }
-                None => None,
+        TypeRef::Wildcard {
+            bound: Some((kind, inner)),
+        } => Some(TypeRef::Wildcard {
+            bound: match split_projection(map_named_bounded(inner, f, remaining)?) {
+                Ok(bound) => bound.filter(|(replaced, _)| replaced == kind),
+                Err(ty) => Some((*kind, Box::new(ty))),
             },
         }),
-        TypeRef::DefinitelyNonNull(inner) => Some(TypeRef::DefinitelyNonNull(Box::new(
-            map_named_bounded(inner, f, remaining)?,
-        ))),
-        TypeRef::Annotated {
-            annotations,
-            outward,
-            inner,
-        } => Some(TypeRef::Annotated {
-            annotations: annotations.clone(),
-            outward: *outward,
-            inner: Box::new(map_named_bounded(inner, f, remaining)?),
-        }),
-        TypeRef::Intersection(parts) => Some(TypeRef::Intersection(list(parts, f, remaining)?)),
-        TypeRef::Primitive(_) | TypeRef::TypeVariable { .. } | TypeRef::Error => Some(ty.clone()),
+        TypeRef::DefinitelyNonNull(inner) => {
+            let non_null = |ty| Box::new(TypeRef::DefinitelyNonNull(ty));
+            Some(
+                match split_projection(map_named_bounded(inner, f, remaining)?) {
+                    Ok(bound) => TypeRef::Wildcard {
+                        bound: bound.map(|(kind, ty)| (kind, non_null(ty))),
+                    },
+                    Err(ty) => TypeRef::DefinitelyNonNull(Box::new(ty)),
+                },
+            )
+        }
+        // A projected alias has no annotation, no intersection and no type
+        // variable of a class file.
+        TypeRef::Annotated { .. }
+        | TypeRef::Intersection(_)
+        | TypeRef::Wildcard { bound: None }
+        | TypeRef::Primitive(_)
+        | TypeRef::TypeVariable { .. }
+        | TypeRef::Error => Some(ty.clone()),
+    }
+}
+
+/// The bound of the projection `ty` is, or `ty` when it is a plain type.
+///
+/// An argument of an alias brings its projection to the parameter it replaces:
+/// `List<out T>` of `out A` is `List<out A>`, and of `*` it is `List<*>`.
+fn split_projection(ty: TypeRef) -> Result<Option<(WildcardBound, Box<TypeRef>)>, TypeRef> {
+    match ty {
+        TypeRef::Wildcard { bound } => Ok(bound),
+        TypeRef::Annotated { inner, .. }
+            if matches!(inner.unannotated(), TypeRef::Wildcard { .. }) =>
+        {
+            split_projection(*inner)
+        }
+        ty => Err(ty),
+    }
+}
+
+/// The parameter, receiver or result of a function type that `ty` replaces.
+/// `in` at a parameter and `out` at the result repeat the variance of the
+/// function class.
+fn function_part(ty: TypeRef, is_result: bool) -> TypeRef {
+    match split_projection(ty) {
+        Ok(Some((_, ty))) => *ty,
+        Ok(None) => starred_function_part(is_result),
+        Err(ty) => ty,
     }
 }
 
@@ -255,9 +303,6 @@ pub(super) fn project_type_ref(
         ExpandedAliasType::DefinitelyNonNull(inner) => Some(TypeRef::DefinitelyNonNull(Box::new(
             project_type_ref(db, inner, remaining)?,
         ))),
-        ExpandedAliasType::Intersection(parts) => Some(TypeRef::Intersection(project_type_slice(
-            db, parts, remaining,
-        )?)),
         ExpandedAliasType::Error(_) => Some(TypeRef::Error),
     }
 }
@@ -327,7 +372,7 @@ fn project_qualifier_args(
         chain.push(args);
         current = outer.as_deref();
     }
-    if !has_any || qualifier_len == 0 {
+    if !has_any {
         return Some(Box::default());
     }
     let mut slots: Vec<Box<[TypeRef]>> = (0..qualifier_len).map(|_| Box::default()).collect();

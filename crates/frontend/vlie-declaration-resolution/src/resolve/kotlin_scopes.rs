@@ -184,8 +184,10 @@ impl<'db> KotlinScopes<'_, 'db> {
                 }
                 // A class brings in its nested classes, its enum entries and
                 // a Java class's static members, and nothing that takes an
-                // instance.
-                StarImportSource::Type(class) | StarImportSource::Static(class) => {
+                // instance. Through a typealias it brings in no class.
+                StarImportSource::Type(class)
+                | StarImportSource::Alias(class)
+                | StarImportSource::Static(class) => {
                     if self.ns != Namespace::Type {
                         let members = members_over_type_closure_impl(
                             self.db,
@@ -207,7 +209,10 @@ impl<'db> KotlinScopes<'_, 'db> {
                             }
                         }
                     }
-                    if self.ns != Namespace::Value && level.class.is_none() {
+                    if self.ns != Namespace::Value
+                        && level.class.is_none()
+                        && !matches!(star.source, StarImportSource::Alias(_))
+                    {
                         let view =
                             vlie_declaration_index::ClassViewKey::of_file(self.db, self.from_file);
                         level.class = vlie_declaration_index::declared_nested_type_id_in(
@@ -339,10 +344,22 @@ pub fn package_class<'db>(
     vlie_declaration_index::resolve_type_id_from(db, from, package, name).or_else(|| {
         let kotlin = db.lookup_file(from)?.language(db).is_kotlin();
         kotlin
-            .then(|| vlie_declarations_kotlin::package_type_alias(db, from, package, name))
+            .then(|| package_alias(db, from, package, name))
             .flatten()
             .and_then(|alias| aliased_class(db, from, alias))
     })
+}
+
+/// The typealias `package.name` in the file `from`, one it has no access to
+/// where it has access to none, so the use reports the access.
+fn package_alias<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    package: &str,
+    name: &str,
+) -> Option<TypeAliasLoc<'db>> {
+    vlie_declarations_kotlin::package_type_alias(db, from, package, name)
+        .or_else(|| vlie_declarations_kotlin::imported_type_alias(db, from, package, name))
 }
 
 /// Like [`package_class`], for Kotlin constructor call position: skips a
@@ -359,7 +376,7 @@ pub fn package_callable_class<'db>(
         if !kotlin {
             return None;
         }
-        let alias = vlie_declarations_kotlin::package_type_alias(db, from, package, name)?;
+        let alias = package_alias(db, from, package, name)?;
         let api = vlie_salsa::kotlin_api_version(db, from);
         if !vlie_declarations_kotlin::type_alias_api_availability(db, from, alias)
             .available_at(api, vlie_declaration_index::KotlinApiUseSite::Read)

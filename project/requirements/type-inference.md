@@ -2512,9 +2512,9 @@ class-level return type.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Repeated uses of a name in one scope SHOULD retrieve the reusable answer

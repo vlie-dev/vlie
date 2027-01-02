@@ -11,7 +11,6 @@ use vlie_core::Language;
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::{FunctionLoc, InnerClass, Path, ScopeIdx, ScopeKind, function_body};
 use vlie_item_tree::PackageName;
-use vlie_name_completion::{CompletionCandidateKind, visible_names_at};
 use vlie_name_resolution::{
     Namespace, PathResolution, ResolvedName, StarImport, StarImportSource, UseSite, WrittenFacts,
     class_layers, file_import_map, import_map_with, java_file_scope, resolve_callee_in_body,
@@ -73,45 +72,6 @@ fn lookup_root<'db>(
     let bws = function_body(db.db(), func);
     let map = file_import_map(db.db(), sf);
     resolve_at(db, &map, func, &bws, bws.scopes.root, name, ns)
-}
-
-#[test]
-fn explicit_import_visible_names_are_sorted_deterministically() {
-    let mut db = TestDb::new();
-    for name in ["Zebra", "Alpha", "Middle", "Beta", "Gamma", "Delta"] {
-        db.add_java(&format!("package lib; public class {name} {{}}"));
-    }
-    let (sf, _) = db.add_java(
-        "package app; \
-         import lib.Zebra; import lib.Alpha; import lib.Middle; \
-         import lib.Beta; import lib.Gamma; import lib.Delta; \
-         class User { void m() {} }",
-    );
-    db.seal_workspace();
-    let func = func_loc(&db, sf, 0, 0);
-    let bws = function_body(db.db(), func);
-    let names: Vec<SmolStr> = visible_names_at(
-        db.db(),
-        func,
-        bws.scopes.root,
-        Namespace::Type,
-        None,
-        &WrittenFacts,
-    )
-    .into_iter()
-    .filter(|c| {
-        matches!(
-            c.name.as_str(),
-            "Zebra" | "Alpha" | "Middle" | "Beta" | "Gamma" | "Delta"
-        )
-    })
-    .map(|c| c.name)
-    .collect();
-    assert_eq!(
-        names,
-        vec!["Alpha", "Beta", "Delta", "Gamma", "Middle", "Zebra"],
-        "explicit import candidates must not depend on FxHashMap bucket order"
-    );
 }
 
 #[test]
@@ -213,41 +173,6 @@ fn java_star_import_protected_ambiguity_and_callee_fallthrough() {
     assert!(
         matches!(callee.as_slice(), [ResolvedName::Member { .. }]),
         "expected Methods.clash() after skipping Fields.clash, got {callee:?}"
-    );
-
-    // `visible_names_at` hides `HIDDEN_CONST` (shadowed by private static in Outer),
-    // offers `INHERITED_CONST`, and offers star-imported member type `DirectNested`.
-    let values: Vec<SmolStr> = visible_names_at(
-        db.db(),
-        func,
-        bws.scopes.root,
-        Namespace::Value,
-        None,
-        &WrittenFacts,
-    )
-    .into_iter()
-    .map(|c| c.name)
-    .collect();
-    assert!(values.iter().any(|n| n == "INHERITED_CONST"), "{values:?}");
-    assert!(
-        !values.iter().any(|n| n == "HIDDEN_CONST"),
-        "private static field in Outer must hide Base.HIDDEN_CONST in completion: {values:?}"
-    );
-    let types: Vec<SmolStr> = visible_names_at(
-        db.db(),
-        func,
-        bws.scopes.root,
-        Namespace::Type,
-        None,
-        &WrittenFacts,
-    )
-    .into_iter()
-    .map(|c| c.name)
-    .collect();
-    assert!(types.iter().any(|n| n == "DirectNested"), "{types:?}");
-    assert!(
-        !types.iter().any(|n| n == "ProtNested"),
-        "cross-package protected member type must not appear in completion: {types:?}"
     );
 }
 
@@ -558,21 +483,8 @@ fn bytecode_same_package_nested_type_and_qualified_path() {
         );
     }
 
-    // `visible_names_at` includes binary nested type `Entry` from `import java.util.Map.*;`.
     let func = func_loc(&db, user, 0, 0);
     let bws = function_body(db.db(), func);
-    assert!(
-        visible_names_at(
-            db.db(),
-            func,
-            bws.scopes.root,
-            Namespace::Type,
-            Some("Entry"),
-            &WrittenFacts,
-        )
-        .iter()
-        .any(|c| c.name == "Entry" && matches!(c.kind, CompletionCandidateKind::Type(_)))
-    );
 
     // Package-qualified path to a binary nested type (`java.util.Map.Entry`).
     let path = Path {

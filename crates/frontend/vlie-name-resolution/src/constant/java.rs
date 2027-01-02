@@ -252,7 +252,9 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 expr, target_type, ..
             } => Operand(
                 *expr,
-                Fold::Cast(const_type(self.db, self.fim, target_type)?),
+                Fold::Cast(const_type(self.db, target_type, |ty| {
+                    self.class_named(*expr, ty)
+                })?),
             ),
             Expr::If {
                 condition,
@@ -348,10 +350,13 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 
     fn assign_local(&self, binding: BindingId<'db>, value: &Constant) -> Option<Constant> {
-        let (declared, _) = self.final_local(binding)?;
+        let (declared, init) = self.final_local(binding)?;
         match declared {
             None => Some(value.clone()),
-            Some(ty) => assign(value.clone(), const_type(self.db, self.fim, ty)?),
+            Some(ty) => assign(
+                value.clone(),
+                const_type(self.db, ty, |ty| self.class_named(init, ty))?,
+            ),
         }
     }
 
@@ -444,19 +449,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 .collect::<Vec<_>>(),
             vlie_item_tree::Name::new(type_name.as_str()),
         );
-        let position = self
-            .bwsm
-            .source_map
-            .expr_source(at)
-            .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| {
-                ptr.start_in_body()
-                    .checked_sub(self.scope_base)
-                    .unwrap_or_default()
-            });
-        let owner = crate::hierarchy::class_in_expression(
-            self.db, self.fim, self.func, position, &type_ref,
-        )?;
+        let owner = self.class_named(at, &type_ref)?;
         let members = crate::members_over_type_closure(
             self.db,
             owner,
@@ -472,6 +465,21 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             }
             _ => None,
         })
+    }
+
+    /// The class `ty` names where the expression `at` stands.
+    fn class_named(&self, at: ExprId<'db>, ty: &TypeRef) -> Option<TypeId<'db>> {
+        let position = self
+            .bwsm
+            .source_map
+            .expr_source(at)
+            .and_then(|ptr| ptr.as_ref())
+            .map(|ptr| {
+                ptr.start_in_body()
+                    .checked_sub(self.scope_base)
+                    .unwrap_or_default()
+            });
+        crate::hierarchy::class_in_expression(self.db, self.fim, self.func, position, ty)
     }
 
     fn is_variable_member(&self, owner: TypeId<'db>, member_index: u32) -> bool {
@@ -521,13 +529,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let Some(member) = decl.member(self.db, member_index) else {
             return false;
         };
-        match member.kind {
-            vlie_declaration_types::MemberDeclKind::Field { .. } => {
-                member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-                    || decl.kind(self.db).is_interface_like()
-            }
-            vlie_declaration_types::MemberDeclKind::EnumConstant => true,
-            _ => false,
-        }
+        matches!(
+            member.kind,
+            vlie_declaration_types::MemberDeclKind::Field { .. }
+        ) && (member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+            || decl.kind(self.db).is_interface_like())
     }
 }

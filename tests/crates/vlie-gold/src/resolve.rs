@@ -121,6 +121,7 @@ fn format_star_source(source: &StarImportSource<'_>) -> String {
             format!("Package({joined})")
         }
         StarImportSource::Type(_) => "Type(<resolved>)".to_string(),
+        StarImportSource::Alias(_) => "Alias(<resolved>)".to_string(),
         StarImportSource::Static(_) => "Static(<resolved>)".to_string(),
     }
 }
@@ -660,13 +661,6 @@ fn format_expanded_alias_type_bounded(
             "{} & Any",
             format_expanded_alias_type_bounded(db, inner, budget)?
         )),
-        ExpandedAliasType::Intersection(parts) => {
-            let mut rendered = Vec::with_capacity(parts.len());
-            for p in parts.iter() {
-                rendered.push(format_expanded_alias_type_bounded(db, p, budget)?);
-            }
-            Some(rendered.join(" & "))
-        }
         ExpandedAliasType::Error(AliasError::Unresolved) => Some("<unresolved>".to_string()),
         ExpandedAliasType::Error(AliasError::Recursive) => Some("<recursive>".to_string()),
         ExpandedAliasType::Error(AliasError::LimitExceeded) => Some("<limit-exceeded>".to_string()),

@@ -535,7 +535,8 @@ fn a_common_file_reaches_its_private_aliases_and_setters_in_each_compilation() {
         check(dir.path()),
         [
             "app/commonMain/Other.kt:3 K04003",
-            "app/commonMain/Other.kt:6 K06001",
+            "app/commonMain/Other.kt:6 K04001",
+            "app/commonMain/Other.kt:6 K04004",
             "app/commonMain/Other.kt:8 K04001",
             "app/commonMain/Other.kt:8 K04004",
         ]

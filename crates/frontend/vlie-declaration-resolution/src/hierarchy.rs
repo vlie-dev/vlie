@@ -20,12 +20,12 @@ use vlie_core::FileId;
 use vlie_declaration_index::{ClassViewKey, DeclarationResolver, DirectSupertypes, SourceView};
 use vlie_salsa::{Db, DeclOrigin, Name, TypeId};
 
+pub(crate) use nested::declared_member;
 pub use nested::is_inherited_nested_accessible;
 pub use nested::{inherited_nested_types_in, resolve_nested_type_in};
 pub use scopes::body_scopes;
 pub use scopes::class_in_expression;
-pub use scopes::collect_body_scope_chain;
-pub(crate) use scopes::{body_enclosing_type_params, body_resolve_type_ref};
+pub(crate) use scopes::{body_enclosing_type_params, body_resolve_type_ref, java_scope_name};
 pub(crate) use supertypes::body_supertype_type_refs;
 
 // The JVM projection, typealias expansion and the bounds of a source
@@ -34,11 +34,66 @@ pub(crate) use supertypes::body_supertype_type_refs;
 inventory::submit! {
     DeclarationResolver {
         class_named: scopes::class_named,
+        unaugmented_class_named: scopes::unaugmented_class_named,
+        unaugmented_nested_class_named: |db, view, owner, name| resolve_nested_type_in(db, view, owner, name).type_id(),
+        unaugmented_java_scope_head: crate::receivers::unaugmented_java_scope_head,
         supertypes: |db, view, class| direct_supertypes_in(db, view.declared(), class),
-        nested_type: |db, view, class, name| {
-            resolve_nested_type_in(db, view.declared(), class, name)
-        },
     }
+}
+
+/// The interfaces a Kotlin class implements through delegation, resolved in
+/// the same header scope as its other supertype clauses.
+pub fn delegated_interfaces<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    let local;
+    let item = match owner.origin(db) {
+        DeclOrigin::Source(file) => db.lookup_file(file).and_then(|source| {
+            let tree = vlie_declaration_index::declarations_in(db, view.declared(), source);
+            vlie_declaration_index::class_item_for_fqn(tree, owner.fqn_ref(db))
+        }),
+        DeclOrigin::Local { .. } => {
+            local = vlie_hir_queries::local_class_item(db, owner);
+            local.as_ref()
+        }
+        _ => None,
+    };
+    let Some(item) = item else {
+        return Vec::new();
+    };
+    if item.delegates.is_empty() {
+        return Vec::new();
+    }
+    let enclosing = std::iter::successors(
+        vlie_declaration_index::enclosing_class_type_id(db, owner),
+        |&class| vlie_declaration_index::enclosing_class_type_id(db, class),
+    )
+    .collect::<Vec<_>>();
+    let names = item
+        .type_params
+        .iter()
+        .map(|param| param.name.as_str())
+        .collect::<Vec<_>>();
+    item.delegates
+        .iter()
+        .filter_map(|ty| {
+            let resolved = match owner.origin(db) {
+                DeclOrigin::Source(file) => scopes::class_named(
+                    db,
+                    vlie_declaration_index::TypeScope::for_header(
+                        db, file, owner, &enclosing, &names,
+                    ),
+                    ty,
+                ),
+                _ => scopes::body_resolve_type_ref(db, owner, ty),
+            }?;
+            Some(vlie_declaration_index::canonical_in_view(
+                db, view, resolved,
+            ))
+        })
+        .collect()
 }
 
 /// The direct superclass, as the declaration's file resolves its clause.
@@ -154,7 +209,14 @@ pub fn direct_supertypes_in<'db>(
         && db
             .lookup_file(file)
             .is_some_and(|source| source.language(db).is_kotlin());
-    let mut supertypes = supertypes::source_supertypes(db, owner, jvm);
+    let source_view = if view.source_view() == SourceView::Unaugmented {
+        SourceView::Unaugmented
+    } else if jvm {
+        SourceView::Jvm
+    } else {
+        SourceView::Declared
+    };
+    let mut supertypes = supertypes::source_supertypes(db, owner, source_view);
     if vlie_declaration_index::has_reader_dependent_sources(db) {
         let read = |class| vlie_declaration_index::canonical_in_view(db, view, class);
         supertypes.superclass = supertypes.superclass.map(read);

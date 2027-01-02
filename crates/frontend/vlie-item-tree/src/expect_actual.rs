@@ -178,43 +178,41 @@ impl ExpectActualDecl {
     }
 }
 
-/// Which primary constructor parameters of the `actual` class `class` of
-/// `file` its `expect` class gives a default: `None` when no `expect` class of
-/// its name stands in a source set it refines.
-pub fn expected_constructor_defaults(
-    db: &dyn Db,
-    file: FileId,
-    class: crate::FileAstId,
-) -> Option<Vec<bool>> {
+/// Which parameters of an `actual` declaration of `file` its `expect` one
+/// gives a default: those of the function `decl`, or of the primary
+/// constructor of the class `decl`. `None` when no `expect` declaration it
+/// fulfills stands in a source set it refines.
+pub fn expected_defaults(db: &dyn Db, file: FileId, decl: crate::FileAstId) -> Option<Vec<bool>> {
     let index = workspace_expect_actual_index(db);
     let file = vlie_salsa::declaring_file(db, file);
     let actual = index
         .iter()
-        .find(|d| !d.is_expect && d.file == file && d.ast_id == class)?;
+        .find(|d| !d.is_expect && d.file == file && d.ast_id == decl)?;
     let expect = index.iter().find(|d| actual.fulfills(d))?;
     let tree = item_tree(db, db.lookup_file(expect.file)?);
-    let mut pending: Vec<&ClassItem> = tree
+    let mut pending: Vec<PendingItem<'_>> = tree
         .items
         .iter()
-        .filter_map(|item| match item {
-            Item::Class(class) => Some(class.as_ref()),
-            _ => None,
-        })
+        .filter_map(PendingItem::from_item)
         .collect();
-    while let Some(class) = pending.pop() {
-        if class.ast_id != expect.ast_id {
-            pending.extend(class.members.iter().filter_map(|m| match m {
-                MemberItem::Nested(nested) => Some(nested.as_ref()),
-                _ => None,
-            }));
-            continue;
-        }
-        return class.members.iter().find_map(|m| match m {
-            MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => {
-                Some(c.params.iter().map(|p| p.has_default()).collect())
+    while let Some(item) = pending.pop() {
+        let params = match item {
+            PendingItem::Function(f) if f.ast_id == expect.ast_id => &f.params,
+            PendingItem::Class(class) if class.ast_id == expect.ast_id => {
+                class.members.iter().find_map(|m| match m {
+                    MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => {
+                        Some(&c.params)
+                    }
+                    _ => None,
+                })?
             }
-            _ => None,
-        });
+            PendingItem::Class(class) => {
+                pending.extend(class.members.iter().filter_map(PendingItem::from_member));
+                continue;
+            }
+            _ => continue,
+        };
+        return Some(params.iter().map(|p| p.has_default()).collect());
     }
     None
 }

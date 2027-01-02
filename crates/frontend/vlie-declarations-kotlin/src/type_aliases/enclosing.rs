@@ -4,8 +4,7 @@
 //! Enclosing-type resolution for Kotlin inner-class typealias expansions.
 //!
 //! Resolves both explicit qualifiers (`Outer<String>.Inner<Int>`, renamed
-//! imports, qualified names, and subclass qualifiers `Sub<String>.Inner<Int>`)
-//! and implicit enclosing types of inner classes inherited from generic
+//! imports and qualified names) and implicit enclosing types of inner classes inherited from generic
 //! supertypes (`class Sub : Outer<String>() { typealias A = Inner<Int> }`),
 //! including explicit enclosing arguments written on inner supertypes in both
 //! source declarations and compiled bytecode signatures.
@@ -27,8 +26,9 @@ use super::expanded::{
 };
 
 /// Resolve the enclosing type of `target_owner` (the declaring enclosing
-/// instance class of an inner class) from a written qualifier type
-/// `qualifier_ty` (which may name `target_owner` directly or a subclass of it),
+/// instance class of an inner class) from `qualifier_ty`: a written qualifier,
+/// which names `target_owner`, or the type around a subclass, which may be a
+/// subclass of it,
 /// charging every allocated node against `budget`.
 pub(super) fn enclosing_from_qualifier<'db>(
     db: &'db dyn Db,

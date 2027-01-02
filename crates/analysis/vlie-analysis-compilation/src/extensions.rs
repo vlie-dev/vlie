@@ -17,6 +17,7 @@ use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_extension_declarations::extensions::ClassFact;
 use vlie_item_tree::DeclarationNodeTable;
+use vlie_item_tree::decl_syntax::{annotation_nodes, parameter_nodes};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -116,24 +117,38 @@ impl SemanticVisitor for ExtensionFailedVisitor {
             ));
         }
         for report in reports {
-            let Some(node) = declarations.get(report.at) else {
+            let Some(declaration) = declarations.get(report.at) else {
                 continue;
             };
+            let component = report.component.and_then(|index| {
+                parameter_nodes(declaration, Language::Java)
+                    .into_iter()
+                    .nth(index as usize)
+            });
+            let node = component.as_ref().unwrap_or(declaration);
             let kind = if report.error {
                 DiagnosticKind::ExtensionError
             } else {
                 DiagnosticKind::ExtensionWarning
             };
             // A processor reports at the annotation that asked for the
-            // feature when the plugin names one, else on a field at its name
-            // and on another declaration where its modifiers start, as
-            // javac's `proc.messager` positions show.
-            let annotation = report
-                .annotation
-                .and_then(|index| annotations_of(node).nth(index as usize));
+            // feature when the plugin names one, else on a field or record
+            // component at its name and on another declaration where its
+            // modifiers start, as javac's `proc.messager` positions show.
+            let annotation = report.annotation.and_then(|index| {
+                annotation_nodes(node, Language::Java)
+                    .into_iter()
+                    .nth(index as usize)
+            });
             let range = match annotation {
                 Some(a) => a.text_range(),
-                None if node.kind() == SyntaxKind::FIELD_DECL => name_range(node),
+                None if matches!(
+                    node.kind(),
+                    SyntaxKind::FIELD_DECL | SyntaxKind::RECORD_COMPONENT
+                ) =>
+                {
+                    name_range(node)
+                }
                 None => node
                     .children()
                     .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
@@ -159,14 +174,6 @@ struct Use<'a> {
     name: &'a SmolStr,
     message: &'a str,
     error: bool,
-}
-
-/// The annotations of the declaration `node`, in source order.
-fn annotations_of(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .flat_map(|m| m.children())
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
 }
 
 /// The identifiers a name node writes, `lombok.val` as `["lombok", "val"]`,
@@ -249,7 +256,7 @@ fn report_uses(
         if !declares {
             continue;
         }
-        for annotation in annotations_of(&node) {
+        for annotation in annotation_nodes(&node, Language::Java) {
             if let Some(name) = meaning(&annotation) {
                 report(&annotation, annotation.text_range(), &name);
             }
