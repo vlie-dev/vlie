@@ -44,11 +44,25 @@ pub use parameters::{set_parameter_memo_capacity, source_parameter_names};
 pub use positions::{declaration_symbols, library_symbol_at};
 use render::{render_java, render_kotlin};
 pub use search::source_archives;
+use sources::SourceClass;
 pub use sources::{
     LibrarySourceReader, SourceArchive, SourceLayout, Sources, ZipLibrarySourceReader,
     attached_sources_with_reader,
 };
-use sources::{SourceClass, attached_sources};
+
+/// The reader for the classpath's attached source view, defaulting to ZIP
+/// files on disk when the host installs no other reader.
+///
+/// Tracked source queries depend on the classpath's reader handle so changing
+/// a host's source view invalidates memoized documentation and parameters.
+pub fn source_reader(db: &dyn Db) -> &dyn LibrarySourceReader {
+    db.classpath()
+        .and_then(|classpath| classpath.library_sources(db).as_ref())
+        .map_or(
+            &ZipLibrarySourceReader as &dyn LibrarySourceReader,
+            vlie_salsa::LibrarySources::reader,
+        )
+}
 
 /// The document a `vlie-lib` path names: the class whose binary name the
 /// path spells, in the classpath archive view the path starts with.
@@ -204,7 +218,9 @@ fn open_document(
     let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
     let class_path = index.class_path_for(binary_name)?;
     let stub = class_stub(db, jar_index, &SmolStr::new(class_path))?;
-    if let Some((document, parsed)) = source_document(db, entry, class_path, binary_name, &stub) {
+    if let Some((document, parsed)) =
+        source_document(db, entry, class_path, binary_name, &stub, source_reader(db))
+    {
         return Some((document, Some(parsed)));
     }
     let language = if stub.kotlin_info.is_some() {
@@ -230,17 +246,18 @@ fn open_document(
 
 /// The document of the top-level class `binary_name`, dotted, whose stub is
 /// `stub`, and its parsed form, when the source archive of `entry` has a file
-/// that declares the class.
+/// that declares the class. `reader` supplies access to the source archive.
 pub fn source_document(
     db: &dyn Db,
     entry: &vlie_salsa::JarEntry,
     class_path: &str,
     binary_name: &str,
     stub: &ClassStub,
+    reader: &dyn LibrarySourceReader,
 ) -> Option<(LibraryDocument, Rc<Parsed>)> {
-    let (archive, layout) = attached_sources(entry)?;
+    let (archive, layout) = attached_sources_with_reader(entry, reader)?;
     let class = SourceClass::new(entry, layout, class_path, binary_name, stub);
-    let source = Sources::open(&archive)?.shown(db, &class)?;
+    let source = Sources::open_with(&archive, reader)?.shown(db, &class)?;
     let document = LibraryDocument {
         archive: document_archive(entry),
         binary_name: binary_name.replace('.', "/"),
@@ -266,35 +283,54 @@ pub fn nested_classes(
     binary_name: &str,
     language: Language,
 ) -> Vec<(usize, Arc<ClassStub>)> {
-    let prefix = format!("{binary_name}$");
-    let mut nested: Vec<(Vec<&str>, &str)> = index
-        .iter()
-        .filter_map(|(name, entry)| {
-            db.unwind_if_revision_cancelled();
-            let path: Vec<&str> = name.strip_prefix(&prefix)?.split('$').collect();
-            let named = path.len() <= MAX_NESTING
-                && path.iter().all(|name| {
-                    !name.starts_with(|c: char| c.is_ascii_digit())
-                        && render::written_name(name, language).is_some()
-                });
-            named.then_some((path, entry.path()))
-        })
-        .collect();
-    nested.sort_unstable();
-    // The classes around the last one shown, outermost first.
-    let mut around: Vec<&str> = Vec::new();
-    let mut out = Vec::new();
-    for (path, class_path) in &nested {
+    let Some(entry) = db
+        .classpath()
+        .and_then(|cp| cp.jars(db).get(jar_index as usize))
+    else {
+        return Vec::new();
+    };
+    let Some(root) = vlie_library_index::archive_class_name(db, entry.jar_id(db), binary_name)
+    else {
+        return Vec::new();
+    };
+    let prefix = format!("{}$", binary_name);
+    let source_prefix = format!("{}.", root.fqn);
+    let mut nested = Vec::new();
+    for (name, class) in index.iter() {
         db.unwind_if_revision_cancelled();
-        let shared = around.iter().zip(path).take_while(|(a, b)| a == b).count();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let Some(written) = vlie_library_index::archive_class_name(db, entry.jar_id(db), name)
+        else {
+            continue;
+        };
+        let Some(path) = written.fqn.strip_prefix(&source_prefix) else {
+            continue;
+        };
+        let path: Vec<SmolStr> = path.split('.').map(SmolStr::new).collect();
+        if path.len() <= MAX_NESTING
+            && path
+                .iter()
+                .all(|name| render::written_name(name, language).is_some())
+        {
+            nested.push((path, class.path()));
+        }
+    }
+    nested.sort_unstable();
+    let mut around: Vec<SmolStr> = Vec::new();
+    let mut out = Vec::new();
+    for (path, class_path) in nested {
+        db.unwind_if_revision_cancelled();
+        let shared = around.iter().zip(&path).take_while(|(a, b)| a == b).count();
         around.truncate(shared);
         if around.len() + 1 != path.len() {
             continue;
         }
-        if let Some(stub) = class_stub(db, jar_index, &SmolStr::new(*class_path))
+        if let Some(stub) = class_stub(db, jar_index, &SmolStr::new(class_path))
             && !render::is_enum_entry(&stub)
         {
-            around.extend(path.last());
+            around.extend(path.last().cloned());
             out.push((path.len(), stub));
         }
     }
@@ -311,9 +347,14 @@ pub fn locate(
     let class = vlie_declaration_index::class_item_for_fqn(parsed.tree(), fqn)?;
     let ast_id = match member {
         None => class.ast_id,
-        Some(member) => Declarations::of_class(class, parsed.from_source, parsed.language)
-            .of(member)?
-            .ast_id(),
+        Some(member) => Declarations::of_class(
+            class,
+            parsed.from_source,
+            parsed.language,
+            (!parsed.from_source).then(|| parsed.package()),
+        )
+        .of(member)?
+        .ast_id(),
     };
     parsed.ranges(ast_id)
 }

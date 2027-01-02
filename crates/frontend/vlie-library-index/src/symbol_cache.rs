@@ -26,7 +26,9 @@ use vlie_class_file::class_references::ClassReferences;
 // 1: types, and members with their kinds.
 // 2: the top-level Kotlin declarations by name and by receiver.
 // 3: a mapped JVM class is a receiver under its Kotlin name.
-pub const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 3;
+// 4: decoded metadata identifies facades, and source members keep dollars.
+// 5: class ownership and literal dollar spellings follow declared members.
+pub const LIBRARY_SYMBOL_SCHEMA_VERSION: u32 = 5;
 
 /// The layout of the archives' class references in `decl_index`, and the
 /// names they take in, as [`LIBRARY_SYMBOL_SCHEMA_VERSION`] is the symbol
@@ -40,7 +42,8 @@ pub const SYMBOLS: &[u8; 8] = b"symbols\0";
 const REFERENCES: &[u8; 8] = b"classref";
 /// The marker and schema of the Kotlin class-presence fact.
 const KOTLIN_PRESENCE: &[u8; 8] = b"kotlin\0\0";
-const KOTLIN_PRESENCE_SCHEMA_VERSION: u32 = 1;
+// 2: include classes whose written name contains dollar-digit segments.
+const KOTLIN_PRESENCE_SCHEMA_VERSION: u32 = 2;
 
 /// One value read out of an archive's classes.
 pub enum ArchiveValue {

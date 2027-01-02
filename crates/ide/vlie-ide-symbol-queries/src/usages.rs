@@ -268,7 +268,10 @@ impl PerFileIndex for UsageIndex {
     /// annotation.
     /// 23 includes the services and providers of module declarations, and the
     /// imports that name a static through a class that inherits it.
-    const FORMAT_VERSION: u32 = 23;
+    /// 24 erases source method and constructor type parameters through
+    /// their declared leftmost bounds, including bounded arrays and aliases.
+    /// 25 resolves enclosing type-parameter bounds in the class that declared them.
+    const FORMAT_VERSION: u32 = 25;
     const NEEDS_CURRENT_CHECK: bool = true;
     type Value = StoredUsages;
 
@@ -387,7 +390,7 @@ pub fn archived<R>(
     fresh_list(db, file, |held| f(&held.list))
 }
 
-pub fn for_key(
+pub(crate) fn for_key(
     db: &dyn Db,
     file: SourceFile,
     key: &str,

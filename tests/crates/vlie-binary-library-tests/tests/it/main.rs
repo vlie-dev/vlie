@@ -111,6 +111,7 @@ mod binary_module_descriptor;
 mod class_file_coverage;
 mod class_file_reads;
 mod class_reference_index;
+mod hosted_archive_views;
 mod jar_archive_reads;
 mod jdk_discovery;
 mod jdk_module_queries;

@@ -61,6 +61,18 @@ const REVIEWED: &[(&str, &str)] = &[
          attached again",
     ),
     (
+        "LibraryBinaries",
+        "holds a type-erased immutable archive reader; Arc::ptr_eq compares \
+         the allocation that owns the stable view. Replacing the reader \
+         always invalidates its dependent queries",
+    ),
+    (
+        "LibrarySources",
+        "holds a type-erased immutable source archive reader; Arc::ptr_eq \
+         compares the allocation that owns the stable view. Replacing \
+         the reader always invalidates its dependent queries",
+    ),
+    (
         "SharedContent",
         "holds a type-erased `Arc<dyn SharedArtifacts>` slot in the daemon \
          interner, so structural comparison is not derivable; compares \

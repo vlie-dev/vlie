@@ -686,7 +686,10 @@ fn assert_library_source_reader_contract(
         Some("demo/Box.java")
     );
     assert_eq!(
-        archive.read_index(idx).as_deref(),
+        vlie_ide_declaration_rendering::library::sources::read_source(
+            archive.open_index(idx).unwrap()
+        )
+        .as_deref(),
         Some("package demo; class Box {}")
     );
 
@@ -1202,5 +1205,132 @@ fn inference_walk_contract_holds_for_mock_and_real_worklist() {
                 || assert_contract::<InferenceWalk>(&mut mock),
             );
         },
+    );
+}
+
+#[test]
+fn library_source_size_and_encoding_contract_matches_host_and_zip() {
+    use vlie_ide_declaration_rendering::library::{Sources, ZipLibrarySourceReader};
+    use vlie_test_mocks::MemoryLibrarySourceReader;
+
+    let limit = 16 * 1024 * 1024;
+    let exact = vec![b'a'; limit];
+    let oversized = vec![b'a'; limit + 1];
+    let invalid = b"class A { /* \xff */ }";
+    let entries: [(&str, &[u8]); 3] = [
+        ("Exact.java", &exact),
+        ("Oversized.java", &oversized),
+        ("Invalid.java", invalid),
+    ];
+    let mock = MemoryLibrarySourceReader::new();
+    let virtual_path = Path::new("/virtual/size.jar");
+    let directory = tempfile::tempdir().unwrap();
+    let physical = directory.path().join("size.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&physical).unwrap());
+    for (name, bytes) in entries {
+        mock.insert_entry_bytes(virtual_path, name, bytes);
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    for (path, reader) in [
+        (virtual_path, &mock as &dyn vlie_salsa::LibrarySourceReader),
+        (physical.as_path(), &ZipLibrarySourceReader),
+    ] {
+        let mut sources = Sources::open_with(path, reader).unwrap();
+        let archive = reader.open_archive(path).unwrap();
+        let exact = sources
+            .read(archive.index_for_name("Exact.java").unwrap())
+            .unwrap();
+        assert_eq!(exact.text().len(), limit);
+        assert!(
+            sources
+                .read(archive.index_for_name("Oversized.java").unwrap())
+                .is_none()
+        );
+        let invalid = sources
+            .read(archive.index_for_name("Invalid.java").unwrap())
+            .unwrap();
+        assert_eq!(invalid.text().as_ref(), "class A { /* � */ }");
+    }
+}
+
+#[test]
+fn binary_archive_reader_contract_matches_host_and_filesystem_queries() {
+    use vlie_library_index::{
+        jar_class_index, jar_class_references, jar_services, jar_symbol_index, lookup_class_stub,
+    };
+    use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, LibraryBinaries, VlieDatabase};
+    use vlie_test_mocks::{MemoryBinaryArchiveReader, field_class};
+
+    let class = field_class("p/Api", "Lq/Value;");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("api.jar");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("p/Api.class", class.as_slice()),
+        ("META-INF/services/p.Service", b"p.Api\n".as_slice()),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    let bytes = zip.finish().unwrap().into_inner();
+    std::fs::write(&path, &bytes).unwrap();
+    let entry = JarEntry::new(
+        path.clone(),
+        *ContentHash::of_archive_bytes(&bytes).as_bytes(),
+    );
+    let missing = JarEntry::new(dir.path().join("missing.jar"), [1; 16]);
+    let mut mock = MemoryBinaryArchiveReader::default();
+    mock.insert_archive(path, &bytes);
+    let mut hosted = VlieDatabase::new();
+    mock.install(&mut hosted, vec![entry.clone(), missing.clone()]);
+    let mut real = VlieDatabase::new();
+    let classpath = ClasspathInput::builder(vec![entry.clone(), missing.clone()].into())
+        .library_binaries(Some(LibraryBinaries::new(Arc::new(
+            vlie_library_index::queries::FilesystemBinaryReader,
+        ))))
+        .new(&real);
+    real.set_classpath(classpath);
+    for db in [&hosted, &real] {
+        let jar = entry.jar_id(db);
+        assert!(jar_class_index(db, jar).contains("p.Api"));
+        let stub = lookup_class_stub(
+            db,
+            jar,
+            InternedPath::new(db, smol_str::SmolStr::new("p/Api.class")),
+        )
+        .unwrap();
+        assert_eq!(stub.fqn, "p.Api");
+        assert!(stub.members.iter().any(|m| m.name == "value"));
+        assert!(
+            jar_symbol_index(db, jar)
+                .entries()
+                .iter()
+                .any(|s| s.qualified_name() == "p.Api.value")
+        );
+        assert_eq!(jar_services(db, jar)["p.Service"], ["p.Api"]);
+        assert!(
+            jar_class_references(db, jar).may_name(vlie_class_file::top_level_class_key("q/Value"))
+        );
+        let absent = missing.jar_id(db);
+        assert!(jar_class_index(db, absent).is_empty());
+        assert!(
+            lookup_class_stub(
+                db,
+                absent,
+                InternedPath::new(db, smol_str::SmolStr::new("p/Api.class"))
+            )
+            .is_none()
+        );
+    }
+    let a = entry.jar_id(&hosted);
+    let b = entry.jar_id(&real);
+    assert_eq!(jar_symbol_index(&hosted, a), jar_symbol_index(&real, b));
+    assert_eq!(
+        jar_class_references(&hosted, a),
+        jar_class_references(&real, b)
     );
 }

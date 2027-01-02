@@ -1,0 +1,43 @@
+## Source
+class DeclaratorScopes {
+    int later;
+    int block() {
+        int first = later, later = first;
+        return later;
+    }
+    int loop() {
+        for (int first = later, later = first; later < 1;) {
+            return first;
+        }
+        return later;
+    }
+    int selection(int key) {
+        switch (key) {
+            case 0:
+                int first = later, later = first;
+                return later;
+            default:
+                later = 0;
+                return later;
+        }
+    }
+}
+
+## Semantic
+  (count: 0)
+
+## References
+4:21 read `later` -> later in src/DeclaratorScopes.java
+4:36 read `first` -> first
+5:16 read `later` -> later
+8:26 read `later` -> later in src/DeclaratorScopes.java
+8:41 read `first` -> first
+8:48 read `later` -> later
+9:20 read `first` -> first
+11:16 read `later` -> later in src/DeclaratorScopes.java
+14:17 read `key` -> key
+16:29 read `later` -> later in src/DeclaratorScopes.java
+16:44 read `first` -> first
+17:24 read `later` -> later
+19:17 write `later` -> later
+20:24 read `later` -> later

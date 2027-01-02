@@ -25,7 +25,7 @@ use crate::spelling::Spellings;
 mod timing;
 mod visibility;
 
-pub use timing::SearchWork;
+pub(crate) use timing::SearchWork;
 
 pub use visibility::candidate_files;
 pub use vlie_analysis::references::ArchivedReferenceKind;

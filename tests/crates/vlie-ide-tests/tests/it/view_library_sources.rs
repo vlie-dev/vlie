@@ -29,7 +29,14 @@ fn classpath_db(entries: Vec<JarEntry>) -> TestDb {
 /// binary name of the document the match names. Every match must be a
 /// `Needle` of the document its path opens.
 fn needles(db: &TestDb) -> Vec<(String, String)> {
-    let found = text_search(db.db(), "Needle", 100, &SearchScope::WorkspaceAndDeps).unwrap();
+    let found = text_search(
+        db.db(),
+        "Needle",
+        100,
+        &SearchScope::WorkspaceAndDeps,
+        &vlie_ide_declaration_rendering::library::ZipLibrarySourceReader,
+    )
+    .unwrap();
     let mut out: Vec<(String, String)> = found
         .library_matches
         .iter()

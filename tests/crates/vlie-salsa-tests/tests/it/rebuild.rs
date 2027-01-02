@@ -155,7 +155,17 @@ fn a_rebuild_copies_every_singleton_handle() {
         use_var: false,
     };
     db.set_extract_local_options(extract_options);
-    db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
+    let reader = Arc::new(vlie_test_mocks::MemoryLibrarySourceReader::new());
+    reader.insert_entry("/libs/sources.jar", "p/A.java", "class A {}");
+    let view = vlie_salsa::LibrarySources::new(reader.clone());
+    let binary_reader = vlie_test_mocks::MemoryBinaryArchiveReader::default();
+    let binary_reads = binary_reader.read_counter();
+    let binaries = vlie_salsa::LibraryBinaries::new(Arc::new(binary_reader));
+    let classpath = ClasspathInput::builder(Arc::from([]))
+        .library_binaries(Some(binaries.clone()))
+        .library_sources(Some(view.clone()))
+        .new(&db);
+    db.set_classpath(classpath);
     db.set_language_versions(
         LanguageVersions::builder(BTreeMap::new(), vlie_core::TargetVersions::default())
             .detected_compiler(Some(vlie_core::JavaVersion::V25))
@@ -271,6 +281,27 @@ fn a_rebuild_copies_every_singleton_handle() {
     let new = db.rebuild_into(VlieDatabase::new());
     let n = &new;
     assert!(n.classpath().is_some());
+    let rebuilt_view = n.classpath().unwrap().library_sources(n).as_ref().unwrap();
+    assert_eq!(rebuilt_view, &view);
+    let rebuilt_binaries = n.classpath().unwrap().library_binaries(n).as_ref().unwrap();
+    assert_eq!(rebuilt_binaries, &binaries);
+    assert_eq!(binary_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert_eq!(
+        rebuilt_binaries
+            .reader()
+            .read_archive(std::path::Path::new("/libs/missing.jar"), [0; 16]),
+        vlie_salsa::BinaryArchive::Unreadable
+    );
+    assert_eq!(binary_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(reader.open_archive_count(), 0);
+    let mut archive = rebuilt_view
+        .reader()
+        .open_archive(std::path::Path::new("/libs/sources.jar"))
+        .unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut archive.open_index(0).unwrap(), &mut text).unwrap();
+    assert_eq!(text, "class A {}");
+    assert_eq!(reader.read_index_count(), 1);
     assert!(n.workspace_handle().is_some());
     assert_eq!(
         n.language_versions().unwrap().detected_compiler(n),

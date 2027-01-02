@@ -567,7 +567,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 14`, `requests`,
+The `experimental.vlie` object declares `protocol: 15`, `requests`,
 `serverRequests` (`vlie/inputRequest`, which the server sends to a
 client that declares `experimental.vlieInputRequest`) and
 `notifications` by method name, `commands` from the execute-command
@@ -1241,14 +1241,15 @@ standalone server owns a private scheduler and transport runtime:
   hints carry `ResolveData` version 3 with the document URI, content
   hash and a typed `ResolveItem` (`REQ-9921`). Only `resolve.rs` encodes
   and decodes these payloads. An incompatible version returns `None`.
-  Locals and anonymous classes require unchanged text. Symbols resolve
-  by `SymbolId` across revisions. On changed text, `quickfix` code
-  actions follow the occurrence of a shown diagnostic, source actions
-  match by kind and title, and Java method rewrites revalidate their
-  symbols. A lost action target produces `ContentModified` (`SPC-0370`).
-  On changed text, a code lens also requires its declaration at the
-  listed range, and `codeLens/resolve` returns `-32801 ContentModified`
-  if that check fails (`REQ-9942`, `SPC-0268`).
+  Locals, anonymous classes and body-local call hierarchy declarations
+  require unchanged text. Symbols resolve by `SymbolId` across
+  revisions. On changed text, `quickfix` code actions follow the
+  occurrence of a shown diagnostic, source actions match by kind and
+  title, and Java method rewrites revalidate their symbols. A lost
+  action target produces `ContentModified` (`SPC-0370`). On changed
+  text, a code lens also requires its declaration at the listed range,
+  and `codeLens/resolve` returns `-32801 ContentModified` if that check
+  fails (`REQ-9942`, `SPC-0268`).
 - **Unified document resolution (`document.rs`)**: Every document
   handler resolves workspace files, `vlie-lib:` URIs, and extracted
   library copies through `document::locate` and `Document::resolve`.

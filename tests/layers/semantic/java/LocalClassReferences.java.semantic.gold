@@ -1,0 +1,13 @@
+## Source
+class LocalClassReferences {
+    void f() {
+        class Local {}
+        Local item;
+    }
+}
+
+## Semantic
+  (count: 0)
+
+## References
+4:9 type `Local` -> Local

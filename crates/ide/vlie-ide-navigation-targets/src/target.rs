@@ -104,8 +104,9 @@ pub fn resolve_target_in_root<'db>(
         Some(path)
     });
     let full = if !root.is_empty()
-        && path.is_some_and(|path| !path.is_empty() && !std::path::Path::new(path).is_absolute())
-    {
+        && path.is_some_and(|path| {
+            !path.is_empty() && vlie_core::path::RootSpelling::of(path).is_none()
+        }) {
         format!("{prefix}{target}")
     } else {
         target.to_owned()
@@ -499,6 +500,14 @@ fn normalize_query(input: &str) -> String {
     )
 }
 
+fn checked_query<'db>(input: &str) -> Result<String, TargetError<'db>> {
+    let query = normalize_query(input);
+    if query.is_empty() || query.contains('(') != query.ends_with(')') || query.ends_with('#') {
+        return Err(TargetError::Invalid);
+    }
+    Ok(query)
+}
+
 /// The workspace file at the logical path `path`.
 pub fn source_file(db: &dyn Db, path: &str) -> Option<SourceFile> {
     files(db).find(|file| file.path(db) == path)
@@ -595,15 +604,16 @@ fn matching<'db>(
     }
     let mut out = FxHashSet::default();
     if let Some((path, name)) = input.rsplit_once("::") {
-        if path.is_empty() || name.is_empty() {
+        if path.is_empty() {
             return Err(TargetError::Invalid);
         }
+        let query = checked_query(name)?;
         for (i, file) in files(db).enumerate() {
             if i.is_multiple_of(1024) {
                 db.unwind_if_revision_cancelled();
             }
             if file.path(db) == path {
-                source_matches(db, level, file, name, true, &mut out);
+                source_matches(db, level, file, &query, true, &mut out);
             }
         }
     } else if let Some((path, line, column)) = split_position(input)? {
@@ -620,10 +630,7 @@ fn matching<'db>(
             }
         }
     } else {
-        let query = normalize_query(input);
-        if query.contains('(') != query.ends_with(')') || query.ends_with('#') {
-            return Err(TargetError::Invalid);
-        }
+        let query = checked_query(input)?;
         let simple = !query.contains(['.', '#', '/', '$', '(']);
         let base = name_base(&query);
         let mut candidate_files = FxHashSet::default();

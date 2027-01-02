@@ -35,7 +35,16 @@ pub(super) fn class(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         _ if kind.is_literal() => Some((TokenType::String, 0)),
         _ if kind.is_keyword() => Some((TokenType::Keyword, 0)),
         SyntaxKind::IDENT => identifier(token),
-        _ if token.text() == "@" && in_annotation(token) => Some((TokenType::Decorator, 0)),
+        _ if token.text() == "@"
+            && token.parent().is_some_and(|parent| {
+                matches!(
+                    parent.kind(),
+                    SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION
+                )
+            }) =>
+        {
+            Some((TokenType::Decorator, 0))
+        }
         // The `@` of a Kotlin label, `loop@` or `break@loop`.
         _ if token.text() == "@"
             && token.parent().is_some_and(|p| {
@@ -46,12 +55,6 @@ pub(super) fn class(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         }
         _ => None,
     }
-}
-
-fn in_annotation(token: &SyntaxToken) -> bool {
-    token
-        .parent_ancestors()
-        .any(|n| matches!(n.kind(), SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION))
 }
 
 /// The class an identifier's place in the tree gives it before any
@@ -86,6 +89,20 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         {
             Some((TokenType::Variable, DEFINED | modifier::READONLY))
         }
+        SyntaxKind::KT_CLASS_PARAM => {
+            let property = owner.children_with_tokens().find(|token| {
+                matches!(token.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
+            });
+            match property.map(|token| token.kind()) {
+                Some(SyntaxKind::KT_VAL_KW) => {
+                    Some((TokenType::Property, DEFINED | modifier::READONLY))
+                }
+                Some(SyntaxKind::KT_VAR_KW) => {
+                    Some((TokenType::Property, DEFINED | modifier::MUTABLE))
+                }
+                _ => Some((TokenType::Parameter, DEFINED | modifier::READONLY)),
+            }
+        }
         SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM => {
             Some((TokenType::Parameter, DEFINED))
         }
@@ -115,7 +132,9 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         // The class's outline entry stands for its constructors in a
         // workspace file, so nothing after this pass classifies the name.
         SyntaxKind::CONSTRUCTOR_DECL => Some((TokenType::Method, DEFINED | deprecated_bit(&owner))),
-        _ if in_annotation(token) => Some((TokenType::Decorator, 0)),
+        SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY | SyntaxKind::KT_ANNOTATION => {
+            Some((TokenType::Decorator, 0))
+        }
         _ if token.parent_ancestors().any(|n| {
             matches!(
                 n.kind(),

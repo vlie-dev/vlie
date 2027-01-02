@@ -3,24 +3,39 @@
 package q
 
 fun top() {}
+fun top(value: Int) {}
+fun top(value: String) {}
 // ===== file: p/Holder.kt =====
 package p
 
 class Holder {
     fun member() {}
+    fun member(value: Int) {}
+    fun member(value: String) {}
 
     /** [q.top] [Holder.member] [parameter] [missing] [label][q.top] [web](https://example.com) */
     fun documented(parameter: Int) {}
+
+    /** [q.top(Int)] [q.top(String)] [Holder#member(Int)] [Holder#member(String)] [Holder#member(Long)] */
+    fun overloads() {}
 }
 
 ## Semantic
   (count: 0)
 
 ## References [q/Library.kt]
+4:16 type `Int` -> Int
+5:16 type `String` -> String
 
 ## References [p/Holder.kt]
-6:10 documentation `q.top` -> top in q/Library.kt
-6:18 documentation `Holder.member` -> member in p/Holder.kt
-6:34 documentation `parameter` -> parameter
-6:63 documentation `q.top` -> top in q/Library.kt
-7:31 type `Int` -> Int
+5:23 type `Int` -> Int
+6:23 type `String` -> String
+8:10 documentation `q.top` -> top in q/Library.kt
+8:18 documentation `Holder.member` -> member in p/Holder.kt
+8:34 documentation `parameter` -> parameter
+8:63 documentation `q.top` -> top in q/Library.kt
+9:31 type `Int` -> Int
+11:10 documentation `q.top(Int)` -> top in q/Library.kt
+11:23 documentation `q.top(String)` -> top in q/Library.kt
+11:39 documentation `Holder#member(Int)` -> member in p/Holder.kt
+11:60 documentation `Holder#member(String)` -> member in p/Holder.kt

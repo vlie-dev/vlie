@@ -193,7 +193,8 @@ Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
   Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
-  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(0)])
 }
 
 ## HIR (F.x)

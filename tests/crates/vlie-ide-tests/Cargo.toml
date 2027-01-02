@@ -21,13 +21,13 @@ tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 zip = { workspace = true }
 
 [dev-dependencies]
 vlie-ide-source-generation = { path = "../../../crates/ide/vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", features = ["test-utils"] }
 vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
-vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
 vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation", features = ["test-utils"] }
 vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
@@ -36,31 +36,21 @@ vlie-ide-symbol-search = { path = "../../../crates/ide/vlie-ide-symbol-search", 
 vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
 vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
 vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
-fst = { version = "0.4.7", features = ["levenshtein"] }
 mimalloc = { workspace = true }
 parking_lot = { workspace = true }
-pulldown-cmark = { workspace = true }
-regex = "1.13"
-regex-syntax = "0.8"
 rkyv = { workspace = true }
-roaring = "0.12"
 rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
-serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 smol_str = { workspace = true }
-thiserror = "2"
-tracing = { workspace = true }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", features = ["reference-test-probes"] }
-vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
-vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
@@ -81,8 +71,6 @@ vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
-xxhash-rust = { workspace = true }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
-vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }

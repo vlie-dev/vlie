@@ -153,10 +153,16 @@ pub(super) fn body_class_member_declared_here<'db>(
         matches!(
             n.kind(),
             SyntaxKind::METHOD_DECL
+                | SyntaxKind::CONSTRUCTOR_DECL
+                | SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
                 | SyntaxKind::KT_FUN_DECL
                 | SyntaxKind::KT_PROPERTY_DECL
                 | SyntaxKind::DECLARATOR
                 | SyntaxKind::KT_CLASS_PARAM
+                | SyntaxKind::RECORD_COMPONENT
+                | SyntaxKind::ENUM_CONSTANT
+                | SyntaxKind::KT_ENUM_ENTRY
         )
     })?;
     let body = match declaration.kind() {
@@ -173,20 +179,36 @@ pub(super) fn body_class_member_declared_here<'db>(
                 .find(|n| n.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)?;
             ctor.parent()?
         }
+        SyntaxKind::RECORD_COMPONENT => declaration.parent()?.parent()?,
         _ => declaration.parent()?,
     };
     let in_class_body = matches!(
         body.kind(),
         SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY | SyntaxKind::KT_CLASS_BODY
     );
-    let in_local_header =
-        declaration.kind() == SyntaxKind::KT_CLASS_PARAM && is_type_declaration(body.kind());
+    let in_local_header = matches!(
+        declaration.kind(),
+        SyntaxKind::KT_CLASS_PARAM
+            | SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+            | SyntaxKind::RECORD_COMPONENT
+    ) && is_type_declaration(body.kind());
     if (!in_class_body && !in_local_header)
         || header_name(&declaration)?.text_range() != token.text_range()
     {
         return None;
     }
-    let owner = crate::body_classes::enclosing_body_class_at(db, file, token.text_range().start())?;
+    let owner = if matches!(
+        declaration.kind(),
+        SyntaxKind::ENUM_CONSTANT | SyntaxKind::KT_ENUM_ENTRY
+    ) {
+        // The anonymous subclass a constant can declare starts at the same
+        // source declaration. Its name is still a member of the enum.
+        let class = body.parent()?;
+        let name = header_name(&class)?;
+        crate::body_classes::body_class_at(db, file, name.text_range().start())?
+    } else {
+        crate::body_classes::enclosing_body_class_at(db, file, token.text_range().start())?
+    };
     let (_, members) = crate::body_classes::body_class_members(db, owner)?;
     let (index, _) = members
         .into_iter()
@@ -194,7 +216,13 @@ pub(super) fn body_class_member_declared_here<'db>(
     let member = vlie_hir_queries::MemberId::new(owner, index);
     Some(match declaration.kind() {
         SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_CLASS_PARAM => DefKind::Property(member),
-        SyntaxKind::DECLARATOR => DefKind::Field(member),
+        SyntaxKind::DECLARATOR
+        | SyntaxKind::RECORD_COMPONENT
+        | SyntaxKind::ENUM_CONSTANT
+        | SyntaxKind::KT_ENUM_ENTRY => DefKind::Field(member),
+        SyntaxKind::CONSTRUCTOR_DECL
+        | SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+        | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => DefKind::Constructor(member),
         _ => DefKind::Function(member),
     })
 }

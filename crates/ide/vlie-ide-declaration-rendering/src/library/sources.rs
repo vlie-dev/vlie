@@ -114,11 +114,6 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Opens `archive` through the default OS ZIP adapter ([`ZipLibrarySourceReader`]).
-    pub fn open(archive: &Path) -> Option<Self> {
-        Self::open_with(archive, &ZipLibrarySourceReader)
-    }
-
     /// Opens `archive` through an explicit [`LibrarySourceReader`] port.
     pub fn open_with(archive: &Path, reader: &dyn LibrarySourceReader) -> Option<Self> {
         let archive = reader.open_archive(archive)?;
@@ -137,7 +132,7 @@ impl Sources {
 
     /// Returns `true` when the archive contains no entries.
     pub fn is_empty(&self) -> bool {
-        self.archive.len() == 0
+        self.archive.is_empty()
     }
 
     /// The entry at `index`, when it is a source file that can be read.
@@ -149,7 +144,7 @@ impl Sources {
         }
         let name = self.archive.name_for_index(index)?;
         let language = source_language(&name)?;
-        let text = self.archive.read_index(index)?;
+        let text = read_source(self.archive.open_index(index)?)?;
         let source = Rc::new(ArchivedSource {
             language,
             text: text.into(),
@@ -283,36 +278,7 @@ pub fn read_source(file: impl Read) -> Option<String> {
     })
 }
 
-/// An opened source archive backed by either a ZIP file on disk or an
-/// in-memory substitute for testing.
-pub trait SourceArchive {
-    /// Total number of entries in the archive.
-    fn len(&self) -> usize;
-
-    /// Returns `true` when the archive contains no entries.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Resolves `name` to its 0-based entry index when present.
-    fn index_for_name(&self, name: &str) -> Option<usize>;
-
-    /// Returns the archive-relative entry name at `index`.
-    fn name_for_index(&self, index: usize) -> Option<String>;
-
-    /// Reads the UTF-8 source text of entry `index`.
-    fn read_index(&mut self, index: usize) -> Option<String>;
-}
-
-/// Port for opening and probing library source archives (such as
-/// `-sources.jar` or `src.zip`).
-pub trait LibrarySourceReader: Send + Sync {
-    /// Opens `archive` for indexed lookup and entry reads.
-    fn open_archive(&self, archive: &Path) -> Option<Box<dyn SourceArchive>>;
-
-    /// Returns whether `archive` exists and is readable as a file.
-    fn archive_exists(&self, archive: &Path) -> bool;
-}
+pub use vlie_salsa::{LibrarySourceReader, SourceArchive};
 
 /// OS ZIP-file implementation of [`SourceArchive`].
 struct ZipSourceArchive(zip::ZipArchive<std::fs::File>);
@@ -330,9 +296,8 @@ impl SourceArchive for ZipSourceArchive {
         Some(self.0.name_for_index(index)?.ok()?.into_owned())
     }
 
-    fn read_index(&mut self, index: usize) -> Option<String> {
-        let file = self.0.by_index(index).ok()?;
-        read_source(file)
+    fn open_index(&mut self, index: usize) -> Option<Box<dyn Read + '_>> {
+        Some(Box::new(self.0.by_index(index).ok()?))
     }
 }
 
@@ -363,7 +328,9 @@ pub enum SourceLayout {
 }
 
 /// The archive of sources classpath entry `entry` carries and how it lays
-/// out its entries, probing archive existence via `reader`.
+/// out its entries: the one the build model names, then a `-sources.jar`
+/// beside a jar or a JDK platform's `src.zip`, checking each via `reader`.
+/// Returns `None` when no readable source archive is attached.
 pub fn attached_sources_with_reader(
     entry: &JarEntry,
     reader: &dyn LibrarySourceReader,
@@ -389,14 +356,6 @@ pub fn attached_sources_with_reader(
     reader
         .archive_exists(&sibling)
         .then_some((sibling, SourceLayout::Packages))
-}
-
-/// The archive of sources classpath entry `entry` carries and how it lays
-/// out its entries: the one the build model names, else a `-sources.jar`
-/// beside a jar, else, for a JDK's platform archive, the JDK's `src.zip`.
-/// `None` when it carries none.
-pub fn attached_sources(entry: &JarEntry) -> Option<(PathBuf, SourceLayout)> {
-    attached_sources_with_reader(entry, &ZipLibrarySourceReader)
 }
 
 /// What the source archive of `entry`, laid out as `layout`, puts before the

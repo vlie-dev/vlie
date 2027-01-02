@@ -86,8 +86,9 @@ Compose and Android color calls and never bare hexadecimal literals,
 because most hex literals in JVM code are not colors, so matching raw
 literals would produce false swatches. It scans executable declarations,
 including Java field initializers, Kotlin top-level and member property
-initializers, and local and anonymous class bodies, and emits colors
-sorted by `call.start` (`REQ-9844`):
+initializers, and local and anonymous class bodies. Each executable body
+is scanned once, even when separate source ranges belong to the same
+initializer. Colors are sorted by `call.start` (`REQ-9844`):
 
 - **Call matching**: Inspects `Expr::Call` expressions with positional
   or named arguments whose `inference.call_resolutions` resolves to
@@ -151,3 +152,4 @@ and formats replacement arguments in the call's original `ColorForm`
 | Unresolved call or `Color` in another package                  | No color emitted |
 | Non-constant, out-of-range, or invalid channel argument        | No color emitted |
 | `colorPresentation` range does not match a detected color call | `[]`             |
+| A presentation channel is non-finite                           | `[]`             |

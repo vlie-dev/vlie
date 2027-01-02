@@ -11837,3 +11837,94 @@ async fn semantic_tokens_require_a_mutually_supported_format() {
         }
     }
 }
+
+/// REQ-9847, REQ-9848: a local class's method can follow a hierarchy item
+/// in both directions while its content hash still identifies its text.
+#[tokio::test]
+async fn local_callable_hierarchy_items_use_content_checked_selections() {
+    for (path, text) in [
+        (
+            "A.java",
+            "class A { static void leaf() {} void outer() { class Local { void inner() { A.leaf(); } } Local local = new Local(); local.inner(); } }",
+        ),
+        (
+            "A.kt",
+            "fun leaf() {}\nfun outer() { class Local { fun inner() { leaf() } }; val local = Local(); local.inner() }",
+        ),
+    ] {
+        let (mut client, _workspace, uris) = session_on(&[(path, text)], json!({})).await;
+        let uri = &uris[0];
+        let at = |needle: &str| json!({"textDocument": {"uri": uri}, "position": position(text, needle)});
+        let prepared = client
+            .request(2, "textDocument/prepareCallHierarchy", at("leaf()"))
+            .await;
+        let leaf = prepared["result"][0].clone();
+        assert_eq!(leaf["name"], "leaf", "{prepared}");
+        let incoming = client
+            .request(3, "callHierarchy/incomingCalls", json!({"item": leaf}))
+            .await;
+        assert_eq!(
+            incoming["result"].as_array().map(Vec::len),
+            Some(1),
+            "{incoming}"
+        );
+        let inner = incoming["result"][0]["from"].clone();
+        assert_eq!(inner["name"], "inner", "{incoming}");
+        assert_eq!(inner["data"]["item"]["kind"], "bodyCall");
+        assert_eq!(inner["selectionRange"]["start"], position(text, "inner()"));
+        let prepared_inner = client
+            .request(4, "textDocument/prepareCallHierarchy", at("inner()"))
+            .await;
+        assert_eq!(prepared_inner["result"][0], inner, "{prepared_inner}");
+        let outgoing = client
+            .request(5, "callHierarchy/outgoingCalls", json!({"item": inner}))
+            .await;
+        assert_eq!(
+            outgoing["result"].as_array().map(Vec::len),
+            Some(1),
+            "{outgoing}"
+        );
+        assert_eq!(outgoing["result"][0]["to"]["name"], "leaf");
+        assert_eq!(
+            outgoing["result"][0]["fromRanges"],
+            incoming["result"][0]["fromRanges"]
+        );
+        let users = client
+            .request(6, "callHierarchy/incomingCalls", json!({"item": inner}))
+            .await;
+        assert_eq!(users["result"].as_array().map(Vec::len), Some(1), "{users}");
+        assert_eq!(users["result"][0]["from"]["name"], "outer");
+        let outer = &users["result"][0]["from"];
+        let outgoing = client
+            .request(7, "callHierarchy/outgoingCalls", json!({"item": outer}))
+            .await;
+        let calls = outgoing["result"].as_array().unwrap();
+        assert!(
+            calls.iter().any(|call| call["to"]["name"] == "inner"),
+            "{outgoing}"
+        );
+        assert!(
+            calls.iter().all(|call| call["to"]["name"] != "leaf"),
+            "{outgoing}"
+        );
+
+        // A kind mismatch cannot reinterpret the same offset as another declaration.
+        let mut wrong = inner.clone();
+        wrong["data"]["item"]["symbolKind"] = json!("Field");
+        let answer = client
+            .request(8, "callHierarchy/outgoingCalls", json!({"item": wrong}))
+            .await;
+        assert_eq!(answer["result"], Value::Null, "{answer}");
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({"textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": format!("// changed\n{text}")}]}),
+            )
+            .await;
+        let answer = client
+            .request(9, "callHierarchy/outgoingCalls", json!({"item": inner}))
+            .await;
+        assert_eq!(answer["result"], Value::Null, "{answer}");
+    }
+}

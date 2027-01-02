@@ -249,7 +249,7 @@ pub fn classpath_type_id_from<'db>(
     } else {
         format!("{package}.{name}")
     };
-    match vlie_library_index::jdk_has_class_at(entry, classpath.jars(db), release, &fqn) {
+    match vlie_library_index::jdk_has_class_at(db, entry, classpath.jars(db), release, &fqn) {
         Some(false) => None,
         _ => Some(tid),
     }

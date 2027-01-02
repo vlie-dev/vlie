@@ -415,24 +415,28 @@ adjacent to sentence punctuation. A path of a Windows daemon is
 translated in each spelling (`vlie_core::RootSpelling`): with either
 separator between any two parts, with or without its verbatim prefix, in
 any letter case, and with backslashes doubled as in a JSON string. A
-mapped directory may be a whole drive or share. The client's root and
-the rest of the path are joined by one separator. A POSIX client gets
-`/` throughout the path, because a backslash is part of a name there. A
-Windows client keeps the separators of the output. Structured JSON
-records, SARIF documents, and GitLab Code Quality arrays retain source
-text and edit replacement text verbatim, including the compact JSON
-lines of SARIF and GitLab watches. The CLI stream keeps an incremental
-record boundary across chunks, including nested JSON values and quoted
-strings. It translates and forwards complete newline-terminated records
-as they arrive. An unfinished final record is translated at EOF. Records
-are limited to 64 MiB including their line terminator. Output files
-written by `check` carry the client's paths too. A confined worker
-translates the `--baseline` path and reads the report through the handle
-boundary. Baseline matching uses the same client-side path and message
-spelling as JSON output. An output report is published atomically
-relative to its authorized parent directory. For LSP the daemon
-assembles complete messages with the framing, the limits and the
-envelope check of every language server session
+mapped directory may be a whole drive or share. The presentation
+translator classifies the original path before escaping it for output.
+Explicitly supplied relative prefixes and file URI spellings use literal
+slash separators and path component boundaries. The session map supplies
+canonical absolute daemon prefixes and their file URIs. The client's
+root and the rest of the path are joined by one separator. A POSIX
+client gets `/` throughout the path, because a backslash is part of a
+name there. A Windows client keeps the separators of the output.
+Structured JSON records, SARIF documents, and GitLab Code Quality arrays
+retain source text and edit replacement text verbatim, including the
+compact JSON lines of SARIF and GitLab watches. The CLI stream keeps an
+incremental record boundary across chunks, including nested JSON values
+and quoted strings. It translates and forwards complete
+newline-terminated records as they arrive. An unfinished final record is
+translated at EOF. Records are limited to 64 MiB including their line
+terminator. Output files written by `check` carry the client's paths
+too. A confined worker translates the `--baseline` path and reads the
+report through the handle boundary. Baseline matching uses the same
+client-side path and message spelling as JSON output. An output report
+is published atomically relative to its authorized parent directory. For
+LSP the daemon assembles complete messages with the framing, the limits
+and the envelope check of every language server session
 ([SPC-0260](SPC-0260-lsp-server.md)), even when an IPC chunk ends inside
 a header or body. The framing cursor scans each header delimiter
 candidate once, retains the decoded length until its body is complete,

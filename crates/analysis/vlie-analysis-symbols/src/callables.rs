@@ -111,6 +111,7 @@ pub fn kotlin_callables<'db>(
                 index
                     .callables()
                     .in_packages(|package| packages.contains(package))
+                    .filter(|found| found.kind != LibraryCallableKind::TypeAlias)
             });
             return out;
         }

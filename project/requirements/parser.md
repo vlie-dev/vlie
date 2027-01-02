@@ -415,8 +415,8 @@ Two independent parses of the same source text MUST produce equal
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
+  [tests/crates/vlie-ide-invalidation-tests/src/core_declaration_hashes.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/declaration_hash_contract.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_declaration_tokens.rs,
@@ -468,9 +468,9 @@ diagnostics of a file sorted by `(range.start(), code)`.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/diagnostics_contract.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested
 files, never for every file during background indexing.
@@ -482,9 +482,9 @@ files, never for every file during background indexing.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/diagnostics_contract.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly
 requested files.
@@ -2230,11 +2230,11 @@ undefined behavior.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_03.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_02.java,

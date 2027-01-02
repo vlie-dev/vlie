@@ -554,7 +554,7 @@ pub fn all_symbol_matches(
 
 pub mod matching;
 pub use matching::camel_case_matches;
-use matching::score;
+use matching::{TYPO_SCORE, score};
 
 /// The best `bound` matches and how many there were.
 fn rank(
@@ -603,15 +603,19 @@ fn rank(
     let mut file_allowed: FxHashMap<FileId, bool> = FxHashMap::default();
     for (unit, index) in indexes.iter().enumerate() {
         db.unwind_if_revision_cancelled();
-        let mut runs: Vec<u64> = Vec::new();
-        collect(db, &index.map, subsequence.clone(), &mut runs);
+        let mut runs = Vec::new();
+        collect(db, &index.map, subsequence.clone(), false, &mut runs);
         if let Some(typo) = &typo {
-            collect(db, &index.map, typo, &mut runs);
+            collect(db, &index.map, typo, true, &mut runs);
         }
-        runs.sort_unstable();
-        runs.dedup();
+        // The FST's subsequence automaton matches bytes. For Unicode it can
+        // admit a name whose characters do not match the query. Keep the
+        // Levenshtein result when both automata offer a run, so a score that
+        // denotes a typo is accepted only when the typo automaton found it.
+        runs.sort_unstable_by_key(|&(run, typo)| (run, Reverse(typo)));
+        runs.dedup_by_key(|(run, _)| *run);
         let mut checked = 0usize;
-        for run in runs {
+        for (run, typo_match) in runs {
             // A run packs its start and length into the halves of a `u64`,
             // as `unit_index` writes it, so each half fits a `u32`.
             let (start, len) = ((run >> 32) as usize, (run & 0xFFFF_FFFF) as usize);
@@ -638,9 +642,13 @@ fn rank(
                     continue;
                 }
                 let mut rank = |name: &str, start| {
+                    let score = score(name, query, &lowered);
+                    if score == TYPO_SCORE && !typo_match {
+                        return;
+                    }
                     best.offer(
                         name,
-                        score(name, query, &lowered),
+                        score,
                         Candidate::Workspace {
                             path,
                             start,
@@ -684,11 +692,11 @@ fn rank(
                 db.unwind_if_revision_cancelled();
             }
             if kind.is_none_or(|kind| SymbolKind::from(entry.kind) == kind) && seen.insert(entry) {
-                best.offer(
-                    &entry.name,
-                    score(&entry.name, query, &lowered),
-                    Candidate::Library(entry),
-                );
+                let score = score(&entry.name, query, &lowered);
+                if score == TYPO_SCORE {
+                    continue;
+                }
+                best.offer(&entry.name, score, Candidate::Library(entry));
             }
         }
     }
@@ -698,7 +706,13 @@ fn rank(
     }
 }
 
-fn collect<A: Automaton>(db: &dyn Db, map: &Map<Vec<u8>>, automaton: A, runs: &mut Vec<u64>) {
+fn collect<A: Automaton>(
+    db: &dyn Db,
+    map: &Map<Vec<u8>>,
+    automaton: A,
+    typo: bool,
+    runs: &mut Vec<(u64, bool)>,
+) {
     let mut stream = map.search(automaton).into_stream();
     let mut visited = 0usize;
     while let Some((_, run)) = stream.next() {
@@ -706,7 +720,7 @@ fn collect<A: Automaton>(db: &dyn Db, map: &Map<Vec<u8>>, automaton: A, runs: &m
         if visited.is_multiple_of(1024) {
             db.unwind_if_revision_cancelled();
         }
-        runs.push(run);
+        runs.push((run, typo));
     }
 }
 

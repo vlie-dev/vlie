@@ -351,36 +351,40 @@ impl Converter<'_> {
         true
     }
 
-    /// A KDoc `[name]` whose declaration a link leads to.
+    /// A KDoc `[name]` or `[label][name]` whose declaration a link leads to.
     fn kdoc_link(&mut self) -> bool {
         let Some(links) = self.links else {
             return false;
         };
+        let close = |start: usize| {
+            self.regions
+                .find(start..self.text.len(), &['[', ']'])
+                .filter(|&end| self.text[end..].starts_with(']'))
+        };
         let start = self.at + 1;
-        let inner = &self.text[start..];
-        let Some(end) = self
-            .regions
-            .find(start..self.text.len(), &['[', ']'])
-            .map(|end| end - start)
-            .filter(|&end| inner[end..].starts_with(']'))
-        else {
+        let Some(end) = close(start) else {
             return false;
         };
-        let name = &inner[..end];
-        let path = name.split(' ').next().unwrap_or(name);
-        let valid = !path.is_empty()
-            && path
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '`'));
-        if !valid || inner[end + 1..].starts_with(['[', '(']) {
+        let first = &self.text[start..end];
+        let (reference, label, end) = if self.text[end + 1..].starts_with('[') {
+            let start = end + 2;
+            let Some(end) = close(start) else {
+                return false;
+            };
+            (&self.text[start..end], first.to_owned(), end)
+        } else {
+            (first, code_span(first), end)
+        };
+        if self.text[end + 1..].starts_with(['[', '(']) {
             return false;
         }
-        let label = name.rsplit(' ').next().unwrap_or(name);
-        let Some(link) = links.link(path, &code_span(label)) else {
+        // The resolver validates the complete KDoc reference, including
+        // quoted names and optional member signatures.
+        let Some(link) = links.link(reference, &label) else {
             return false;
         };
         self.push(&link);
-        self.at += end + 2;
+        self.at = end + 1;
         true
     }
 

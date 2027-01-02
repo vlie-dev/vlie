@@ -127,8 +127,8 @@ impl Backslash {
 }
 
 impl<'a> RootSpelling<'a> {
-    /// The spellings of the absolute directory `root`, or `None` for a path
-    /// relative to a drive.
+    /// The spellings of the absolute directory `root`, or `None` for a
+    /// relative path.
     pub fn of(root: &'a str) -> Option<Self> {
         let windows = |prefixes, path: &'a str| Self {
             prefixes,
@@ -151,7 +151,7 @@ impl<'a> RootSpelling<'a> {
         {
             return matches!(after, [b'/' | b'\\', ..]).then(|| windows(&[r"\\?\", ""], rest));
         }
-        Some(Self {
+        root.starts_with('/').then_some(Self {
             prefixes: &[],
             path: root.trim_end_matches('/'),
         })

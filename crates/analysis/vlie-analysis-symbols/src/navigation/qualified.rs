@@ -338,6 +338,27 @@ pub fn qualified_symbol<'db>(
         kind,
         SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
     );
+    if matches!(kind, SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE)
+        && let Some((head, rest)) = prefix.split_first()
+        && let Some(class) = body_class_head(db, file, head)
+    {
+        if body_class_is_shadowed_by_parameter(db, file, head, class) {
+            return None;
+        }
+        let view = view_of(db, file);
+        return rest
+            .iter()
+            .try_fold(class, |owner, segment| {
+                vlie_name_resolution::resolve_nested_type_in(
+                    db,
+                    view,
+                    owner,
+                    vlie_parse_queries::identifier_name(segment.text()),
+                )
+                .type_id()
+            })
+            .map(DefKind::Type);
+    }
     if kind == SyntaxKind::KT_IMPORT_DIRECTIVE {
         let (name, qualifier) = prefix.split_last()?;
         if import_ending_at(name).is_some() {
@@ -417,6 +438,71 @@ pub fn qualified_symbol<'db>(
         db,
         smol_str::SmolStr::from(package),
     )))
+}
+
+/// The class a type name's first segment finds in lexical body scope.
+/// The tracked body-owner ranges select only the enclosing body to lower.
+fn body_class_head<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    head: &SyntaxToken,
+) -> Option<TypeId<'db>> {
+    let node = head.parent()?;
+    let view = view_of(db, file);
+    let at = head.text_range().start();
+    let name = vlie_parse_queries::identifier_name(head.text());
+    if (!file.language(db).is_kotlin() || !is_before_dot(head))
+        && is_header_type_parameter(&node, name)
+    {
+        return None;
+    }
+    for func in crate::body_owners::bodies_at(db, file, &node) {
+        let body = vlie_hir_queries::function_body(db, func);
+        let Some(at) = at.checked_sub(vlie_hir_queries::body_base_offset(db, func)) else {
+            continue;
+        };
+        if let Some(class) =
+            vlie_inference_bodies::body_class_named(db, view, func, &body.body, name, at)
+        {
+            return Some(class);
+        }
+    }
+    None
+}
+
+/// A type parameter declared inside the scope of a body-local class hides
+/// that outer class. A local class declared within a type parameter's own
+/// scope can itself shadow the type parameter instead.
+fn body_class_is_shadowed_by_parameter(
+    db: &dyn Db,
+    file: SourceFile,
+    head: &SyntaxToken,
+    class: TypeId<'_>,
+) -> bool {
+    let kotlin = file.language(db).is_kotlin();
+    if kotlin && is_before_dot(head) {
+        return false;
+    }
+    let mut part: Option<SyntaxNode> = None;
+    for scope in head.parent_ancestors() {
+        let in_modifiers = part.replace(scope.clone()).is_some_and(|part| {
+            matches!(
+                part.kind(),
+                SyntaxKind::MODIFIER_LIST | SyntaxKind::KT_MODIFIER_LIST
+            )
+        });
+        if !in_modifiers
+            && type_parameters(&scope)
+                .any(|param| header_name(&param).is_some_and(|param| same_name(&param, head)))
+        {
+            return crate::body_classes::body_class_target(db, class)
+                .is_some_and(|target| !scope.text_range().contains_range(target.full_range));
+        }
+        if kotlin && crate::scope_helpers::is_non_capturing_member(&scope) {
+            break;
+        }
+    }
+    false
 }
 
 /// Whether the next token after `name` is a dot, spaces and comments aside.

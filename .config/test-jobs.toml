@@ -58,18 +58,54 @@ packages = ["vlie-type-tests"]
 [[group]]
 name = "IDE: Code actions and edits"
 package = "vlie-ide-tests"
-modules = ["code_action_*", "diagnostic_code_actions_public", "diagnostic_correspondence", "change_signature*", "edit_*", "parameter_*", "rename_*", "extract_local*", "splice", "sweep", "transaction_*", "file_move*", "file_edit_work_contract", "signature_rewrite*", "signature_list_text_contract"]
+modules = ["code_action_*", "diagnostic_code_actions_public", "diagnostic_correspondence", "change_signature*", "edit_*", "parameter_*", "rename_*", "extract_local*", "splice", "sweep", "transaction_*", "file_move*", "file_edit_work_contract", "signature_list_text_contract"]
 
 [[group]]
 name = "IDE: Completion and symbols"
 package = "vlie-ide-tests"
-modules = ["completion*", "mapped_member_completion", "overload_navigation", "core_callables", "core_cursor_owners", "core_symbol_ids", "core_moniker*", "core_implementation*", "core_type_text", "core_api*", "workspace_symbol*", "symbol_*", "library_usage*", "library_symbol*", "invisible_reference", "dataframe", "target"]
+modules = ["completion*", "mapped_member_completion", "overload_navigation", "core_callables", "core_moniker*", "library_symbol*", "invisible_reference", "dataframe"]
 
 [[group]]
 name = "IDE: Navigation, rendering and diagnostics"
 package = "vlie-ide-tests"
-modules = ["view_*", "core_declaration*", "core_dependents", "core_each_declaration", "core_folding", "core_labels", "core_selection", "core_structure", "declaration_hash_contract", "dependency_condensation", "portable_compilation_contract", "diagnostic_cache*", "diagnostics_contract", "search_scope_directories", "document_link_address_boundaries", "selection_trailing_trivia", "inlay_*", "kotlin_*", "editor_legend", "semantic_*", "signature_help", "usage_freshness", "multiplatform_contract", "library_class_render_contract", "library_facade_contract", "library_rendering_contract", "owned_type_depth_contract", "documentation_markup_work_contract", "@root"]
+modules = ["view_*", "kotlin_*", "editor_legend", "semantic_*", "signature_help", "usage_freshness", "multiplatform_contract", "@root"]
 targets = ["core", "scale"]
+
+[[group]]
+name = "IDE: Invalidation"
+packages = ["vlie-ide-invalidation-tests"]
+
+[[group]]
+name = "IDE: Diagnostic reports"
+packages = ["vlie-ide-diagnostic-reports-tests"]
+
+[[group]]
+name = "IDE: Symbol queries"
+packages = ["vlie-ide-symbol-queries-tests"]
+
+[[group]]
+name = "IDE: Declaration rendering"
+packages = ["vlie-ide-declaration-rendering-tests"]
+
+[[group]]
+name = "IDE: Symbol search"
+packages = ["vlie-ide-symbol-search-tests"]
+
+[[group]]
+name = "IDE: Decorations"
+packages = ["vlie-ide-decorations-tests"]
+
+[[group]]
+name = "IDE: Navigation targets"
+packages = ["vlie-ide-navigation-targets-tests"]
+
+[[group]]
+name = "IDE: Semantic tokens"
+packages = ["vlie-ide-semantic-tokens-tests"]
+
+[[group]]
+name = "IDE: Workspace indexes"
+packages = ["vlie-ide-workspace-indexes-tests"]
 
 [[group]]
 name = "IDE text search"

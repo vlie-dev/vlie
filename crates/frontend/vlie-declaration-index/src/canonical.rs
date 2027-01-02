@@ -438,5 +438,5 @@ fn available_at_release(
         .release
         .unwrap_or(u16::from(vlie_core::JavaVersion::LATEST.0));
     release >= served
-        || vlie_library_index::jdk_has_class_at(jar, jars, release, name) != Some(false)
+        || vlie_library_index::jdk_has_class_at(db, jar, jars, release, name) != Some(false)
 }

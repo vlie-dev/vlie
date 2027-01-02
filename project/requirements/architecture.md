@@ -404,6 +404,8 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
+  tests/crates/vlied-tests/tests/it/output_path_spellings.rs,
+  tests/crates/vlied-tests/tests/it/output_rendering_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
   tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,

@@ -6,10 +6,9 @@
 //! the file against the syntax tree around the cursor.
 
 mod meaning;
-mod owners;
 
 pub use meaning::NamePlace;
-pub use owners::{bodies_around, bodies_at, set_memo_capacity};
+pub use vlie_analysis_symbols::body_owners::{bodies_around, bodies_at};
 
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -57,8 +56,28 @@ pub fn cursor_scope<'db>(
     let unclosed: Vec<TextRange> = unclosed_around(&token)
         .map(|node| node.text_range())
         .collect();
+    let empty_initializer = empty_initializer_name(&token);
+    // The parser puts a lambda's closing brace and preceding trivia in the
+    // lambda expression, outside its unbraced KT_BLOCK child. A gap after
+    // the body's last token still belongs to that block, including its
+    // last local declaration.
+    let trailing_lambda_block = site.ancestors().find_map(|node| {
+        if node.kind() != SyntaxKind::KT_BLOCK {
+            return None;
+        }
+        let parent = node.parent()?;
+        if parent.kind() != SyntaxKind::KT_LAMBDA_EXPR {
+            return None;
+        }
+        let before_close = parent.last_token().is_some_and(|close| {
+            close.kind() == SyntaxKind::R_BRACE && at <= close.text_range().start()
+        });
+        (before_close || unclosed.contains(&parent.text_range())).then(|| node.text_range())
+    });
     let holds = |range: TextRange| {
-        holds(range, at) || unclosed.iter().any(|open| range.contains_range(*open))
+        holds(range, at)
+            || trailing_lambda_block == Some(range)
+            || unclosed.iter().any(|open| range.contains_range(*open))
     };
     for func in bodies_at(db, file, &site) {
         if func.owner(db) == vlie_hir_queries::BodyOwner::ClassInit
@@ -110,10 +129,71 @@ pub fn cursor_scope<'db>(
         {
             continue;
         }
-        let scope = scope_in(&body, (range, scope), root, gap, body_base);
+        let mut scope = scope_in(&body, (range, scope), root, gap, body_base);
+        // A desugared for or switch declaration can map its whole expression
+        // to the last declarator's scope. Even if that is the outer range
+        // selected above, earlier cursor positions cannot see later names.
+        while let Some(data) = body.scopes.get(scope)
+            && data.kind == ScopeKind::Declaration
+            && !data.bindings.is_empty()
+            && data.bindings.iter().all(|&binding| {
+                body.source_map
+                    .binding_name_range_at(binding, body_base)
+                    .is_some_and(|name| at <= name.start())
+            })
+            && let Some(parent) = data.parent()
+        {
+            scope = parent;
+        }
+        if let Some(name) = empty_initializer {
+            let mut enclosing = Some(scope);
+            while let Some(data) = enclosing.and_then(|scope| body.scopes.get(scope)) {
+                enclosing = data.parent();
+                if data.bindings.iter().any(|&binding| {
+                    body.source_map.binding_name_range_at(binding, body_base) == Some(name)
+                }) {
+                    scope = enclosing.unwrap_or(scope);
+                    break;
+                }
+            }
+        }
         best = Some((range, CursorScope { func, body, scope }));
     }
     best.map(|(_, found)| found)
+}
+
+/// The binding whose assignment token immediately precedes the gap and
+/// belongs to a declaration without an initializer expression. Recovery can
+/// have allocated its binding already, though completion must hide it here.
+fn empty_initializer_name(token: &SyntaxToken) -> Option<TextRange> {
+    if token.kind() != SyntaxKind::EQ {
+        return None;
+    }
+    let declaration = token.parent()?;
+    if !matches!(
+        declaration.kind(),
+        SyntaxKind::DECLARATOR
+            | SyntaxKind::LOCAL_VAR_DECL
+            | SyntaxKind::KT_PROPERTY_DECL
+            | SyntaxKind::KT_DESTRUCTURING_DECL
+    ) {
+        return None;
+    }
+    let has_value = declaration
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|following| following.text_range().start() >= token.text_range().end())
+        .any(|following| {
+            !following.kind().is_trivia()
+                && !matches!(
+                    following.kind(),
+                    SyntaxKind::SEMICOLON | SyntaxKind::COMMA | SyntaxKind::R_BRACE
+                )
+        });
+    if has_value {
+        return None;
+    }
+    Some(crate::navigation::header_name(&declaration)?.text_range())
 }
 
 /// The nodes around `last` that end with it though their `{` has no `}`. What
@@ -218,7 +298,7 @@ fn scope_in<'db>(
                 .then_with(|| scope_order(body, *x, *y))
         });
     if let Some((range, scope)) = next {
-        return scope_before(body, outer_scope, scope, range, body_base);
+        return scope_before(body, outer_scope, scope, range, at, body_base);
     }
     // Labels are lowered before the switch statements. A label constant
     // alone therefore cannot tell us which declarations reached this case.
@@ -275,7 +355,7 @@ fn scope_in<'db>(
                 })
                 .map(|n| n.text_range())
                 .filter(|r| inside(*r) && r.end() <= at);
-            let before = scope_before(body, outer_scope, scope, range, body_base);
+            let before = scope_before(body, outer_scope, scope, range, at, body_base);
             scope_after(body, before, range, declaration, body_base)
         }
         None => carried.unwrap_or(outer_scope),
@@ -320,6 +400,7 @@ fn scope_before<'db>(
     outer: ScopeIdx<'db>,
     mut scope: ScopeIdx<'db>,
     node: TextRange,
+    at: TextSize,
     body_base: TextSize,
 ) -> ScopeIdx<'db> {
     while scope != outer
@@ -345,7 +426,10 @@ fn scope_before<'db>(
             .iter()
             .filter_map(|&id| body.source_map.binding_name_range_at(id, body_base))
             .min_by_key(|name| name.start());
-        if !first.is_some_and(|name| node.contains_range(name)) {
+        // An initializer may have its declarator's narrower scope even when
+        // the cursor is still before that declarator's name (e.g. after the
+        // comma of a Java declaration with several variables).
+        if !first.is_some_and(|name| node.contains_range(name) || at <= name.start()) {
             break;
         }
         scope = parent;

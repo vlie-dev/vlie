@@ -1,0 +1,40 @@
+## Source
+class LocalCallableTargets {
+    void f() {
+        class Local {
+            int value;
+            Local(int n) { value = n; }
+        }
+        Local item;
+        item = new Local(1);
+        item.value = 2;
+        record Point(int x) {}
+        Point point = new Point(1);
+        int n = point.x();
+        enum Shade {
+            ONE(LocalCallableTargets.seed());
+            Shade(int value) {}
+        }
+    }
+    static int seed() { return 1; }
+}
+
+## Semantic
+  (count: 0)
+
+## References
+5:28 write `value` -> value
+5:36 read `n` -> n
+7:9 type `Local` -> Local
+8:9 write `item` -> item
+8:20 read `Local` -> Local
+8:20 type `Local` -> Local
+9:9 read `item` -> item
+9:14 write `value` -> value
+11:9 type `Point` -> Point
+11:27 read `Point` -> Point
+11:27 type `Point` -> Point
+12:17 read `point` -> point
+12:23 read `x` -> x
+14:17 read `LocalCallableTargets` -> LocalCallableTargets in src/LocalCallableTargets.java
+14:38 read `seed` -> seed in src/LocalCallableTargets.java

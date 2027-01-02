@@ -9,7 +9,6 @@ publish = false
 description = "Public workspace text search, attached source search, and trigram candidate selection tests."
 
 [package.metadata.vlie]
-test-tools = ["jdk"]
 
 [lints]
 workspace = true
@@ -19,6 +18,7 @@ vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declarat
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
 vlie-ide-tests = { path = "../vlie-ide-tests" }
 regex = "1.13"
+parking_lot = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 tempfile = "3"
@@ -27,3 +27,8 @@ vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../vlie-test-support" }
 zip = { workspace = true }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+salsa = "0.28"
+rkyv = { workspace = true }

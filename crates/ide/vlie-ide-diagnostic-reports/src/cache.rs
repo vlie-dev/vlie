@@ -120,7 +120,7 @@ impl DiagnosticCache {
         self.generation
     }
 
-    /// The [`AvailabilityLevel`] at which cached entries were computed.
+    /// The last observed [`AvailabilityLevel`], including when no reports are retained.
     pub fn availability(&self) -> Option<AvailabilityLevel> {
         self.availability
     }
@@ -143,10 +143,10 @@ impl DiagnosticCache {
         self.files.get(&file).map(|entry| &entry.surface)
     }
 
-    /// Drop every retained report and advance the generation.
+    /// Drop every retained report and advance the generation, preserving
+    /// the last observed availability.
     pub fn clear(&mut self) {
         self.files.clear();
-        self.availability = None;
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -155,6 +155,7 @@ impl DiagnosticCache {
         if self.availability.is_some_and(|prev| prev != level) {
             self.clear();
         }
+        self.availability = Some(level);
     }
 
     /// Remove `file` from the cache, advancing the generation if it was cached.
@@ -218,10 +219,7 @@ impl DiagnosticCache {
         report: Option<CachedReport>,
         level: AvailabilityLevel,
     ) -> bool {
-        if self.availability != Some(level) {
-            self.files.clear();
-            self.availability = Some(level);
-        }
+        self.clear_if_availability_changed(level);
         if let Some(cached) = report {
             self.files.insert(file, cached);
             true
@@ -232,7 +230,7 @@ impl DiagnosticCache {
     }
 
     /// Store a prepared report only if the cache is still at
-    /// `expected_generation`.
+    /// `expected_generation` and its observed level agrees with `level`.
     pub fn insert_prepared_if_generation(
         &mut self,
         expected_generation: u64,
@@ -240,7 +238,9 @@ impl DiagnosticCache {
         report: Option<CachedReport>,
         level: AvailabilityLevel,
     ) -> bool {
-        if self.generation != expected_generation {
+        if self.generation != expected_generation
+            || self.availability.is_some_and(|observed| observed != level)
+        {
             return false;
         }
         self.insert_prepared(file, report, level)

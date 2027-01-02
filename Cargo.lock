@@ -6239,7 +6239,6 @@ dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
  "smol_str",
- "tempfile",
  "vlie-analysis-documentation",
  "vlie-binary-archives",
  "vlie-binary-declarations",
@@ -6251,8 +6250,6 @@ dependencies = [
  "vlie-extension-declarations",
  "vlie-hir-queries",
  "vlie-ide-symbol-queries",
- "vlie-ide-tests",
- "vlie-ide-text-search",
  "vlie-inference-bodies",
  "vlie-item-tree",
  "vlie-library-index",
@@ -6260,9 +6257,38 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
- "vlie-test-support",
  "vlie-type-model",
  "zip",
+]
+
+[[package]]
+name = "vlie-ide-declaration-rendering-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "salsa",
+ "smol_str",
+ "tempfile",
+ "vlie-binary-archives",
+ "vlie-binary-declarations",
+ "vlie-class-file",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-extension-abi",
+ "vlie-hir-queries",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-signature",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-ide-text-search",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -6293,11 +6319,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-ide-decorations-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "salsa",
+ "smol_str",
+ "tempfile",
+ "vlie-analysis",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-decorations",
+ "vlie-ide-symbol-queries",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-ide-diagnostic-reports"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "rustc-hash 2.1.4",
- "salsa",
  "smol_str",
  "vlie-analysis",
  "vlie-core",
@@ -6306,6 +6351,22 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-ide-invalidation",
  "vlie-salsa",
+]
+
+[[package]]
+name = "vlie-ide-diagnostic-reports-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "salsa",
+ "smol_str",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-diagnostic-reports",
+ "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -6409,6 +6470,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-ide-invalidation-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smol_str",
+ "vlie-core",
+ "vlie-extension-abi",
+ "vlie-ide-invalidation",
+ "vlie-item-tree",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-ide-navigation-targets"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -6435,6 +6518,22 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-ide-navigation-targets-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-binary-archives",
+ "vlie-declaration-index",
+ "vlie-hir-queries",
+ "vlie-ide-navigation-targets",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-symbol-search",
+ "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -6536,6 +6635,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-ide-semantic-tokens-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "vlie-core",
+ "vlie-ide-semantic-tokens",
+ "vlie-ide-symbol-queries",
+ "vlie-salsa",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-ide-signature"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -6600,11 +6712,9 @@ dependencies = [
  "salsa",
  "serde",
  "smol_str",
- "tempfile",
  "tracing",
  "vlie-analysis",
  "vlie-analysis-symbols",
- "vlie-binary-archives",
  "vlie-binary-declarations",
  "vlie-core",
  "vlie-declaration-index",
@@ -6622,6 +6732,35 @@ dependencies = [
  "vlie-source-index",
  "vlie-store",
  "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-symbol-queries-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde_json",
+ "smol_str",
+ "vlie-analysis",
+ "vlie-binary-declarations",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-hir-queries",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-tests",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
 ]
@@ -6637,7 +6776,6 @@ dependencies = [
  "salsa",
  "serde",
  "smol_str",
- "tempfile",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-ide-invalidation",
@@ -6646,6 +6784,23 @@ dependencies = [
  "vlie-library-index",
  "vlie-salsa",
  "vlie-store",
+]
+
+[[package]]
+name = "vlie-ide-symbol-search-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "salsa",
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-symbol-search",
+ "vlie-item-tree",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -6653,28 +6808,18 @@ dependencies = [
 name = "vlie-ide-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "fst",
  "mimalloc",
  "parking_lot 0.13.0",
- "pulldown-cmark",
- "regex",
- "regex-syntax",
  "rkyv",
- "roaring",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
- "serde",
  "serde_json",
  "smol_str",
  "tempfile",
- "thiserror",
- "tracing",
  "vlie-analysis",
  "vlie-binary-archives",
  "vlie-binary-declarations",
- "vlie-cfg-queries",
- "vlie-class-file",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -6682,7 +6827,6 @@ dependencies = [
  "vlie-extension-abi",
  "vlie-extension-declarations",
  "vlie-extension-starlark",
- "vlie-fixtures",
  "vlie-formatter",
  "vlie-gold",
  "vlie-hir-queries",
@@ -6691,7 +6835,6 @@ dependencies = [
  "vlie-ide-completion",
  "vlie-ide-declaration-rendering",
  "vlie-ide-decorations",
- "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
  "vlie-ide-extract",
  "vlie-ide-invalidation",
@@ -6716,9 +6859,9 @@ dependencies = [
  "vlie-source-index",
  "vlie-store",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
- "xxhash-rust",
  "zip",
 ]
 
@@ -6748,16 +6891,22 @@ dependencies = [
 name = "vlie-ide-text-search-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "parking_lot 0.13.0",
  "regex",
+ "rkyv",
  "rowan",
  "rustc-hash 2.1.4",
+ "salsa",
  "tempfile",
  "vlie-core",
  "vlie-ide-declaration-rendering",
  "vlie-ide-symbol-queries",
  "vlie-ide-tests",
  "vlie-ide-text-search",
+ "vlie-item-tree",
  "vlie-salsa",
+ "vlie-store",
+ "vlie-test-mocks",
  "vlie-test-support",
  "zip",
 ]
@@ -6776,6 +6925,25 @@ dependencies = [
  "vlie-item-tree",
  "vlie-salsa",
  "vlie-source-index",
+ "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-ide-workspace-indexes-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rowan",
+ "vlie-core",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-decorations",
+ "vlie-ide-invalidation",
+ "vlie-ide-symbol-queries",
+ "vlie-ide-symbol-search",
+ "vlie-ide-workspace-indexes",
+ "vlie-item-tree",
+ "vlie-salsa",
+ "vlie-store",
  "vlie-test-support",
 ]
 
@@ -8886,6 +9054,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -9369,7 +9538,6 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-extension-abi",
  "vlie-hir-queries",
- "vlie-ide-declaration-rendering",
  "vlie-inference-context",
  "vlie-inference-contract-attribution-kotlin",
  "vlie-inference-flow-facts",
@@ -9385,6 +9553,7 @@ dependencies = [
  "vlie-vfs",
  "vlie-workspace-writes",
  "vlie-xtask-core",
+ "zip",
 ]
 
 [[package]]
@@ -9394,8 +9563,10 @@ dependencies = [
  "parking_lot 0.13.0",
  "semver",
  "serde_json",
+ "smol_str",
  "tempfile",
  "vlie-analysis",
+ "vlie-class-file",
  "vlie-compiler-options",
  "vlie-core",
  "vlie-declaration-index",
@@ -9407,6 +9578,7 @@ dependencies = [
  "vlie-inference-context",
  "vlie-inference-flow-facts",
  "vlie-item-tree",
+ "vlie-library-index",
  "vlie-mcp",
  "vlie-name-resolution",
  "vlie-release-check",

@@ -14,6 +14,11 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ### Breaking
 
+- **Editor protocol 15.** Call hierarchy resolve data identifies a
+  body-local declaration by selection offset and symbol kind. Workspace
+  text search resolves dependency matches through their library
+  documents. Update the VS Code, coc.nvim and Neovim plugins together
+  with Vlie. The plugins still support protocols 2 through 14.
 - **Editor protocol 14 and code actions.** Code action resolve payloads
   use `codeAction` and carry version 3. The diagnostic JSON output names
   its actions `codeActions`; the script API uses `file.code_actions` and

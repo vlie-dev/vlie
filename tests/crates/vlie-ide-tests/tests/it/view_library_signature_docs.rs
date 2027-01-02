@@ -5,11 +5,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use rowan::TextSize;
-use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_declaration_index::ClassViewKey;
-use vlie_hir_queries::DefKind;
-use vlie_ide_declaration_rendering::library::{class_stub, library_documentation, type_in_archive};
 use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
 fn archive(path: &Path, name: &str, bytes: &[u8]) {
@@ -344,112 +340,4 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
             .as_deref(),
         Some("JVM-root function.")
     );
-    for (class, name, descriptor, expected) in [
-        ("Library", "<init>", "(I)V", "Integer constructor."),
-        ("Library", "<init>", "(J)V", "Long constructor."),
-        (
-            "Library$Inner",
-            "<init>",
-            "(Ldocumented/Library;I)V",
-            "Inner integer constructor.",
-        ),
-        (
-            "Library$Inner",
-            "<init>",
-            "(Ldocumented/Library;J)V",
-            "Inner long constructor.",
-        ),
-        (
-            "Library",
-            "apply",
-            "(ILkotlin/jvm/functions/Function1;)I",
-            "Integer lambda overload.",
-        ),
-        (
-            "Library",
-            "apply",
-            "(JLkotlin/jvm/functions/Function1;)I",
-            "Long lambda overload.",
-        ),
-        (
-            "Library",
-            "suspended",
-            "(ILkotlin/jvm/functions/Function2;)I",
-            "Integer suspend lambda overload.",
-        ),
-        (
-            "Library",
-            "suspended",
-            "(JLkotlin/jvm/functions/Function2;)J",
-            "Long suspend lambda overload.",
-        ),
-        (
-            "Library",
-            "nonNull",
-            "(ILjava/lang/Object;)Ljava/lang/Object;",
-            "Integer definitely non-null overload.",
-        ),
-        (
-            "Library",
-            "nonNull",
-            "(JLjava/lang/Object;)Ljava/lang/Object;",
-            "Long definitely non-null overload.",
-        ),
-        (
-            "Library",
-            "getName",
-            "()Ljava/lang/String;",
-            "Name of the library.",
-        ),
-        (
-            "DocumentedLibraryKt",
-            "getScore",
-            "(Ljava/lang/String;)I",
-            "String extension property.",
-        ),
-        (
-            "DocumentedLibraryKt",
-            "getScore",
-            "([I)I",
-            "Integer array extension property.",
-        ),
-    ] {
-        let path: Vec<SmolStr> = class.split('$').map(SmolStr::new).collect();
-        let owner = type_in_archive(db.db(), 0, "documented", &path).unwrap();
-        let stub = class_stub(
-            db.db(),
-            0,
-            &smol_str::format_smolstr!("documented/{class}.class"),
-        )
-        .unwrap();
-        let (index, member) = stub
-            .members
-            .iter()
-            .enumerate()
-            .find(|(_, member)| member.name == name && member.jvm_descriptor == descriptor)
-            .unwrap();
-        let id = vlie_hir_queries::MemberId {
-            owner,
-            index: index as u32,
-        };
-        let symbol = if name == "<init>" {
-            DefKind::Constructor(id)
-        } else {
-            DefKind::Function(id)
-        };
-        let doc = library_documentation(db.db(), ClassViewKey::POOL, &symbol);
-        assert_eq!(
-            doc.as_deref(),
-            Some(expected),
-            "{class}.{name}{descriptor}: {member:?}"
-        );
-        let completion = vlie_ide_declaration_rendering::hover::symbol_documentation(
-            db.db(),
-            ClassViewKey::POOL,
-            &symbol,
-            Language::Kotlin,
-        )
-        .unwrap();
-        assert!(completion.contains(expected), "{completion}");
-    }
 }

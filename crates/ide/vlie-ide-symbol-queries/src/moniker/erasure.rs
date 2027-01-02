@@ -19,7 +19,7 @@ use super::binary_name;
 const MAX_FUNCTION_ARITY: usize = 22;
 
 /// Append the JVM descriptor of a Kotlin function type with JVM `arity`.
-pub fn kotlin_function_descriptor(arity: usize, out: &mut String) {
+pub(crate) fn kotlin_function_descriptor(arity: usize, out: &mut String) {
     if arity <= MAX_FUNCTION_ARITY {
         let _ = write!(out, "Lkotlin/jvm/functions/Function{arity};");
     } else {
@@ -30,7 +30,7 @@ pub fn kotlin_function_descriptor(arity: usize, out: &mut String) {
 /// The JVM arity of a named Kotlin function interface (`kotlin.FunctionK`,
 /// `kotlin.jvm.functions.FunctionK`, `kotlin.FunctionN`, or
 /// `kotlin.coroutines.SuspendFunctionK`), or `None` for any other type.
-pub fn named_kotlin_function_arity(package: &str, simple: &str) -> Option<usize> {
+pub(crate) fn named_kotlin_function_arity(package: &str, simple: &str) -> Option<usize> {
     use vlie_binary_declarations::kotlin_model::parse_canonical_arity;
     match package {
         "kotlin" | "kotlin.jvm.functions" => {
@@ -62,6 +62,17 @@ fn expand_alias_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<TypeR
 /// dimensions, and whether the innermost unwrapped array boxes primitive
 /// elements (true for `kotlin.Array`, false for Java `T[]`).
 pub fn array_element_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> (TypeRef, usize, bool) {
+    array_element_in_scope(db, owner, ty, &[])
+}
+
+/// The array element as seen from a member whose type parameters may
+/// shadow names of classes and type aliases.
+fn array_element_in_scope(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    ty: &TypeRef,
+    scopes: &[TypeParamScope<'_>],
+) -> (TypeRef, usize, bool) {
     let mut current = ty.clone();
     let mut dimensions = 0usize;
     let mut boxed = false;
@@ -76,6 +87,11 @@ pub fn array_element_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> (TypeRe
                 current = *element;
             }
             TypeRef::Named { .. } => {
+                if type_variable_name(&current)
+                    .is_some_and(|name| declared_parameter(scopes, 0, name).is_some())
+                {
+                    break;
+                }
                 if let Some(expanded) = expand_alias_in(db, owner, &current) {
                     current = expanded;
                     continue;
@@ -177,12 +193,23 @@ pub fn parameter_erasure(
     index: u32,
     ty: &TypeRef,
 ) -> Option<String> {
-    open_parameter_erasure(db, owner, ty).or_else(|| {
-        let (element, dimensions, _) = array_element_in(db, owner, ty);
-        let name = type_variable_name(&element)?;
-        let bound = type_variable_erasure(db, owner, index, name)?;
-        Some("[".repeat(dimensions) + &bound)
-    })
+    let scopes = member_type_param_scopes(db, owner, index).unwrap_or_default();
+    let (element, dimensions, _) = array_element_in_scope(db, owner, ty, &scopes);
+    if let Some(name) = type_variable_name(&element)
+        && declared_parameter(&scopes, 0, name).is_some()
+    {
+        let bound = match erased_bound(db, &scopes, name, ErasureScope::AllVisible) {
+            Ok(erased) => erased,
+            Err(bound) => {
+                let mut out = String::new();
+                let (declaring, bound) = bound?;
+                descriptor_inner(db, declaring, &bound, true, 0, &mut out);
+                out
+            }
+        };
+        return Some("[".repeat(dimensions) + &bound);
+    }
+    open_parameter_erasure(db, owner, ty)
 }
 
 /// The erasure of a parameter type that is a type variable of `member`
@@ -195,9 +222,7 @@ pub fn own_variable_erasure<'db>(
     ty: &TypeRef,
 ) -> Option<String> {
     let owner = member.owner;
-    let (element, dimensions, _) = array_element_in(db, owner, ty);
-    let name = type_variable_name(&element)?;
-    let bound = if matches!(owner.origin(db), DeclOrigin::Bytecode) {
+    let scopes = if matches!(owner.origin(db), DeclOrigin::Bytecode) {
         let decl = crate::navigation::type_decl(db, view, owner);
         let declared = decl.member_generic_signature(db, member.index)?;
         let own = declared.into_vec().into_iter().map(|param| TypeParam {
@@ -207,12 +232,17 @@ pub fn own_variable_erasure<'db>(
             is_reified: param.is_reified,
             annotations: Box::default(),
         });
-        erased_bound(db, owner, &[own.collect()], name)
+        vec![TypeParamScope {
+            owner,
+            params: own.collect(),
+        }]
     } else {
-        let scopes = member_type_param_scopes(db, owner, member.index)?;
-        erased_bound(db, owner, scopes.get(..1)?, name)
+        member_type_param_scopes(db, owner, member.index)?
     };
-    Some("[".repeat(dimensions) + &bound.ok()?)
+    let (element, dimensions, _) = array_element_in_scope(db, owner, ty, &scopes);
+    let name = type_variable_name(&element)?;
+    let bound = erased_bound(db, &scopes, name, ErasureScope::MemberOnly).ok()?;
+    Some("[".repeat(dimensions) + &bound)
 }
 
 /// The name of a type written as a type variable is: unqualified. A class
@@ -220,8 +250,11 @@ pub fn own_variable_erasure<'db>(
 fn type_variable_name(ty: &TypeRef) -> Option<&str> {
     match ty {
         TypeRef::Named {
-            qualifier, name, ..
-        } if qualifier.is_empty() => Some(name.as_str()),
+            qualifier,
+            name,
+            type_args,
+            ..
+        } if qualifier.is_empty() && type_args.is_empty() => Some(name.as_str()),
         TypeRef::TypeVariable { name, .. } => Some(name.as_str()),
         _ => None,
     }
@@ -267,57 +300,77 @@ fn written_erasure(ty: &TypeRef) -> Option<String> {
     }
 }
 
-/// The erased descriptor of the type variable `name` that a parameter or
-/// extension receiver of member `index` of `owner` is written with: its
-/// leftmost bound's, or `Object` without one (JLS 4.6). Follows bound
-/// chains across accessible enclosing scopes with cycle protection. `None`
-/// when no accessible scope declares a type variable of that name.
-fn type_variable_erasure(db: &dyn Db, owner: TypeId<'_>, index: u32, name: &str) -> Option<String> {
-    let scopes = member_type_param_scopes(db, owner, index)?;
-    match erased_bound(db, owner, &scopes, name) {
-        Ok(erased) => Some(erased),
-        Err(bound) => {
-            let mut out = String::new();
-            descriptor_inner(db, owner, &bound?, true, 0, &mut out);
-            Some(out)
-        }
-    }
+/// One lexical declaration's type parameters and the type whose scope
+/// resolves their written bounds. An inner class may shadow a class name
+/// in an enclosing type parameter's bound without changing that bound.
+struct TypeParamScope<'db> {
+    owner: TypeId<'db>,
+    params: Vec<TypeParam>,
+}
+
+/// The scope and index of a named type parameter, as it is visible from
+/// `from`. A type parameter shadows a class or an alias of the same name.
+fn declared_parameter(
+    scopes: &[TypeParamScope<'_>],
+    from: usize,
+    name: &str,
+) -> Option<(usize, usize)> {
+    scopes
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find_map(|(scope, declared)| {
+            let at = declared
+                .params
+                .iter()
+                .position(|p| p.name.as_str() == name)?;
+            Some((scope, at))
+        })
+}
+
+#[derive(Clone, Copy)]
+enum ErasureScope {
+    AllVisible,
+    MemberOnly,
 }
 
 /// The erased descriptor of the bound that the type variable `name` of
 /// `scopes` leads to, `Object` for one without a bound or in a cycle. The
 /// error holds the bound that names a variable `scopes` doesn't declare, or
 /// nothing when `name` is that variable.
-fn erased_bound(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    scopes: &[Vec<TypeParam>],
+fn erased_bound<'db>(
+    db: &'db dyn Db,
+    scopes: &[TypeParamScope<'db>],
     name: &str,
-) -> Result<String, Option<TypeRef>> {
+    search: ErasureScope,
+) -> Result<String, Option<(TypeId<'db>, TypeRef)>> {
     let mut visited: FxHashSet<(usize, usize)> = FxHashSet::default();
     let mut from = 0;
     let mut name = smol_str::SmolStr::new(name);
     let mut last = None;
     loop {
-        let declared = scopes
-            .iter()
-            .enumerate()
-            .skip(from)
-            .find_map(|(scope, params)| {
-                let at = params.iter().position(|p| p.name.as_str() == name)?;
-                Some((scope, at))
-            });
-        let Some((scope, at)) = declared else {
+        let Some((scope, at)) = declared_parameter(scopes, from, name.as_str()) else {
             return Err(last);
         };
-        let Some(bound) = scopes[scope][at]
+        if matches!(search, ErasureScope::MemberOnly) && scope != 0 {
+            return Err(last);
+        }
+        let declaring = &scopes[scope];
+        let owner = declaring.owner;
+        let Some(bound) = declaring.params[at]
             .bounds
             .first()
             .filter(|_| visited.insert((scope, at)))
         else {
             return Ok("Ljava/lang/Object;".to_owned());
         };
-        let bound = expand_alias_in(db, owner, bound).unwrap_or_else(|| bound.clone());
+        let bound = if type_variable_name(unwrap_wrappers(bound))
+            .is_some_and(|name| declared_parameter(scopes, scope, name).is_some())
+        {
+            bound.clone()
+        } else {
+            expand_alias_in(db, owner, bound).unwrap_or_else(|| bound.clone())
+        };
         let next = match unwrap_wrappers(&bound) {
             TypeRef::TypeVariable { name, .. } => Some(name),
             unwrapped @ TypeRef::Named {
@@ -327,7 +380,8 @@ fn erased_bound(
                 ..
             } if qualifier.is_empty()
                 && type_args.is_empty()
-                && resolve_in(db, owner, unwrapped).is_none() =>
+                && (declared_parameter(scopes, scope, name.as_str()).is_some()
+                    || resolve_in(db, owner, unwrapped).is_none()) =>
             {
                 Some(name)
             }
@@ -340,7 +394,7 @@ fn erased_bound(
         };
         name = next.as_str().into();
         from = scope;
-        last = Some(bound);
+        last = Some((owner, bound));
     }
 }
 
@@ -356,11 +410,11 @@ fn unwrap_wrappers(mut ty: &TypeRef) -> &TypeRef {
 /// The type-parameter scopes visible to member `index` of `owner`, ordered
 /// innermost to outermost and respecting static/non-inner boundaries. The
 /// first holds the member's own type parameters, if any.
-fn member_type_param_scopes(
-    db: &dyn Db,
-    owner: TypeId<'_>,
+fn member_type_param_scopes<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
     index: u32,
-) -> Option<Vec<Vec<TypeParam>>> {
+) -> Option<Vec<TypeParamScope<'db>>> {
     match owner.origin(db) {
         DeclOrigin::Source(file) => {
             let source = db.lookup_file(file)?;
@@ -384,9 +438,17 @@ fn member_type_param_scopes(
                     }
                     _ => return None,
                 };
-                scopes.push(own);
+                scopes.push(TypeParamScope { owner, params: own });
                 if sees_enclosing {
-                    push_enclosing_class_type_params(tree, &fqn.class_path, language, &mut scopes);
+                    push_enclosing_class_type_params(
+                        db,
+                        tree,
+                        file,
+                        &fqn.package,
+                        &fqn.class_path,
+                        language,
+                        &mut scopes,
+                    );
                 }
             } else {
                 let own = match tree.items.get(index as usize)? {
@@ -394,7 +456,7 @@ fn member_type_param_scopes(
                     vlie_item_tree::Item::Property(p) => p.type_params.to_vec(),
                     _ => return None,
                 };
-                scopes.push(own);
+                scopes.push(TypeParamScope { owner, params: own });
             }
             Some(scopes)
         }
@@ -413,9 +475,17 @@ fn member_type_param_scopes(
                 MemberItem::Field(_) => Vec::new(),
                 _ => return None,
             };
-            scopes.push(own);
+            scopes.push(TypeParamScope { owner, params: own });
             if let Some(enclosing) = enclosing_class_path_for(db, owner, source) {
-                push_enclosing_class_type_params(tree, &enclosing, language, &mut scopes);
+                push_enclosing_class_type_params(
+                    db,
+                    tree,
+                    file,
+                    &owner.fqn(db).package,
+                    &enclosing,
+                    language,
+                    &mut scopes,
+                );
             }
             Some(scopes)
         }
@@ -423,11 +493,14 @@ fn member_type_param_scopes(
     }
 }
 
-fn push_enclosing_class_type_params(
+fn push_enclosing_class_type_params<'db>(
+    db: &'db dyn Db,
     tree: &vlie_item_tree::ItemTree,
+    file: FileId,
+    package: &smol_str::SmolStr,
     class_path: &[smol_str::SmolStr],
     language: Language,
-    scopes: &mut Vec<Vec<TypeParam>>,
+    scopes: &mut Vec<TypeParamScope<'db>>,
 ) {
     let mut chain = Vec::new();
     for depth in 1..=class_path.len() {
@@ -445,7 +518,12 @@ fn push_enclosing_class_type_params(
         index -= 1;
         let current = chain[index];
         if !current.type_params.is_empty() {
-            scopes.push(current.type_params.to_vec());
+            let fqn = vlie_salsa::FqName::new(package.clone(), class_path[..=index].into());
+            let owner = TypeId::new(db, DeclOrigin::Source(file), fqn);
+            scopes.push(TypeParamScope {
+                owner,
+                params: current.type_params.to_vec(),
+            });
         }
         if index > 0 {
             let parent = chain[index - 1];

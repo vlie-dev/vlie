@@ -185,11 +185,13 @@ class into an error.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
+  tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/environment_contract.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/portable_compilation_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/portable_compilation_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/cache_identity.rs,

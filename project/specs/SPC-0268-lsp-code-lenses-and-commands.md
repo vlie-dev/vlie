@@ -78,8 +78,11 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
   archive view for library declarations and counting uses through every
   copy with the same usage identity (`SPC-0270`). The memo supplies the
   count and command locations together, including zero references. A
-  repeated resolve reuses its targets while dependencies hold. After an
-  edit the search reuses unchanged per-file confirmed keys (`SPC-0290`).
+  repeated resolve reuses its targets while dependencies hold. The
+  workspace decoration memo budget sets the capacity of this memo and
+  the inlay-hint body memo together. A flush keeps one entry in each;
+  restoration permits their normal bounded reuse. After an edit the
+  search reuses unchanged per-file confirmed keys (`SPC-0290`).
 - **Implementations lens (`REQ-9939`)**:
 - Always shown (even at count `0`) on declarations that must be
   implemented: interfaces (`Interface`, `FunInterface`), `abstract` or

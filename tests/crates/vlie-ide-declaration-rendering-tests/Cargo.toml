@@ -1,0 +1,41 @@
+[package]
+name = "vlie-ide-declaration-rendering-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public IDE declaration rendering contract tests."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+rowan = "0.17"
+salsa = "0.28"
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", features = ["test-utils"] }
+vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
+vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

@@ -176,6 +176,40 @@ fn a_unix_root_keeps_its_names() {
     }
 }
 
+/// Explicit relative spellings have literal, case-sensitive component boundaries.
+#[test]
+fn a_relative_prefix_is_matched_literally() {
+    check(
+        "relative/path",
+        "/client",
+        &[
+            ("relative/path/A.java", "/client/A.java"),
+            ("relative/path", "/client"),
+            ("relative/pathology/A.java", "relative/pathology/A.java"),
+            ("relative/Path/A.java", "relative/Path/A.java"),
+            ("other/relative/path/A.java", "other/relative/path/A.java"),
+        ],
+    );
+    check(
+        r"\relative",
+        "/client",
+        &[
+            (r"\relative/A.java", "/client/A.java"),
+            (r"\Relative/A.java", r"\Relative/A.java"),
+            (r"\relative2/A.java", r"\relative2/A.java"),
+        ],
+    );
+    let nested = roots(&[("relative/path", "/client"), ("relative/path/lib", "/libs")]);
+    assert_eq!(nested.text("relative/path/lib/A.java"), "/libs/A.java");
+    assert_eq!(
+        nested.text("relative/path/libs/A.java"),
+        "/client/libs/A.java"
+    );
+    let empty = roots(&[("", "/client")]);
+    assert!(empty.is_empty());
+    assert_eq!(empty.text("relative/path/A.java"), "relative/path/A.java");
+}
+
 /// The URI of a drive or of `/` ends in the separator that its paths go on with.
 #[test]
 fn a_whole_drive_is_translated_in_uris() {
@@ -204,6 +238,12 @@ fn a_whole_drive_is_translated_in_uris() {
             "file:///ws",
             "file:///E:/A.java",
             "file:///E:/A.java",
+        ),
+        (
+            "file:///D:/dir",
+            "file:///ws",
+            "file:///D:/directory/A.java",
+            "file:///D:/directory/A.java",
         ),
     ] {
         assert_eq!(uri(daemon, client).text(text), expected);

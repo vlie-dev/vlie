@@ -441,9 +441,11 @@ compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
   filters module-owned compilation findings (compiler options, completed
   class-file findings, and `-Werror`) through the caller's working-set
   admission predicate before descriptor grouping, while preserving
-  workspace-level configuration advisories (`J33061` and `J33062`);
-  multi-root workspaces unwrap root-qualified module keys to their model
-  module IDs before matching against the owning folder's selection.
+  workspace-level configuration advisories (`J33061` and `J33062`).
+  Absent compiler-option inputs select default options and do not
+  suppress the workspace-level findings. Multi-root workspaces unwrap
+  root-qualified module keys to their model module IDs before matching
+  against the owning folder's selection.
 - **Baseline suppression (`REQ-1269`)**: After consumer severity
   resolution and multi-compilation merging, `vlie check` (including
   `--watch`) and `vlie lsp` filter recorded occurrences from delivered

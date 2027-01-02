@@ -79,6 +79,9 @@ pub struct PathTranslator {
 
 impl PathTranslator {
     /// Prepare substitutions for daemon-side and client-side prefix spellings.
+    /// A nonempty relative prefix is matched literally, like a Unix path or
+    /// a URI. Absolute Windows paths accept all their equivalent spellings.
+    /// Empty prefixes are ignored.
     pub fn from_spellings<'a>(prefixes: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
         let mut roots: Vec<_> = prefixes
             .into_iter()
@@ -96,11 +99,12 @@ impl PathTranslator {
                 &daemon.to_string_lossy(),
                 &client.to_string_lossy(),
             ));
-            roots.push(MappedRoot::new(
-                vlie_lsp_protocol::uri::from_path(daemon).0,
-                vlie_lsp_protocol::uri::from_path(client).0,
-                Backslash::Plain,
-            ));
+            roots.push(MappedRoot {
+                daemon: vlie_lsp_protocol::uri::from_path(daemon).0,
+                client: vlie_lsp_protocol::uri::from_path(client).0,
+                backslash: Backslash::Plain,
+                kind: RootKind::Literal,
+            });
         }
         sort(&mut roots);
         Self { roots }
@@ -126,15 +130,13 @@ impl PathTranslator {
 /// `translate_text` does not re-parse [`RootSpelling`] at every word boundary.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RootKind {
-    Unix,
+    Literal,
     Windows,
-    Invalid,
 }
 
 /// One mapped directory in one of the forms in which output may name it.
 struct MappedRoot {
-    /// The canonical directory of the daemon, or its URI. One of Unix is spelled as the text
-    /// spells it, since it has no other spelling there.
+    /// The daemon's directory prefix in the form the text uses.
     daemon: String,
     /// The same directory as the client names it, spelled in the same way.
     client: String,
@@ -160,41 +162,40 @@ fn sort(roots: &mut [MappedRoot]) {
 }
 
 impl MappedRoot {
-    fn new(daemon: String, client: String, backslash: Backslash) -> Self {
-        let kind = match RootSpelling::of(&daemon) {
-            Some(root) if root.is_windows() => RootKind::Windows,
-            Some(_) => RootKind::Unix,
-            None => RootKind::Invalid,
-        };
-        Self {
-            daemon,
-            client,
-            backslash,
-            kind,
-        }
-    }
-
-    /// The canonical root `daemon`, in text that escapes backslashes and in text that doesn't.
+    /// The root `daemon`, in text that escapes backslashes and in text that doesn't.
     /// Escaped text comes first, as half of its separator is a plain one.
-    fn of(daemon: &str, client: &str) -> [Self; 2] {
-        let windows = RootSpelling::of(daemon).is_some_and(|root| root.is_windows());
-        [Backslash::Escaped, Backslash::Plain].map(|backslash| {
-            let spelled = |path: &str| {
-                if windows || backslash == Backslash::Plain {
-                    path.to_owned()
-                } else {
-                    escaped(path)
+    fn of<'a>(daemon: &'a str, client: &'a str) -> impl Iterator<Item = Self> + 'a {
+        // Classify the original spelling, before escaping a literal backslash
+        // that could otherwise look like a Windows UNC prefix.
+        let kind = if RootSpelling::of(daemon).is_some_and(|root| root.is_windows()) {
+            RootKind::Windows
+        } else {
+            RootKind::Literal
+        };
+        [Backslash::Escaped, Backslash::Plain]
+            .into_iter()
+            .filter(move |_| !daemon.is_empty())
+            .map(move |backslash| {
+                let spelled = |path: &str| {
+                    if kind == RootKind::Windows || backslash == Backslash::Plain {
+                        path.to_owned()
+                    } else {
+                        escaped(path)
+                    }
+                };
+                Self {
+                    daemon: spelled(daemon),
+                    client: spelled(client),
+                    backslash,
+                    kind,
                 }
-            };
-            Self::new(spelled(daemon), spelled(client), backslash)
-        })
+            })
     }
 
     /// The directory at the start of `text`, if that names it or a path below it.
     fn named_by<'t>(&self, text: &'t str) -> Option<Named<'t>> {
         match self.kind {
-            RootKind::Invalid => None,
-            RootKind::Unix => self.named_by_unix(text),
+            RootKind::Literal => self.named_by_literal(text),
             RootKind::Windows => self.named_by_windows(text),
         }
     }
@@ -248,8 +249,8 @@ impl MappedRoot {
         })
     }
 
-    /// A Unix directory or a URI has one name, and only `/` separates its parts.
-    fn named_by_unix<'t>(&self, text: &'t str) -> Option<Named<'t>> {
+    /// A literal prefix has one name, and only `/` separates its parts.
+    fn named_by_literal<'t>(&self, text: &'t str) -> Option<Named<'t>> {
         let parent = self.daemon.strip_suffix('/');
         let mut rest = text.strip_prefix(parent.unwrap_or(&self.daemon))?;
         if parent.is_some() {

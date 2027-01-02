@@ -301,15 +301,18 @@ Each `Context` gathers candidates from the database:
   local class, an anonymous class or a Kotlin object expression is found
   by the declaration site its creating body records, so `o.hidden` on
   `val o = object { private fun hidden() {} }` is offered at `this.`
-  inside the object and not at `o.` outside it. `statics` keeps the
-  static members after a type name and the instance ones after a value,
-  in Java and in Kotlin; the name of a Kotlin `object` is a value. After
-  a type name (`statics == Some(true)`), accessible member types of
-  `owner` join the list (`REQ-9322`). The detail of a method, here and
-  in every other context, writes a parameter that takes any number of
-  arguments as the language declares it, `int... xs` or `vararg xs: Int`
-  (`items::parameter_texts`). A member of a local or an anonymous class
-  gains the expected-type points as any other.
+  inside the object and not at `o.` outside it. Protected access also
+  uses those actual local or anonymous subtype identities and the
+  receiver restrictions of the source language. Their declaration sites
+  are read only in the enclosing bodies of the cursor. `statics` keeps
+  the static members after a type name and the instance ones after a
+  value, in Java and in Kotlin; the name of a Kotlin `object` is a
+  value. After a type name (`statics == Some(true)`), accessible member
+  types of `owner` join the list (`REQ-9322`). The detail of a method,
+  here and in every other context, writes a parameter that takes any
+  number of arguments as the language declares it, `int... xs` or
+  `vararg xs: Int` (`items::parameter_texts`). A member of a local or an
+  anonymous class gains the expected-type points as any other.
 - **`MemberTypes`**: collects accessible member types of `owner` and its
   supertypes (`REQ-9322`), enforcing private (same top-level class) and
   package-private (same package) visibility and discovering classpath
@@ -352,11 +355,15 @@ Each `Context` gathers candidates from the database:
   member types as qualified imports `+5` per `REQ-9334`; a type of
   another file only where the file can access it, which the ranking asks
   of a top-level type of another package), classpath types from
-  `classpath_types` (excluding JDK internal packages and Kotlin `*Kt`
-  file facades; top-level types of the file's own package score `+20`
-  and of an implicit package `+30`, others `+5`; the implicit packages
-  are `java.lang` in Java and `TargetPlatform::kotlin_imports` in
-  Kotlin; a type whose simple name another named import holds scores
+  `classpath_types` (excluding JDK internal packages and known Kotlin
+  file facades; a candidate from an archive with incomplete facade
+  metadata is checked against its selected stub during ranking;
+  dollar-bearing binary candidates use the enclosing class's member
+  declarations in each archive copy, retaining literal dollars in
+  written class names; top-level types of the file's own package score
+  `+20` and of an implicit package `+30`, others `+5`; the implicit
+  packages are `java.lang` in Java and `TargetPlatform::kotlin_imports`
+  in Kotlin; a type whose simple name another named import holds scores
   `+5` and carries its qualified name as the inserted text), and in both
   languages the member types declared or inherited by enclosing classes
   (`enclosing_member_types`, `REQ-9338`, JLS 8.5).
@@ -369,21 +376,26 @@ Each `Context` gathers candidates from the database:
    guard and body. Locals declared directly in a colon-form group remain
    in scope in subsequent groups, even an empty final group. Before the
    next node, completion uses the scope before that node opens its own
-   scopes. After the last node, it exits scopes confined to that
-   construct and includes declarations and pattern introductions that
-   remain in force, including every bound component of a completed
-   Kotlin destructuring declaration. For equal source ranges, both the
-   next node and the last node use the outermost scope, since a
-   statement that closes a block records the scope outside it. A body or
-   a block without its closing brace holds all blanks and comments up to
-   the end of the file, as does the class around it
-   (`cursor_scope::unclosed_around`). The body in force is found without
-   lowering unrelated bodies: `cursor_scope::bodies_at` reads the file's
-   declaration ranges from the tracked `owner_ranges(db, file)`
-   (`lru = 128`, sized by
-   `vlie_ide_workspace_indexes::set_memo_capacity`), whose entries are
-   the top-level functions, members, Kotlin class initialization steps
-   (each initializer and `init` block, addressed by
+   scopes. A Java cursor before a declarator's binding name cannot see
+   that binding, including when its initializer is the next HIR node. A
+   Kotlin lambda's trailing blank or comment gap stays in the lambda
+   body scope until its closing brace, or the end of the file when the
+   brace is missing. A declaration with an empty initializer does not
+   introduce its own binding in the gap after `=`. After the last node,
+   it exits scopes confined to that construct and includes declarations
+   and pattern introductions that remain in force, including every bound
+   component of a completed Kotlin destructuring declaration. For equal
+   source ranges, both the next node and the last node use the outermost
+   scope, since a statement that closes a block records the scope
+   outside it. A body or a block without its closing brace holds all
+   blanks and comments up to the end of the file, as does the class
+   around it (`cursor_scope::unclosed_around`). The body in force is
+   found without lowering unrelated bodies: `cursor_scope::bodies_at`
+   reads the file's declaration ranges from the tracked
+   `owner_ranges(db, file)` in `vlie-analysis-symbols::body_owners`
+   (`lru = 128`, sized by `vlie_analysis::set_memo_capacity`), whose
+   entries are the top-level functions, members, Kotlin class
+   initialization steps (each initializer and `init` block, addressed by
    `FunctionLoc::class_init`), annotation bodies of the file, and the
    file-scope executable statement body of a Kotlin script, sorted by
    start. It takes the innermost syntax ancestor of the cursor whose
@@ -525,9 +537,14 @@ takes none. A Java file is offered none.
   literal, a type parameter, a function type or an intersection.
 - **Members of a type that is no class**: `.`, `?.` and `::` offer the
   members of each class `member_classes` reads from the type: each class
-  a cast intersects, the classes that bound a type parameter and `Any`
-  for an unbounded one, the Kotlin class of a primitive, of `Unit` or of
-  an integer literal, and `Any` for a function type. A Java intersection
+  a cast intersects, the classes that transitively bound a type
+  parameter or a captured wildcard's upper bound, and `Any` for an
+  unbounded parameter. The bound walk visits each type once, without an
+  arbitrary depth cutoff, so cyclic malformed bounds terminate and long
+  acyclic chains still supply their classes. It also reads the Kotlin
+  class of a primitive, of `Unit` or of an integer literal, and `Any`
+  for a function type. Flexible receivers use their lower type,
+  consistent with member lookup during inference. A Java intersection
   cast offers the members of each of its classes too.
 - **Candidates**: `kotlin_callables` with `CallableLookup::Receiver`
   (`SPC-0270`), which reads the receiver's class, its supertypes and
@@ -892,6 +909,9 @@ collecting external telemetry:
   Java import names a type of the unnamed package or a member of one
   (JLS 7.5.1). A Java file of a named package is therefore offered none,
   and a file of the unnamed package needs no import for one.
+- Classpath nameability and every enclosing or nested class visibility
+  check resolve through the requesting file's compilation view,
+  including Kotlin internal declarations and friend compilations.
 - Otherwise, `import` holds the FQN and `import_transaction` inserts it
   through `ImportBlock`: Java places single-type imports in path order
   after module imports and, by default, before static imports (after

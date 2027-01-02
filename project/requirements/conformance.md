@@ -1961,11 +1961,14 @@ library is source and nothing when the same library is a jar.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-core-tests/tests/versions.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/hosted_archive_views.rs,
+  tests/crates/vlie-core-tests/tests/versions.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_platform_selection.rs,
+  tests/layers/semantic/java/SignatureReleaseEight.java,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
@@ -2069,6 +2072,7 @@ static field initializer and a static nested class, so
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/hosted_archive_views.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,

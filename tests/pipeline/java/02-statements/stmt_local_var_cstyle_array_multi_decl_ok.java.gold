@@ -488,10 +488,15 @@ Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
   Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
-  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
-  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(3), Idx::<Binding<'_>>(4), Idx::<Binding<'_>>(5)])
-  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(6)])
-  Idx::<ScopeData<'_>>(5) = Declaration (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(7), Idx::<Binding<'_>>(8)])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(5) = Declaration (parent: Idx::<ScopeData<'_>>(4), bindings: [Idx::<Binding<'_>>(3)])
+  Idx::<ScopeData<'_>>(6) = Declaration (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(7) = Declaration (parent: Idx::<ScopeData<'_>>(6), bindings: [Idx::<Binding<'_>>(5)])
+  Idx::<ScopeData<'_>>(8) = Declaration (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(9) = Declaration (parent: Idx::<ScopeData<'_>>(8), bindings: [Idx::<Binding<'_>>(7)])
+  Idx::<ScopeData<'_>>(10) = Declaration (parent: Idx::<ScopeData<'_>>(9), bindings: [Idx::<Binding<'_>>(8)])
 }
 
 ## Inference: T.f

@@ -82,9 +82,11 @@ four steps (`REQ-9853`, `REQ-1358`):
 1. **Anchor on the stop line (`stop_line`)**: Computes the byte range of
    the single line where `stopped.end` falls (clamped to file length,
    stepping back one byte if `stopped.end > stopped.start` and the slice
-   ends with `\n`), excluding the trailing line break. Even when
-   `stopped_location` spans multiple lines starting in an earlier
-   method, anchoring at its end line locates the paused line
+   ends with `\r` or `\n`), recognizing LF, CRLF and CR as line
+   terminators, with CRLF as one terminator. The range excludes the line
+   break. An empty stopped range at the next line's start anchors there.
+   Even when `stopped_location` spans multiple lines starting in an
+   earlier method, anchoring at its end line locates the paused line
    (`REQ-1358`).
 2. **Locate the paused statement**. The service narrows item-tree
    declarations by their CST ranges before lowering. It follows local

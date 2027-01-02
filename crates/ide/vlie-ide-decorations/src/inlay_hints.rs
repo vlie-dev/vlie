@@ -183,7 +183,7 @@ pub fn inlay_hints(
 }
 
 /// Keep at most `cap` bodies' hints.
-pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+pub(super) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     body_hints::set_lru_capacity(db, cap);
 }
 
@@ -471,27 +471,19 @@ impl<'db> Hinter<'_, 'db> {
             else {
                 continue;
             };
-            let decl = crate::navigation::type_decl(self.db, view, member.owner);
-            let Some(found) = decl.member(self.db, member.index) else {
-                continue;
-            };
             let params = crate::render::parameters(self.db, view, member);
-            let kind = crate::symbol::member_symbol(member.owner, &found);
-            let callee = SymbolId::of_in(
-                self.db,
-                view.declared(),
-                &crate::symbol::declared_symbol(self.db, view, &kind),
-            );
-            // Count from the end because a Kotlin facade can prepend an extension receiver.
-            let trailing = match &found.kind {
-                vlie_declaration_types::MemberDeclKind::Method { params, .. }
-                | vlie_declaration_types::MemberDeclKind::Constructor { params, .. } => {
-                    params.iter().rev().position(|p| p.is_vararg).unwrap_or(0)
-                }
-                _ => continue,
-            };
+            let decl = crate::navigation::type_decl(self.db, view, member.owner);
+            let callee = decl.member(self.db, member.index).and_then(|found| {
+                let kind = crate::symbol::member_symbol(member.owner, &found);
+                SymbolId::of_in(
+                    self.db,
+                    view.declared(),
+                    &crate::symbol::declared_symbol(self.db, view, &kind),
+                )
+            });
             // A vararg parameter's hint goes on its first argument only.
-            let named = params.len().saturating_sub(trailing);
+            let named = crate::render::vararg_parameter(self.db, view, member, self.kotlin)
+                .map_or(params.len(), |index| index + 1);
             for (n, start) in literals.into_iter().take_while(|(n, _)| *n < named) {
                 let Some((Some(name), _)) = params.get(n) else {
                     continue;

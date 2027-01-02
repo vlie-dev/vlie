@@ -448,6 +448,10 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/access_contract.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/access_visibility.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/binary_callables.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/source_callables.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-ide-tests/tests/core/access_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_members.rs]
@@ -571,7 +575,9 @@ scope and not to the enclosing scope.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+  tests/layers/semantic/java/DeclaratorScopes.java,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A binding declared in the init clause of a classic Java
 `for (init; cond; update)` loop MUST remain in scope for the loop's
@@ -583,13 +589,14 @@ condition, update and body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_in_members_of_a_nested_class.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_of_the_innermost_lambda.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_parameter.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt,
-  tests/layers/types/kotlin/ImplicitIt.kt,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
+  tests/layers/types/kotlin/ImplicitIt.kt]
 
 The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
 anonymous function and a Kotlin local function MUST belong to that
@@ -822,6 +829,7 @@ language of the file being resolved, Java or Kotlin.
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/cursor_recovery.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
 
 Name resolution MUST list every name visible at a given scope position,
@@ -1029,7 +1037,10 @@ type suggests calls that do not compile.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/cursor_recovery.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
+  tests/layers/semantic/java/DeclaratorScopes.java,
   tests/crates/vlie-ide-tests/tests/it/completion_unclosed.rs]
 
 Completion of a plain name MUST offer every local variable whose
@@ -1095,6 +1106,7 @@ types.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/importable_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
@@ -1115,7 +1127,8 @@ the same simple name.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+  [tests/crates/vlie-ide-symbol-search-tests/tests/it/importable_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 The import fix MUST offer only types on the classpath of the compilation

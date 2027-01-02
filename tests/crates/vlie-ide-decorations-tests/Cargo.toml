@@ -1,0 +1,31 @@
+[package]
+name = "vlie-ide-decorations-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public IDE decorations unit tests."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", features = ["reference-test-probes"] }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+salsa = "0.28"
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+parking_lot = { workspace = true }

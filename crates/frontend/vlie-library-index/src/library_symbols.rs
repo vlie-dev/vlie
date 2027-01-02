@@ -12,6 +12,8 @@
 //! `decl_index` table beside the archive's class index and every process
 //! that reads the same archive reads it from there (REQ-1322, REQ-7432).
 
+use std::sync::Arc;
+
 use fst::automaton::Automaton;
 use fst::{IntoStreamer, Map, MapBuilder, Streamer};
 use smol_str::SmolStr;
@@ -118,9 +120,23 @@ pub struct LibraryClassName {
     pub fqn: SmolStr,
     /// The package.
     pub package: SmolStr,
-    /// Whether the name is a Kotlin file facade's, `FooKt`, which holds a
-    /// file's top-level declarations and which no source imports.
+    /// Whether the name follows the conventional Kotlin file facade
+    /// spelling, `FooKt`. A decoded stub supplies the authoritative class
+    /// kind; the spelling is useful for unreadable classes.
     pub facade: bool,
+}
+
+impl LibraryClassName {
+    /// Whether the observed class is a Kotlin file or multifile facade.
+    /// Use the conventional spelling only when there is no decoded stub.
+    pub fn is_facade(&self, stub: Option<&ClassStub>) -> bool {
+        match stub {
+            Some(stub) => stub.kotlin_info.as_ref().is_some_and(|info| {
+                info.is_file_facade || info.multifile_facade.is_some() || info.container == 4
+            }),
+            None => self.facade,
+        }
+    }
 }
 
 /// The packages whose classes no source imports.
@@ -132,19 +148,19 @@ const INTERNAL_PACKAGES: [&str; 5] = [
     "javax.annotation.processing.",
 ];
 
-/// The names of the class with dotted binary name `binary`, or `None` for
-/// one no source names: an anonymous or local class, `package-info`,
-/// `module-info` and a class of the JDK's internal packages.
+/// The conventional source spelling of a binary class for library search
+/// when no class ownership metadata is available.
 pub fn library_class_name(binary: &str) -> Option<LibraryClassName> {
-    if INTERNAL_PACKAGES.iter().any(|p| binary.starts_with(p)) {
+    if !library_class_name_candidate(binary) {
         return None;
     }
-    let (package, classes) = binary.rsplit_once('.').unwrap_or(("", binary));
+    guessed_class_name(binary)
+}
+
+pub(crate) fn guessed_class_name(binary: &str) -> Option<LibraryClassName> {
+    let (package, classes) = binary_class_parts(binary)?;
     let mut segments = classes.split('$');
     let top = segments.next()?;
-    if matches!(top, "" | "package-info" | "module-info") {
-        return None;
-    }
     let mut simple = top;
     for segment in segments {
         // Empty and digit-prefixed segments describe synthetic,
@@ -167,6 +183,97 @@ pub fn library_class_name(binary: &str) -> Option<LibraryClassName> {
         fqn,
         package: SmolStr::new(package),
         facade: top.ends_with("Kt") && top.len() > 2,
+    })
+}
+
+/// Whether the binary name can contribute a declaration to library search.
+/// Dollar-bearing names need ownership metadata before their nameability
+/// can be decided.
+pub fn library_class_name_candidate(binary: &str) -> bool {
+    !INTERNAL_PACKAGES
+        .iter()
+        .any(|prefix| binary.starts_with(prefix))
+        && binary_class_parts(binary).is_some()
+}
+
+pub(crate) fn binary_class_parts(binary: &str) -> Option<(&str, &str)> {
+    let (package, classes) = binary.rsplit_once('.').unwrap_or(("", binary));
+    (!matches!(classes, "" | "package-info" | "module-info")).then_some((package, classes))
+}
+
+/// Name a decoded class through its declared member chain. A dollar in a
+/// binary name is also a legal identifier character; it denotes a nesting
+/// boundary only when the enclosing class declares that member.
+pub fn decoded_class_name(
+    binary: &str,
+    stub: Option<&ClassStub>,
+    mut enclosing_stub: impl FnMut(&str) -> Option<Arc<ClassStub>>,
+) -> Option<LibraryClassName> {
+    let (package, _) = binary_class_parts(binary)?;
+    let Some(stub) = stub.filter(|stub| !stub.parse_failed()) else {
+        return guessed_class_name(binary);
+    };
+    let mut current = binary;
+    let mut owner = stub.enclosing_class.clone();
+    let mut member = stub.member_name.clone();
+    let mut outer_name = stub.member_outer_name.clone();
+    let mut anonymous = stub.is_anonymous;
+    let mut segments = Vec::new();
+    let top = loop {
+        if anonymous {
+            return None;
+        }
+        let Some(outer) = owner else {
+            let (top_package, top) = binary_class_parts(current)?;
+            if top_package != package {
+                return None;
+            }
+            break SmolStr::new(top);
+        };
+        let simple_name = member.take().filter(|name| !name.is_empty())?;
+        let written_outer = outer_name.as_deref()?;
+        // A member's binary ownership must make progress toward its owner.
+        if current.strip_prefix(outer.as_str())?.strip_prefix('$')? != simple_name {
+            return None;
+        }
+        segments.push(simple_name.clone());
+        current = &binary[..outer.len()];
+        let Some(parent) = enclosing_stub(current).filter(|stub| !stub.parse_failed()) else {
+            // The child records its enclosing member chain even when the
+            // archive contains only the child. A compilation with the
+            // enclosing stub available will resolve it through its view.
+            let classes = if package.is_empty() {
+                written_outer
+            } else {
+                written_outer.strip_prefix(package)?.strip_prefix('.')?
+            };
+            let mut path = classes.split('.');
+            let top = SmolStr::new(path.next()?);
+            segments.extend(path.rev().map(SmolStr::new));
+            break top;
+        };
+        if !parent.member_classes.contains(&simple_name) {
+            return None;
+        }
+        owner = parent.enclosing_class.clone();
+        member = parent.member_name.clone();
+        outer_name = parent.member_outer_name.clone();
+        anonymous = parent.is_anonymous;
+    };
+    let facade = top.ends_with("Kt") && top.len() > 2;
+    segments.push(top);
+    segments.reverse();
+    let simple = segments.last()?.clone();
+    let fqn = if package.is_empty() {
+        SmolStr::from(segments.join("."))
+    } else {
+        smol_str::format_smolstr!("{package}.{}", segments.join("."))
+    };
+    Some(LibraryClassName {
+        simple,
+        fqn,
+        package: SmolStr::new(package),
+        facade,
     })
 }
 
@@ -210,11 +317,7 @@ pub(crate) fn class_entries(
     let part_of = stub
         .and_then(|stub| stub.kotlin_info.as_ref())
         .and_then(|info| info.multifile_facade.clone());
-    let facade = name.facade
-        || part_of.is_some()
-        || stub
-            .and_then(|stub| stub.kotlin_info.as_ref())
-            .is_some_and(|info| info.is_file_facade);
+    let facade = name.is_facade(stub);
     if !facade {
         out.push(LibrarySymbolEntry {
             name: name.simple.clone(),
@@ -236,7 +339,7 @@ pub(crate) fn class_entries(
         if !matches!(
             member.visibility,
             Visibility::Public | Visibility::Protected
-        ) || member.name.contains(['$', '<'])
+        ) || member.name.contains('<')
         {
             continue;
         }

@@ -11,8 +11,8 @@
 //! a member and the member of a declaration undo each other.
 
 use vlie_binary_declarations::kotlin_model::{
-    KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
-    KotlinValueParameter, KotlinVariance,
+    KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinValueParameter,
+    KotlinVariance,
 };
 use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 use vlie_hir_queries::{DefKind, MemberId};
@@ -20,6 +20,7 @@ use vlie_item_tree::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, Wildcard
 use vlie_salsa::Db;
 use vlie_type_model::Nullability;
 
+use super::matching::metadata_name_matches;
 use super::render::rendered_kotlin_members;
 use super::{LibraryDocument, Parsed, stub_of, type_in_archive};
 
@@ -263,18 +264,19 @@ fn aliases(
 /// `declared` records: its receiver, its parameters, its result and the
 /// bounds of its type parameters.
 fn agreement(written: &Item, declared: &KotlinMemberInfo) -> usize {
+    let parameters = |written: &[vlie_item_tree::ParamItem], declared: &[KotlinValueParameter]| {
+        written
+            .iter()
+            .zip(declared)
+            .filter(|(w, d)| {
+                let element = d.vararg_element_type.as_ref();
+                let vararg = w.modifiers.contains(Modifiers::VARARG);
+                vararg == element.is_some() && agrees(&w.type_ref, element.unwrap_or(&d.ty))
+            })
+            .count()
+    };
     match (written, declared) {
         (Item::Function(w), KotlinMemberInfo::Function(d)) => {
-            let parameters = |written: &[vlie_item_tree::ParamItem],
-                              declared: &[KotlinValueParameter]| {
-                (written.iter().zip(declared))
-                    .filter(|(w, d)| {
-                        let element = d.vararg_element_type.as_ref();
-                        let vararg = w.modifiers.contains(Modifiers::VARARG);
-                        vararg == element.is_some() && agrees(&w.type_ref, element.unwrap_or(&d.ty))
-                    })
-                    .count()
-            };
             optional(w.receiver_type.as_ref(), d.receiver.as_ref())
                 + parameters(&w.context_params, &d.context_parameters)
                 + parameters(&w.params, &d.value_parameters)
@@ -283,6 +285,7 @@ fn agreement(written: &Item, declared: &KotlinMemberInfo) -> usize {
         }
         (Item::Property(w), KotlinMemberInfo::Property(d)) => {
             optional(w.receiver_type.as_ref(), d.receiver.as_ref())
+                + parameters(&w.context_params, &d.context_parameters)
                 + optional(w.type_ref.as_ref(), Some(&d.return_type))
                 + bounds(&w.type_params, &d.type_parameters)
         }
@@ -333,11 +336,12 @@ fn agrees(written: &TypeRef, declared: &KotlinType) -> bool {
     match written {
         TypeRef::Named {
             name,
+            qualifier,
             type_args,
             nullable,
             ..
         } => {
-            simple_name(declared) == Some(name.as_str())
+            metadata_name_matches(name.as_str(), qualifier, declared)
                 && (*nullable == Nullability::Nullable) == declared.nullable
                 && type_args.len() == declared.arguments.len()
                 && type_args
@@ -346,13 +350,12 @@ fn agrees(written: &TypeRef, declared: &KotlinType) -> bool {
                     .all(|(w, d)| argument_agrees(w, d))
         }
         TypeRef::DefinitelyNonNull(inner) => {
-            let name = match inner.unannotated() {
-                TypeRef::Named { name, .. } => Some(name.as_str()),
-                _ => None,
-            };
-            declared.definitely_non_null && simple_name(declared) == name
+            declared.definitely_non_null
+                && matches!(inner.unannotated(), TypeRef::Named { name, qualifier, .. }
+                if metadata_name_matches(name.as_str(), qualifier, declared))
         }
         TypeRef::Function {
+            context,
             receiver,
             params,
             ret,
@@ -361,7 +364,9 @@ fn agrees(written: &TypeRef, declared: &KotlinType) -> bool {
             ..
         } => {
             let arguments = declared.function_arguments();
-            let written: Vec<&TypeRef> = (receiver.iter().map(|r| &**r))
+            let written: Vec<&TypeRef> = context
+                .iter()
+                .chain(receiver.iter().map(|r| &**r))
                 .chain(params.iter())
                 .chain([&**ret])
                 .collect();
@@ -394,14 +399,4 @@ fn argument_agrees(written: &TypeRef, declared: &KotlinTypeProjection) -> bool {
     };
     matches!(declared, KotlinTypeProjection::Type { variance, ty }
         if *variance == projection && agrees(inner, ty))
-}
-
-/// The simple name of the class or type parameter `ty` names.
-fn simple_name(ty: &KotlinType) -> Option<&str> {
-    match &ty.classifier {
-        KotlinClassifier::Class(name)
-        | KotlinClassifier::TypeAlias(name)
-        | KotlinClassifier::TypeParameter { name, .. } => name.rsplit(['.', '$']).next(),
-        KotlinClassifier::Unresolved => None,
-    }
 }

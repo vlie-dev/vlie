@@ -30,9 +30,8 @@ pub struct HierarchyItem {
     /// Where it is declared: in a workspace file, or in a library class's
     /// document (ADR-0448).
     pub target: Destination,
-    /// Its identity, which a later request resolves it from (ADR-0455), or
-    /// `None` for a local or anonymous class, which only the position of
-    /// its selection names ([`body_class_at`]).
+    /// Its persistent identity, or `None` for declarations inside a body,
+    /// which the position of their selection names in the same source text.
     pub symbol: Option<crate::symbol::SymbolId>,
 }
 
@@ -72,9 +71,9 @@ pub fn supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     vlie_inference_bodies::direct_supertypes(db, vlie_declaration_index::ClassViewKey::POOL, tid)
 }
 
-/// The methods, constructors or Kotlin properties the name at `offset`
-/// declares or names ([`symbols_at`]): a property's accessors are calls,
-/// which run its getter's and setter's bodies.
+/// The methods, constructors, local functions or Kotlin properties the
+/// name at `offset` declares or names ([`symbols_at`]). A property's
+/// accessors are calls, which run its getter's and setter's bodies.
 pub fn callables_at<'db>(
     db: &'db VlieDatabase,
     file: SourceFile,
@@ -85,24 +84,34 @@ pub fn callables_at<'db>(
     }
     symbols_at(db, file, offset)
         .into_iter()
-        .filter(is_callable)
+        .filter(|symbol| is_callable(db, symbol))
         .collect()
 }
 
-/// Whether `symbol` is code a call runs: a method, a constructor or a Kotlin
-/// property.
-pub fn is_callable(symbol: &DefKind<'_>) -> bool {
-    matches!(
-        symbol,
-        DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_)
-    )
+/// Whether `symbol` names a callable declaration. A Kotlin local function
+/// is a named binding in its enclosing body, as opposed to a variable
+/// whose value happens to be a function.
+pub fn is_callable(db: &dyn Db, symbol: &DefKind<'_>) -> bool {
+    match symbol {
+        DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_) => true,
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => vlie_hir_queries::function_body(db, *body_owner)
+            .scopes
+            .is_local_function(*binding),
+        _ => false,
+    }
 }
 
 /// Whether a use of `symbol` as `kind` calls it.
 pub fn is_call(symbol: &DefKind<'_>, kind: ReferenceKind) -> bool {
     match kind {
         ReferenceKind::Read | ReferenceKind::Operator => true,
-        ReferenceKind::Write => is_callable(symbol),
+        ReferenceKind::Write => matches!(
+            symbol,
+            DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_)
+        ),
         _ => false,
     }
 }

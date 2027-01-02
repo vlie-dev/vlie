@@ -139,26 +139,17 @@ pub fn body_class_members(
     let (file, declaration) = body_class_node(db, tid)?;
     let source = db.lookup_file(file)?;
     let body_nodes = declaration.children().find(|n| is_class_body(n.kind()));
-    // A Kotlin `val` or `var` of the primary constructor is a property
-    // declared in the header, and its class may have no body.
-    let header = declaration
-        .children()
-        .filter(|n| n.kind() == vlie_syntax_kind::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
-        .flat_map(|n| n.descendants())
-        .filter(|n| {
-            n.kind() == vlie_syntax_kind::SyntaxKind::KT_CLASS_PARAM
-                && n.children_with_tokens().any(|el| {
-                    matches!(
-                        el.kind(),
-                        vlie_syntax_kind::SyntaxKind::KT_VAL_KW
-                            | vlie_syntax_kind::SyntaxKind::KT_VAR_KW
-                    )
-                })
-        });
+    // Record components and Kotlin primary-constructor properties live in
+    // the class header rather than its body.
+    let header = crate::navigation::header_parameters(&declaration);
     // The HIR collector counts members (including multiple field variables),
     // not syntax children. Match declared methods, properties and fields in
     // order.
-    let mut nodes: Vec<SyntaxNode> = header.collect();
+    let mut nodes: Vec<SyntaxNode> = declaration
+        .children()
+        .filter(|node| node.kind() == vlie_syntax_kind::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+        .chain(header)
+        .collect();
     for child in body_nodes.iter().flat_map(SyntaxNode::children) {
         if child.kind() == vlie_syntax_kind::SyntaxKind::FIELD_DECL {
             let mut declarators = child
@@ -180,6 +171,17 @@ pub fn body_class_members(
         .enumerate()
         .filter_map(|(i, member)| {
             let (name, kinds): (_, &[_]) = match member {
+                vlie_item_tree::MemberItem::Constructor(_) => {
+                    let at = nodes.iter().position(|node| {
+                        matches!(
+                            node.kind(),
+                            vlie_syntax_kind::SyntaxKind::CONSTRUCTOR_DECL
+                                | vlie_syntax_kind::SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+                                | vlie_syntax_kind::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                        )
+                    })?;
+                    return Some((u32::try_from(i).ok()?, nodes.remove(at)));
+                }
                 vlie_item_tree::MemberItem::Method(m) => (
                     m.name.as_str(),
                     if source.language(db) == vlie_core::Language::Java {
@@ -195,11 +197,19 @@ pub fn body_class_members(
                         vlie_syntax_kind::SyntaxKind::KT_CLASS_PARAM,
                     ],
                 ),
+                vlie_item_tree::MemberItem::EnumConstant(constant) => (
+                    constant.name.as_str(),
+                    &[
+                        vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT,
+                        vlie_syntax_kind::SyntaxKind::KT_ENUM_ENTRY,
+                    ],
+                ),
                 vlie_item_tree::MemberItem::Field(f) => (
                     f.name.as_str(),
                     &[
                         vlie_syntax_kind::SyntaxKind::DECLARATOR,
                         vlie_syntax_kind::SyntaxKind::FIELD_DECL,
+                        vlie_syntax_kind::SyntaxKind::RECORD_COMPONENT,
                     ],
                 ),
                 _ => return None,

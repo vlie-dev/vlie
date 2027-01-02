@@ -73,7 +73,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     let mut stub = ClassStub::new(fqn);
     stub.kind = kind;
     let member_info = member_type_info(&class_file);
-    let member_flags = member_info.as_ref().map(|(flags, _)| *flags);
+    let member_flags = member_info.as_ref().map(|(flags, _, _)| *flags);
     stub.visibility = member_flags
         .map(member_type_visibility)
         .unwrap_or(visibility);
@@ -81,11 +81,16 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         .is_some_and(|f| !f.contains(cafebabe::attributes::InnerClassAccessFlags::STATIC));
     stub.enclosing_class = member_info
         .as_ref()
-        .map(|(_, outer)| outer.clone())
+        .map(|(_, outer, _)| outer.clone())
         .or_else(|| enclosing_method_class(&class_file));
+    stub.member_name = member_info.as_ref().and_then(|(_, _, name)| name.clone());
+    stub.member_outer_name = member_info.as_ref().and_then(|(_, outer, name)| {
+        name.as_ref()?;
+        member_outer_name(&class_file, &outer.replace('.', "/"))
+    });
     let inner_outer_fqn = stub
         .is_inner
-        .then(|| member_info.as_ref().map(|(_, outer)| outer.as_str()))
+        .then(|| member_info.as_ref().map(|(_, outer, _)| outer.as_str()))
         .flatten();
     stub.is_anonymous = is_anonymous(&class_file);
     stub.modality = modality;
@@ -983,7 +988,7 @@ pub fn identity_params(
 /// name it the outer class of, by simple name, as javac's `ClassReader`
 /// enters them.
 fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
-    use cafebabe::attributes::{AttributeData, InnerClassAccessFlags};
+    use cafebabe::attributes::AttributeData;
     let this: &str = &class_file.this_class;
     class_file
         .attributes
@@ -993,12 +998,21 @@ fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
             _ => None,
         })
         .flatten()
-        .filter(|e| {
-            !e.access_flags.contains(InnerClassAccessFlags::SYNTHETIC)
-                && e.outer_class_info.as_ref().is_some_and(|o| *o == this)
-        })
-        .filter_map(|e| e.inner_name.as_ref().map(|n| SmolStr::new(n.as_ref())))
+        .filter(|e| e.outer_class_info.as_ref().is_some_and(|o| *o == this))
+        .filter_map(|e| source_member_name(e).map(SmolStr::new))
         .collect()
+}
+
+/// The name a source declaration can have in an InnerClasses entry.
+fn source_member_name<'a>(entry: &'a cafebabe::attributes::InnerClassEntry<'_>) -> Option<&'a str> {
+    use cafebabe::attributes::InnerClassAccessFlags;
+    if entry
+        .access_flags
+        .contains(InnerClassAccessFlags::SYNTHETIC)
+    {
+        return None;
+    }
+    entry.inner_name.as_deref().filter(|name| !name.is_empty())
 }
 
 /// A member type's declared flags and outer class FQN, from the `InnerClasses`
@@ -1006,7 +1020,11 @@ fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
 /// `None` for a top-level, local or anonymous class.
 fn member_type_info(
     class_file: &cafebabe::ClassFile<'_>,
-) -> Option<(cafebabe::attributes::InnerClassAccessFlags, SmolStr)> {
+) -> Option<(
+    cafebabe::attributes::InnerClassAccessFlags,
+    SmolStr,
+    Option<SmolStr>,
+)> {
     use cafebabe::attributes::AttributeData;
     let this: &str = &class_file.this_class;
     class_file.attributes.iter().find_map(|attr| {
@@ -1015,10 +1033,48 @@ fn member_type_info(
         };
         entries.iter().find_map(|e| {
             let outer = e.outer_class_info.as_ref()?;
-            (e.inner_class_info == this)
-                .then(|| (e.access_flags, SmolStr::from(outer.replace('/', "."))))
+            (e.inner_class_info == this).then(|| {
+                (
+                    e.access_flags,
+                    SmolStr::from(outer.replace('/', ".")),
+                    source_member_name(e).map(SmolStr::new),
+                )
+            })
         })
     })
+}
+
+/// The source spelling of a member's owner, from the InnerClasses entries
+/// in this file. Every member boundary must shorten the binary name.
+fn member_outer_name(class_file: &cafebabe::ClassFile<'_>, outer: &str) -> Option<SmolStr> {
+    use cafebabe::attributes::AttributeData;
+    let entries = class_file
+        .attributes
+        .iter()
+        .find_map(|attr| match &attr.data {
+            AttributeData::InnerClasses(entries) => Some(entries),
+            _ => None,
+        })?;
+    let mut current = outer;
+    let mut members = Vec::new();
+    while let Some(entry) = entries
+        .iter()
+        .find(|entry| entry.inner_class_info == current)
+    {
+        let parent = entry.outer_class_info.as_deref()?;
+        let simple = source_member_name(entry)?;
+        if current.strip_prefix(parent)?.strip_prefix('$')? != simple {
+            return None;
+        }
+        members.push(simple);
+        current = parent;
+    }
+    let mut name = current.replace('/', ".");
+    for member in members.into_iter().rev() {
+        name.push('.');
+        name.push_str(member);
+    }
+    Some(name.into())
 }
 
 /// The enclosing class binary FQN (dotted) from the `EnclosingMethod`

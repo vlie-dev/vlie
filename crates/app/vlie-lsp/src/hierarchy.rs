@@ -8,8 +8,9 @@
 //! so a later `supertypes` or `incomingCalls` resolves the symbol from the
 //! item alone, in a workspace file or a library, on any text (ADR-0448,
 //! ADR-0455, ADR-0456). An anonymous class has no name to resolve, so its
-//! payload carries its selection's offset, which names it only while its
-//! document's text is the one the item was made on. Every place converts
+//! payload carries its selection's offset, as do body-local callable items;
+//! that offset names it only while its document's text is the one the item
+//! was made on. Every place converts
 //! through one `Converter` per request (ADR-0462).
 
 use async_lsp::ResponseError;
@@ -36,7 +37,12 @@ use vlie_lsp_editor_state::document::Document;
 /// The payload an item carries so a later request finds its symbol again
 /// (ADR-0456): its `SymbolId`, or a local or anonymous class's selection in
 /// the text of its document `uri`.
-fn item_data(item: &HierarchyItem, uri: &Uri, hash: vlie_core::ContentHash) -> Option<Value> {
+fn item_data(
+    item: &HierarchyItem,
+    uri: &Uri,
+    hash: vlie_core::ContentHash,
+    call: bool,
+) -> Option<Value> {
     let focus = match &item.target {
         Destination::Workspace(target) => target.focus_range,
         Destination::Library(location) => location.focus_range,
@@ -44,6 +50,10 @@ fn item_data(item: &HierarchyItem, uri: &Uri, hash: vlie_core::ContentHash) -> O
     let payload = match &item.symbol {
         Some(symbol) => ResolveItem::Symbol {
             symbol: symbol.clone(),
+        },
+        None if call => ResolveItem::BodyCall {
+            offset: focus.start().into(),
+            symbol_kind: item.kind,
         },
         None => ResolveItem::Anonymous {
             offset: focus.start().into(),
@@ -61,7 +71,7 @@ fn type_item(
     };
     let data = cx
         .content_hash(&item.target)?
-        .and_then(|hash| item_data(item, &place.uri, hash));
+        .and_then(|hash| item_data(item, &place.uri, hash, false));
     Ok(Some(TypeHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -83,7 +93,7 @@ fn call_item(
     };
     let data = cx
         .content_hash(&item.target)?
-        .and_then(|hash| item_data(item, &place.uri, hash));
+        .and_then(|hash| item_data(item, &place.uri, hash, true));
     Ok(Some(CallHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -180,6 +190,62 @@ where
         }
     });
     async move { answered.await? }
+}
+
+/// Resolve a call hierarchy item in its archive or workspace view. Members
+/// of local and anonymous classes have only a text-relative identity.
+fn on_call<R, T, F>(
+    state: &mut ServerState,
+    item: &CallHierarchyItem,
+    work: F,
+) -> impl Future<Output = Result<Option<T>, ResponseError>> + Send + 'static + use<R, T, F>
+where
+    R: gen_lsp_types::Request,
+    T: Clone + Send + Sync + 'static,
+    F: for<'db> Fn(
+            &'db VlieDatabase,
+            vlie_declaration_index::ClassViewKey<'db>,
+            vlie_hir_queries::DefKind<'db>,
+        ) -> Result<Option<T>, ResponseError>
+        + Send
+        + Sync
+        + 'static,
+{
+    if let Some(symbol) = item_symbol(item.data.as_ref()) {
+        return Either::Left(on_symbol::<R, _, _>(state, symbol, work));
+    }
+    let data = ResolveData::from_value(item.data.as_ref());
+    let uri = item.uri.clone();
+    let expected_uri = uri.clone();
+    let answered = on_document::<R, _, _>(state, &uri, Ok(None), move |db, document, _| {
+        let (Some(data), Some(file)) = (data.as_ref(), document.workspace()) else {
+            return Ok(None);
+        };
+        let ResolveItem::BodyCall {
+            offset,
+            symbol_kind,
+        } = &data.item
+        else {
+            return Ok(None);
+        };
+        if data.document() != expected_uri || !data.is_current(file.content(db)) {
+            return Ok(None);
+        }
+        let Some(symbol) = vlie_ide_navigation_targets::navigation_ext::body_callable_at(
+            db,
+            file,
+            (*offset).into(),
+            *symbol_kind,
+        ) else {
+            return Ok(None);
+        };
+        work(
+            db,
+            vlie_ide_symbol_queries::navigation::symbol_view(db, file),
+            symbol,
+        )
+    });
+    Either::Right(async move { answered.await? })
 }
 
 /// Register the hierarchy and moniker handlers.
@@ -279,16 +345,13 @@ pub fn register(router: &mut Router<ServerState>) {
         let item = params.item;
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let Some(symbol) = item_symbol(item.data.as_ref()) else {
-            return Either::Right(std::future::ready(Ok(None)));
-        };
         let stream = params
             .partial_result_params
             .partial_result_token
             .and_then(|token| state.client().partial_sender(token));
-        let answered = on_symbol::<CallHierarchyIncomingCallsRequest, _, _>(
+        let answered = on_call::<CallHierarchyIncomingCallsRequest, _, _>(
             state,
-            symbol,
+            &item,
             move |db, view, symbol| {
                 let calls = vlie_ide_navigation_targets::navigation_ext::incoming_calls_in(
                     db, view, &symbol,
@@ -297,23 +360,20 @@ pub fn register(router: &mut Router<ServerState>) {
                 incoming(&mut cx, calls).map(Some)
             },
         );
-        Either::Left(async move { stream_calls(stream.as_ref(), answered.await?) })
+        async move { stream_calls(stream.as_ref(), answered.await?) }
     });
 
     router.request::<CallHierarchyOutgoingCallsRequest, _>(|state, params| {
         let item = params.item;
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let Some(symbol) = item_symbol(item.data.as_ref()) else {
-            return Either::Right(std::future::ready(Ok(None)));
-        };
         let stream = params
             .partial_result_params
             .partial_result_token
             .and_then(|token| state.client().partial_sender(token));
-        let answered = on_symbol::<CallHierarchyOutgoingCallsRequest, _, _>(
+        let answered = on_call::<CallHierarchyOutgoingCallsRequest, _, _>(
             state,
-            symbol,
+            &item,
             move |db, view, symbol| {
                 let Some(own) = vlie_ide_navigation_targets::navigation_ext::callable_item_in(
                     db, view, &symbol,
@@ -339,7 +399,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 Ok(Some(outgoing))
             },
         );
-        Either::Left(async move { stream_calls(stream.as_ref(), answered.await?) })
+        async move { stream_calls(stream.as_ref(), answered.await?) }
     });
 
     router.request::<MonikerRequest, _>(|state, params| {

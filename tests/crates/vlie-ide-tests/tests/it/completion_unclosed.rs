@@ -54,10 +54,20 @@ fn an_unclosed_file_offers_what_a_closed_one_does() {
             "class A { val own = 1\n fun f() { val o = object : Any() { fun g() { ",
             "} } } }",
         ),
+        (
+            "fun f() { class Local { val own = 1\n fun g() {\n // a\n ",
+            "} } }",
+        ),
         ("object O { val own = 1\n init { ", "} }"),
     ] {
         assert_eq!(offered(text, ""), offered(text, rest), "{text}");
     }
+    check(
+        Kotlin,
+        "fun f() { class Local { val own = 1\n fun g() {\n // a\n ",
+        &["own", "g"],
+        true,
+    );
 }
 
 /// Checks that each of `names` is offered at the end of `text`, or that none

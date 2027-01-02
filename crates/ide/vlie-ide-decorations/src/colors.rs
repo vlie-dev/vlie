@@ -150,13 +150,17 @@ fn colors(db: &VlieDatabase, file: SourceFile, focus: Option<TextRange>) -> Vec<
 }
 
 /// The edit that writes `rgba` into the call at `call`, in the call's own
-/// form, and the call as it then reads (REQ-9845).
+/// form, and the call as it then reads (REQ-9845). Non-finite channel
+/// values cannot be written as a color literal.
 pub fn color_presentation(
     db: &VlieDatabase,
     file: SourceFile,
     call: TextRange,
     rgba: [f64; 4],
 ) -> Option<(TextRange, String, String)> {
+    if !rgba.iter().all(|channel| channel.is_finite()) {
+        return None;
+    }
     let color = colors(db, file, Some(call)).into_iter().next()?;
     let java = file.language(db) == Language::Java;
     let values = write(rgba, color.form, java);

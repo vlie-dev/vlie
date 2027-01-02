@@ -584,6 +584,15 @@ pub struct ClassStub {
     /// (for local/anonymous classes); `None` for top-level classes, even those
     /// whose own simple name contains `$`.
     pub enclosing_class: Option<SmolStr>,
+    /// The nonempty declared simple name of a nonsynthetic member class,
+    /// as its own InnerClasses entry records it. Local, anonymous and
+    /// synthetic classes have no source member name.
+    pub member_name: Option<SmolStr>,
+    /// Source spelling of the enclosing member chain recorded in the same
+    /// InnerClasses attribute, available even when the owner is in another
+    /// archive. Absent for a chain through an unnamed, local, anonymous
+    /// or synthetic member boundary.
+    pub member_outer_name: Option<SmolStr>,
     pub members: Vec<MemberStub>,
     /// Sorted structural method indices whose Kotlin function metadata could
     /// not be reconciled uniquely. These methods remain available through

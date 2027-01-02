@@ -443,7 +443,11 @@ diagnostics.
   library declarations, allowing follow-up requests to resolve the
   symbol on any snapshot. Local and anonymous classes carry
   `ResolveItem::Anonymous { offset }`, valid only while
-  `ResolveData::is_current` matches the file's content hash.
+  `ResolveData::is_current` matches the file's content hash. Body-local
+  call hierarchy items carry
+  `ResolveItem::BodyCall { offset, symbolKind }`. A follow-up checks the
+  URI, unchanged content, exact declaration focus and callable kind
+  before resolving that item.
 - **`textDocument/prepareTypeHierarchy`**: Uses `type_at` (a named type,
   a local class at its name, or an enclosing `Expr::NewAnonymous`) on
   workspace files and `library_symbol_at` on library documents.
@@ -461,20 +465,28 @@ diagnostics.
   class of its enum, and its selection is the opening brace, since the
   name before it is the constant's. `body_class_at` finds the class
   there again. All of them are implementations of their supertypes, and
-  their methods and properties override as a named class's do.
+  their methods and properties override as a named class's do. Written
+  constructors, fields and enum constants have their own declaration
+  selections, and a synthesized local record accessor uses its record
+  component's name. A constant with an anonymous subclass keeps the
+  enum's member identity at its name.
 - **`textDocument/prepareCallHierarchy`**: Uses `callables_at`
-  (`symbols_at` filtered to
-  `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
-  workspace files and `library_symbol_at` on library documents. Each
-  hierarchy item retains the file's compilation-selected copy or the
-  document's archive view.
+  (`symbols_at` filtered to functions, constructors, properties and
+  named Kotlin local-function bindings) on workspace files and
+  `library_symbol_at` on library documents. A variable of function type
+  does not name a declared function. Each hierarchy item retains the
+  file's compilation-selected copy or the document's archive view.
 - **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs
   `find_references_in` with the view named by the item's `SymbolId` and
   includes references through every archive holding the same JVM member
   signature. It keeps the uses that call the item, groups them by
-  innermost named declaration around each (methods, constructors,
-  fields, properties, or classes with initializers), and streams via
-  `partialResultToken` when provided. Backing `incomingCalls` with
+  innermost owning executable declaration (methods, constructors,
+  fields, properties, enum constants, classes with initializers or named
+  Kotlin local functions), including members of local and anonymous
+  classes, and streams via `partialResultToken` when provided. Calls in
+  an enum constant's constructor arguments belong to the constant. Calls
+  inside a nested named Kotlin function belong to that function's HIR
+  binding rather than the enclosing body. Backing `incomingCalls` with
   `find_references_in` avoids duplicating the word index plus
   confirmation pass and prevents a second index from drifting. A use
   calls a method, a constructor or a property when it reads it, a method
@@ -483,17 +495,23 @@ diagnostics.
   or a property when it writes it: `j.size = 1` calls `setSize`,
   `j.size++` calls `getSize` and `setSize`, and a write to a Kotlin
   property calls the property. A call in the body of a Kotlin accessor
-  is a call from its property.
+  is a call from its property. Local and anonymous class property
+  initializers and delegates also belong to their property; an actual
+  initializer block belongs to the class.
 - **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
   `file_references(db, source)` within the callable's `full_range`. It
-  includes the uses that call a function, a constructor or a property by
-  the rule of incoming calls, so an operator lists the function it calls
-  and a write the accessors it calls in both directions. It groups
-  ranges by callee in source order, breaking ties by callee name, detail
-  and symbol key, including library callees. It streams via
-  `partialResultToken` when provided, with an empty final list.
-  Top-level Kotlin properties retain `SymbolKind::Property`. A library
-  caller has no analyzed body and returns an empty list.
+  uses the same body owner as incoming calls, omitting calls in
+  independently executed nested declarations, including local Kotlin
+  named functions, and keeping lambda and argument calls whose owner is
+  the enclosing callable. It includes the uses that call a function, a
+  constructor or a property by the rule of incoming calls, so an
+  operator lists the function it calls and a write the accessors it
+  calls in both directions. It groups ranges by callee in source order,
+  breaking ties by callee name, detail and symbol key, including library
+  callees. It streams via `partialResultToken` when provided, with an
+  empty final list. Top-level Kotlin properties retain
+  `SymbolKind::Property`. A library caller has no analyzed body and
+  returns an empty list.
 
 ### Monikers (`vlie_ide_symbol_queries::moniker`, `REQ-9852`)
 
@@ -513,16 +531,23 @@ diagnostics.
   `load(ILkotlin/coroutines/Continuation;)` in both. A function in a
   local class or an object expression has no projection, and its moniker
   has no continuation.
-- Type variables erase to `Ljava/lang/Object;` on both source and
-  bytecode sides so producer and consumer identifiers match. Kotlin
-  typealiases are expanded transitively (propagating RHS nullability,
-  type arguments, arrays, and function types) before erasing; Kotlin
-  built-ins map to their JVM binary names; Kotlin primitives map to JVM
-  primitives (or boxed classes when nullable or inside `kotlin.Array`);
-  primitive arrays (`IntArray`, etc.) map to `[I`-style descriptors;
-  generic `kotlin.Array<T>` unwraps to `[` with boxed element erasure
-  and participates in generic supertype override substitution; and
-  Kotlin function types—structural `(A) -> R`, `suspend`, named
+- Source type variables erase to the JVM descriptor of their leftmost
+  declared bound, or `Ljava/lang/Object;` without a declared bound. The
+  erasure resolves lexical type-variable scopes and follows bound chains
+  with cycle protection. Each bound resolves class and alias names in
+  the scope of the declaration that wrote it, even when an inner class
+  shadows that name. The classfile side uses its recorded JVM parameter
+  descriptor, omitting the mandated enclosing instance of an inner-class
+  constructor and the mandated name and ordinal of an enum constructor
+  to match their written source parameters. Kotlin typealiases are
+  expanded transitively (propagating RHS nullability, type arguments,
+  arrays, and function types) before erasing; Kotlin built-ins map to
+  their JVM binary names; Kotlin primitives map to JVM primitives (or
+  boxed classes when nullable or inside `kotlin.Array`); primitive
+  arrays (`IntArray`, etc.) map to `[I`-style descriptors; generic
+  `kotlin.Array<T>` unwraps to `[` with boxed element erasure and
+  participates in generic supertype override substitution; and Kotlin
+  function types—structural `(A) -> R`, `suspend`, named
   `kotlin.FunctionK` / `kotlin.jvm.functions.FunctionK`, and
   `kotlin.coroutines.SuspendFunctionK`—emit
   `Lkotlin/jvm/functions/Function{arity};` for JVM arity up to 22 and
@@ -562,6 +587,8 @@ diagnostics.
   their canonical parent leaves the cache root or the destination is a
   symbolic link. For confined attachments without that capability,
   library locations are omitted and no cache copy is extracted.
+  `extracted_document_path` accepts only a nonempty relative sequence of
+  normal path components below the configured cache root.
   `parse_document_path` rejects non-hex archive hashes, a release suffix
   that isn't a number, a source set suffix that is empty or holds
   characters other than ASCII letters, digits and `_`, and unsafe path
@@ -576,12 +603,20 @@ diagnostics.
   part of a multi-file facade and a second class of a file have another
   file name, so the file the class's `SourceFile` attribute names comes
   next, in the class's package directory and then anywhere in the
-  archive. Each is taken only if it declares the class's package and the
-  class or one of the facade's declarations. This selection
+  archive. The attribute supplies a file name, without an archive path
+  separator. Each is taken only if it declares the class's package and
+  the class or one of the facade's declarations. This selection
   (`Sources::shown` in `library/sources.rs`) is the only one for
   documents, and the text search in library sources (`SPC-0270`) uses it
-  too. It probes for cancellation at each entry it looks at, as the
-  collection of the member classes does. A file longer than 16 MiB, the
+  too. Both document lookup and text search probe and open source
+  archives through the `LibrarySourceReader` port. The classpath can
+  carry an immutable reader view, which the editor uses consistently for
+  search, document lookup and documentation. Without one it uses the ZIP
+  adapter. Replacing the view invalidates source-dependent queries. It
+  probes for cancellation at each entry it examines. Collection of
+  member classes probes every archive index entry before filtering by
+  name. The shared source read limits raw bytes and recovers UTF-8 for
+  both hosted and ZIP archive entries. A file longer than 16 MiB, the
   limit of a workspace file, isn't read; the bytes read are counted, not
   the size the archive states. In a file that isn't UTF-8, each invalid
   sequence is a replacement character. When no source is found, Vlie
@@ -592,31 +627,40 @@ diagnostics.
   or Kotlin (when `kotlin_info` is present, rendering Kotlin properties
   without JVM accessors and file facades as top-level declarations,
   typealiases among them, and rendering nested aliases within their
-  class), omit private and synthetic members, use the shared renderer
-  (`SPC-0310`) with Kotlin metadata when available, name each JVM
-  parameter as its class file does (`MethodParameters` or debug
+  class), omit private and synthetic members using declaration flags and
+  Kotlin metadata roles, retain legal dollar identifiers, use the shared
+  renderer (`SPC-0310`) with Kotlin metadata when available, name each
+  JVM parameter as its class file does (`MethodParameters` or debug
   information) and otherwise `arg0`, `arg1`, ... so the declaration
   parses, quote a Kotlin name that needs backticks, leave out a class or
   member whose name the stub's language can't write, omit bodies, and
   emit `@Deprecated` only (other annotations and Javadoc/KDoc are not
-  carried in `ClassStub`).
+  carried in `ClassStub`). Kotlin aliases use the same metadata type
+  conversion and formatter as other members, including escaped names and
+  enclosing type arguments. Unresolved declaration types in generated
+  documents use `Any` in Kotlin or `Object` in Java so the stub remains
+  parseable; hover uses `?`.
 - **Locating inside library documents**: Both source and rendered stubs
   are parsed to extract their `ItemTree` and locate declarations by name
   and parameter count, disambiguating class member overloads by
-  parameter types with the documentation matcher (SPC-0310), ensuring
-  every returned range matches the served text. The members of a Kotlin
+  parameter types with the documentation matcher (SPC-0310). The
+  generated Kotlin document compares metadata types in the package the
+  document is written in, using the same formatter as its declarations.
+  Every returned range matches the served text. The members of a Kotlin
   file facade are the document's top-level declarations
   (`library/facade.rs`). The two sides are paired one to one, so the
   declaration found for a member always leads back to that member. In
   source they are paired by kind, Kotlin name and the counts of context
   parameters, receivers and value parameters. Of several such
-  declarations, those whose receiver, parameter types with their
-  arguments and nullability, result type and type-parameter bounds agree
-  in most places are paired first. In a rendered stub they are paired by
-  rendered name and parameter count, in the order the stub lists them.
-  Each field of one Java declaration is located at its own name. Inside
-  a `vlie-lib` document, declarations' own names, headers, and imports
-  resolve; library bodies are not analyzed.
+  declarations, those whose receiver, context and value parameter types
+  with their arguments and nullability, result type and type-parameter
+  bounds agree in most places are paired first. Name comparison
+  preserves explicit qualifiers and literal dollars in Kotlin class IDs.
+  In a rendered stub they are paired by rendered name and parameter
+  count, in the order the stub lists them. Each field of one Java
+  declaration is located at its own name. Inside a `vlie-lib` document,
+  declarations' own names, headers, and imports resolve; library bodies
+  are not analyzed.
 - **Refresh (`REQ-9875`)**: `vlie_lsp::library::Served` records the
   xxHash3 text hash of each open served `vlie-lib` document, and
   `didClose` removes closed `vlie-lib:` paths so refreshes target only

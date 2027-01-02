@@ -26,8 +26,8 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
@@ -43,8 +43,8 @@ level; it degrades to what the current level supports.
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
@@ -64,8 +64,8 @@ requests, cancellation, and internal failures.
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_source_path.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/diagnostic_cache_source_path.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/diagnostic_cache_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs,
   tests/crates/vlied-tests/tests/it/format_organization.rs,
@@ -159,7 +159,9 @@ to the semantic queries and formatter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/core_structure.rs]
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/archive_document.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_structure.rs]
 
 Document symbols MUST be returned as a hierarchical tree built from the
 file's ItemTree.
@@ -254,7 +256,9 @@ it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs]
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Hovering a local variable MUST show its inferred type.
 
@@ -265,9 +269,10 @@ Hovering a local variable MUST show its inferred type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/documentation_markup_work_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/render_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_documentation.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs]
 
 Hovering a method call or a class name MUST show the method's full
 signature or the class declaration together with its Javadoc or KDoc
@@ -280,9 +285,9 @@ comment, rendering `@param` and `@return` tags.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/documentation_markup_work_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_documentation.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs]
 
 Hover content MUST be valid CommonMark markdown.
 
@@ -394,14 +399,16 @@ named arguments.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/completion_inference_work_contract.rs,
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/persisted_usages.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/references_and_usages.rs,
+  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_expected.rs,
+  tests/crates/vlie-ide-tests/tests/it/completion_inference_work_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_top_level.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
-  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Completion SHOULD rank candidates by locality, compatibility with the
 expected type, and usage frequency. For a plain name the locality order
@@ -480,11 +487,14 @@ arguments may be left out.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/library_memo_positions.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/library_rendering_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/mocked_library_queries.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/render_contract.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  tests/crates/vlie-ide-tests/tests/it/library_rendering_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
 
 A library method's or constructor's parameter names, shown by
 completion, signature help and hover, MUST come from the class file's

@@ -270,3 +270,12 @@ fn join_path_preserves_symlink_parent_traversal() {
         sibling.canonicalize().unwrap()
     );
 }
+
+#[test]
+fn relative_roots_are_not_absolute_directory_spellings() {
+    for root in ["relative", "./work", "../work", "C:work", ""] {
+        assert!(RootSpelling::of(root).is_none(), "{root}");
+        let path = format!("{root}/file.java");
+        assert_eq!(replace_root(&path, root, "@"), path, "{root}");
+    }
+}

@@ -35,19 +35,28 @@ pub fn declaration_type(db: &VlieDatabase, symbol: &DefKind<'_>) -> Option<api::
         DefKind::Constructor(m) => Some(class(db, m.owner)),
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             let view = ClassViewKey::POOL;
-            let written = match vlie_extension_declarations::declared_member_declaration(
-                db, view, m.owner, m.index,
-            )? {
-                api::Declaration::Field(f) => Some(f.ty),
-                api::Declaration::Property(p) => p.ty,
-                api::Declaration::Method(f) => f.returns,
-                api::Declaration::Function(f) => f.returns,
-                api::Declaration::EnumConstant(_) => Some(class(db, m.owner)),
-                api::Declaration::Class(_)
-                | api::Declaration::Constructor(_)
-                | api::Declaration::TypeAlias(_) => None,
+            let written = if matches!(
+                m.owner.origin(db),
+                DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+            ) {
+                crate::render::source_return_type(db, view, *m)
+                    .as_ref()
+                    .map(vlie_extension_declarations::api_model::api_type)
+            } else {
+                match vlie_extension_declarations::declared_member_declaration(
+                    db, view, m.owner, m.index,
+                )? {
+                    api::Declaration::Field(f) => Some(f.ty),
+                    api::Declaration::Property(p) => p.ty,
+                    api::Declaration::Method(f) => f.returns,
+                    api::Declaration::Function(f) => f.returns,
+                    api::Declaration::EnumConstant(_) => Some(class(db, m.owner)),
+                    api::Declaration::Class(_)
+                    | api::Declaration::Constructor(_)
+                    | api::Declaration::TypeAlias(_) => None,
+                }
             };
-            written.or_else(|| inferred(db, symbol, *m))
+            written.or_else(|| inferred(db, *m))
         }
         DefKind::Local {
             body_owner,
@@ -99,45 +108,21 @@ fn is_kotlin(db: &dyn Db, file: SourceFile) -> bool {
 }
 
 /// What the body of a Kotlin function or property without a written type
-/// gives it.
-fn inferred<'db>(
-    db: &'db VlieDatabase,
-    symbol: &DefKind<'db>,
-    member: MemberId<'db>,
-) -> Option<api::Type> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+/// gives it, including members of classes declared in bodies.
+fn inferred<'db>(db: &'db VlieDatabase, member: MemberId<'db>) -> Option<api::Type> {
+    let (DeclOrigin::Source(file)
+    | DeclOrigin::Local { file, .. }
+    | DeclOrigin::Anonymous { file, .. }) = member.owner.origin(db)
+    else {
         return None;
     };
     if !crate::semantic(db) {
         return None;
     }
-    let source = db.lookup_file(file)?;
-    let tree = vlie_item_tree::queries::item_tree(db, source);
-    let ty = match vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)
-    {
-        Some(loc) if matches!(symbol, DefKind::Function(_)) => {
-            vlie_inference_bodies::inferred_member_return_type(
-                db,
-                symbol_view(db, source),
-                source,
-                &loc,
-                member.index,
-            )?
-        }
-        Some(_) => crate::expression_types::inferred_property_type(db, member)?,
-        None => {
-            // A top-level member is its own item, whose body is its value,
-            // its getter or its block.
-            let loc = vlie_declaration_types::ItemLoc::top_level(member.index);
-            let body = match tree.items.get(member.index as usize)? {
-                vlie_item_tree::Item::Property(p) if !p.has_value() => {
-                    vlie_hir_queries::FunctionLoc::accessor(db, file, loc, 0, false)
-                }
-                _ => vlie_hir_queries::FunctionLoc::of_member(db, file, loc, 0),
-            };
-            vlie_inference_bodies::fn_inferred_return_type(db, body)?
-        }
-    };
+    let source = db
+        .lookup_file(file)
+        .filter(|file| file.language(db).is_kotlin())?;
+    let ty = crate::expression_types::inferred_member_type(db, symbol_view(db, source), member)?;
     (!matches!(ty.kind(db), TypeKind::Error)).then(|| convert(db, ty, true, 0))
 }
 
@@ -200,18 +185,16 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
             nullable,
         },
         // Kotlin reads `int[]` as `IntArray`, not `Array<Int>`.
-        TypeKind::Array(element)
-            if kotlin && matches!(element.kind(db), TypeKind::Primitive(_)) =>
-        {
-            match element.kind(db) {
-                TypeKind::Primitive(p) => named(p.kotlin_array_class_name(), nullable),
-                _ => api::Type::Other,
+        TypeKind::Array(element) => {
+            if kotlin && let TypeKind::Primitive(p) = element.kind(db) {
+                named(p.kotlin_array_class_name(), nullable)
+            } else {
+                api::Type::Array {
+                    element: Box::new(inner(*element)),
+                    nullable,
+                }
             }
         }
-        TypeKind::Array(element) => api::Type::Array {
-            element: Box::new(inner(*element)),
-            nullable,
-        },
         TypeKind::Function {
             receiver,
             params,
@@ -235,8 +218,19 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
         TypeKind::Intersection(parts) => {
             api::Type::Intersection(parts.iter().map(|t| inner(*t)).collect())
         }
-        // A platform type is written once, with a nullness nobody states.
-        TypeKind::Flexible { lower, .. } => inner(*lower),
+        // A flexible type uses the lower bound's shape, but its own
+        // outer nullability, which may be unstated even when the lower
+        // bound is marked non-null.
+        TypeKind::Flexible { lower, .. } => {
+            let mut ty = inner(*lower);
+            match &mut ty {
+                api::Type::Class { nullable: mark, .. }
+                | api::Type::Array { nullable: mark, .. }
+                | api::Type::Function { nullable: mark, .. } => *mark = nullable,
+                _ => {}
+            }
+            ty
+        }
         TypeKind::Captured { .. } => inner(ty.capture_upper_bound(db)),
         TypeKind::Error | TypeKind::IntegerLiteral(_) | TypeKind::InferVar { .. } => {
             api::Type::Other

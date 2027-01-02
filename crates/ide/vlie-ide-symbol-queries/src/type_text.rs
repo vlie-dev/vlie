@@ -3,7 +3,7 @@
 
 //! Shared type spelling and substitution for declarations and inserts.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
 use vlie_item_tree::{PrimitiveType, TypeRef, WildcardBound};
@@ -68,8 +68,6 @@ pub fn declared_type<'db>(
     )
 }
 
-const MAX_TYPE_DEPTH: usize = 32;
-
 /// The classes whose members a value of type `ty` carries: its own class,
 /// its type parameter's upper bounds, `Any` for an unbounded one, and the
 /// class Kotlin gives a type that names none.
@@ -79,9 +77,11 @@ pub fn member_classes<'db>(
     ty: Type<'db>,
 ) -> Vec<TypeId<'db>> {
     let mut classes = Vec::new();
-    let mut pending = vec![(ty, 0)];
-    while let Some((ty, depth)) = pending.pop() {
-        if depth > MAX_TYPE_DEPTH {
+    let mut pending = vec![ty];
+    let mut seen = FxHashSet::default();
+    while let Some(ty) = pending.pop() {
+        db.unwind_if_revision_cancelled();
+        if !seen.insert(ty) {
             continue;
         }
         let builtin =
@@ -103,12 +103,16 @@ pub fn member_classes<'db>(
                 if bounds.is_empty() {
                     builtin("Any")
                 } else {
-                    pending.extend(bounds.into_iter().rev().map(|bound| (bound, depth + 1)));
+                    pending.extend(bounds.into_iter().rev());
                     None
                 }
             }
+            TypeKind::Flexible { lower, .. } => {
+                pending.push(*lower);
+                None
+            }
             TypeKind::Intersection(parts) => {
-                pending.extend(parts.iter().rev().map(|part| (*part, depth + 1)));
+                pending.extend(parts.iter().rev().copied());
                 None
             }
             TypeKind::Array(_) => builtin("Array"),
@@ -127,7 +131,8 @@ pub fn member_classes<'db>(
 pub struct TypeArgument {
     /// The rendered type text.
     pub text: String,
-    /// A function or intersection type, which takes parentheses before a `?`.
+    /// An unparenthesized function or intersection type that needs outer
+    /// parentheses before a nullability marker.
     pub compound: bool,
 }
 
@@ -198,19 +203,21 @@ pub fn formatted_type(
     let argument = |name: &str, nullable: vlie_type_model::Nullability| {
         arguments.get(name).map(|argument| {
             let out = &argument.text;
-            if !kotlin || nullable == Nullability::NotNull || out.ends_with('?') {
+            if !kotlin || nullable == Nullability::NotNull {
                 return out.clone();
             }
             let marker = suffix(nullable);
-            if marker.is_empty() || out.ends_with(marker) {
+            if marker.is_empty() {
+                return out.clone();
+            }
+            if argument.compound {
+                return format!("({out}){marker}");
+            }
+            if out.ends_with('?') || out.ends_with(marker) {
                 return out.clone();
             }
             let base = out.trim_end_matches('!');
-            if argument.compound && !out.ends_with('!') {
-                format!("({base}){marker}")
-            } else {
-                format!("{base}{marker}")
-            }
+            format!("{base}{marker}")
         })
     };
     // A generated Kotlin document is read as source, so its names are quoted.
@@ -310,6 +317,7 @@ pub fn formatted_type(
         }
         TypeRef::Primitive(p) => primitive_text(*p, kotlin).to_owned(),
         TypeRef::Function {
+            context,
             receiver,
             params,
             ret,
@@ -323,8 +331,16 @@ pub fn formatted_type(
                 .map(|r| receiver_text(r, &text(r)))
                 .unwrap_or_default();
             let modifier = if *suspend { "suspend " } else { "" };
+            let context = if context.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "context({}) ",
+                    context.iter().map(&text).collect::<Vec<_>>().join(", ")
+                )
+            };
             let out = format!(
-                "{modifier}{receiver}({}) -> {}",
+                "{modifier}{context}{receiver}({}) -> {}",
                 params.join(", "),
                 text(ret)
             );
@@ -350,7 +366,13 @@ pub fn formatted_type(
         TypeRef::Annotated { inner, .. } => text(inner),
         TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", text(inner)),
         TypeRef::Intersection(parts) => parts.iter().map(&text).collect::<Vec<_>>().join(" & "),
-        TypeRef::Error => "?".to_owned(),
+        // Generated documents must remain syntactically readable even if
+        // metadata has no declaration type. Hover still marks it unknown.
+        TypeRef::Error => match (document_package, kotlin) {
+            (Some(_), true) => "Any".to_owned(),
+            (Some(_), false) => "Object".to_owned(),
+            (None, _) => "?".to_owned(),
+        },
     }
 }
 

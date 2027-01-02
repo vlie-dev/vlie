@@ -224,10 +224,14 @@ module is in the working set (`ServerState::file_in_working_set`,
   edits started against an empty cache, open/close/disk/index/classpath/
   configuration/reload/gate writes, availability-level changes,
   unfinished document changes, and idle memory reclamation (`flush` and
-  `rebuild`) clear the cache. For uncached targets, as each physical
-  file's last view arrives, the server merges all its views into one
-  report; a target lacking a source input has no driver event, so its
-  slot is completed with an empty source report before later targets are
+  `rebuild`) clear the cache while preserving its last observed
+  availability level. Observing a changed level advances its generation
+  even when no reports are retained. A prepared report must match both
+  the generation and any observed level, so earlier-level work cannot
+  replace newer reports. For uncached targets, as each physical file's
+  last view arrives, the server merges all its views into one report; a
+  target lacking a source input has no driver event, so its slot is
+  completed with an empty source report before later targets are
   emitted. A file one of whose views a change cancelled gets no report,
   since the pull then ends. Matching `previousResultIds` yield unchanged
   reports. Clean files without a prior result are omitted. A file the

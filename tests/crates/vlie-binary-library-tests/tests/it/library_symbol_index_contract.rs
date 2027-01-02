@@ -52,7 +52,7 @@ fn an_index_holds_types_and_their_visible_members() {
             Visibility::Public,
         ),
         member(
-            "lambda$0",
+            "cost$gross",
             MemberKind::Field {
                 is_static: true,
                 is_volatile: false,
@@ -64,6 +64,10 @@ fn an_index_holds_types_and_their_visible_members() {
     record.superclass = Some(TypeRef::Single("java.lang.Record".into()));
     let facade = library_class_name("p.UtilKt").unwrap();
     let mut facade_stub = ClassStub::new("p.UtilKt".into());
+    facade_stub.kotlin_info = Some(vlie_binary_declarations::class_stub::KotlinClassInfo {
+        is_file_facade: true,
+        ..Default::default()
+    });
     facade_stub.members = vec![member(
         "helper",
         MemberKind::Method {
@@ -84,6 +88,7 @@ fn an_index_holds_types_and_their_visible_members() {
         [
             "p.Box",
             "p.Box.Inner",
+            "p.Box.cost$gross",
             "p.Box.put",
             "p.Point",
             "p.UtilKt.helper"

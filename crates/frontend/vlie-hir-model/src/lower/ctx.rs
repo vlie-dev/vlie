@@ -259,21 +259,6 @@ impl<'db> LoweringCtx<'db> {
         self.scopes[idx].bindings.clone()
     }
 
-    pub fn scope_bindings_len(&self, idx: la_arena::Idx<ScopeData<'db>>) -> usize {
-        self.scopes[idx].bindings.len()
-    }
-
-    pub fn scope_bindings_since(
-        &self,
-        idx: la_arena::Idx<ScopeData<'db>>,
-        before: usize,
-    ) -> smallvec::SmallVec<[BindingId<'db>; 4]> {
-        self.scopes[idx].bindings[before..]
-            .iter()
-            .copied()
-            .collect()
-    }
-
     fn current_scope(&self) -> la_arena::Idx<ScopeData<'db>> {
         // scope_stack is never empty (root pushed in new()).
         *self.scope_stack.last().expect("scope_stack is never empty")

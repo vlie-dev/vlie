@@ -190,6 +190,7 @@ pub fn text_search(
  pattern: &str,
  limit: usize,
  scope: &SearchScope,
+ reader: &dyn LibrarySourceReader,
 ) -> Result<TextSearch, TextSearchError>;
 
 // crates/ide/vlie-ide-symbol-queries/src/symbol.rs
@@ -237,26 +238,42 @@ pub struct SymbolId {
 - **Library declarations (`LibrarySymbolIndex`, `REQ-1322`,
   `REQ-7432`)**: Each classpath archive, at its target release and
   source set, has one `LibrarySymbolIndex` that holds the declarations
-  `workspace/symbol` can return from it: every nameable type
-  (`library_class_name` leaves out anonymous and local classes,
-  `package-info`, `module-info`, the JDK's internal packages and Kotlin
-  file facades, the same filter completion applies to import candidates)
-  and the public and protected members of each class stub, as a method,
-  field, enum constant or Kotlin property, each in its own kind.
-  Constructors, private and package-private members, and members whose
-  names hold `$` or `<` are left out because a class names its
-  constructors and no source names the others. A Kotlin file facade, a
-  part of a multi-file facade and the built-ins' synthetic facade are no
-  types. The members of a facade have the facade as their container, a
-  part's members have the facade the part names, and the synthetic
-  facade's members have their package. Each entry holds `name`,
-  `container` (the package and enclosing classes of a type, the owning
-  class of a member, dotted as source spells them) and a
-  `LibrarySymbolKind`. Entries sort by lowercased name, and an immutable
-  FST maps each lowercased name to the packed `(start << 32) | len` run
-  of entries with that name, as the module FSTs do. The index also holds
-  the archive's top-level Kotlin declarations (`LibraryCallables`,
-  below). All are stored as one rkyv value.
+  `workspace/symbol` can return from it: every nameable type (anonymous
+  and local classes, `package-info`, `module-info` and the JDK's
+  internal packages are excluded; decoded metadata identifies Kotlin
+  file facades, including custom JVM names) and the public and protected
+  members of each class stub, as a method, field, enum constant or
+  Kotlin property, each in its own kind. Dollar-bearing binary names use
+  the class's own declared member name, decoded lexical owner and that
+  owner's member declarations to find their source spelling. Literal
+  dollar characters in top-level and member class names remain part of
+  the name. An unreadable class or a metadata-only class falls back to
+  its binary spelling convention. Completion excludes facades identified
+  by the archive metadata map and checks possible remaining candidates
+  against the selected class stub. Unambiguous class names need only the
+  class index to enter the candidate list. Dollar-bearing names read
+  ownership metadata in each archive copy, so compilations can select
+  different source spellings for the same binary name. A member whose
+  outer is in another archive remains a candidate using its own recorded
+  enclosing chain. Import resolution checks that chain in the requesting
+  compilation's class view. Synthetic and unnamed member boundaries
+  exclude their descendants in both unified and split archives.
+  Constructors and private and package-private members are excluded.
+  Class-file decoding omits synthetic and bridge members, so legal Java
+  `$` characters in remaining member names are preserved. The
+  conventional `Kt` spelling is used for unreadable facade candidates.
+  Kotlin file facades, multifile parts and the built-ins' synthetic
+  facades contribute members only. The members of a facade have the
+  facade as their container, a part's members have the facade the part
+  names, and the synthetic facade's members have their package. Each
+  entry holds `name`, `container` (the package and enclosing classes of
+  a type, the owning class of a member, dotted as source spells them)
+  and a `LibrarySymbolKind`. Entries sort by lowercased name, and an
+  immutable FST maps each lowercased name to the packed
+  `(start << 32) | len` run of entries with that name, as the module
+  FSTs do. The index also holds the archive's top-level Kotlin
+  declarations (`LibraryCallables`, below). All are stored as one rkyv
+  value.
 - **Library index persistence and reuse**: `jar_symbol_index` reads the
   archive's class index, then a process-wide single-flight memo (the one
   the class index uses), then the shared library store's `decl_index`
@@ -312,14 +329,16 @@ pub struct SymbolId {
   distance-2 Levenshtein automaton to `3..=16` scalar values avoids
   matching nearly every symbol within 2 edits on shorter queries and
   avoids inflating DFA size on longer queries. The search deduplicates
-  matching runs and scores declarations within scope, reporting each
-  physical file's declaration once across compilation views. Library
-  declarations must match the subsequence and take no typo match. A
-  max-heap holds the best 256 matches across all sources, with the worst
-  retained match at the root. Only the final results are cloned.
-  `all_symbol_matches`, which the command line uses (SPC-0750), ranks
-  the same way with no bound and no memo, and filters by kind before
-  ranking.
+  matching runs, preserving whether the Levenshtein automaton found
+  them. The byte-oriented subsequence automaton's candidates must match
+  Unicode characters when scored, or be a verified typo match. The
+  search scores declarations within scope, reporting each physical
+  file's declaration once across compilation views. Library declarations
+  must match the subsequence and take no typo match. A max-heap holds
+  the best 256 matches across all sources, with the worst retained match
+  at the root. Only the final results are cloned. `all_symbol_matches`,
+  which the command line uses (SPC-0750), ranks the same way with no
+  bound and no memo, and filters by kind before ranking.
 - **Repeated searches**. After checking availability,
   `workspace_symbols` interns the case-sensitive query and its scope.
   The `ranked_symbols` Salsa query keeps a base of 32 result vectors,
@@ -443,7 +462,8 @@ start from.
   one asking file, by name (`Name`), by receiver type (`Receiver`), by
   both (`Extension`), or by package (`Packages`), which reads each
   module's and each archive's whole table for the functions and
-  properties of the packages given. A lookup by name gives the
+  properties of the packages given. That package lookup excludes
+  typealiases from both kinds of table. A lookup by name gives the
   workspace's declarations and then the classpath's, whose archives come
   in the order the file's class view searches them. A receiver lookup
   does the same for one receiver key after another. It gives only
@@ -531,9 +551,16 @@ start from.
   resolved target language versions per `SymbolUnit`.
 - **`environment_fingerprint`**: Joins the compilation definitions and
   their archive releases, the build modules' dependency edges, declared
-  names and generated roots, every classpath archive's content hash, and
-  structural `ActiveExtensions` (including content hashes and activation
-  overrides) with the extension configuration files.
+  names and generated roots, the set of test compilations, Java module
+  source-path and patch placements keyed by portable source path and
+  compilation view, each classpath archive's portable path, content
+  hash, source-set and release view and JDK platform. The observed
+  hosted archive bytes contribute a digest of the complete byte buffer,
+  including ZIP local headers and entry data. An unreadable host answer
+  has its own identity, even when the scanned directory digest stays the
+  same. It also joins structural `ActiveExtensions` (including content
+  hashes and activation overrides) with the extension configuration
+  files.
 - **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s
   declaration hash with `environment_fingerprint`.
 - **Workspace roots** (`portable.rs`): Each of these fingerprints hashes
@@ -635,12 +662,13 @@ the graph can hold an edge resolution does not follow.
   `has_untracked_dependency` holds: a Java static import names a
   workspace type, an alias dependency is outside the graph, or inference
   met a workspace type or supertype, type arguments included, that the
-  graph does not lead to within `REACH_LIMIT` (16,384) edges. Each
-  referenced source type alias records its declaring file and resolves
-  its expanded target type through the declaring file's import map
-  rather than the using file's imports, so an edit to the true expanded
-  class invalidates the using file even when the using file shadows or
-  omits that name.
+  graph does not lead to within `REACH_LIMIT` (16,384) edges. The
+  bounded traversal completes as soon as it reaches the last required
+  target, even if other edges remain. Each referenced source type alias
+  records its declaring file and resolves its expanded target type
+  through the declaring file's import map rather than the using file's
+  imports, so an edit to the true expanded class invalidates the using
+  file even when the using file shadows or omits that name.
 
 A declaration change builds the graph again. A stored `FileUsages` list
 remains usable while the fingerprint named by its stamp holds. Reference
@@ -833,12 +861,13 @@ sharing its text and location conversion across all matches.
   `regex::Regex::find_iter` in workspace order over the text of each
   path once, whichever compilation views share it. `WorkspaceAndDeps`
   then scans attached Java and Kotlin sources in classpath order,
-  grouping classpath views that share a source archive and layout so
-  each archive entry is searched once. A match names the document that
-  shows its file, in the first view that has one, with the view's full
-  prefix (including `-<release>` and `.<source-set>` when present). An
-  entry is read as a library document is (`SPC-0280`): one longer than
-  16 MiB is skipped, and an invalid UTF-8 sequence becomes a replacement
+  probing and opening sources through `LibrarySourceReader` and grouping
+  classpath views that share a source archive and layout so each archive
+  entry is searched once. A match names the document that shows its
+  file, in the first view that has one, with the view's full prefix
+  (including `-<release>` and `.<source-set>` when present). An entry is
+  read as a library document is (`SPC-0280`): one longer than 16 MiB is
+  skipped, and an invalid UTF-8 sequence becomes a replacement
   character, so a match has the document's offsets. `TextSearch` reports
   `matches`, `library_matches` and `files_read`. Both match lists share
   one limit.
@@ -915,8 +944,10 @@ scan probes for cancellation at each archive entry.
   binary-name type identity across classpath copies while distinguishing
   workspace declarations from classpath declarations. Archive-qualified
   symbol ids remain the location-bearing identity for cross-request
-  payloads. The usage index stores these keys per file's compilation
-  view.
+  payloads. Erased source member keys follow the scoped type-variable
+  bounds and Kotlin alias expansions described in SPC-0280. Library JVM
+  member keys use their recorded descriptors. The usage index stores
+  these keys per file's compilation view.
 
 ### Persistence (`vlie-declaration-index::persist`, `vlie-store`)
 

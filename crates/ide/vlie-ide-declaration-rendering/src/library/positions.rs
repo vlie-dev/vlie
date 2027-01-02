@@ -109,7 +109,12 @@ fn class_symbols<'db>(
     };
     let mut out = vec![(class.ast_id, DefKind::Type(owner))];
     if let Some(stub) = stub_of(db, jar_index, owner) {
-        let declarations = Declarations::of_class(class, parsed.from_source, parsed.language);
+        let declarations = Declarations::of_class(
+            class,
+            parsed.from_source,
+            parsed.language,
+            (!parsed.from_source).then(|| parsed.package()),
+        );
         out.extend((0..).zip(&stub.members).filter_map(|(index, member)| {
             let symbol = symbol_of(MemberId::new(owner, index), member);
             Some((declarations.of(member)?.ast_id(), symbol))

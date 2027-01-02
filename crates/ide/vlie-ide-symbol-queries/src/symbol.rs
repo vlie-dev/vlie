@@ -74,6 +74,15 @@ impl SymbolId {
             });
         }
         let owner = vlie_analysis_symbols::symbol::owner_of(symbol)?;
+        // Body classes are addressed by their in-revision occurrence, not
+        // a binary name that the workspace index can resolve on a later
+        // request. Their members have the same transient identity.
+        if matches!(
+            owner.origin_ref(db),
+            DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+        ) {
+            return None;
+        }
         if matches!(owner.origin(db), DeclOrigin::Bytecode) && !matches!(symbol, DefKind::Type(_)) {
             let member = match symbol {
                 DefKind::Function(m)
@@ -133,13 +142,27 @@ impl SymbolId {
     /// compilation's `view` and match the usage index's keys.
     pub fn of_classpath_name_in(db: &dyn Db, view: ClassViewKey<'_>, fqn: &str) -> Option<Self> {
         let mapped = vlie_declaration_types::jvm_mapped_name(fqn, view.target_platform(db));
-        let location =
-            vlie_declaration_index::class_copy_named(db, view, &class_index_name(mapped))?;
-        Some(SymbolId {
-            key: crate::moniker::jvm_binary_name(mapped).into(),
-            archive: Some(crate::archive::archive_hex(db, location.jar_index)?),
-            usage: None,
-        })
+        let classpath = db.classpath()?;
+        let mut binary = mapped.to_owned();
+        loop {
+            if let Some(copy) = vlie_declaration_index::class_copy_named(db, view, &binary)
+                && let Some(entry) = classpath.jars(db).get(copy.jar_index as usize)
+                && let Some(name) =
+                    vlie_library_index::archive_class_name(db, entry.jar_id(db), &binary)
+                && name.fqn == mapped
+            {
+                let key = binary.replace('.', "/");
+                return Some(SymbolId {
+                    key: key.into(),
+                    archive: Some(crate::archive::archive_hex(db, copy.jar_index)?),
+                    usage: None,
+                });
+            }
+            // Each candidate is a possible package/class boundary. The
+            // selected class's declaring metadata determines the spelling.
+            let dot = binary.rfind('.')?;
+            binary.replace_range(dot..dot + 1, "$");
+        }
     }
 
     /// The usage key. Library types and JVM members match across archives;
@@ -274,16 +297,33 @@ impl SymbolId {
             Some((package, classes)) => (package.replace('/', "."), classes),
             None => (String::new(), owner_key),
         };
+        if let Some(archive) = &self.archive {
+            let Some(jar) = crate::archive::archive_index(db, archive) else {
+                return Vec::new();
+            };
+            let Some(entry) = db.classpath().and_then(|cp| cp.jars(db).get(jar as usize)) else {
+                return Vec::new();
+            };
+            let binary = owner_key.replace('/', ".");
+            let name = vlie_library_index::archive_class_name(db, entry.jar_id(db), &binary);
+            let class_path: Vec<SmolStr> = name.as_ref().map_or_else(
+                || classes.split('$').map(SmolStr::new).collect(),
+                |name| {
+                    name.fqn[name.package.len()..]
+                        .trim_start_matches('.')
+                        .split('.')
+                        .map(SmolStr::new)
+                        .collect()
+                },
+            );
+            return crate::archive::type_in_archive(db, jar, &package, &class_path)
+                .into_iter()
+                .collect();
+        }
         let class_path: Vec<SmolStr> = classes.split('$').map(SmolStr::new).collect();
         let Some((top, nested)) = class_path.split_first() else {
             return Vec::new();
         };
-        if let Some(archive) = &self.archive {
-            return crate::archive::archive_index(db, archive)
-                .and_then(|jar| crate::archive::type_in_archive(db, jar, &package, &class_path))
-                .into_iter()
-                .collect();
-        }
         // A `$` can be part of a Java class's own name, so `Foo$Bar` is also
         // looked up as a top-level class; the caller keeps the type whose id
         // is this one.

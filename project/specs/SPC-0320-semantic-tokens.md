@@ -151,18 +151,24 @@ resolved semantic facts refine identifiers after indexing.
    from the CST alone (`REQ-1384`). Classifies comments (doc comments
    with `DOCUMENTATION`), numeric literals, string/char/template
    literals, keywords (`bool`/`null` literals and `KT_MODIFIER_LIST`
-   identifiers included), annotation `@` and names (`Decorator`),
-   Java/Kotlin labels (`Label`, `REQ-9879`), package segments
+   identifiers included), each annotation's own `@` and names
+   (`Decorator`), Java/Kotlin labels (`Label`, `REQ-9879`), including
+   labels inside annotation argument expressions, package segments
    (`Namespace`), type parameter declarations and matching
    single-segment type references (`TypeParameter`), parameters
-   (`Parameter`), Kotlin `for`-loop variables (`Variable` + `READONLY`),
-   Kotlin local `val`/`var`, the subject of a `when` and destructured
-   locals (`Variable`, + `READONLY` for `val`), Java local `DECLARATOR`
-   names (`Variable`), and Java constructor names (`Method`, +
-   `DEPRECATED` when annotated so), which no later pass classifies in a
-   workspace file. Each of these declarations also takes `DECLARATION`
-   and `DEFINITION`. A contextual keyword outside a modifier list, such
-   as Java's `record` or Kotlin's `import`, has no token.
+   (`Parameter`), including plain Kotlin primary constructor parameters;
+   Kotlin primary constructor `val` and `var` declarations are
+   properties with `READONLY` and `MUTABLE` respectively, including
+   body-local classes omitted by the outline. Kotlin `for`-loop
+   variables (`Variable` + `READONLY`), Kotlin local `val`/`var`, the
+   subject of a `when` and destructured locals (`Variable`, + `READONLY`
+   for `val`), Java local `DECLARATOR` names (`Variable`), and Java
+   constructor names (`Method`, + `DEPRECATED` when annotated so), which
+   no later pass classifies in a workspace file. Each of these
+   declarations also takes `DECLARATION` and `DEFINITION`. Annotation
+   argument labels and unresolved values do not inherit the annotation
+   name class. A contextual keyword outside a modifier list, such as
+   Java's `record` or Kotlin's `import`, has no token.
 2. **Library documents**: `SyntaxDocument::Library` skips body analysis,
    overlays outline declarations from `document_symbols(db, document)`
    with `DECLARATION`, `DEFINITION` where the declaration has its body,
@@ -204,20 +210,24 @@ resolved semantic facts refine identifiers after indexing.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
   `DefKind` via `def_class`, including `DefKind::Package` as
-  `Namespace`, and adds `MODIFICATION` on writes. A reference range
-  without `DECLARATION` overwrites its lexical token (`REQ-1382`).
-  Unresolved identifiers keep their lexical classification or emit no
-  token (`REQ-8809`). A resolved name in a short template entry,
-  `"$name"`, is classified like any other use, and the lexical `string`
-  token keeps the `$` before it. A Kotlin expression, annotation, type
-  or import name that names a `typealias` (`DefKind::TypeAlias`) is a
-  `type`, with only the `DEPRECATED` of the type it stands for.
-  Constructing a `@Deprecated` class is `deprecated`, as naming the
-  class is. A name of several declarations, as an import of a class and
-  a function or of overloads is, takes the first of their types in the
-  legend's order and the modifiers that all declarations of that type
-  have, with `MODIFICATION` when any use of it writes, so the result
-  does not depend on the order the index lists symbols in.
+  `Namespace`, and adds `MODIFICATION` on writes. Members of local and
+  anonymous classes read their HIR body declarations and use the same
+  modifier rules as members of file-level classes, including enum
+  constants. A local generic class type parameter that shadows an outer
+  type is classified as `TypeParameter`. A reference range without
+  `DECLARATION` overwrites its lexical token (`REQ-1382`). Unresolved
+  identifiers keep their lexical classification or emit no token
+  (`REQ-8809`). A resolved name in a short template entry, `"$name"`, is
+  classified like any other use, and the lexical `string` token keeps
+  the `$` before it. A Kotlin expression, annotation, type or import
+  name that names a `typealias` (`DefKind::TypeAlias`) is a `type`, with
+  only the `DEPRECATED` of the type it stands for. Constructing a
+  `@Deprecated` class is `deprecated`, as naming the class is. A name of
+  several declarations, as an import of a class and a function or of
+  overloads is, takes the first of their types in the legend's order and
+  the modifiers that all declarations of that type have, with
+  `MODIFICATION` when any use of it writes, so the result does not
+  depend on the order the index lists symbols in.
 - **Operators**: a `ReferenceKind::Operator` reference classifies what
   the source writes to call the function as `operator`, with the
   function's modifiers: the operator token (`+`, `in`, `..`, `+=`), both

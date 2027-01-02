@@ -3,6 +3,7 @@
 
 //! Member access at a completion or call site.
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_analysis::body_classes::is_class_body;
 use vlie_core::Language;
@@ -37,10 +38,42 @@ impl<'db> Access<'db> {
             .iter()
             .flat_map(SyntaxToken::parent_ancestors)
             .take_while(|n| n.text_range().end() < offset);
-        let classes = unclosed
+        let declarations: Vec<_> = unclosed
             .chain(token.iter().flat_map(SyntaxToken::parent_ancestors))
-            .filter(|n| is_type_declaration(n.kind()) && holds(n, offset))
-            .filter_map(|n| source_type(db, file, &n))
+            .filter(|node| {
+                (is_type_declaration(node.kind()) || is_class_body(node.kind()))
+                    && holds(node, offset)
+            })
+            .filter_map(|node| {
+                if is_type_declaration(node.kind()) {
+                    return Some((is_class_declared_in_code(&node), node));
+                }
+                if is_class_body(node.kind()) {
+                    let owner = node.parent()?;
+                    if !is_type_declaration(owner.kind()) {
+                        return Some((true, owner));
+                    }
+                }
+                None
+            })
+            .collect();
+        // The innermost body class supplies the syntax site of its own
+        // declaration, including when trailing trivia puts the cursor's
+        // token outside a recovered class.
+        let body_classes = declarations
+            .iter()
+            .find(|(local, _)| *local)
+            .map(|(_, site)| body_classes_in_scope(db, file, site))
+            .unwrap_or_default();
+        let classes = declarations
+            .into_iter()
+            .filter_map(|(local, node)| {
+                if local {
+                    body_classes.get(&node.text_range()).copied()
+                } else {
+                    source_type(db, file, &node)
+                }
+            })
             .collect();
         let through_super = token.is_some_and(is_member_of_super);
         Self {
@@ -204,6 +237,51 @@ impl<'db> Access<'db> {
     fn subtype(&self, ty: TypeId<'db>, base: TypeId<'db>) -> bool {
         ty == base || all_supertypes(self.db, self.view, ty).contains(&base)
     }
+}
+
+/// Whether a type declaration is local, or nested within a body class.
+pub(crate) fn is_class_declared_in_code(declaration: &SyntaxNode) -> bool {
+    let mut class = declaration.clone();
+    while let Some(outer) = class.parent() {
+        if !is_type_declaration(class.kind()) {
+            return true;
+        }
+        if !is_class_body(outer.kind()) {
+            return outer.parent().is_some();
+        }
+        let Some(enclosing) = outer.parent() else {
+            return false;
+        };
+        class = enclosing;
+    }
+    false
+}
+
+/// The actual local and anonymous class IDs named by syntax ranges in the
+/// enclosing bodies of a cursor. Only those bodies are lowered: normal
+/// named class access does not require the unrelated body index or HIR.
+fn body_classes_in_scope<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    site: &SyntaxNode,
+) -> FxHashMap<TextRange, TypeId<'db>> {
+    let mut classes = FxHashMap::default();
+    for func in crate::cursor_scope::bodies_around(db, file, site) {
+        let body = vlie_hir_queries::function_body(db, func);
+        let base = vlie_hir_queries::body_base_offset(db, func);
+        for (index, class) in (0u32..).zip(&body.body.local_classes) {
+            if let Some(id) = vlie_hir_queries::local_class_type_id(db, &body.body, func, index) {
+                classes.insert(class.declaration_site.file_range(base), id);
+            }
+        }
+        for (index, class) in (0u32..).zip(&body.body.anonymous_classes) {
+            if let Some(ptr) = &class.declaration_site {
+                let id = vlie_hir_queries::anonymous_class_type_id(db, func, index);
+                classes.insert(ptr.file_range(base), id);
+            }
+        }
+    }
+    classes
 }
 
 /// Whether a body declares `class`, a local or an anonymous one, whose

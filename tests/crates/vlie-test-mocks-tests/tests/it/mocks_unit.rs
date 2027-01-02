@@ -19,7 +19,7 @@ use vlie_extension_abi::{
     Access, CallError, ClassDecl, ClassKind, ExtensionHost, ExtensionInfo, Modality, PluginFailure,
     PluginOutput,
 };
-use vlie_ide_declaration_rendering::library::LibrarySourceReader;
+use vlie_ide_declaration_rendering::library::{LibrarySourceReader, sources::read_source};
 use vlie_mcp::{
     Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome, PackagedScript,
 };
@@ -381,13 +381,22 @@ fn memory_library_source_reader_isolates_archives_sorts_entries_and_bounds_indic
     assert_eq!(arch_a.index_for_name("p/A.java"), Some(0));
     assert_eq!(arch_a.index_for_name("p/Z.java"), Some(1));
     assert_eq!(arch_a.index_for_name("q/B.java"), None);
-    assert_eq!(arch_a.read_index(0).as_deref(), Some("class A {}"));
-    assert_eq!(arch_a.read_index(1).as_deref(), Some("class Z {}"));
-    assert_eq!(arch_a.read_index(2), None);
+    assert_eq!(
+        read_source(arch_a.open_index(0).unwrap()).as_deref(),
+        Some("class A {}")
+    );
+    assert_eq!(
+        read_source(arch_a.open_index(1).unwrap()).as_deref(),
+        Some("class Z {}")
+    );
+    assert!(arch_a.open_index(2).is_none());
 
     let mut arch_b = reader.open_archive(jar_b).expect("jar b");
     assert_eq!(arch_b.len(), 1);
-    assert_eq!(arch_b.read_index(0).as_deref(), Some("class B {}"));
+    assert_eq!(
+        read_source(arch_b.open_index(0).unwrap()).as_deref(),
+        Some("class B {}")
+    );
 }
 
 #[test]

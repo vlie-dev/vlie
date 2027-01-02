@@ -93,6 +93,8 @@ impl VlieDatabase {
         let handles = Handles::builder(
             self.classpath().map(|old| {
                 ClasspathInput::builder(old.jars(self).clone())
+                    .library_sources(old.library_sources(self).clone())
+                    .library_binaries(old.library_binaries(self).clone())
                     .durability(Durability::HIGH)
                     .new(db)
             }),

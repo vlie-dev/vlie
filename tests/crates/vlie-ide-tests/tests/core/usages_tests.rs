@@ -543,50 +543,6 @@ fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
 }
 
 #[test]
-fn memo_flush_evicts_file_usages_and_confirmed_references() {
-    let logs = Arc::new(Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
-    let files = open(
-        &mut db,
-        &[
-            ("p/Lib.java", LIB),
-            ("q/User1.java", USER),
-            ("q/User2.java", USER.replace("User", "User2").as_str()),
-            (
-                "r/Other.java",
-                "package r; class Other { int x() { return 1; } }",
-            ),
-        ],
-    );
-    let _ = file_usages(&db, files[1]);
-    let _ = file_usages(&db, files[2]);
-    assert_eq!(twice_refs(&db, files[0]).len(), 4);
-
-    vlie_ide_workspace_indexes::set_memo_capacity(&mut db, vlie_core::MemoBudget::Flush);
-    // Salsa evicts LRU entries when a new revision starts; a body edit leaves
-    // the declaration fingerprint unchanged so only LRU eviction forces recompute.
-    let edited = "package r; class Other { int x() { return 2; } }";
-    files[3]
-        .set_text(&mut db)
-        .to(vlie_salsa::SourceText::from(edited));
-    files[3]
-        .set_content_hash(&mut db)
-        .to(ContentHash::of(edited));
-    *logs.lock() = Some(Vec::new());
-    let _ = file_usages(&db, files[1]);
-    assert_eq!(twice_refs(&db, files[0]).len(), 4);
-    let ran = logs.lock().take().unwrap();
-    assert!(
-        ran.iter().any(|e| e.contains("file_usages(")),
-        "expected flushed file_usages to recompute: {ran:?}"
-    );
-    assert!(
-        ran.iter().any(|e| e.contains("confirmed_references(")),
-        "expected flushed confirmed_references to recompute: {ran:?}"
-    );
-}
-
-#[test]
 fn file_usages_orders_same_start_ties_deterministically() {
     let java = "package p;\npublic class Box {\n  int count;\n  public int getCount() { return count; }\n  public void setCount(int v) { count = v; }\n}\n";
     let kt = "package p\nfun bump(b: Box) { b.count += 1 }\n";

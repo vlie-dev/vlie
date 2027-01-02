@@ -859,7 +859,8 @@ can build.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/spelling_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs]
 

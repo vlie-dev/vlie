@@ -9,7 +9,7 @@
 //! roaring bitmap of its files. A search compiles the expression into a query
 //! of trigrams that every match satisfies, reads only the files the postings
 //! select, and runs the expression on each, so no match comes from the index
-//! alone (REQ-7433).
+//! alone (SPC-0270).
 
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
+use vlie_ide_declaration_rendering::library::{LibrarySourceReader, source_archives};
 use vlie_ide_symbol_queries::scope::SearchScope;
 
 /// The most exact strings the planner tracks for one part of an expression
@@ -402,7 +403,7 @@ pub enum TextSearchError {
 /// Every match of `pattern` across the files `scope` names, at most `limit`
 /// of them (SPC-0270): the workspace's files the trigram index selects, or
 /// those under a source root, and for [`SearchScope::WorkspaceAndDeps`]
-/// then the sources the classpath's archives carry.
+/// then the sources the classpath's archives carry, opened through `reader`.
 ///
 /// # Errors
 ///
@@ -413,6 +414,7 @@ pub fn text_search(
     pattern: &str,
     limit: usize,
     scope: &SearchScope,
+    reader: &dyn LibrarySourceReader,
 ) -> Result<TextSearch, TextSearchError> {
     let hir = regex_syntax::Parser::new()
         .parse(pattern)
@@ -471,7 +473,7 @@ pub fn text_search(
         }
     }
     if scope.includes_dependencies() {
-        search_library_sources(db, &regex, limit, &mut search);
+        search_library_sources(db, &regex, limit, &mut search, reader);
     }
     Ok(search)
 }
@@ -508,10 +510,11 @@ fn search_library_sources(
     regex: &regex::Regex,
     limit: usize,
     search: &mut TextSearch,
+    reader: &dyn LibrarySourceReader,
 ) {
-    for archive in vlie_ide_declaration_rendering::library::source_archives(db) {
+    for archive in source_archives(db, reader) {
         db.unwind_if_revision_cancelled();
-        let Some(mut sources) = archive.open() else {
+        let Some(mut sources) = archive.open(reader) else {
             continue;
         };
         for index in 0..sources.len() {

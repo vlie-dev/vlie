@@ -22,7 +22,7 @@ use xxhash_rust::xxh3::Xxh3;
 use super::{DEPRECATED_MARKER, DeclarationHash, hashed};
 
 mod spellings;
-pub use spellings::SpellingContext;
+pub(crate) use spellings::SpellingContext;
 
 /// The name [`super::declaration_hashes`] gives what belongs to no
 /// declaration, such as an import that only bodies use. No identifier can
@@ -30,11 +30,11 @@ pub use spellings::SpellingContext;
 pub const FILE_SCOPE: &str = "<file>";
 
 /// One declaration the source of a file writes.
-pub struct Declared<'t> {
+pub(crate) struct Declared<'t> {
     /// The declaration node in the file's syntax tree.
-    pub id: FileAstId,
+    pub(crate) id: FileAstId,
     /// The simple name it is hashed under.
-    pub name: Name,
+    pub(crate) name: Name,
     /// The enclosing types around this declaration, outermost to innermost.
     owners: Vec<&'t ClassItem>,
     item: DeclaredItem<'t>,
@@ -66,7 +66,7 @@ pub enum ImplicitUse {
 /// Every declaration of `tree` the source writes, in source order, a type
 /// before its members. A member the language or an extension generates isn't
 /// one.
-pub fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
+pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
     let mut out = Vec::new();
     for item in &tree.items {
         let (id, name, item) = match item {
@@ -153,18 +153,18 @@ fn type_name(class: &ClassItem) -> Name {
 
 impl<'t> Declared<'t> {
     /// Whether this declaration names a class or a type alias.
-    pub fn is_type(&self) -> bool {
+    pub(crate) fn is_type(&self) -> bool {
         matches!(self.item, DeclaredItem::Type(_) | DeclaredItem::Alias(_))
     }
 
     /// Whether this declaration is a type alias.
-    pub fn is_alias(&self) -> bool {
+    pub(crate) fn is_alias(&self) -> bool {
         matches!(self.item, DeclaredItem::Alias(_))
     }
 
     /// The declared type(s) of a workspace member or record component, for
     /// widening from a changed type header to members typed with it.
-    pub fn declared_types(&self) -> Vec<&TypeRef> {
+    pub(crate) fn declared_types(&self) -> Vec<&TypeRef> {
         match self.item {
             DeclaredItem::Function(function) => function.return_type.iter().collect(),
             DeclaredItem::Property(property) => property
@@ -195,7 +195,7 @@ impl<'t> Declared<'t> {
 
     /// The enum that declares this constant, whose constants all spell one
     /// set of names.
-    pub fn constant_of(&self) -> Option<FileAstId> {
+    pub(crate) fn constant_of(&self) -> Option<FileAstId> {
         matches!(self.item, DeclaredItem::EnumConstant)
             .then(|| self.owner())?
             .map(|owner| owner.ast_id)
@@ -208,7 +208,10 @@ impl<'t> Declared<'t> {
     /// The type-parameter scopes visible to this declaration, from innermost
     /// to outermost, respecting static/inner nesting boundaries without
     /// collapsing shadowed names so outer bounds keep their own lexical scope.
-    pub fn type_param_scopes(&self, language: Language) -> Vec<&'t [vlie_item_tree::TypeParam]> {
+    pub(crate) fn type_param_scopes(
+        &self,
+        language: Language,
+    ) -> Vec<&'t [vlie_item_tree::TypeParam]> {
         let mut scopes = Vec::new();
         let mut add = |scope: &'t [vlie_item_tree::TypeParam]| {
             if !scope.is_empty() {
@@ -256,7 +259,7 @@ impl<'t> Declared<'t> {
 
     /// The supertypes a class names, or the type a type alias names. These
     /// remain available when semantic resolution cannot find the base.
-    pub fn supertype_refs(&self) -> Vec<&TypeRef> {
+    pub(crate) fn supertype_refs(&self) -> Vec<&TypeRef> {
         match self.item {
             DeclaredItem::Type(class) => class
                 .superclass
@@ -269,7 +272,7 @@ impl<'t> Declared<'t> {
     }
 
     /// Whether this type can denote a SAM before or after a signature edit.
-    pub fn may_be_interface(&self) -> bool {
+    pub(crate) fn may_be_interface(&self) -> bool {
         matches!(self.item, DeclaredItem::Alias(_))
             || matches!(self.item, DeclaredItem::Type(class) if class.kind == ClassKind::Interface)
     }
@@ -278,7 +281,7 @@ impl<'t> Declared<'t> {
     /// can be represented by its class, and JVM accessors by the property or
     /// field they belong to. Type-parameter bounds are followed through
     /// [`Self::type_param_scopes`].
-    pub fn parameter_types(&self) -> Vec<&TypeRef> {
+    pub(crate) fn parameter_types(&self) -> Vec<&TypeRef> {
         match self.item {
             DeclaredItem::Function(function) => function
                 .params
@@ -320,7 +323,7 @@ impl<'t> Declared<'t> {
     }
 
     /// Whether a Kotlin declaration has a value from which its type is inferred.
-    pub fn has_inferred_value(&self) -> bool {
+    pub(crate) fn has_inferred_value(&self) -> bool {
         match self.item {
             DeclaredItem::Function(f) => f.return_type.is_none() && f.has_expression_body,
             DeclaredItem::Property(p) => p.type_ref.is_none() && (p.has_value() || p.has_getter),
@@ -330,7 +333,7 @@ impl<'t> Declared<'t> {
 
     /// The syntax that can reach the declaration without a name the word
     /// filter holds, if any.
-    pub fn implicit_use(&self, language: Language) -> Option<ImplicitUse> {
+    pub(crate) fn implicit_use(&self, language: Language) -> Option<ImplicitUse> {
         let DeclaredItem::Function(function) = self.item else {
             return None;
         };
@@ -371,7 +374,7 @@ pub fn sees_type_params_of(nested: &ClassItem, parent: &ClassItem, language: Lan
 }
 
 /// The per-declaration hashes of a file together with the header hash of each
-/// type or type alias, index for index with [`declared`].
+/// type or type alias in the same declaration order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HashedDeclarations {
     pub hashes: Arc<[(Name, DeclarationHash)]>,
@@ -379,8 +382,8 @@ pub struct HashedDeclarations {
 }
 
 /// The hash of each declaration of `tree`, the item tree of the diet or full
-/// tree under `root`, index for index with [`declared`] (ending with
-/// [`FILE_SCOPE`]), together with the header hash of each type or type alias
+/// tree under `root`, in source declaration order (ending with [`FILE_SCOPE`]),
+/// together with the header hash of each type or type alias
 /// (`None` for non-types), index for index.
 pub fn hash_each_with_headers(
     root: &SyntaxNode,

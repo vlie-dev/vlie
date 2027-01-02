@@ -79,7 +79,9 @@ keyword renders the class name with the constructor parameters.
 
 Workspace `hover` and `signature_help` read library declarations through
 the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
-`library_hover` reads the open document's archive view.
+`library_hover` reads the open document's archive view. The signature,
+attached documentation, parameter names and declaration location all use
+that same binary copy and its attached source archive.
 
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
@@ -165,11 +167,14 @@ same rules as below. The rest of the behavior below applies at
   part of its declaration. A space stays before a callable's type
   parameters and a function type. Of a Java declaration of several
   fields the header is that of the one named, without the others.
-  Cross-language declarations use the shared renderer. Java hover reads
-  the resolved JVM member in its caller view, including the projected
-  facade index, inferred return type, receiver parameter, and accessor
-  name. Declaration navigation and documentation use the corresponding
-  source declaration.
+  Cross-language declarations use the shared renderer, whose source
+  member lookup reads class, file-facade, and body-class declarations in
+  the selected view. It reads a Kotlin file-facade function's own type
+  parameters and written or inferred result. Java hover reads the
+  resolved JVM member in its caller view, including the projected facade
+  index, inferred return type, receiver parameter, and accessor name.
+  Declaration navigation and documentation use the corresponding source
+  declaration.
 - **Library declarations (`Type`, `TypeAlias`, `Function`, `Field`,
   `Property`, `Constructor`)**: synthesizes a signature from `TypeDecl`
   and the active `ClassViewKey` in the hovered file's language
@@ -202,8 +207,10 @@ same rules as below. The rest of the behavior below applies at
   `sealed`, and `value` when applicable.
 - In Kotlin rendering, `type_ref_text` appends `?` for
   `Nullability::Nullable` and `!` for `Nullability::Unknown` (the
-  platform type). Primitive arrays render as `IntArray`, `BooleanArray`,
-  and their corresponding names; reference arrays render as
+  platform type) in display signatures. Generated Kotlin source
+  documents omit `!` and quote type-parameter identifiers that require
+  backticks. Primitive arrays render as `IntArray`, `BooleanArray`, and
+  their corresponding names; reference arrays render as
   `Array<Element>`. Array nullability follows the array name or closing
   type argument.
 - Library declarations show the attached source declaration’s Javadoc or
@@ -281,8 +288,12 @@ convert to CommonMark (`REQ-8768`):
 | `@suppress desc`                                         | `**Suppress** desc`                                                          |
 
 The text of a block tag converts as the description does. The lines of
-each of its paragraphs join into one, and a list entry's later lines are
-indented into it. A space can stand between a KDoc tag and its `[name]`.
+each ordinary paragraph join into one, and a list entry's later lines
+are indented into it. Indented code examples retain their indentation
+and line breaks. A space can stand between a KDoc tag and its `[name]`.
+For a labeled KDoc link, `[label][reference]`, a resolved target links
+the author's label. External Markdown links and unresolved references
+retain their original spelling.
 
 - **Code**: in `<code>`, `<tt>`, `<pre>` and a link's label, HTML tags
   are stripped, entities are decoded and an inline tag is its text. A
@@ -296,14 +307,16 @@ indented into it. A space can stand between a KDoc tag and its `[name]`.
   closed. So the `@Override` of an example in `<pre>` is code, with and
   without `{@code}` around it. The javadoc tool ends the element at such
   a line and drops the rest of the example as an unknown tag; Vlie shows
-  what the author wrote.
+  what the author wrote. Opening and closing delimiters inside quoted
+  HTML attributes do not terminate the tag.
 - **Code spans**: in KDoc and in `///` comments a code span ends in its
   paragraph, on any of its lines. Backticks have no meaning in a Javadoc
   `/** ... */` comment, so there only two runs on one line, or a fence,
   hold code.
 - **Preformatted blocks**: in KDoc and in `///` comments the lines from
   one that starts with `<pre>` to one with `</pre>` are an HTML block,
-  in which blank lines, indentation and fences mean nothing.
+  in which blank lines, indentation and fences mean nothing. The closing
+  tag admits whitespace before its `>`.
 - **Unfinished markup**: an inline tag without its closing brace, an
   HTML tag without its `>`, a comment without its `-->`, a name in angle
   brackets that is no HTML element, as in `Map<K, V>`, and a lone `@` or
@@ -336,13 +349,15 @@ class. The cache reads the classpath input and retains owned declaration
 data and Markdown. No documentation is stored in class stubs or the
 persistent stub store. Java methods and constructors match by name and
 arity, disambiguating overloads by erased parameter types through
-type-use annotations. Kotlin functions and constructors match source
-value parameters using metadata, including extension receivers, function
-types, definitely non-null types and type aliases. Kotlin properties
-match their name and receiver, and JVM property accessors use the
-corresponding property's documentation. Fields match by name. Ambiguous
-or absent declarations and missing or unreadable archives omit
-documentation.
+type-use annotations and explicit qualifiers. Kotlin functions and
+constructors match source value parameters using metadata, including
+variadic elements, context parameters, extension receivers, function
+types, definitely non-null types and type aliases. Written qualifiers
+must agree with the corresponding class-name path suffix. Kotlin
+properties match their name, receiver and context parameters, and JVM
+property accessors use the corresponding property's documentation.
+Fields match by name. Ambiguous or absent declarations and missing or
+unreadable archives omit documentation.
 
 ### Signature help
 
@@ -491,7 +506,10 @@ documentation.
   the rest. In Kotlin, a platform declaration type retains `!` when
   instantiated. The callable omits type parameter declarations whose
   arguments are known. A qualified name is a class, not a parameter, and
-  a nullable function type takes parentheses before its `?`.
+  a nullable function type takes parentheses before its `?`. The
+  function type's own nullability is independent of its return type's
+  nullability. A written context function type retains its context
+  parameters before the receiver and value parameters.
   - The declaring class's parameters take the receiver's arguments, read
     through its supertypes and enclosing types. A constructor reads the
     created type, and an unqualified call to an inherited method reads
@@ -518,17 +536,21 @@ documentation.
   reads them from the class's attached source archive
   (`library::source_parameter_names`): the archive the build model
   names, else a `-sources.jar` beside the jar, else the JDK's `src.zip`.
-  A bounded salsa query parses the class's source document once and
-  pairs each stub member with the source method or constructor of its
-  name and arity. Where several overloads share both, it compares
-  normalized erased simple names, unwrapping annotations and Kotlin
-  definitely-non-null types and mapping Kotlin primitive, array, object
-  and function types to their JVM spelling (a stub keeps a type
-  variable's own name, and a varargs parameter is an array); a stub read
-  from a descriptor alone, which erases a type variable to its bound,
-  matches a type-variable-typed declaration instead. A member that no
-  declaration, or more than one, matches keeps no names, and a parameter
-  without a name renders as its type: its type, never `argN`.
+  Source queries use the classpath's reader view and depend on its
+  identity. A missing class has no parameter table. A known class
+  without matched source has an empty name entry for each stub member. A
+  bounded salsa query parses the class's source document once and pairs
+  each stub member with the source method or constructor of its name and
+  arity. Where several overloads share both, it compares normalized
+  erased simple names and explicit Java type qualifiers, unwrapping
+  annotations and Kotlin definitely-non-null types and mapping Kotlin
+  primitive, array, object and function types to their JVM spelling (a
+  stub keeps a type variable's own name, and a varargs parameter is an
+  array); a stub read from a descriptor alone, which erases a type
+  variable to its bound, matches a type-variable-typed declaration
+  instead. A member that no declaration, or more than one, matches keeps
+  no names, and a parameter without a name renders as its type: its
+  type, never `argN`.
 - **LSP encoding (`crates/app/vlie-lsp/src/assist.rs`)**:
 - Source overload labels use `<name>(<params>)` when the declaration and
   caller share a language. A parameter that takes any number of

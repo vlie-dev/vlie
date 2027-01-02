@@ -853,9 +853,9 @@ fall back gracefully when no convention matches.
   tests/crates/vlie-project-tests/tests/it/model_api/refinement.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
   tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/portable_compilation_contract.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
-  tests/crates/vlie-ide-tests/tests/it/portable_compilation_contract.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven
 and write its classpath, dependencies, source sets, class output

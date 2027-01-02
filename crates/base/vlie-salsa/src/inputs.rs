@@ -799,6 +799,16 @@ pub struct ExternalDiagnostics {
 pub struct ClasspathInput {
     #[returns(ref)]
     pub jars: Arc<[JarEntry]>,
+    /// Optional host view of the attached sources. When absent, the library
+    /// rendering crate uses its filesystem ZIP adapter.
+    #[default]
+    #[returns(ref)]
+    pub library_sources: Option<crate::LibrarySources>,
+    /// Optional host view of binary archives. Unowned entries use the
+    /// existing filesystem adapter.
+    #[default]
+    #[returns(ref)]
+    pub library_binaries: Option<crate::LibraryBinaries>,
 }
 
 /// Files whose classpath is incomplete because the workspace-root catch-all

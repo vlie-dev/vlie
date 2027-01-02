@@ -96,8 +96,10 @@ fn search(
         )
     })?;
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
-    let found = vlie_ide_text_search::text_search::text_search(db, &params.pattern, limit, &scope)
-        .map_err(|e| ResponseError::new(ErrorCode::INVALID_PARAMS, e.to_string()))?;
+    let reader = vlie_ide_declaration_rendering::library::source_reader(db);
+    let found =
+        vlie_ide_text_search::text_search::text_search(db, &params.pattern, limit, &scope, reader)
+            .map_err(|e| ResponseError::new(ErrorCode::INVALID_PARAMS, e.to_string()))?;
     let mut cx = Converter::new(db, uris, encoding);
     let mut locations = Vec::with_capacity(found.len());
     for found in &found.matches {

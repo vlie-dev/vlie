@@ -43,9 +43,3 @@ vlie-store = { path = "../../base/vlie-store" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 
-[dev-dependencies]
-tempfile = "3"
-vlie-analysis = { path = "../../analysis/vlie-analysis", features = ["reference-test-probes"] }
-vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

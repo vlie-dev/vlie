@@ -73,6 +73,8 @@ write.
 - verification: judgement
 - verifier: person
 - tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_symbol_cache_contract.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 A change to the stored layout of either a class stub or an archive index
