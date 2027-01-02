@@ -402,7 +402,8 @@ fn path_translation_handles_json_values_skipped_keys_and_delimiters() {
         "uri": format!("file://{daemon_str}/src/A.java"),
         "new_text": format!("{daemon_str}/must/stay"),
         "insertText": format!("{daemon_str}/also/stays"),
-        "nested": [format!("{daemon_str}/src/B.java")]
+        "nested": [format!("{daemon_str}/src/B.java")],
+        "relative": "src/A.java"
     });
     translate_json(&mut payload, &map);
     assert_eq!(payload["file"], "/client/proj/src/A.java");
@@ -410,6 +411,7 @@ fn path_translation_handles_json_values_skipped_keys_and_delimiters() {
     assert_eq!(payload["new_text"], format!("{daemon_str}/must/stay"));
     assert_eq!(payload["insertText"], format!("{daemon_str}/also/stays"));
     assert_eq!(payload["nested"][0], "/client/proj/src/B.java");
+    assert_eq!(payload["relative"], "src/A.java");
 
     // Single-line JSON string literal starting with `"`.
     let json_str = format!("\"{daemon_str}/src/A.java\"\n");

@@ -26,6 +26,14 @@ use crate::lower::lower_java::{
 use crate::scopes::{IntroductionRule, ScopeKind};
 use crate::{Binding, Expr, ExprId, Pat, Stmt, StmtId};
 
+/// Each declarator opens its own lexical continuation scope. Recovery can
+/// also lower a flat declaration that has no DECLARATOR child.
+pub(super) fn local_declaration_scope_count(node: &SyntaxNode) -> usize {
+    java::LocalVarDecl::cast(node.clone())
+        .map_or(0, |decl| decl.declarators().count())
+        .max(1)
+}
+
 impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn push_expr_or_absent(&mut self, child: Option<SyntaxNode>, owner: &SyntaxNode) {
         if let Some(c) = child {
@@ -59,8 +67,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             state.index += 1;
             match child.kind() {
                 SyntaxKind::LOCAL_VAR_DECL => {
-                    self.ctx.push_scope(ScopeKind::Declaration);
-                    state.opened_for_locals += 1;
+                    state.opened_for_locals += local_declaration_scope_count(&child);
                     self.tasks.push(JavaLowerTask::BlockAfterLocalVar {
                         state,
                         child: child.clone(),
@@ -179,12 +186,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             SyntaxKind::ASSERT_STMT => self.start_assert_stmt(&node),
             SyntaxKind::SYNCHRONIZED_STMT => self.start_synchronized_stmt(&node),
             SyntaxKind::LABELED_STMT => self.start_labeled_stmt(node),
-            SyntaxKind::LOCAL_VAR_DECL => {
-                self.stmts.push(Vec::new());
-                self.tasks
-                    .push(JavaLowerTask::FinishLocalVarDeclExpr { node: node.clone() });
-                self.start_local_var_decl(node);
-            }
+            SyntaxKind::LOCAL_VAR_DECL => self.start_local_var_expr(node, false),
             SyntaxKind::CLASS_DECL
             | SyntaxKind::INTERFACE_DECL
             | SyntaxKind::ENUM_DECL
@@ -222,7 +224,25 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
+    /// Lower a declaration as an expression. A switch colon group retains
+    /// its declarators' scopes, while recovery elsewhere confines them to
+    /// the synthetic declaration block.
+    pub(super) fn start_local_var_expr(&mut self, node: SyntaxNode, retain_scopes: bool) {
+        self.stmts.push(Vec::new());
+        let pop_scopes = if retain_scopes {
+            0
+        } else {
+            local_declaration_scope_count(&node)
+        };
+        self.tasks.push(JavaLowerTask::FinishLocalVarDeclExpr {
+            node: node.clone(),
+            pop_scopes,
+        });
+        self.start_local_var_decl(node);
+    }
+
     pub(super) fn start_local_var_decl(&mut self, node: SyntaxNode) {
+        self.ctx.push_scope(ScopeKind::Declaration);
         let ann_exprs = annotations::java_exprs_on(&node);
         if !ann_exprs.is_empty() {
             self.tasks.push(JavaLowerTask::LocalVarContinue(node));
@@ -287,6 +307,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
 
         while state.index < state.declarators.len() {
+            if state.index != 0 {
+                self.ctx.push_scope(ScopeKind::Declaration);
+            }
             let decl = state.declarators[state.index].clone();
             state.index += 1;
             if let Some(init) = declarator_initializer(&decl) {

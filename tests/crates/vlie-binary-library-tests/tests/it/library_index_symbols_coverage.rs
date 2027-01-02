@@ -501,6 +501,12 @@ fn queries_cover_merged_index_reader_traversal_memo_capacity_and_zero_hash() {
     assert!(sym_b.entries().iter().any(|e| e.name == "Beta"));
     assert!(!sym_b.entries().iter().any(|e| e.name == "Gamma"));
 
+    // Even a second request for the same unhashed archive builds its own
+    // index, since no content identity proves that the bytes are unchanged.
+    let again = cached_jar_symbol_index(&jar_a, [0; 16], None, None, &idx_a, &|| {});
+    assert!(!Arc::ptr_eq(&again, &sym_a));
+    assert_eq!(again.entries(), sym_a.entries());
+
     // `jar_class_index` and `jar_symbol_index` round-trip.
     assert!(jar_class_index(&db, jar_a_id).contains("pkg.Alpha"));
     assert!(!jar_symbol_index(&db, jar_a_id).is_empty());

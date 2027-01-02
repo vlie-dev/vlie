@@ -25,7 +25,3 @@ vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-ide-invalidation = { path = "../vlie-ide-invalidation" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 
-[dev-dependencies]
-salsa = "0.28"
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

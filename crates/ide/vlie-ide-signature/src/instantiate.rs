@@ -180,6 +180,6 @@ fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArg
         compound: matches!(
             ty.kind(db),
             TypeKind::Function { .. } | TypeKind::Intersection(_)
-        ) && ty.nullability(db) != Nullability::Nullable,
+        ) && ty.nullability(db) == Nullability::NotNull,
     })
 }

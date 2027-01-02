@@ -6,7 +6,7 @@
 
 pub use vlie_analysis::symbol::class_stub;
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use rowan::TextRange;
@@ -71,7 +71,10 @@ pub fn extracted_document_path(root: &Path, path: &Path) -> Option<String> {
     let relative = path.strip_prefix(root).ok()?;
     let segments: Vec<&str> = relative
         .components()
-        .map(|c| c.as_os_str().to_str())
+        .map(|component| match component {
+            Component::Normal(segment) => segment.to_str(),
+            _ => None,
+        })
         .collect::<Option<_>>()?;
     (!segments.is_empty()).then(|| segments.join("/"))
 }

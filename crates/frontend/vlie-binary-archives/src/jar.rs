@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -38,6 +39,8 @@ pub enum JarBytes {
     File(BufReader<File>),
     /// A ZIP whose directory reads are verified against the identity stream.
     Verified(BufReader<VerifiedFile>),
+    /// An immutable archive provided by the classpath host.
+    Memory(Cursor<Arc<[u8]>>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
 }
@@ -47,6 +50,7 @@ impl Read for JarBytes {
         match self {
             JarBytes::File(r) => r.read(buf),
             JarBytes::Verified(r) => r.read(buf),
+            JarBytes::Memory(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
         }
     }
@@ -57,6 +61,7 @@ impl Seek for JarBytes {
         match self {
             JarBytes::File(r) => r.seek(pos),
             JarBytes::Verified(r) => r.seek(pos),
+            JarBytes::Memory(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
         }
     }
@@ -91,6 +96,22 @@ pub fn open_archive_identified(
 ) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
     tracing::trace!(target: "vlie_binary_archives::open", path = %path.display(), "Opening identified archive");
     open_archive_impl(File::open(path)?, true)
+}
+
+/// Open immutable host bytes with the same ZIP compatibility rules as
+/// [`open_archive`].
+///
+/// # Errors
+/// Returns the archive error when the supplied bytes cannot be decoded.
+pub fn open_archive_bytes(bytes: Arc<[u8]>) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    match ZipArchive::new(JarBytes::Memory(Cursor::new(bytes.clone()))) {
+        Ok(archive) => Ok(archive),
+        Err(error @ zip::result::ZipError::InvalidArchive(_)) => {
+            let bytes = read_bounded(Cursor::new(bytes), 256 << 20, "archive repair")?;
+            repair_archive(bytes, false, error).map(|(archive, _)| archive)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Read the archive and, when requested, identify the very bytes read by
@@ -138,20 +159,28 @@ fn open_archive_impl(
             file.seek(SeekFrom::Start(0))?;
             // Repair is a compatibility path; never allocate a whole
             // arbitrarily large invalid archive on that path.
-            let mut bytes = read_bounded(file, 256 << 20, "archive repair")?;
-            let mut identity = None;
-            if !retag_unicode_extra_fields(&mut bytes, |original| {
-                identity = identify.then(|| ContentHash::of_archive_bytes(original));
-            }) {
-                return Err(error.into());
-            }
-            Ok((
-                ZipArchive::new(JarBytes::Repaired(Cursor::new(bytes)))?,
-                identity,
-            ))
+            let bytes = read_bounded(file, 256 << 20, "archive repair")?;
+            repair_archive(bytes, identify, error)
         }
         Err(error) => Err(error.into()),
     }
+}
+
+fn repair_archive(
+    mut bytes: Vec<u8>,
+    identify: bool,
+    error: zip::result::ZipError,
+) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
+    let mut identity = None;
+    if !retag_unicode_extra_fields(&mut bytes, |original| {
+        identity = identify.then(|| ContentHash::of_archive_bytes(original));
+    }) {
+        return Err(error.into());
+    }
+    Ok((
+        ZipArchive::new(JarBytes::Repaired(Cursor::new(bytes)))?,
+        identity,
+    ))
 }
 
 /// Read `META-INF/MANIFEST.MF` bytes, unwrap JAR 72-byte continuation lines
@@ -585,6 +614,18 @@ impl JarReader<JarBytes> {
     pub fn from_path(path: &Path) -> Result<Self, JarReadError> {
         Ok(JarReader {
             archive: open_archive(path)?,
+            metadata: MetadataBudget::default(),
+        })
+    }
+
+    /// Open a host-owned binary archive with the ordinary ZIP compatibility
+    /// rules.
+    ///
+    /// # Errors
+    /// Returns the archive error when the bytes cannot be decoded.
+    pub fn from_bytes(bytes: Arc<[u8]>) -> Result<Self, JarReadError> {
+        Ok(Self {
+            archive: open_archive_bytes(bytes)?,
             metadata: MetadataBudget::default(),
         })
     }

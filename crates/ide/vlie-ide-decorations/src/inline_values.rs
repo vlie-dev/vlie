@@ -13,7 +13,7 @@
 
 mod bodies;
 
-pub use bodies::executable_bodies;
+pub(crate) use bodies::executable_bodies;
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
@@ -144,15 +144,19 @@ pub fn inline_values(
 /// it (REQ-1358). A location that ends just past a line break ends on the
 /// line before it.
 fn stop_line(text: &str, stopped: TextRange) -> TextRange {
-    let len = text.len();
-    let mut end = text.floor_char_boundary(usize::from(stopped.end()).min(len));
-    if end > usize::from(stopped.start()) && text[..end].ends_with('\n') {
+    let mut end = text.floor_char_boundary(usize::from(stopped.end()).min(text.len()));
+    if end > usize::from(stopped.start()) && text[..end].ends_with(['\r', '\n']) {
         end -= 1;
     }
-    let start = text[..end].rfind('\n').map_or(0, |n| n + 1);
-    let stop = text[end..].find('\n').map_or(len, |n| end + n);
-    let size = |n: usize| TextSize::from(u32::try_from(n).unwrap_or(u32::MAX));
-    TextRange::new(size(start), size(stop))
+    // An offset between CR and LF still belongs to the preceding line.
+    if text.as_bytes().get(end) == Some(&b'\n') && end > 0 && text.as_bytes()[end - 1] == b'\r' {
+        end -= 1;
+    }
+    let start = text[..end].rfind(['\r', '\n']).map_or(0, |at| at + 1);
+    let stop = text[end..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |at| end + at);
+    TextRange::new(TextSize::from(start as u32), TextSize::from(stop as u32))
 }
 
 /// Prefer the innermost declaration before comparing statement starts.
@@ -258,7 +262,7 @@ fn identifier(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
 
 /// Where the first token of the node at `range` starts, past the trivia a
 /// node's range starts with.
-pub fn identifier_start(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
+pub(crate) fn identifier_start(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
     let mut token =
         vlie_parse_queries::positioning::token_at_offset(root, range.start()).right_biased()?;
     while token.kind().is_trivia() {

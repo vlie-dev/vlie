@@ -21,6 +21,8 @@
 //! | `MockPathProbe` satisfies the `PathProbe` contract alongside `OsPathProbe` and resolves canonical links. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::path_probe_contract_holds_for_mock_and_os_adapter` |
 //! | `MemoryCostLedger` satisfies the `CostLedger` contract alongside `StoreCosts`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::cost_ledger_contract_holds_for_mock_and_store_costs` |
 //! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
+//! | Source readers apply the same size and encoding rules to in-memory and ZIP entries. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_size_and_encoding_contract_matches_host_and_zip` |
+//! | Binary archive readers expose equivalent class indexes, stubs, symbols, services, and references. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::binary_archive_reader_contract_matches_host_and_filesystem_queries` |
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
 
@@ -40,6 +42,13 @@ use vlie_extension_abi::{
 use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
+mod binary_archives;
+mod named_method;
+pub use binary_archives::{
+    MemoryBinaryArchiveReader, abstract_class, class_file, class_with_inner_class_flags,
+    class_with_inner_classes, field_class,
+};
+pub use named_method::class_with_named_static_method;
 pub use vlie_salsa::TestDb;
 
 mod library_ports;
@@ -522,20 +531,37 @@ impl vlie_analysis::CostLedger for MemoryCostLedger {
     }
 }
 
-/// In-memory [`vlie_ide_declaration_rendering::library::LibrarySourceReader`] substitute for
+type SourceEntryBytes = Option<Arc<[u8]>>;
+type SourceEntryMap = FxHashMap<(PathBuf, String), SourceEntryBytes>;
+
+/// In-memory [`vlie_salsa::LibrarySourceReader`] substitute for
 /// deterministic library-source tests without ZIP archives on disk.
-#[cfg(feature = "ide")]
 #[derive(Default)]
 pub struct MemoryLibrarySourceReader {
     archives: Mutex<FxHashSet<PathBuf>>,
-    entries: Mutex<FxHashMap<(PathBuf, String), String>>,
+    malformed: Mutex<FxHashSet<PathBuf>>,
+    entries: Mutex<SourceEntryMap>,
+    existence_checks: AtomicU64,
+    opens: AtomicU64,
+    reads: Arc<AtomicU64>,
 }
 
-#[cfg(feature = "ide")]
 impl MemoryLibrarySourceReader {
     /// Creates an empty in-memory library source reader.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Marks an archive as existing and readable, even without entries.
+    pub fn insert_empty_archive(&self, archive: impl Into<PathBuf>) {
+        self.archives.lock().insert(archive.into());
+    }
+
+    /// Marks an existing archive as malformed, so opening it fails.
+    pub fn insert_malformed_archive(&self, archive: impl Into<PathBuf>) {
+        let archive = archive.into();
+        self.archives.lock().insert(archive.clone());
+        self.malformed.lock().insert(archive);
     }
 
     /// Inserts an archive entry and marks `archive` as existing.
@@ -545,21 +571,59 @@ impl MemoryLibrarySourceReader {
         entry_path: impl Into<String>,
         source: impl Into<String>,
     ) {
+        let source: String = source.into();
+        self.insert_entry_bytes(archive, entry_path, source.into_bytes());
+    }
+
+    /// Inserts raw bytes, including malformed UTF-8, into a source archive.
+    pub fn insert_entry_bytes(
+        &self,
+        archive: impl Into<PathBuf>,
+        entry_path: impl Into<String>,
+        source: impl Into<Arc<[u8]>>,
+    ) {
         let archive = archive.into();
         self.archives.lock().insert(archive.clone());
         self.entries
             .lock()
-            .insert((archive, entry_path.into()), source.into());
+            .insert((archive, entry_path.into()), Some(source.into()));
+    }
+
+    /// Number of archive existence checks, including misses.
+    pub fn archive_exists_count(&self) -> u64 {
+        self.existence_checks.load(Ordering::Acquire)
+    }
+
+    /// Number of archive open attempts, including failed opens.
+    pub fn open_archive_count(&self) -> u64 {
+        self.opens.load(Ordering::Acquire)
+    }
+
+    /// Number of entry read attempts across all opened archive handles.
+    pub fn read_index_count(&self) -> u64 {
+        self.reads.load(Ordering::Acquire)
+    }
+
+    /// Inserts a listed archive entry whose data cannot be read.
+    pub fn insert_unreadable_entry(
+        &self,
+        archive: impl Into<PathBuf>,
+        entry_path: impl Into<String>,
+    ) {
+        let archive = archive.into();
+        self.archives.lock().insert(archive.clone());
+        self.entries
+            .lock()
+            .insert((archive, entry_path.into()), None);
     }
 }
 
-#[cfg(feature = "ide")]
 struct MemorySourceArchive {
-    entries: Vec<(String, String)>,
+    entries: Vec<(String, SourceEntryBytes)>,
+    reads: Arc<AtomicU64>,
 }
 
-#[cfg(feature = "ide")]
-impl vlie_ide_declaration_rendering::library::SourceArchive for MemorySourceArchive {
+impl vlie_salsa::SourceArchive for MemorySourceArchive {
     fn len(&self) -> usize {
         self.entries.len()
     }
@@ -572,21 +636,20 @@ impl vlie_ide_declaration_rendering::library::SourceArchive for MemorySourceArch
         self.entries.get(index).map(|(k, _)| k.clone())
     }
 
-    fn read_index(&mut self, index: usize) -> Option<String> {
-        self.entries.get(index).map(|(_, v)| v.clone())
+    fn open_index(&mut self, index: usize) -> Option<Box<dyn std::io::Read + '_>> {
+        self.reads.fetch_add(1, Ordering::AcqRel);
+        let bytes = self.entries.get(index)?.1.as_ref()?;
+        Some(Box::new(std::io::Cursor::new(bytes.as_ref())))
     }
 }
 
-#[cfg(feature = "ide")]
-impl vlie_ide_declaration_rendering::library::LibrarySourceReader for MemoryLibrarySourceReader {
-    fn open_archive(
-        &self,
-        archive: &Path,
-    ) -> Option<Box<dyn vlie_ide_declaration_rendering::library::SourceArchive>> {
-        if !self.archives.lock().contains(archive) {
+impl vlie_salsa::LibrarySourceReader for MemoryLibrarySourceReader {
+    fn open_archive(&self, archive: &Path) -> Option<Box<dyn vlie_salsa::SourceArchive>> {
+        self.opens.fetch_add(1, Ordering::AcqRel);
+        if !self.archives.lock().contains(archive) || self.malformed.lock().contains(archive) {
             return None;
         }
-        let mut entries: Vec<(String, String)> = self
+        let mut entries: Vec<(String, SourceEntryBytes)> = self
             .entries
             .lock()
             .iter()
@@ -594,10 +657,14 @@ impl vlie_ide_declaration_rendering::library::LibrarySourceReader for MemoryLibr
             .map(|((_, name), text)| (name.clone(), text.clone()))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
-        Some(Box::new(MemorySourceArchive { entries }))
+        Some(Box::new(MemorySourceArchive {
+            entries,
+            reads: Arc::clone(&self.reads),
+        }))
     }
 
     fn archive_exists(&self, archive: &Path) -> bool {
+        self.existence_checks.fetch_add(1, Ordering::AcqRel);
         self.archives.lock().contains(archive)
     }
 }

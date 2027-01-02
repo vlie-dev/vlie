@@ -85,9 +85,29 @@ fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> DecodedDescriptors {
     let Some(letter) = crate::jar::ct_sym_release_letter(release) else {
         return DecodedDescriptors::default();
     };
-    let Ok((mut archive, identity)) = crate::jar::open_archive_identified(ct_sym) else {
+    let Ok((archive, identity)) = crate::jar::open_archive_identified(ct_sym) else {
         return DecodedDescriptors::default();
     };
+    read_ct_sym_open_archive(archive, letter, identity)
+}
+
+/// Decode the descriptors of an immutable host-owned signature archive.
+pub fn decode_ct_sym_bytes(bytes: std::sync::Arc<[u8]>, release: u16) -> DecodedDescriptors {
+    let Some(letter) = crate::jar::ct_sym_release_letter(release) else {
+        return DecodedDescriptors::default();
+    };
+    let identity = ContentHash::of_archive_bytes(&bytes);
+    let Ok(archive) = crate::jar::open_archive_bytes(bytes) else {
+        return DecodedDescriptors::default();
+    };
+    read_ct_sym_open_archive(archive, letter, Some(identity))
+}
+
+fn read_ct_sym_open_archive(
+    mut archive: zip::ZipArchive<crate::jar::JarBytes>,
+    letter: char,
+    identity: Option<ContentHash>,
+) -> DecodedDescriptors {
     let mut decoded = DecodedDescriptors {
         identity,
         complete: true,

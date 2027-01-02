@@ -85,7 +85,7 @@ fn declaration_doc(
     } else {
         let class = vlie_declaration_index::class_item_for_fqn(&source.tree, fqn)?;
         match wanted {
-            Some(member) => Declarations::of_class(class, true, source.language)
+            Some(member) => Declarations::of_class(class, true, source.language, None)
                 .of(member)?
                 .ast_id(),
             None => class.ast_id,
@@ -119,7 +119,14 @@ fn source_docs<'db>(
     let jar_index = jars.iter().position(|entry| entry.jar_id(db) == jar)?;
     let class_path = class_path.path(db);
     let stub = class_stub(db, u32::try_from(jar_index).ok()?, &class_path)?;
-    let (document, parsed) = source_document(db, &jars[jar_index], &class_path, &stub.fqn, &stub)?;
+    let (document, parsed) = source_document(
+        db,
+        &jars[jar_index],
+        &class_path,
+        &stub.fqn,
+        &stub,
+        super::source_reader(db),
+    )?;
     let docs = parsed
         .nodes
         .iter()

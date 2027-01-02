@@ -66,9 +66,12 @@ every kind once per revision. `body_syntax` projects the declaring green
 subtree into its own coordinate system, and the hint memo stores offsets
 relative to that body. An unchanged declaration shifted by whitespace,
 comment, or length-changing code edits in an earlier body can reuse its
-hint memo. `inlay_hints` adds the current body base, then filters by
-`kinds` and `range.contains_inclusive(hint.offset)`, sorts by `offset`,
-and deduplicates. Chained-call type hints are out of scope.
+hint memo. The workspace decoration memo budget bounds these entries
+together with reference-lens targets; a flush keeps one body memo and
+restoration returns to the normal bounded capacity. `inlay_hints` adds
+the current body base, then filters by `kinds` and
+`range.contains_inclusive(hint.offset)`, sorts by `offset`, and
+deduplicates. Chained-call type hints are out of scope.
 
 ## Behaviour
 
@@ -142,9 +145,10 @@ argument, ahead of any parentheses around it (`REQ-9935`):
   `LocalVariableTable`, `@kotlin.Metadata`, or the class's attached
   source archive (`SPC-0310`). Missing names leave empty slots and
   produce no hint. Kotlin constructor calls use the constructor that
-  inference selects.
-- Each parameter hint's `HintPart` carries the callee's `SymbolId`
-  (resolved via `declared_symbol`).
+  inference selects. Calls of local or anonymous class members read
+  source parameters and the vararg slot from the owning HIR body.
+- A parameter hint's `HintPart` carries the callee's `SymbolId` when it
+  has one (resolved via `declared_symbol`).
 - Kotlin named arguments, arguments past the parameter list, and vararg
   arguments after the first vararg argument receive no hint.
 - In `vlie-lsp`, parameter hints encode as LSP

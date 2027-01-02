@@ -264,12 +264,42 @@ pub fn callable_item_in<'db>(
 ) -> Option<HierarchyItem> {
     let member = match symbol {
         DefKind::Type(tid) => return type_item(db, *tid),
+        DefKind::Local { .. } if crate::hierarchy::is_callable(db, symbol) => {
+            return Some(HierarchyItem {
+                name: def_name(db, view, symbol)?,
+                kind: SymbolKind::Function,
+                detail: SmolStr::default(),
+                target: Destination::Workspace(crate::navigation::def_target(db, symbol)?),
+                symbol: None,
+            });
+        }
+
         DefKind::Function(m)
         | DefKind::Constructor(m)
         | DefKind::Field(m)
         | DefKind::Property(m) => *m,
         _ => return None,
     };
+    if matches!(
+        member.owner.origin_ref(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let kind = match crate::navigation::body_member_item(db, member)? {
+            vlie_item_tree::MemberItem::Method(_) => SymbolKind::Method,
+            vlie_item_tree::MemberItem::Constructor(_) => SymbolKind::Constructor,
+            vlie_item_tree::MemberItem::Field(_) => SymbolKind::Field,
+            vlie_item_tree::MemberItem::Property(_) => SymbolKind::Property,
+            vlie_item_tree::MemberItem::EnumConstant(_) => SymbolKind::EnumConstant,
+            _ => return None,
+        };
+        return Some(HierarchyItem {
+            name: def_name(db, view, symbol)?,
+            kind,
+            detail: type_item(db, member.owner)?.name,
+            target: Destination::Workspace(crate::navigation::def_target(db, symbol)?),
+            symbol: None,
+        });
+    }
     let decl = type_decl(db, view, member.owner);
     let kind = if decl.is_kotlin_file_facade(db) {
         match symbol {
@@ -297,4 +327,74 @@ pub fn callable_item_in<'db>(
         target: destination_in(db, view, symbol)?,
         symbol: Some(SymbolId::of_in(db, view, symbol)?),
     })
+}
+
+/// The declaration selected by a transient call hierarchy item in its original
+/// source text. It must still be a body-local item of the requested kind.
+pub fn body_callable_at<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+    kind: SymbolKind,
+) -> Option<DefKind<'db>> {
+    if !crate::semantic(db) {
+        return None;
+    }
+    let class = || crate::hierarchy::body_class_at(db, file, offset);
+    let symbol = match kind {
+        SymbolKind::Class
+        | SymbolKind::Interface
+        | SymbolKind::Enum
+        | SymbolKind::Record
+        | SymbolKind::Annotation
+        | SymbolKind::Object => DefKind::Type(class()?),
+        SymbolKind::Constructor => {
+            if let Some(symbol @ DefKind::Constructor(_)) =
+                crate::navigation::symbol_at(db, file, offset)
+            {
+                symbol
+            } else {
+                // A primary or default constructor can share the class's
+                // selection. Only one constructor may select that name.
+                let owner = class()?;
+                let members = vlie_hir_queries::local_or_anon_members(db, owner)?;
+                let mut candidates = members
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| matches!(item, vlie_item_tree::MemberItem::Constructor(_)))
+                    .filter_map(|(index, _)| {
+                        let ctor = DefKind::Constructor(vlie_hir_queries::MemberId::new(
+                            owner,
+                            u32::try_from(index).ok()?,
+                        ));
+                        (crate::navigation::def_target(db, &ctor)?
+                            .focus_range
+                            .start()
+                            == offset)
+                            .then_some(ctor)
+                    });
+                let first = candidates.next()?;
+                if candidates.next().is_some() {
+                    return None;
+                }
+                first
+            }
+        }
+        SymbolKind::Method => match crate::navigation::symbol_at(db, file, offset)? {
+            DefKind::Field(field) => {
+                DefKind::Function(crate::navigation::body_record_component_members(db, field)?.1?)
+            }
+            symbol => symbol,
+        },
+        _ => crate::navigation::symbol_at(db, file, offset)?,
+    };
+    let item = callable_item_in(db, crate::navigation::symbol_view(db, file), &symbol)?;
+    let Destination::Workspace(target) = item.target else {
+        return None;
+    };
+    (item.symbol.is_none()
+        && item.kind == kind
+        && target.file == file.file_id(db)
+        && target.focus_range.start() == offset)
+        .then_some(symbol)
 }

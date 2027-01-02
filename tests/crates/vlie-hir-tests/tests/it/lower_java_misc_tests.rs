@@ -274,3 +274,69 @@ fn switch_label_sites_materialize_against_later_body() {
         .collect();
     assert_eq!(labels, ["String s", "default"]);
 }
+
+/// REQ-8366, REQ-9328: every Java declarator has a lexical scope in which
+/// the preceding declarators and its own name are declared, but later
+/// names are absent. Loop declarations do not escape the loop; switch
+/// declaration scopes carry to following colon groups.
+#[test]
+fn java_declarators_open_distinct_scopes_in_blocks_loops_and_switches() {
+    use vlie_hir_queries::{Pat, Stmt};
+
+    for (body, carries_after, inside) in [
+        ("int first=1, second=first; int after=second;", true, None),
+        (
+            "for (int first=1, second=first; first<2; first++) { int within=second; } int after=0;",
+            false,
+            Some("within"),
+        ),
+        (
+            "switch (key) { case 0: int first=1, second=first; break; default: int carried=second; } int after=0;",
+            false,
+            Some("carried"),
+        ),
+    ] {
+        let source = format!("class Foo {{ void bar(int key) {{ {body} }} }}");
+        let tc = LoweringTestCase::java(&source, "bar");
+        let lowered = vlie_hir_queries::function_body(&*tc.db, tc.func());
+        let initializer_scope = |name: &str| {
+            let initializer = lowered
+                .body
+                .stmts
+                .iter()
+                .find_map(|(_, stmt)| {
+                    let Stmt::Let {
+                        pat, initializer, ..
+                    } = stmt
+                    else {
+                        return None;
+                    };
+                    let Pat::Bind { binding, .. } = &lowered.body.pats[*pat] else {
+                        return None;
+                    };
+                    (lowered.body.bindings[*binding].name == name)
+                        .then_some(*initializer)
+                        .flatten()
+                })
+                .unwrap_or_else(|| panic!("missing initializer {name}"));
+            lowered.scopes.scope_of(initializer)
+        };
+        let visible = |scope, name| lowered.scopes.variables_named(scope, name).next().is_some();
+        let first = initializer_scope("first");
+        let second = initializer_scope("second");
+        assert_ne!(first, second, "{body}");
+        assert!(lowered.scopes.encloses(first, second), "{body}");
+        assert!(visible(first, "first"));
+        assert!(!visible(first, "second"));
+        assert!(visible(second, "first"));
+        assert!(visible(second, "second"));
+        if let Some(name) = inside {
+            let scope = initializer_scope(name);
+            assert!(visible(scope, "first"), "{body}");
+            assert!(visible(scope, "second"), "{body}");
+        }
+        let after = initializer_scope("after");
+        assert_eq!(visible(after, "first"), carries_after, "{body}");
+        assert_eq!(visible(after, "second"), carries_after, "{body}");
+    }
+}

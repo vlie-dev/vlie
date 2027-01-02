@@ -6,8 +6,8 @@
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_hir_queries::DefKind;
-use vlie_item_tree::{Annotation, Modifiers};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{Annotation, MemberItem, Modifiers};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
@@ -25,54 +25,43 @@ pub(super) fn def_class<'db>(
 ) -> Option<(TokenType, u32)> {
     match symbol {
         DefKind::Type(tid) => {
-            let decl = type_decl(db, view, *tid);
-            let modifiers = decl.modifiers(db);
-            let mut bits = library_bit(&tid.origin(db), &tid.fqn(db).package);
-            if modifiers.contains(Modifiers::ABSTRACT) || modifiers.is_sealed() {
-                bits |= modifier::ABSTRACT;
+            if let Some(local) = vlie_hir_queries::local_class_item(db, *tid) {
+                return Some(class_token(
+                    local.kind.into(),
+                    local.modifiers,
+                    &local.annotations,
+                    0,
+                ));
             }
-            bits |= deprecated_bit(&decl.annotations(db));
-            let kind = match decl.kind(db) {
-                DeclKind::Interface | DeclKind::FunInterface => TokenType::Interface,
-                DeclKind::Enum => TokenType::Enum,
-                DeclKind::AnnotationDecl => TokenType::Decorator,
-                DeclKind::Object | DeclKind::CompanionObject => {
-                    bits |= modifier::STATIC;
-                    TokenType::Class
-                }
-                DeclKind::Class | DeclKind::Record | DeclKind::ValueClass | DeclKind::Error => {
-                    TokenType::Class
-                }
-            };
-            Some((kind, bits))
+            let decl = type_decl(db, view, *tid);
+            let bits = library_bit(&tid.origin(db), &tid.fqn(db).package);
+            Some(class_token(
+                decl.kind(db),
+                decl.modifiers(db),
+                &decl.annotations(db),
+                bits,
+            ))
         }
         DefKind::Function(member)
         | DefKind::Field(member)
         | DefKind::Property(member)
         | DefKind::Constructor(member) => {
+            if matches!(
+                member.owner.origin_ref(db),
+                DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+            ) {
+                return body_member_class(db, *member);
+            }
             let decl = type_decl(db, view, member.owner);
             let found = decl.member(db, member.index)?;
             let mut bits = library_bit(&member.owner.origin(db), &member.owner.fqn(db).package);
-            if found.modifiers.contains(Modifiers::STATIC)
-                || matches!(decl.kind(db), DeclKind::CompanionObject | DeclKind::Object)
-            {
-                bits |= modifier::STATIC;
-            }
-            if found.modifiers.contains(Modifiers::ABSTRACT) {
-                bits |= modifier::ABSTRACT;
-            }
-            bits |= deprecated_bit(&found.annotations);
+            bits |= member_bits(found.modifiers, &found.annotations, decl.kind(db));
             let kind = match found.kind {
                 MemberDeclKind::Method {
                     receiver_type_index,
                     ..
                 } => {
-                    if found.modifiers.contains(Modifiers::SUSPEND) {
-                        bits |= modifier::ASYNC;
-                    }
-                    if receiver_type_index.is_some() {
-                        bits |= modifier::EXTENSION;
-                    }
+                    bits |= function_bits(found.modifiers, receiver_type_index.is_some());
                     if decl.is_kotlin_file_facade(db) {
                         TokenType::Function
                     } else {
@@ -89,9 +78,7 @@ pub(super) fn def_class<'db>(
                     TokenType::EnumMember
                 }
                 MemberDeclKind::Field { is_const, .. } => {
-                    if is_const || found.modifiers.contains(Modifiers::FINAL) {
-                        bits |= modifier::READONLY;
-                    }
+                    bits |= field_bits(found.modifiers, is_const);
                     TokenType::Property
                 }
                 MemberDeclKind::Property {
@@ -99,14 +86,7 @@ pub(super) fn def_class<'db>(
                     receiver_type_index,
                     ..
                 } => {
-                    bits |= if is_var {
-                        modifier::MUTABLE
-                    } else {
-                        modifier::READONLY
-                    };
-                    if receiver_type_index.is_some() {
-                        bits |= modifier::EXTENSION;
-                    }
+                    bits |= property_bits(is_var, receiver_type_index.is_some());
                     TokenType::Property
                 }
             };
@@ -119,6 +99,121 @@ pub(super) fn def_class<'db>(
         DefKind::TypeAlias(_) => Some((TokenType::Type, 0)),
         DefKind::TypeParam { .. } => Some((TokenType::TypeParameter, 0)),
         DefKind::Package(_) => Some((TokenType::Namespace, 0)),
+    }
+}
+
+/// The same classification for a class declaration from the item tree or
+/// from the declaration provider.
+fn class_token(
+    kind: DeclKind,
+    modifiers: Modifiers,
+    annotations: &[Annotation],
+    mut bits: u32,
+) -> (TokenType, u32) {
+    if modifiers.contains(Modifiers::ABSTRACT) || modifiers.is_sealed() {
+        bits |= modifier::ABSTRACT;
+    }
+    bits |= deprecated_bit(annotations);
+    let kind = match kind {
+        DeclKind::Interface | DeclKind::FunInterface => TokenType::Interface,
+        DeclKind::Enum => TokenType::Enum,
+        DeclKind::AnnotationDecl => TokenType::Decorator,
+        DeclKind::Object | DeclKind::CompanionObject => {
+            bits |= modifier::STATIC;
+            TokenType::Class
+        }
+        DeclKind::Class | DeclKind::Record | DeclKind::ValueClass | DeclKind::Error => {
+            TokenType::Class
+        }
+    };
+    (kind, bits)
+}
+
+/// The member indices of a local or anonymous class count the declarations
+/// in its HIR body, not the members of a file-level declaration provider.
+fn body_member_class(db: &dyn Db, member: MemberId<'_>) -> Option<(TokenType, u32)> {
+    let owner = vlie_hir_queries::local_class_item(db, member.owner);
+    let owner_kind = owner
+        .as_ref()
+        .map_or(DeclKind::Class, |class| class.kind.into());
+    let item = vlie_ide_symbol_queries::navigation::body_member_item(db, member)?;
+    let (kind, modifiers, annotations, extra) = match &item {
+        MemberItem::Method(function) => (
+            TokenType::Method,
+            function.modifiers,
+            function.annotations.as_ref(),
+            function_bits(function.modifiers, function.receiver_type.is_some()),
+        ),
+        MemberItem::Property(property) => (
+            TokenType::Property,
+            property.modifiers,
+            property.annotations.as_ref(),
+            property_bits(property.is_var, property.receiver_type.is_some()),
+        ),
+        MemberItem::Field(field) => (
+            TokenType::Property,
+            field.modifiers,
+            field.annotations.as_ref(),
+            field_bits(field.modifiers, field.modifiers.contains(Modifiers::CONST)),
+        ),
+        MemberItem::Constructor(constructor) => (
+            TokenType::Class,
+            constructor.modifiers,
+            constructor.annotations.as_ref(),
+            owner
+                .as_ref()
+                .map_or(0, |class| deprecated_bit(&class.annotations)),
+        ),
+        MemberItem::EnumConstant(constant) => (
+            TokenType::EnumMember,
+            Modifiers::STATIC,
+            constant.annotations.as_ref(),
+            modifier::READONLY,
+        ),
+        MemberItem::Initializer(_) | MemberItem::Nested(_) | MemberItem::TypeAlias(_) => {
+            return None;
+        }
+    };
+    Some((
+        kind,
+        extra | member_bits(modifiers, annotations, owner_kind),
+    ))
+}
+
+fn member_bits(modifiers: Modifiers, annotations: &[Annotation], owner: DeclKind) -> u32 {
+    let mut bits = deprecated_bit(annotations);
+    if modifiers.contains(Modifiers::STATIC)
+        || matches!(owner, DeclKind::CompanionObject | DeclKind::Object)
+    {
+        bits |= modifier::STATIC;
+    }
+    if modifiers.contains(Modifiers::ABSTRACT) {
+        bits |= modifier::ABSTRACT;
+    }
+    bits
+}
+
+fn function_bits(modifiers: Modifiers, extension: bool) -> u32 {
+    (if modifiers.contains(Modifiers::SUSPEND) {
+        modifier::ASYNC
+    } else {
+        0
+    }) | if extension { modifier::EXTENSION } else { 0 }
+}
+
+fn property_bits(is_var: bool, extension: bool) -> u32 {
+    (if is_var {
+        modifier::MUTABLE
+    } else {
+        modifier::READONLY
+    }) | if extension { modifier::EXTENSION } else { 0 }
+}
+
+fn field_bits(modifiers: Modifiers, is_const: bool) -> u32 {
+    if is_const || modifiers.contains(Modifiers::FINAL) {
+        modifier::READONLY
+    } else {
+        0
     }
 }
 

@@ -385,6 +385,36 @@ fn element_name(text: &str, at: usize) -> Option<(&'static str, bool)> {
         .then_some((*name, closing))
 }
 
+/// The next delimiter outside an HTML attribute's quoted value. A less-than
+/// sign outside the quotes starts another tag before this one is finished.
+fn element_boundary(text: &str, at: usize) -> Option<usize> {
+    let searched = &text[at..];
+    let mut quote = None;
+    let mut value = false;
+    let found = searched.char_indices().find_map(|(offset, c)| {
+        if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            }
+            return None;
+        }
+        match c {
+            '<' | '>' => return Some(offset),
+            '=' => value = true,
+            '\'' | '"' if value => {
+                quote = Some(c);
+                value = false;
+            }
+            c if c.is_whitespace() => {}
+            _ => value = false,
+        }
+        None
+    });
+    #[cfg(feature = "test-utils")]
+    work::read(found.map_or(searched.len(), |found| found + 1));
+    found.map(|offset| at + offset)
+}
+
 /// The tags of the elements of `text` with the content each start tag opens,
 /// and the closed comments. A tag that another `<` starts before its `>`
 /// isn't finished and is text.
@@ -422,7 +452,7 @@ fn elements(
         let Some((name, closing)) = element_name(text, start) else {
             continue;
         };
-        let Some(end) = find(text, at..text.len(), &['<', '>']) else {
+        let Some(end) = element_boundary(text, at) else {
             break;
         };
         at = end;

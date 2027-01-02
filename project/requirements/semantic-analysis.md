@@ -761,7 +761,9 @@ The file import map MUST resolve star imports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+  tests/layers/semantic/java/DeclaratorScopes.java,
+  tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR lowering MUST record the lexical scopes introduced by lambdas, `for`
 loops, `catch` clauses, try resources, `when` branches, and blocks.
@@ -1359,8 +1361,8 @@ and be in scope only in the then-branch.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
-  tests/crates/vlie-ide-tests/tests/it/kotlin_declaration_hints.rs,
+- tests: [tests/crates/vlie-ide-decorations-tests/src/inlay_hints.rs,
+  tests/crates/vlie-ide-decorations-tests/src/kotlin_declaration_hints.rs,
   tests/crates/vlie-ide-tests/tests/it/kotlin_property_types.rs]
 
 For a Java `var` or Kotlin `val` or `var` declaration without a written
@@ -1375,7 +1377,7 @@ hint with the inferred return type after the parameter list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
+- tests: [tests/crates/vlie-ide-decorations-tests/src/inlay_hints.rs]
 
 For a lambda parameter without a written type, the server MUST return an
 inlay hint with the inferred parameter type.
@@ -1386,7 +1388,7 @@ inlay hint with the inferred parameter type.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+- tests: [tests/crates/vlie-ide-decorations-tests/src/inlay_hints.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal whose function type has a receiver, the
@@ -1402,7 +1404,7 @@ the source saying so.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+- tests: [tests/crates/vlie-ide-decorations-tests/src/inlay_hints.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal written over several lines that has a label
@@ -1504,7 +1506,9 @@ with the component's name, no parameters, and the component's type, so
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/library_memo_positions.rs,
+  tests/crates/vlie-ide-declaration-rendering-tests/tests/it/mocked_library_queries.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs]
 
@@ -1936,8 +1940,9 @@ and every member call on that parameter.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
+- tests:
+  [tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens_contract.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 A range semantic tokens request MUST return every line of a multi-line
 token that overlaps the requested range, including tokens that start
@@ -1991,6 +1996,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
   tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/dependency_condensation.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/query_boundaries.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,

@@ -155,12 +155,19 @@ backticks and incomplete signatures do not produce links. Lookup removes
 backticks around each identifier and keeps the original spelling and
 range for display. A KDoc name first identifies a parameter of the
 documented declaration or a type through the file's imports and
-enclosing classes. The resolver looks for a member or constructor on the
-named type, enclosing types from the innermost out, and their
-supertypes. It also looks for Kotlin top-level functions or properties
-in the file's package, its imports or a named package, restricted to
-those the file's compilation sees where it sees any. It then converts
-the navigation destination to a URI with a one-based line and column
+enclosing classes. Hover passes the same complete reference spelling,
+including backticks, spaces and overload parameter lists, to this
+resolver. The resolver looks for a member or constructor on the named
+type, enclosing types from the innermost out, and their supertypes. It
+also looks for Kotlin top-level functions or properties in the file's
+package, its imports or a named package, restricted to those the file's
+compilation sees where it sees any. Explicit overload signatures match
+the written source value parameters or the compiled Kotlin metadata
+value parameters, with exact arity, for both members and top-level
+functions. A written type resolves in the documented declaration's scope
+and the parameter's type in its declaring file and enclosing type's
+scope, preserving qualified names and imports. It then converts the
+navigation destination to a URI with a one-based line and column
 fragment. Unresolved, stale and malformed links retain their original
 target.
 

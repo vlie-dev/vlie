@@ -26,7 +26,8 @@ queried name; it may over-include.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
-  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/outline_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbols.rs]
 
 Declaration-index search MUST be case-insensitive in exact, prefix, and
 fuzzy subsequence modes.
@@ -150,7 +151,11 @@ returning `null` for them reads as a declaration that does not exist.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
 
@@ -169,7 +174,12 @@ compiles.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/references_and_usages.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
 
 Find references MUST limit its candidate files by the symbol's
 visibility: the declaring file for a private or local symbol, or a
@@ -196,12 +206,16 @@ its getter name, and its setter name.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 Find references on an overridable member MUST include, recursively,
 references to its overrides and implementations.
@@ -254,7 +268,8 @@ under 200 ms.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs]
 
 Hover on a local variable or parameter MUST show the declared or
 inferred binding type, except at a Kotlin use where a smart cast narrows
@@ -273,7 +288,9 @@ declares `Class<?>`.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
-  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/matching_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbol_index_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbols.rs]
 
 A workspace symbol whose name's capital letters match a query of
 capitals in order MUST rank above a symbol matched only by a
@@ -369,7 +386,9 @@ grouping rules.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/source_callables.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_callables.rs]
 
 After a Kotlin `?.` safe-call operator, completion MUST check extension
@@ -441,7 +460,9 @@ account, such as a `)` that closes a parameter list.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_inline_values.rs]
+- tests:
+  [tests/crates/vlie-ide-decorations-tests/src/inline_values_contract.rs,
+  tests/crates/vlie-ide-decorations-tests/src/view_inline_values.rs]
 
 Inline values MUST cover the bindings visible on the line where the
 stopped location ends, including those declared on that line.
@@ -468,9 +489,11 @@ Hover SHOULD respond within 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests: [.github/workflows/lsp-budgets.yml,
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml]
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_cursor_owners.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/cursor_recovery.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Signature help SHOULD respond within 50 ms, because it fires on every
 keystroke inside an argument list.
@@ -481,7 +504,8 @@ keystroke inside an argument list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
@@ -495,7 +519,8 @@ in Kotlin style with platform-type nullability shown as `T!`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs]
 
 The hover range MUST cover the hovered name token only, not the whole
 qualified expression.
@@ -546,7 +571,8 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+- tests:
+  [tests/crates/vlie-ide-declaration-rendering-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
@@ -586,8 +612,11 @@ p95.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
+- tests: [tests/crates/vlie-ide-semantic-tokens-tests/src/contracts.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/edge_cases.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/stage_contract.rs]
 
 When a semantic token and a lexical token start at the same offset, the
 semantic token MUST win.
@@ -611,8 +640,10 @@ When availability advances, the server MUST send
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+- tests: [tests/crates/vlie-ide-semantic-tokens-tests/src/contracts.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/edge_cases.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-semantic-tokens-tests/src/stage_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server MUST serve lexical semantic tokens for an open file before
@@ -624,7 +655,11 @@ name resolution for the open file is available.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
@@ -639,7 +674,7 @@ on any of them.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/scale.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
-  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbols.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/symbol_cache.rs,
@@ -654,12 +689,21 @@ restart, so that a warm start does not rebuild them.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/persisted_usages.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/layers/semantic/java/DeclaratorScopes.java,
+  tests/layers/semantic/java/LocalCallableTargets.java,
+  tests/layers/semantic/java/LocalClassReferences.java,
   tests/layers/semantic/java/ReferencesToKotlin.java,
+  tests/layers/semantic/java/SignatureReleaseEight.java,
+  tests/layers/semantic/kotlin/LocalTypeParameterShadow.kt,
   tests/layers/semantic/kotlin/ReferencesByConvention.kt]
 
 Every result of find-references and go-to-definition MUST be confirmed
@@ -685,7 +729,9 @@ find-references on Java and Kotlin workspaces of 50K or more files.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
-  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/importable_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/outline_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbols.rs]
 
 Workspace symbol search MUST support exact, prefix, fuzzy (edit distance
 up to 2), and camel-case subsequence matching, ranked by relevance.
@@ -696,9 +742,13 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
-  crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/binary_callables.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/source_callables.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/importable_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/outline_contract.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbol_index_contract.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be
@@ -711,16 +761,20 @@ rebuilt, leaving library symbol indexes untouched.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/core_implementation_parameters.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_implementation_signatures.rs,
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_implementation_parameters.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_implementation_signatures.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/implementation_contract.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_families.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_search.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/reference_visibility.rs,
   tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_member_identity.rs,
-  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 Find references and rename on a method or Kotlin property MUST include
 the members it overrides and the members that override it, including
@@ -746,7 +800,9 @@ overloaded or ambiguous reference.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
+  [tests/crates/vlie-ide-navigation-targets-tests/src/contracts.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/type_definition.rs,
+  tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 Go-to-type-definition MUST navigate to the definition of the inferred
@@ -759,12 +815,16 @@ type of the expression at the cursor.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-ide-tests/tests/it/core_implementation_parameters.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_implementation_signatures.rs,
+  [tests/crates/vlie-ide-navigation-targets-tests/src/edge_cases.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/binary_views.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/changed_signatures.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_implementation_parameters.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_implementation_signatures.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/implementation_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
-  tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs]
+  tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 Go-to-implementation MUST return every implementing type of an interface
 or abstract class and every overriding method of a method. On a Kotlin
@@ -777,7 +837,10 @@ or abstract class and every overriding method of a method. On a Kotlin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+- tests:
+  [tests/crates/vlie-ide-symbol-queries-tests/tests/it/archive_document.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
 Navigation to a library declaration MUST open a decompiled view or stub

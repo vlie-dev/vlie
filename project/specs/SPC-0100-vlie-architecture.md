@@ -164,22 +164,23 @@ Three architectural options govern this boundary:
 Chosen outside-system ports, their production adapters, and their shared
 in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 
-| Port trait                      | Owning crate                     | Production adapter                                                                                   | Shared test substitute      |
-| ------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------- |
-| `TextLoader`                    | `vlie-salsa`                     | `DiskTextLoader` (`vlie-workspace` over `vlie-vfs::DiskTextSource`)                                  | `MemoryTextLoader`          |
-| `PersistedReader`               | `vlie-salsa`                     | `CheckoutReader` (`vlie-item-tree` over `vlie-store::Store`)                                         | `MemoryPersistedReader`     |
-| `ExtensionHost`                 | `vlie-extension-abi`             | `StarlarkHost` (`vlie-extension-starlark`), `WasmHost` (`vlie-extension-wasm`)                       | `MockExtensionHost`         |
-| `ProcessRunner`                 | `vlie-core`                      | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
-| `ReleaseTransport`              | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
-| `Clock`                         | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
-| `PathProbe`                     | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
-| `CostLedger`                    | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
-| `LibrarySourceReader`           | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
-| `Analysis`                      | `vlie-script-execution`          | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
-| `EvalHost`                      | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
-| `DiskStageSource`               | `vlie-vfs`                       | `DiskReader`                                                                                         | `MemoryDiskStageSource`     |
-| `WatchFactory` / `WatchBackend` | `vlie-vfs`                       | Native notify factory and watcher                                                                    | `MemoryWatchFactory`        |
-| `TransactionStorage`            | `vlie-workspace-writes`          | `NativeTransactionStorage`                                                                           | `ScriptedFault`             |
+| Port trait                      | Owning crate            | Production adapter                                                                                   | Shared test substitute      |
+| ------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------- |
+| `TextLoader`                    | `vlie-salsa`            | `DiskTextLoader` (`vlie-workspace` over `vlie-vfs::DiskTextSource`)                                  | `MemoryTextLoader`          |
+| `PersistedReader`               | `vlie-salsa`            | `CheckoutReader` (`vlie-item-tree` over `vlie-store::Store`)                                         | `MemoryPersistedReader`     |
+| `ExtensionHost`                 | `vlie-extension-abi`    | `StarlarkHost` (`vlie-extension-starlark`), `WasmHost` (`vlie-extension-wasm`)                       | `MockExtensionHost`         |
+| `ProcessRunner`                 | `vlie-core`             | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
+| `ReleaseTransport`              | `vlie-release-check`    | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
+| `Clock`                         | `vlie-release-check`    | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
+| `PathProbe`                     | `vlie-compiler-options` | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
+| `CostLedger`                    | `vlie-analysis`         | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
+| `LibrarySourceReader`           | `vlie-salsa`            | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
+| `LibraryBinaryReader`           | `vlie-salsa`            | `FilesystemBinaryReader` (`vlie-library-index`)                                                      | `MemoryBinaryArchiveReader` |
+| `Analysis`                      | `vlie-script-execution` | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
+| `EvalHost`                      | `vlie-mcp`              | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
+| `DiskStageSource`               | `vlie-vfs`              | `DiskReader`                                                                                         | `MemoryDiskStageSource`     |
+| `WatchFactory` / `WatchBackend` | `vlie-vfs`              | Native notify factory and watcher                                                                    | `MemoryWatchFactory`        |
+| `TransactionStorage`            | `vlie-workspace-writes` | `NativeTransactionStorage`                                                                           | `ScriptedFault`             |
 
 `ProcessRequest` describes inherited environment removals as well as
 additional variables. `ProcessRunner` supports optional piped input; the
@@ -201,8 +202,9 @@ against the same trait contract. Automated checks in
 a core crate links an outside-system adapter (`ureq`, `vlie-config`,
 `vlie-store` in `vlie-analysis*`, `gix-index` in `vlie-workspace`,
 concrete extension runtimes in core engine layers, or `vlie-script` in
-`vlie-mcp`), bypasses `LibrarySourceReader` or `ProcessRunner` in
-`vlie-ide-declaration-rendering` or `vlie-sync-core`, or invokes
+`vlie-mcp`), bypasses `LibrarySourceReader` in
+`vlie-ide-declaration-rendering`, `LibraryBinaryReader` in
+`vlie-library-index`, or `ProcessRunner` in `vlie-sync-core`, or invokes
 `std::process::Command`, `ureq::`, or `std::fs::` past a port.
 
 The workspace dependency graph flows strictly downward across ten
@@ -582,8 +584,17 @@ the companion test boundaries.
 | `vlie-gold`                                      | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
 | `vlie-gold-tests`                                | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.          |
 | `vlie-hir-tests`                                 | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
+| `vlie-ide-declaration-rendering-tests`           | Public IDE declaration rendering contract tests.                                                                      |
+| `vlie-ide-decorations-tests`                     | Public IDE decorations unit tests.                                                                                    |
+| `vlie-ide-diagnostic-reports-tests`              | Public contract tests for diagnostic reports and retained reports.                                                    |
+| `vlie-ide-invalidation-tests`                    | Public declaration hashing, dependency graph, and invalidation unit tests.                                            |
+| `vlie-ide-navigation-targets-tests`              | Public IDE navigation targets unit tests.                                                                             |
+| `vlie-ide-semantic-tokens-tests`                 | Public IDE semantic tokens unit tests.                                                                                |
+| `vlie-ide-symbol-queries-tests`                  | Public contract tests for symbol queries, identity, scope and references.                                             |
+| `vlie-ide-symbol-search-tests`                   | Public IDE symbol search contract tests.                                                                              |
 | `vlie-ide-tests`                                 | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.      |
 | `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
+| `vlie-ide-workspace-indexes-tests`               | Public IDE workspace indexes unit tests.                                                                              |
 | `vlie-inference-branch-coverage-tests`           | Public contract tests for vlie-inference-branch-coverage.                                                             |
 | `vlie-inference-call-completion-tests`           | Isolated call completion, candidate targeting and postponed callback tests.                                           |
 | `vlie-inference-expression-disambiguation-tests` | Unit contracts for expression disambiguation.                                                                         |

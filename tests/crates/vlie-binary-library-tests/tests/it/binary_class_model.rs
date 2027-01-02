@@ -527,6 +527,8 @@ fn class_stub_round_trips_through_rkyv_and_serde() {
         record_components: vec![(SmolStr::new("id"), TypeRef::simple("int"))],
         is_inner: true,
         enclosing_class: Some(SmolStr::new("p.Outer")),
+        member_name: Some(SmolStr::new("Inner")),
+        member_outer_name: Some(SmolStr::new("p.Outer")),
         members: vec![
             MemberStub {
                 name: SmolStr::new("invoke"),

@@ -12,10 +12,10 @@ use super::{Declared, DeclaredItem};
 
 /// Compilation and facade names used by the dependent search, including
 /// detached declarations from before an edit.
-pub struct SpellingContext<'a> {
-    pub language: Language,
-    pub facade: Option<&'a SmolStr>,
-    pub module: Option<&'a str>,
+pub(crate) struct SpellingContext<'a> {
+    pub(crate) language: Language,
+    pub(crate) facade: Option<&'a SmolStr>,
+    pub(crate) module: Option<&'a str>,
 }
 
 impl Declared<'_> {
@@ -23,7 +23,7 @@ impl Declared<'_> {
     /// the JVM names of a Kotlin declaration, the Kotlin properties of a Java
     /// accessor, and the members generated from it. `facade` is the class
     /// that holds the file's top-level Kotlin declarations.
-    pub fn spellings(&self, context: &SpellingContext<'_>) -> Vec<SmolStr> {
+    pub(crate) fn spellings(&self, context: &SpellingContext<'_>) -> Vec<SmolStr> {
         let language = context.language;
         let mut names = vec![SmolStr::new(self.name.as_str())];
         match self.item {
@@ -81,7 +81,7 @@ impl Declared<'_> {
     /// Internal visibility can be inherited, and the detached before-text
     /// cannot ask the current JVM projection about its overridden member.
     /// Both base and possible suffixed names are conservative probes.
-    pub fn may_have_module_suffix(&self) -> bool {
+    pub(crate) fn may_have_module_suffix(&self) -> bool {
         use vlie_item_tree::Visibility;
         self.container() != Container::TopLevel
             && match self.item {

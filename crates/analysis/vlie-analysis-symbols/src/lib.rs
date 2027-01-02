@@ -7,6 +7,7 @@
 pub mod annotation_syntax;
 pub mod argument_labels;
 pub mod body_classes;
+pub mod body_owners;
 pub mod callables;
 pub mod counters;
 pub mod kotlin_stdlib;
@@ -25,6 +26,7 @@ use vlie_salsa::{Db, SourceFile};
 /// Size this crate's LRU memo capacities to `cap`.
 pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     argument_labels::set_memo_capacity(db, cap);
+    body_owners::set_memo_capacity(db, cap);
 }
 
 /// Trim every range in `out` to significant tokens, then order its first

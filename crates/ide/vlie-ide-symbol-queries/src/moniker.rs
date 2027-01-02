@@ -23,10 +23,10 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 mod erasure;
 pub use erasure::{
     array_element_in, descriptor, erased_jvm_parameters, erased_parameters, is_box_of,
-    kotlin_function_descriptor, kotlin_primitive, named_kotlin_function_arity,
-    open_parameter_erasure, own_variable_erasure, parameter_erasure, primitive_letter, resolve_in,
-    same_erasure, type_descriptor,
+    kotlin_primitive, open_parameter_erasure, own_variable_erasure, parameter_erasure,
+    primitive_letter, resolve_in, same_erasure, type_descriptor,
 };
+pub(crate) use erasure::{kotlin_function_descriptor, named_kotlin_function_arity};
 
 use crate::navigation::{def_target, symbol_at, type_decl, use_at};
 
@@ -126,8 +126,39 @@ pub fn identity<'db>(
         }
         if matches!(symbol, DefKind::Function(_) | DefKind::Constructor(_)) {
             identifier.push('(');
-            for param in jvm_param_type_refs(db, view, owner, member.index) {
-                descriptor(db, owner, &param, &mut identifier);
+            if let Some(parameters) = decl
+                .jvm_member_descriptor(member.index)
+                .and_then(|descriptor| descriptor.strip_prefix('('))
+                .and_then(|descriptor| descriptor.split_once(')'))
+                .map(|(parameters, _)| parameters)
+            {
+                // The enclosing instance is a mandated JVM parameter, not
+                // part of the constructor's callable signature in either
+                // language. Keep its source and classfile monikers equal.
+                let mut parameters = parameters;
+                if matches!(symbol, DefKind::Constructor(_))
+                    && let Some(stub) = decl.class_stub()
+                {
+                    if stub.kind == vlie_binary_declarations::class_stub::ClassKind::Enum {
+                        parameters = parameters
+                            .strip_prefix("Ljava/lang/String;I")
+                            .unwrap_or(parameters);
+                    } else if stub.is_inner
+                        && let Some(outer) = &stub.enclosing_class
+                    {
+                        let prefix = format!("L{};", outer.replace('.', "/"));
+                        parameters = parameters.strip_prefix(&prefix).unwrap_or(parameters);
+                    }
+                }
+                identifier.push_str(parameters);
+            } else {
+                for param in jvm_param_type_refs(db, view, owner, member.index) {
+                    if let Some(erased) = parameter_erasure(db, owner, member.index, &param) {
+                        identifier.push_str(&erased);
+                    } else {
+                        descriptor(db, owner, &param, &mut identifier);
+                    }
+                }
             }
             identifier.push(')');
         }

@@ -21,10 +21,51 @@ pub fn anonymous_member_node(
     member: vlie_hir_queries::MemberId<'_>,
 ) -> Option<(FileId, SyntaxNode)> {
     let (file, members) = crate::body_classes::body_class_members(db, member.owner)?;
+    let field_or_member = if members.iter().any(|(index, _)| *index == member.index) {
+        member
+    } else {
+        body_record_component_members(db, member)?.0
+    };
     let (_, node) = members
         .into_iter()
-        .find(|(index, _)| *index == member.index)?;
+        .find(|(index, _)| *index == field_or_member.index)?;
     Some((file, node))
+}
+
+/// The synthesized field and optional synthesized accessor of a component
+/// in a Java record declared inside a body. The item tree gives both the
+/// record's own AST id, distinguishing an explicit accessor.
+pub fn body_record_component_members<'db>(
+    db: &'db dyn Db,
+    member: vlie_hir_queries::MemberId<'db>,
+) -> Option<(
+    vlie_hir_queries::MemberId<'db>,
+    Option<vlie_hir_queries::MemberId<'db>>,
+)> {
+    let record = vlie_hir_queries::local_class_item(db, member.owner)?;
+    if record.kind != vlie_item_tree::ClassKind::Record {
+        return None;
+    }
+    let name = match record.members.get(member.index as usize)? {
+        vlie_item_tree::MemberItem::Field(field) if field.ast_id == record.ast_id => &field.name,
+        vlie_item_tree::MemberItem::Method(method)
+            if method.ast_id == record.ast_id && method.params.is_empty() =>
+        {
+            &method.name
+        }
+        _ => return None,
+    };
+    let field = record.members.iter().position(|item| {
+        matches!(item, vlie_item_tree::MemberItem::Field(field) if field.ast_id == record.ast_id && &field.name == name)
+    })?;
+    let accessor = record.members.iter().position(|item| {
+        matches!(item, vlie_item_tree::MemberItem::Method(method) if method.ast_id == record.ast_id && method.params.is_empty() && &method.name == name)
+    });
+    let field = vlie_hir_queries::MemberId::new(member.owner, u32::try_from(field).ok()?);
+    let accessor = accessor
+        .and_then(|index| u32::try_from(index).ok())
+        .map(|index| vlie_hir_queries::MemberId::new(member.owner, index));
+    Some((field, accessor))
 }
 
 /// The declaration of a member whose owner is inside a body.
@@ -56,6 +97,7 @@ pub fn def_name<'db>(
                     vlie_item_tree::MemberItem::Method(m) => Some(m.name.as_str().into()),
                     vlie_item_tree::MemberItem::Property(p) => Some(p.name.as_str().into()),
                     vlie_item_tree::MemberItem::Field(f) => Some(f.name.as_str().into()),
+                    vlie_item_tree::MemberItem::EnumConstant(c) => Some(c.name.as_str().into()),
                     _ => None,
                 };
             }
@@ -136,18 +178,35 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
         }
         // Nor do its members have an item: each is the child of its class
         // body at the member's index.
-        DefKind::Function(member) | DefKind::Property(member)
+        DefKind::Function(member)
+        | DefKind::Property(member)
+        | DefKind::Field(member)
+        | DefKind::Constructor(member)
             if matches!(
                 member.owner.origin(db),
                 vlie_salsa::DeclOrigin::Anonymous { .. } | vlie_salsa::DeclOrigin::Local { .. }
             ) =>
         {
-            let (file, node) = anonymous_member_node(db, *member)?;
-            Some(NavTarget {
-                file,
-                full_range: node.text_range(),
-                focus_range: header_name(&node)?.text_range(),
-            })
+            if let Some((file, node)) = anonymous_member_node(db, *member)
+                && let Some(name) = header_name(&node)
+            {
+                return Some(NavTarget {
+                    file,
+                    full_range: node.text_range(),
+                    focus_range: name.text_range(),
+                });
+            }
+            // An implicit constructor shares its class's selection. An
+            // explicit constructor still has its own declaration above.
+            if matches!(kind, DefKind::Constructor(_))
+                && matches!(
+                    body_member_item(db, *member),
+                    Some(vlie_item_tree::MemberItem::Constructor(_))
+                )
+            {
+                return crate::body_classes::body_class_target(db, member.owner);
+            }
+            None
         }
         DefKind::Type(_)
         | DefKind::TypeAlias(_)

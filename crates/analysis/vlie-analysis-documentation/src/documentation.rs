@@ -11,7 +11,7 @@ use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
-use vlie_item_tree::{Name, TypeRef};
+use vlie_item_tree::{Item, MemberItem, Name, TypeRef};
 use vlie_parse_queries::SyntaxToken;
 use vlie_parse_queries::doc_comment::comment_starting_at;
 use vlie_salsa::{Db, SourceFile, TypeId};
@@ -27,14 +27,6 @@ pub enum DocTarget<'db> {
     /// the documented declaration, or a member of an anonymous class.
     Local(navigation::NavTarget),
 }
-
-/// Tests a member's signature against an optional written parameter list.
-pub type SignatureMatch = fn(
-    &dyn Db,
-    &vlie_declaration_index::TypeDecl,
-    &vlie_declaration_types::MemberDecl,
-    Option<&str>,
-) -> bool;
 
 /// Ranges of declaration links in the documentation comment that starts at
 /// `token`: of a Java comment, the references javac reads in it.
@@ -118,7 +110,6 @@ pub fn resolve_reference<'db>(
     file: SourceFile,
     doc: &SyntaxToken,
     reference: &str,
-    accepts: SignatureMatch,
 ) -> Option<DocTarget<'db>> {
     if file.language(db) == Language::Java {
         // The reference of the comment written as `reference` is.
@@ -163,7 +154,6 @@ pub fn resolve_reference<'db>(
         view,
         context: &context,
         resolve: &resolve,
-        accepts,
     };
     if let Some((path, member)) = reference.split_once('#') {
         return scope.member(path, member, args);
@@ -280,7 +270,6 @@ struct DocScope<'a, 'db> {
     view: vlie_declaration_index::ClassViewKey<'db>,
     context: &'a SyntaxToken,
     resolve: &'a dyn Fn(&str) -> Option<TypeId<'db>>,
-    accepts: SignatureMatch,
 }
 
 impl<'db> DocScope<'_, 'db> {
@@ -299,7 +288,7 @@ impl<'db> DocScope<'_, 'db> {
             (self.resolve)(path).and_then(find)
         };
         symbol
-            .or_else(|| self.top_level(path, name))
+            .or_else(|| self.top_level(path, name, args))
             .map(DocTarget::Symbol)
     }
 
@@ -321,7 +310,7 @@ impl<'db> DocScope<'_, 'db> {
             let named = decl.members_by_name(self.db, &Name::new(name));
             let found = named
                 .iter()
-                .find(|m| (self.accepts)(self.db, &decl, m, args))?;
+                .find(|m| self.accepts(candidate, &decl, m, args))?;
             Some(vlie_analysis_symbols::symbol::member_symbol(
                 candidate, found,
             ))
@@ -340,9 +329,164 @@ impl<'db> DocScope<'_, 'db> {
         ))
     }
 
+    /// Match an explicit signature against the value parameters in the
+    /// declaration view. A source declaration keeps its written types in
+    /// the item tree; a compiled Kotlin declaration keeps them in metadata.
+    fn accepts(
+        &self,
+        owner: TypeId<'db>,
+        decl: &vlie_declaration_index::TypeDecl,
+        member: &vlie_declaration_types::MemberDecl,
+        args: Option<&str>,
+    ) -> bool {
+        let Some(args) = args else { return true };
+        let (vlie_declaration_types::MemberDeclKind::Method { .. }
+        | vlie_declaration_types::MemberDeclKind::Constructor { .. }) = &member.kind
+        else {
+            return false;
+        };
+        let Some(types) = self.parameter_types(owner, decl, member) else {
+            return false;
+        };
+        let written: Vec<_> = if args.trim().is_empty() {
+            Vec::new()
+        } else {
+            args.split(',').map(str::trim).collect()
+        };
+        written.len() == types.len()
+            && types
+                .iter()
+                .zip(written)
+                .all(|(ty, name)| self.parameter_type_matches(owner, ty, name))
+    }
+
+    /// Match nominal type names. A qualified reference is resolved in the
+    /// documented declaration's scope, while the parameter's source type is
+    /// resolved through its own declaring file and enclosing class.
+    fn parameter_type_matches(&self, owner: TypeId<'db>, ty: &TypeRef, written: &str) -> bool {
+        let (path, nullable) = written
+            .strip_suffix('?')
+            .map_or((written, false), |name| (name, true));
+        let name = vlie_parse_queries::identifier_name(path.rsplit('.').next().unwrap_or(path));
+        let kotlin_path = !path.contains('.') || path.strip_prefix("kotlin.") == Some(name);
+        match ty.unannotated() {
+            TypeRef::Named {
+                name: actual,
+                qualifier,
+                nullable: nullability,
+                ..
+            } => {
+                if (*nullability == vlie_type_model::Nullability::Nullable) != nullable {
+                    return false;
+                }
+                let expected_path = path
+                    .split('.')
+                    .map(vlie_parse_queries::identifier_name)
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let expected_id = (self.resolve)(&expected_path);
+                let actual_id = vlie_name_resolution::resolve_type_ref_in_class_in(
+                    self.db, self.view, owner, ty,
+                );
+                if let (Some(expected_id), Some(actual_id)) = (expected_id, actual_id) {
+                    return actual_id == expected_id;
+                }
+                if !path.contains('.') {
+                    return actual.as_str() == name;
+                }
+                let expected = expected_id.map_or(expected_path, |id| id.fqn(self.db).display());
+                let actual = actual_id.map_or_else(
+                    || {
+                        qualifier
+                            .iter()
+                            .map(Name::as_str)
+                            .chain([actual.as_str()])
+                            .collect::<Vec<_>>()
+                            .join(".")
+                    },
+                    |id| id.fqn(self.db).display(),
+                );
+                actual == expected
+            }
+            TypeRef::TypeVariable {
+                name: actual,
+                nullable: nullability,
+            } => {
+                !path.contains('.')
+                    && actual.as_str() == name
+                    && (*nullability == vlie_type_model::Nullability::Nullable) == nullable
+            }
+            TypeRef::Primitive(primitive) => {
+                !nullable && kotlin_path && primitive_matches(*primitive, name)
+            }
+            TypeRef::Array {
+                element,
+                nullable: nullability,
+            } => {
+                (*nullability == vlie_type_model::Nullability::Nullable) == nullable
+                    && kotlin_path
+                    && match element.unannotated() {
+                        TypeRef::Primitive(primitive) => name
+                            .strip_suffix("Array")
+                            .is_some_and(|name| primitive_matches(*primitive, name)),
+                        _ => name == "Array",
+                    }
+            }
+            TypeRef::DefinitelyNonNull(inner) => {
+                !nullable && self.parameter_type_matches(owner, inner, written)
+            }
+            function @ TypeRef::Function { .. } => function
+                .function_class()
+                .is_some_and(|class| self.parameter_type_matches(owner, &class, written)),
+            _ => false,
+        }
+    }
+
+    fn parameter_types(
+        &self,
+        owner: TypeId<'db>,
+        decl: &vlie_declaration_index::TypeDecl,
+        member: &vlie_declaration_types::MemberDecl,
+    ) -> Option<Vec<TypeRef>> {
+        if let Some(types) = decl.kotlin_value_parameters(member.member_index) {
+            return Some(types);
+        }
+        if let Some(source) = &member.source_location {
+            let file = self.db.lookup_file(source.file)?;
+            let tree = vlie_declaration_index::declarations_in(self.db, self.view.declared(), file);
+            let index = member.member_index as usize;
+            let parameters = if decl.is_source_facade() {
+                let Item::Function(function) = tree.items.get(index)? else {
+                    return None;
+                };
+                &function.params
+            } else {
+                let class = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(self.db))?;
+                match class.members.get(index)? {
+                    MemberItem::Method(function) => &function.params,
+                    MemberItem::Constructor(constructor) => &constructor.params,
+                    _ => return None,
+                }
+            };
+            return Some(
+                parameters
+                    .iter()
+                    .map(|param| param.type_ref.clone())
+                    .collect(),
+            );
+        }
+        let types = decl.member_param_type_refs(self.db, member.member_index);
+        let (vlie_declaration_types::MemberDeclKind::Method { params, .. }
+        | vlie_declaration_types::MemberDeclKind::Constructor { params }) = &member.kind
+        else {
+            return None;
+        };
+        (types.len() == params.len()).then(|| types.into_vec())
+    }
+
     /// A Kotlin top-level function or property named `name` in package
     /// `path` (when given), the file's package or one of its imports.
-    fn top_level(&self, path: &str, name: &str) -> Option<DefKind<'db>> {
+    fn top_level(&self, path: &str, name: &str, args: Option<&str>) -> Option<DefKind<'db>> {
         let mut candidates: Vec<(SmolStr, SmolStr)> = Vec::new();
         if path.is_empty() {
             candidates.push((navigation::file_package(self.db, self.file), name.into()));
@@ -374,6 +518,9 @@ impl<'db> DocScope<'_, 'db> {
                 .find_map(|top| {
                     let decl = navigation::type_decl(self.db, self.view, top.facade);
                     let found = decl.member(self.db, top.item_index)?;
+                    if !self.accepts(top.facade, &decl, &found, args) {
+                        return None;
+                    }
                     let symbol = vlie_analysis_symbols::symbol::member_symbol(top.facade, &found);
                     Some(vlie_analysis_symbols::symbol::declared_symbol(
                         self.db, self.view, &symbol,
@@ -381,6 +528,13 @@ impl<'db> DocScope<'_, 'db> {
                 })
         })
     }
+}
+
+fn primitive_matches(primitive: vlie_item_tree::PrimitiveType, name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let kotlin = name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && name.as_bytes()[1..].iter().all(u8::is_ascii_lowercase);
+    (name == lower || kotlin) && vlie_item_tree::primitive_from_name(&lower) == Some(primitive)
 }
 
 fn join(names: &[Name]) -> SmolStr {

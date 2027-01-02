@@ -39,7 +39,7 @@ fn quoted_kdoc_tracks_import_and_declaration_edits() {
             .into_iter()
             .map(|range| {
                 matches!(
-                    resolve_reference(db, file, &doc, &text[range], |_, _, _, _| true),
+                    resolve_reference(db, file, &doc, &text[range]),
                     Some(DocTarget::Symbol(DefKind::Function(_)))
                 )
             })
@@ -94,9 +94,123 @@ fn kdoc_resolves_aliased_top_level_import() {
         .map(|r| &text[*r])
         .find(|r| *r == "h")
         .expect("[h] reference");
-    let resolved = resolve_reference(db.db(), file, &comment, h_ref, |_, _, _, _| true);
+    let resolved = resolve_reference(db.db(), file, &comment, h_ref);
     assert!(
         matches!(resolved, Some(DocTarget::Symbol(DefKind::Function(_)))),
         "expected aliased top-level function"
+    );
+}
+
+#[test]
+fn explicit_kdoc_signatures_select_members_and_top_level_overloads() {
+    use rowan::TextSize;
+    use vlie_analysis_references::references::file_references;
+
+    let source = "class K { fun pick(value: Int) {}\nfun pick(value: String) {} }\nfun top(value: Int) {}\nfun top(value: String) {}\n/** [K#pick(Int)] [K#pick(String)] [top(Int)] [top(String)] [K#pick(Long)] [top(Long)] */\nclass Reader";
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let index = file_references(db, file);
+    for (header, expected) in [
+        ("pick(value: Int)", "K#pick(Int)"),
+        ("pick(value: String)", "K#pick(String)"),
+        ("top(value: Int)", "top(Int)"),
+        ("top(value: String)", "top(String)"),
+    ] {
+        let at = TextSize::try_from(source.find(header).unwrap()).unwrap();
+        let symbol = vlie_analysis_symbols::navigation::symbol_at(db, file, at).unwrap();
+        assert_eq!(
+            index
+                .documentation_of(&symbol)
+                .iter()
+                .map(|range| &source[*range])
+                .collect::<Vec<_>>(),
+            [expected]
+        );
+    }
+    assert_eq!(
+        index
+            .documentation()
+            .map(|(_, ranges)| ranges.len())
+            .sum::<usize>(),
+        4
+    );
+}
+
+#[test]
+fn explicit_java_documentation_signatures_select_the_written_overload() {
+    use rowan::TextSize;
+    use vlie_analysis_references::references::file_references;
+
+    let source = "class Text {} class K { void pick(int value) {} void pick(Text value) {} /** {@link K#pick(int)} {@link K#pick(Text)} {@link K#pick(boolean)} */ void reader() {} }";
+    let (mut db, file) = TestDb::single_java(source);
+    db.seal_workspace();
+    let db = db.db();
+    let index = file_references(db, file);
+    for (header, expected) in [
+        ("pick(int value)", "K#pick(int)"),
+        ("pick(Text value)", "K#pick(Text)"),
+    ] {
+        let at = TextSize::try_from(source.find(header).unwrap()).unwrap();
+        let symbol = vlie_analysis_symbols::navigation::symbol_at(db, file, at).unwrap();
+        assert_eq!(
+            index
+                .documentation_of(&symbol)
+                .iter()
+                .map(|range| &source[*range])
+                .collect::<Vec<_>>(),
+            [expected]
+        );
+    }
+    assert_eq!(
+        index
+            .documentation()
+            .map(|(_, ranges)| ranges.len())
+            .sum::<usize>(),
+        2
+    );
+}
+
+#[test]
+fn qualified_kdoc_parameter_types_use_each_declarations_imports() {
+    use rowan::TextSize;
+    use vlie_analysis_references::references::file_references;
+
+    let mut db = TestDb::new();
+    db.add_kotlin("package first\nclass Value");
+    db.add_kotlin("package second\nclass Value");
+    let declarations = "package lib\nimport first.Value as First\nimport second.Value as Second\nclass Box {\nfun take(value: First) {}\nfun take(value: Second) {}\n}\nfun top(value: First) {}\nfun top(value: Second) {}";
+    let (library, _) = db.add_kotlin(declarations);
+    let comment = "package client\nimport lib.Box\nimport lib.top\nimport first.Value\n/** [Box.take(Value)] [Box.take(first.Value)] [Box.take(second.Value)] [top(first.Value)] [top(second.Value)] [Box.take(third.Value)] */\nclass Reader";
+    let (file, _) = db.add_kotlin(comment);
+    db.seal_workspace();
+    let db = db.db();
+    let index = file_references(db, file);
+    for (header, expected) in [
+        (
+            "take(value: First)",
+            vec!["Box.take(Value)", "Box.take(first.Value)"],
+        ),
+        ("take(value: Second)", vec!["Box.take(second.Value)"]),
+        ("top(value: First)", vec!["top(first.Value)"]),
+        ("top(value: Second)", vec!["top(second.Value)"]),
+    ] {
+        let at = TextSize::try_from(declarations.find(header).unwrap()).unwrap();
+        let symbol = vlie_analysis_symbols::navigation::symbol_at(db, library, at).unwrap();
+        assert_eq!(
+            index
+                .documentation_of(&symbol)
+                .iter()
+                .map(|range| &comment[*range])
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+    assert_eq!(
+        index
+            .documentation()
+            .map(|(_, ranges)| ranges.len())
+            .sum::<usize>(),
+        5
     );
 }

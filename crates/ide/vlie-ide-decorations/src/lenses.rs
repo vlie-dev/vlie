@@ -30,7 +30,7 @@ use crate::symbol::SymbolId;
 pub enum LensKind {
     /// The declaration's references (REQ-9837).
     References,
-    /// The declarations that implement or override it (REQ-9838).
+    /// The declarations that implement or override it (REQ-9939).
     Implementations,
 }
 
@@ -187,7 +187,7 @@ struct LensSearch {
 
 /// Keep recently resolved lenses within the same memo budget as other
 /// document features.
-pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+pub(super) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     reference_lens_targets::set_lru_capacity(db, cap);
 }
 

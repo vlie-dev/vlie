@@ -370,6 +370,31 @@ fn library_sources_and_sync_env_honor_their_ports() {
         sources_violations.join("\n")
     );
 
+    assert!(sources_prod.contains("read_source(self.archive.open_index(index)?)"));
+    let binary_path = root.join("crates/frontend/vlie-library-index/src/queries.rs");
+    let binary = sources::read(&binary_path);
+    let code = production_slice(&binary_path, &binary).expect("binary reader production source");
+    assert!(code.contains("impl vlie_salsa::LibraryBinaryReader for FilesystemBinaryReader"));
+    assert!(code.contains("cp.library_binaries(db)"));
+    for (start, end) in [
+        ("pub fn lookup_class_stub", "pub fn archive_class_name"),
+        ("fn jar_class_index_view", "fn "),
+        ("pub fn jar_symbol_index", "pub fn jar_callable_index"),
+        (
+            "pub fn jar_class_references",
+            "pub fn classpath_class_references",
+        ),
+    ] {
+        let function = code.split_once(start).expect(start).1;
+        let function = function
+            .split_once(end)
+            .map_or(function, |(function, _)| function);
+        assert!(
+            function.contains("binary_archive(db, jar)"),
+            "{start} must read the binary archive view"
+        );
+    }
+
     let sync_src = root.join("crates/workspace/vlie-sync-core/src");
     let sync_violations = sync_core_port_violations(root, &sync_src);
     assert!(

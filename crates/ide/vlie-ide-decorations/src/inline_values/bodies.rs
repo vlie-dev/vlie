@@ -4,14 +4,15 @@
 //! Select executable declarations before lowering any of their bodies.
 
 use rowan::TextRange;
-use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember, InnerStep};
+use rustc_hash::FxHashSet;
+use vlie_hir_queries::{FunctionLoc, InnerClass, InnerStep};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
 /// Only descend into local and anonymous classes in a selected body.
 /// The item tree omits these classes. Enumerating all file functions
 /// including those classes would lower even unrelated Java methods.
-pub fn executable_bodies<'db>(
+pub(crate) fn executable_bodies<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
@@ -29,7 +30,8 @@ pub fn executable_bodies<'db>(
         .map(|(func, _)| func)
         .collect();
     // The parts of a Kotlin class's initialization are one body.
-    out.dedup();
+    let mut seen = FxHashSet::default();
+    out.retain(|func| seen.insert(*func));
 
     let mut index = 0;
     while let Some(&func) = out.get(index) {
@@ -38,16 +40,14 @@ pub fn executable_bodies<'db>(
         let mut visit = |class,
                          methods: &[vlie_hir_queries::AnonMethodInfo],
                          bodies: &vlie_hir_queries::InnerBodies| {
-            let mut members: Vec<InnerMember> = bodies
+            let members = bodies
                 .sites_at(methods, vlie_hir_queries::body_base_offset(db, func))
                 .filter(|&(_, range)| wanted(range))
-                .map(|(member, _)| member)
-                .collect();
-            members.dedup();
+                .map(|(member, _)| member);
             out.extend(
                 members
-                    .into_iter()
-                    .map(|member| func.child(db, InnerStep { class, member })),
+                    .map(|member| func.child(db, InnerStep { class, member }))
+                    .filter(|func| seen.insert(*func)),
             );
         };
         for (i, c) in body.body.local_classes.iter().enumerate() {

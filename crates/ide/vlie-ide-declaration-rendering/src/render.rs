@@ -230,7 +230,7 @@ pub fn kotlin_metadata_signature(
             true,
             arguments,
             document_package,
-            true,
+            document_package.is_none(),
         )
     };
     let receiver = |r: Option<&vlie_binary_declarations::kotlin_model::KotlinType>| {
@@ -336,7 +336,7 @@ fn metadata_type_parameters(
         .iter()
         .filter(|p| !arguments.contains_key(p.name.as_str()))
         .map(|p| {
-            let mut name = p.name.to_string();
+            let mut name = kotlin_identifier(p.name.as_str());
             if p.reified {
                 name.insert_str(0, "reified ");
             }
@@ -350,7 +350,7 @@ fn metadata_type_parameters(
                         true,
                         &TypeArguments::default(),
                         document_package,
-                        true
+                        document_package.is_none()
                     )
                 );
             }
@@ -461,22 +461,19 @@ pub fn member_signature<'db>(
                     .collect::<Vec<_>>()
             })
             .or_else(|| {
-                let DeclOrigin::Source(file) = member.owner.origin(db) else {
-                    return None;
-                };
-                let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
-                let class =
-                    vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
-                let MemberItem::Method(f) = class.members.get(member.index as usize)? else {
-                    return None;
-                };
-                Some(
-                    f.type_params
-                        .iter()
-                        .filter(|p| !arguments.contains_key(p.name.as_str()))
-                        .map(|p| p.name.to_string())
-                        .collect(),
-                )
+                with_source_member(db, view, member, |written| {
+                    let SourceMember::Method(function) = written else {
+                        return None;
+                    };
+                    Some(
+                        function
+                            .type_params
+                            .iter()
+                            .filter(|p| !arguments.contains_key(p.name.as_str()))
+                            .map(|p| p.name.to_string())
+                            .collect(),
+                    )
+                })
             })
             .unwrap_or_default();
         let generic = if generic.is_empty() {
@@ -642,17 +639,16 @@ fn inferred_return_text<'db>(
     member: MemberId<'db>,
     kotlin: bool,
 ) -> Option<String> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+    let (DeclOrigin::Source(file)
+    | DeclOrigin::Local { file, .. }
+    | DeclOrigin::Anonymous { file, .. }) = member.owner.origin(db)
+    else {
         return None;
     };
-    let file = db.lookup_file(file)?;
-    if file.language(db) == vlie_core::Language::Java {
+    if !db.lookup_file(file)?.language(db).is_kotlin() {
         return None;
     }
-    let tree = vlie_declaration_index::declarations_in(db, view, file);
-    let loc = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-    let ty =
-        vlie_inference_bodies::inferred_member_return_type(db, view, file, &loc, member.index)?;
+    let ty = crate::expression_types::inferred_member_type(db, view, member)?;
     Some(
         vlie_inference_bodies::TypePrinter::new(db)
             .with_kotlin_style(kotlin)
@@ -696,23 +692,19 @@ pub fn take_kotlin_names(params: &mut [(Option<String>, TypeRef)], declared: &[K
     }
 }
 
-/// The type that a source method, field or property of a class writes.
+/// The type that a source method, field or property writes, including a
+/// member of a class declared in a body or a Kotlin file's own declaration.
 pub fn source_return_type(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<TypeRef> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
-    };
-    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
-    let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
-    match class.members.get(member.index as usize)? {
-        MemberItem::Method(f) => f.return_type.clone(),
-        MemberItem::Field(f) => Some(f.type_ref.clone()),
-        MemberItem::Property(p) => p.type_ref.clone(),
-        _ => None,
-    }
+    with_source_member(db, view, member, |written| match written {
+        SourceMember::Method(function) => function.return_type.clone(),
+        SourceMember::Field(field) => Some(field.type_ref.clone()),
+        SourceMember::Property(property) => property.type_ref.clone(),
+        SourceMember::Constructor(_) => None,
+    })
 }
 
 /// Source and library parameters in the selected class view. Missing
@@ -769,49 +761,65 @@ fn source_parameter_names(
     names.get(member.index as usize)?.clone()
 }
 
-/// A source method's, constructor's or Kotlin top-level function's
-/// parameters as `view` declares them, the view whose members `member`'s
-/// index counts, or `None` for a library member. A Java file's view reads a
-/// Kotlin class through its JVM projection, whose accessors, copies and
-/// facade class have parameters of their own.
+/// The declarations whose written types or parameters a signature reads.
+enum SourceMember<'a> {
+    Method(&'a vlie_item_tree::FunctionItem),
+    Constructor(&'a vlie_item_tree::ConstructorItem),
+    Field(&'a vlie_item_tree::FieldItem),
+    Property(&'a vlie_item_tree::PropertyItem),
+}
+
+impl<'a> SourceMember<'a> {
+    fn of_member(member: &'a MemberItem) -> Option<Self> {
+        Some(match member {
+            MemberItem::Method(function) => Self::Method(function),
+            MemberItem::Constructor(constructor) => Self::Constructor(constructor),
+            MemberItem::Field(field) => Self::Field(field),
+            MemberItem::Property(property) => Self::Property(property),
+            _ => return None,
+        })
+    }
+}
+
+/// Read the source declaration whose index belongs to `view`, without
+/// copying its item or losing top-level and body class declarations.
+fn with_source_member<T>(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    member: MemberId<'_>,
+    read: impl FnOnce(SourceMember<'_>) -> Option<T>,
+) -> Option<T> {
+    let index = member.index as usize;
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        let members = vlie_hir_queries::local_or_anon_members(db, member.owner)?;
+        return read(SourceMember::of_member(members.get(index)?)?);
+    };
+    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
+    if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+        return read(SourceMember::of_member(class.members.get(index)?)?);
+    }
+    if !type_decl(db, ClassViewKey::POOL, member.owner).is_kotlin_file_facade(db) {
+        return None;
+    }
+    match tree.items.get(index)? {
+        vlie_item_tree::Item::Function(function) => read(SourceMember::Method(function)),
+        vlie_item_tree::Item::Property(property) => read(SourceMember::Property(property)),
+        _ => None,
+    }
+}
+
+/// A source callable's parameters as the selected declaration view writes
+/// them, or `None` for a library member.
 fn source_parameters(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<Box<[vlie_item_tree::ParamItem]>> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return body_class_parameters(db, member);
-    };
-    let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
-    if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
-        return match class.members.get(member.index as usize)? {
-            MemberItem::Method(f) => Some(f.params.clone()),
-            MemberItem::Constructor(c) => Some(c.params.clone()),
-            _ => None,
-        };
-    }
-    // In the declared view, a member of a Kotlin file's facade is the
-    // file's item at its index.
-    if !type_decl(db, ClassViewKey::POOL, member.owner).is_kotlin_file_facade(db) {
-        return None;
-    }
-    match tree.items.get(member.index as usize)? {
-        vlie_item_tree::Item::Function(f) => Some(f.params.clone()),
+    with_source_member(db, view, member, |written| match written {
+        SourceMember::Method(function) => Some(function.params.clone()),
+        SourceMember::Constructor(constructor) => Some(constructor.params.clone()),
         _ => None,
-    }
-}
-
-/// The parameters of `member`, a method or a constructor of a class that a
-/// body declares.
-fn body_class_parameters(
-    db: &dyn Db,
-    member: MemberId<'_>,
-) -> Option<Box<[vlie_item_tree::ParamItem]>> {
-    match vlie_hir_queries::local_or_anon_members(db, member.owner)?.get(member.index as usize)? {
-        MemberItem::Method(f) => Some(f.params.clone()),
-        MemberItem::Constructor(c) => Some(c.params.clone()),
-        _ => None,
-    }
+    })
 }
 
 /// A parameter of type `ty` as its language declares it: `Type name` in Java

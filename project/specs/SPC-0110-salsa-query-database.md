@@ -176,20 +176,22 @@ the declaring-file query both use it (SPC-0700).
   `copy_keepers: BTreeSet<FileId>`, the members a copy that decodes to
   the same text was left out for, which no query reads and the change
   pipeline consults to decide when to rediscover membership; accessed
-  via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`,
-  `LanguageVersions` (per-file overrides, resolved default, and the
-  original detected compiler retained across configuration reloads and
-  database rebuilds), `ModuleAssignments`, `FileCompilations`,
-  `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
-  `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
-  `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, and workspace-wide
-  `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`). Production
-  bootstrap and database rebuilds construct workspace, classpath, and
-  build-model singletons at `HIGH` durability, and `DiagnosticsConfig`,
-  `ExtensionConfigFiles`, and `CompletionStats` at `MEDIUM` durability,
-  so `LOW`-durability editor writes take Salsa's durability fast path
-  (`REQ-1033`).
+  via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`
+  (archive entries and optional immutable `LibrarySources` and
+  `LibraryBinaries` reader views; the database rebuild preserves both
+  identities), `LanguageVersions` (per-file overrides, resolved default,
+  and the original detected compiler retained across configuration
+  reloads and database rebuilds), `ModuleAssignments`,
+  `FileCompilations`, `CompilerOptions`, the ordered folder
+  `DiagnosticsConfig` handles, `ClasspathCompleteness`, `DefaultBuild`,
+  `ModulePlacements`, `SourcePaths`, `ExternalDiagnostics`,
+  `CompletionStats`, `ActiveExtensions`, `ExtensionConfigFiles`, and
+  workspace-wide `RenameOptions` and `ExtractLocalOptions` (`SPC-0770`).
+  Production bootstrap and database rebuilds construct workspace,
+  classpath, and build-model singletons at `HIGH` durability, and
+  `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats` at
+  `MEDIUM` durability, so `LOW`-durability editor writes take Salsa's
+  durability fast path (`REQ-1033`).
 - **Folder diagnostic configuration and per-rule parameters**: `Handles`
   stores an ordered list of canonical slash-separated workspace folder
   paths and `DiagnosticsConfig` handles.

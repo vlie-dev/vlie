@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use smol_str::SmolStr;
-use vlie_salsa::{Db, FileId, JarEntry, JarId, PlatformArchive};
+use vlie_salsa::{BinaryArchive, Db, FileId, JarEntry, JarId, PlatformArchive};
 
 use vlie_runtime::archive_memo::ArchiveMemo;
 
@@ -39,11 +39,23 @@ pub fn jdk_module_descriptors_for_archive<'db>(
     archive: JarId<'db>,
 ) -> Arc<[ModuleDescriptor]> {
     let path = archive.path(db);
-    cached_jdk_module_descriptors(&DescriptorSource {
-        path: Path::new(path.as_str()),
-        hash: archive.hash(db),
-        release: archive.release(db),
-    })
+    match crate::queries::binary_archive(db, archive) {
+        BinaryArchive::Filesystem => cached_jdk_module_descriptors(&DescriptorSource {
+            path: Path::new(path.as_str()),
+            hash: archive.hash(db),
+            release: archive.release(db),
+        }),
+        BinaryArchive::Bytes(bytes)
+            if vlie_binary_archives::jar::is_ct_sym_path(Path::new(path.as_str())) =>
+        {
+            archive.release(db).map_or_else(Arc::default, |release| {
+                vlie_binary_archives::module_descriptor::decode_ct_sym_bytes(bytes, release)
+                    .descriptors
+                    .into()
+            })
+        }
+        _ => Arc::default(),
+    }
 }
 
 /// Whether `path` is a JDK runtime image, `lib/modules`.

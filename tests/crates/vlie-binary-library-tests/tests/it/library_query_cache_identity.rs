@@ -316,6 +316,7 @@ fn source_set_keys_keep_their_archive_index_alive_and_distinct() {
 
 #[test]
 fn release_lookups_reuse_the_classpath_or_fallback_hash() {
+    let db = VlieDatabase::new();
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join("ct.sym");
     let image = JarEntry::new(tmp.path().join("modules"), [1; 16]);
@@ -334,11 +335,18 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
     let entry = JarEntry::at_release(path.clone(), write("One"), 8);
     for release in [7, 8] {
         assert_eq!(
-            jdk_has_class_at_with_io(&entry, &[], release, "p.One", &io),
+            jdk_has_class_at_with_io(&db, &entry, &[], release, "p.One", &io),
             Some(true)
         );
         assert_eq!(
-            jdk_has_class_at_with_io(&image, std::slice::from_ref(&entry), release, "p.One", &io),
+            jdk_has_class_at_with_io(
+                &db,
+                &image,
+                std::slice::from_ref(&entry),
+                release,
+                "p.One",
+                &io
+            ),
             Some(true)
         );
     }
@@ -352,7 +360,7 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         Some(&path)
     );
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.One", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.One", &io),
         Some(true)
     );
     assert_eq!(io.hash_calls(), 2);
@@ -367,7 +375,7 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .set_modified(modified + std::time::Duration::from_secs(10))
         .unwrap();
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.Two", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.Two", &io),
         Some(true)
     );
     assert_eq!(io.hash_calls(), 3);
@@ -382,11 +390,11 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .unwrap();
     assert_eq!(path.metadata().unwrap().len(), size);
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.Two", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.Two", &io),
         Some(false)
     );
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.Six", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.Six", &io),
         Some(true)
     );
     write("Replacement");
@@ -397,11 +405,11 @@ fn release_lookups_reuse_the_classpath_or_fallback_hash() {
         .set_modified(modified + std::time::Duration::from_secs(10))
         .unwrap();
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.One", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.One", &io),
         Some(false)
     );
     assert_eq!(
-        jdk_has_class_at_with_io(&image, &[], 8, "p.Replacement", &io),
+        jdk_has_class_at_with_io(&db, &image, &[], 8, "p.Replacement", &io),
         Some(true)
     );
 }
@@ -477,17 +485,22 @@ fn an_archive_without_nameable_classes_is_stored_empty() {
     }
 }
 
-/// REQ-8624, REQ-7432: a symbol index build parses each class source can
-/// name that no lookup parsed before, and stores the index alone. A
+/// REQ-8624, REQ-7432: a symbol index build decodes class ownership and
+/// each nameable class not already parsed, and stores the index alone. A
 /// lookup then stores the stub the build left in the memo, and does not
 /// parse its class again.
 #[test]
 fn a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it() {
     let _lease = vlie_library_index::open_stub_cache();
     let tmp = TempDir::new().unwrap();
-    // The last one is an anonymous class, which the build passes over.
+    // The last one is anonymous, as its InnerClasses metadata records.
     let names = ["bulk/Early", "bulk/Later", "bulk/Never", "bulk/Never$1"];
-    let classes = names.map(minimal_class);
+    let mut classes = names.map(minimal_class);
+    classes[3] = vlie_test_mocks::class_with_inner_classes(
+        names[3],
+        &[(names[3], None, None)],
+        Some(names[2]),
+    );
     let paths = names.map(|name| format!("{name}.class"));
     let entries: Vec<_> = paths
         .iter()
@@ -517,13 +530,13 @@ fn a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it() {
     assert_eq!(parses(), [1, 0, 0, 0]);
     assert_eq!(stored(), [true, false, false, false]);
     assert_eq!(jar_symbol_index(&db, jar).entries().len(), 3);
-    assert_eq!(parses(), [1, 1, 1, 0]);
+    assert_eq!(parses(), [1, 1, 1, 1]);
     assert_eq!(stored(), [true, false, false, false]);
     assert!(vlie_library_index::symbol_cache::read_archive_symbols(&hash, None, None).is_some());
     let built = stub_memo().get(hash, &paths[1]).unwrap();
     assert!(!built.stored);
     assert!(Arc::ptr_eq(&look_up(&paths[1]), &built.stub));
-    assert_eq!(parses(), [1, 1, 1, 0]);
+    assert_eq!(parses(), [1, 1, 1, 1]);
     assert_eq!(stored(), [true, true, false, false]);
 }
 

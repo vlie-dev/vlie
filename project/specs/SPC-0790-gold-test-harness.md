@@ -113,7 +113,11 @@ for its public API, invariants, error paths, incremental recomputation
 `tests/crates/vlie-test-mocks/` (`REQ-9420`). The VFS, workspace writes,
 workspace extensions, workspace bootstrap and workspace Git have
 separate companion test crates. Their CI subjects include
-`Workspace, Git and VFS` and `Workspace writes`.
+`Workspace, Git and VFS` and `Workspace writes`. The IDE index, symbol,
+navigation, rendering, decoration, semantic token and diagnostic-report
+owners each have a companion test package under `tests/crates/`.
+Cross-owner contracts remain in the shared IDE test package. CI assigns
+a test to exactly one subject.
 
 ## Behaviour
 

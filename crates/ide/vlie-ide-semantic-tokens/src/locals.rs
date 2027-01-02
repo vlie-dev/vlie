@@ -86,7 +86,10 @@ pub(super) fn class<'db>(
     let parameter = node.is_some_and(|node| {
         matches!(
             node.kind(),
-            SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM
+            SyntaxKind::PARAM
+                | SyntaxKind::KT_PARAM
+                | SyntaxKind::KT_CLASS_PARAM
+                | SyntaxKind::KT_LAMBDA_PARAM
         ) && node
             .parent()
             // A `for` loop's variable is a local, not a parameter.

@@ -162,7 +162,7 @@ flowchart LR
 
 `crates/frontend/vlie-binary-declarations/src/class_stub.rs` defines the
 serialized stub model (persisted in `vlie-store`'s `stubs` table via
-`rkyv`, `CACHE_FORMAT_VERSION = 94`):
+`rkyv`, `CACHE_FORMAT_VERSION = 96`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -374,6 +374,12 @@ bytes with `cafebabe`:
   `InnerClasses.outer_class_info` (for static and non-static member
   classes) or `EnclosingMethod` (for local/anonymous classes), remaining
   `None` for top-level classes even when their simple name contains `$`.
+  `ClassStub::member_name` retains the simple name from the class file's
+  own `InnerClasses` entry for a nonsynthetic member class, including
+  literal dollars. Local, anonymous, synthetic and empty member names
+  are excluded. `member_outer_name` retains the source spelling of a
+  nameable enclosing chain recorded in that attribute for split
+  archives, excluding the chain across any such boundary.
 - **Integration coverage (`REQ-8939`):**
   `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs`
   tests committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`

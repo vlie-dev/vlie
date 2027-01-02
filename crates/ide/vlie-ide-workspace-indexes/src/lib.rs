@@ -9,7 +9,14 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Validating a workspace's stored usage lists builds one declaration graph and visits nodes and edges in proportion to its size. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
-//! | Idle memo flushes evict per-file usages and confirmed reference queries. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/core/usages_tests.rs::memo_flush_evicts_file_usages_and_confirmed_references` |
+//! | Idle memo flushes evict per-file usages and confirmed reference queries. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs::memo_flush_evicts_file_usages_and_confirmed_references` |
+//! | Every content index occurs once and usages belong to the full roster. | a pure data structure or algorithm | REQ-9909 | `tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs::roster_has_each_content_index_once_and_usage_only_in_the_workspace` |
+//! | Flushing and restoring memo capacity preserves index values. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs::memo_budget_can_be_flushed_and_restored_without_changing_index_values` |
+//! | Workspace memo capacity reaches each delegated IDE query family. | incremental recomputation | — | `tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs::workspace_memo_budget_dispatches_to_each_ide_owner` |
+//!
+//! The stored-usage scale contract lives in the shared IDE scale suite
+//! because it measures composition across the dependency graph and
+//! index persistence owners.
 
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a

@@ -8,6 +8,7 @@ use smol_str::SmolStr;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
+use super::stmt::local_declaration_scope_count;
 use super::{ForEachLowerState, ForLowerState, JavaLowerDriver, JavaLowerTask};
 use crate::lower::annotations;
 use crate::lower::lower_java::stmt::record_loop_introductions;
@@ -76,6 +77,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             loop_label,
             init_nodes,
             init_index: 0,
+            opened_for_locals: 0,
             cond_node,
             condition: None,
             update_nodes,
@@ -91,6 +93,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             let init = state.init_nodes[state.init_index].clone();
             state.init_index += 1;
             if init.kind() == SyntaxKind::LOCAL_VAR_DECL {
+                state.opened_for_locals += local_declaration_scope_count(&init);
                 self.tasks.push(JavaLowerTask::ForInitStep(state));
                 self.start_local_var_decl(init);
                 return;
@@ -238,6 +241,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             },
             &state.node,
         );
+        for _ in 0..state.opened_for_locals {
+            self.ctx.pop_scope();
+        }
         self.ctx.pop_scope();
         record_loop_introductions(self.ctx, result, loop_expr, state.condition);
         self.exprs.push(result);

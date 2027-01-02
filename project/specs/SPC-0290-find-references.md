@@ -108,7 +108,17 @@ In `crates/app/vlie-lsp`:
 For a Kotlin internal declaration the reference search restricts source
 candidates using the declaration’s module and the directed access
 relationship from each candidate. Kotlin library property spellings come
-from the decoded property and its JVM relationships.
+from the decoded property and its JVM relationships. Qualified type
+references in Java and Kotlin bodies resolve body-local class names in
+their lexical scope before file-level types or imports. Once the first
+segment selects a local class, a missing nested type cannot fall back to
+a file import. For a simple Kotlin type name, a nearer lexical type
+parameter hides an outer body-local class, and a nearer local class can
+hide the parameter. Type-parameter lookup includes the local class's
+primary-constructor header and member signature. Qualification and
+non-inner classifier boundaries retain their normal lookup rules. The
+shared body-owner range query locates the containing declaration without
+lowering unrelated functions.
 
 ### Reference search pipeline
 
@@ -250,9 +260,10 @@ current archive or a fresh semantic query.
 - **Documentation references**: The same index records resolved Kotlin
   KDoc links and Javadoc references by their declared-view symbol and
   range. Resolution uses the scope of the documented declaration, as
-  document-link navigation does (`SPC-0282`); Javadoc references come
-  from the file's `doc_reference_targets` table (`SPC-1828`). The index
-  exposes code uses through `of` and `iter`, documentation uses through
+  document-link navigation does (`SPC-0282`), including explicit KDoc
+  overload signatures. Javadoc references come from the file's
+  `doc_reference_targets` table (`SPC-1828`). The index exposes code
+  uses through `of` and `iter`, documentation uses through
   `documentation_of` and `documentation`, and both kinds of symbol
   through `mentions` and `symbols`. Editor reference search and the
   persisted usage projection use the code references.
@@ -361,15 +372,18 @@ current archive or a fresh semantic query.
   members use the equivalent JVM owner, name and erased descriptor.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
-  type usage keys match across copies by binary name. `UsageIndex`
-  stores the lists in LMDB `Table::Usage` (format version 23), including
-  Kotlin operator, convention and constructor uses, alias expressions,
-  annotation names and the types of module directives, with separate
-  keys for compilation views of a shared source. The value under a key
-  is a `StoredUsages`: one `FileUsages` per declaration state, each with
-  the checkouts that claim it (`SPC-0175`). A reader takes the list
-  whose `stamp` equals the current fingerprint, whichever checkout
-  stored it, and treats the value as stale when there is none.
+  type usage keys match across copies by binary name. Resolving a
+  library location identity uses the binary owner and its selected
+  archive's declared class segments, preserving literal dollars in Java
+  class names. `UsageIndex` stores the lists in LMDB `Table::Usage`
+  (format version 25), including Kotlin operator, convention and
+  constructor uses, alias expressions, annotation names and the types of
+  module directives, with separate keys for compilation views of a
+  shared source. The value under a key is a `StoredUsages`: one
+  `FileUsages` per declaration state, each with the checkouts that claim
+  it (`SPC-0175`). A reader takes the list whose `stamp` equals the
+  current fingerprint, whichever checkout stored it, and treats the
+  value as stale when there is none.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because

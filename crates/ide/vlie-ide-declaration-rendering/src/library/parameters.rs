@@ -20,7 +20,8 @@ pub type MemberParameterNames = Arc<[Option<Arc<[SmolStr]>>]>;
 /// The parameter names of each member of the library class at `class_path`
 /// in the `jar_index`-th archive, by member index, that the class's source
 /// archive gives; `None` for a member the archive has no matching
-/// declaration of, and for every member when the class has no source.
+/// declaration of, and for every member when the class has no source. Returns
+/// `None` when the archive or class is unavailable.
 pub fn source_parameter_names(
     db: &dyn Db,
     jar_index: u32,
@@ -29,7 +30,7 @@ pub fn source_parameter_names(
     let classpath = db.classpath()?;
     let jar = classpath.jars(db).get(jar_index as usize)?.jar_id(db);
     let class_path = vlie_salsa::InternedPath::new(db, class_path.clone());
-    Some(source_parameters(db, jar, class_path))
+    source_parameters(db, jar, class_path)
 }
 
 /// [`source_parameter_names`], memoized per class so a completion over a
@@ -39,49 +40,46 @@ fn source_parameters<'db>(
     db: &'db dyn Db,
     jar: vlie_salsa::JarId<'db>,
     class_path: vlie_salsa::InternedPath<'db>,
-) -> MemberParameterNames {
-    let none: MemberParameterNames = Arc::from([]);
-    let Some(classpath) = db.classpath() else {
-        return none;
-    };
-    let Some(jar_index) = classpath
-        .jars(db)
-        .iter()
-        .position(|entry| entry.jar_id(db) == jar)
-    else {
-        return none;
-    };
+) -> Option<MemberParameterNames> {
+    let entries = db.classpath()?.jars(db);
+    let jar_index = entries.iter().position(|entry| entry.jar_id(db) == jar)?;
+    let archive_index = u32::try_from(jar_index).ok()?;
     let class_path = class_path.path(db);
-    let Some(stub) = class_stub(db, jar_index as u32, &class_path) else {
-        return none;
-    };
-    let (package, classes) = match stub.fqn.rsplit_once('.') {
-        Some((package, classes)) => (package, classes),
-        None => ("", stub.fqn.as_str()),
-    };
-    let classes: Box<[SmolStr]> = classes.split('$').map(SmolStr::new).collect();
-    let top = if package.is_empty() {
-        classes[0].to_string()
-    } else {
-        format!("{package}.{}", classes[0])
-    };
-    let Some(entry) = classpath.jars(db).get(jar_index) else {
-        return none;
-    };
+    let stub = class_stub(db, archive_index, &class_path)?;
+    let entry = &entries[jar_index];
     let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
-    let Some(top_path) = index.class_path_for(&top) else {
-        return none;
+    let Some(name) = vlie_library_index::archive_class_name(db, jar, &stub.fqn) else {
+        return Some(vec![None; stub.members.len()].into());
     };
-    let source = class_stub(db, jar_index as u32, &SmolStr::new(top_path))
-        .and_then(|stub| source_document(db, entry, top_path, &top, &stub));
-    let Some((_, parsed)) = source else {
-        return none;
+    let classes: Box<[SmolStr]> = name.fqn[name.package.len()..]
+        .trim_start_matches('.')
+        .split('.')
+        .map(SmolStr::new)
+        .collect();
+    let top = if name.package.is_empty() {
+        classes.first()?.to_string()
+    } else {
+        format!("{}.{}", name.package, classes.first()?)
     };
-    let fqn = FqName::new(package.into(), classes);
-    let Some(class) = vlie_declaration_index::class_item_for_fqn(&parsed.tree, &fqn) else {
-        return none;
-    };
-    matching_parameter_names(class, &stub.members, parsed.language)
+    let fqn = FqName::new(name.package, classes);
+    let matched = index.class_path_for(&top).and_then(|top_path| {
+        let top_stub = class_stub(db, archive_index, &SmolStr::new(top_path))?;
+        let (_, parsed) = source_document(
+            db,
+            entry,
+            top_path,
+            &top,
+            &top_stub,
+            super::source_reader(db),
+        )?;
+        let class = vlie_declaration_index::class_item_for_fqn(&parsed.tree, &fqn)?;
+        Some(matching_parameter_names(
+            class,
+            &stub.members,
+            parsed.language,
+        ))
+    });
+    Some(matched.unwrap_or_else(|| vec![None; stub.members.len()].into()))
 }
 
 /// The parameter names of the declaration in the source `class` that each of
@@ -91,7 +89,7 @@ pub fn matching_parameter_names(
     members: &[MemberStub],
     language: Language,
 ) -> MemberParameterNames {
-    let declarations = Declarations::of_class(class, true, language);
+    let declarations = Declarations::of_class(class, true, language, None);
     let names = |member| {
         let (params, _) = declarations.of(member)?.callable()?;
         Some(params.iter().map(|p| p.name.as_str().into()).collect())

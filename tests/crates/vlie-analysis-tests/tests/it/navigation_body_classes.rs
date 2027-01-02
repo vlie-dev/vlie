@@ -3,6 +3,7 @@
 
 use vlie_analysis_symbols::body_classes::{body_class_at, body_class_members};
 use vlie_salsa::TestDb;
+use vlie_syntax_kind::SyntaxKind;
 
 #[test]
 fn non_property_constructor_param_does_not_shadow_body_property() {
@@ -16,9 +17,22 @@ fn non_property_constructor_param_does_not_shadow_body_property() {
         .expect("Local token");
     let tid = body_class_at(db.db(), file, local_tok.text_range().start()).expect("Local TypeId");
     let (_, members) = body_class_members(db.db(), tid).expect("Local members");
-    assert_eq!(members.len(), 1);
+    assert_eq!(members.len(), 2);
+    assert!(
+        members
+            .iter()
+            .any(|(_, node)| node.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+    );
     assert_eq!(
-        members[0].1.kind(),
-        vlie_syntax_kind::SyntaxKind::KT_PROPERTY_DECL
+        members
+            .iter()
+            .filter(|(_, node)| node.kind() == SyntaxKind::KT_PROPERTY_DECL)
+            .count(),
+        1
+    );
+    assert!(
+        !members
+            .iter()
+            .any(|(_, node)| node.kind() == SyntaxKind::KT_CLASS_PARAM)
     );
 }

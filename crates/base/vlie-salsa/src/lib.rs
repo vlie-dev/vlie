@@ -25,7 +25,7 @@
 //! | Rebuilding preserves each source file's recorded durability tier. | incremental recomputation | REQ-1033 | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_keeps_each_files_durability` |
 //! | Rebuilding preserves the conservative minimum file durability after mixed-tier field writes. | incremental recomputation | REQ-1033 | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_preserves_mixed_tier_conservative_file_durability` |
 //! | Rebuilding keeps the event callback installed on the target database. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_keeps_the_event_callback_of_its_target` |
-//! | Rebuilding copies every singleton handle, including `DiagnosticsConfig::baseline`. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_copies_every_singleton_handle` |
+//! | Rebuilding copies every singleton handle, including `DiagnosticsConfig::baseline` and the classpath's library source view. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_copies_every_singleton_handle` |
 //! | Rebuilt singleton inputs retain their `HIGH` and `MEDIUM` durability fast paths against `LOW` and `MEDIUM` writes. | incremental recomputation | REQ-1033 | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::rebuilt_singleton_inputs_keep_durability_fast_path` |
 //! | Rebuilding after a query failure preserves open editor overlay text and `LOW` durability. | error path that no source file can reach | — | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::a_rebuild_after_query_failure_preserves_editor_text` |
 //! | Database clones count as outstanding snapshots until dropped. | concurrency or cancellation | REQ-1031 | `tests/crates/vlie-salsa-tests/tests/it/rebuild.rs::clones_count_as_outstanding_snapshots` |
@@ -112,6 +112,8 @@ mod declaring;
 mod inputs;
 mod interned;
 mod kotlinc_options;
+mod library_binaries;
+mod library_sources;
 mod lint_scope;
 mod parse_observations;
 mod refinement;
@@ -151,6 +153,8 @@ pub use inputs::{
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, Name, TypeId};
+pub use library_binaries::{BinaryArchive, LibraryBinaries, LibraryBinaryReader};
+pub use library_sources::{LibrarySourceReader, LibrarySources, SourceArchive};
 pub use lint_scope::{CheckedFiles, FileDiagnosticsConfig};
 pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;

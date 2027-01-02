@@ -247,7 +247,7 @@ reflects disk text rather than silently diverging.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
+- tests: [tests/crates/vlie-ide-navigation-targets-tests/src/target.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -266,7 +266,14 @@ declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
+- tests:
+  [tests/crates/vlie-ide-navigation-targets-tests/src/additional_boundaries.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/binary_replacement.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/contracts.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/edge_cases.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/target.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/core_declaration_parts.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/query_boundaries.rs,
   tests/crates/vlied-tests/tests/it/navigation_locations_contract.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlied-tests/tests/it/navigation_inspection_contract.rs,
@@ -289,7 +296,11 @@ declaration it was printed for.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs]
+- tests:
+  [tests/crates/vlie-ide-navigation-targets-tests/src/additional_boundaries.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/contracts.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/edge_cases.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/target.rs]
 
 Callers MUST be able to address a declaration without a line number
 using its qualified name, its simple name where unique, or its file path
@@ -305,7 +316,9 @@ the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs]
+- tests:
+  [tests/crates/vlie-ide-navigation-targets-tests/src/contracts.rs,
+  tests/crates/vlie-ide-navigation-targets-tests/src/target.rs]
 
 A Kotlin top-level function or property MUST be addressable both through
 its Kotlin package path and through the JVM file facade class visible to
@@ -492,12 +505,13 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-workspace-git-tests/tests/it/git_scope_command_recovery.rs,
+  [tests/crates/vlie-ide-invalidation-tests/src/core_dependents.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/core_dependents/spellings.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/core_dependents/widening.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/core_each_declaration.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/declaration_hash_contract.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/git_scope_command_recovery.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_dependents.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_dependents/spellings.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -796,8 +810,9 @@ decide whether to apply them without re-reading the target source files.
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
+  [tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/diagnostics_contract.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/report_boundaries.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostic_reporting_parity_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

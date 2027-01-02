@@ -8,26 +8,26 @@ use std::time::{Duration, Instant};
 /// Counters for one complete workspace search, with timing enabled by the
 /// reference-search debug log target.
 #[derive(Default)]
-pub struct SearchWork {
+pub(crate) struct SearchWork {
     enabled: bool,
     /// Member/file combinations tested against the word filter.
-    pub candidates: usize,
+    pub(crate) candidates: usize,
     /// Lookups answered by current persisted usage lists.
-    pub archived: usize,
+    pub(crate) archived: usize,
     /// Lookups answered by in-process confirmed keys.
-    pub cached: usize,
+    pub(crate) cached: usize,
     /// File lookups that built or read the semantic index directly.
-    pub resolved: usize,
+    pub(crate) resolved: usize,
     /// Distinct references delivered to the caller.
-    pub results: usize,
+    pub(crate) results: usize,
     /// Family expansion, candidate selection, and word-filter probes.
-    pub candidate: Duration,
+    pub(crate) candidate: Duration,
     /// Usage archive reads and stamp validation.
-    pub store: Duration,
+    pub(crate) store: Duration,
     /// Semantic confirmation and confirmed-key lookups.
-    pub resolution: Duration,
+    pub(crate) resolution: Duration,
     /// Sorting, deduplication, and delivering batches to the caller.
-    pub delivery: Duration,
+    pub(crate) delivery: Duration,
 }
 
 impl SearchWork {
@@ -39,12 +39,12 @@ impl SearchWork {
     }
 
     /// Read the clock only when timings are enabled.
-    pub fn start(&self) -> Option<Instant> {
+    pub(crate) fn start(&self) -> Option<Instant> {
         self.enabled.then(Instant::now)
     }
 
     /// Time since `started`, or zero when instrumentation is disabled.
-    pub fn elapsed(started: Option<Instant>) -> Duration {
+    pub(crate) fn elapsed(started: Option<Instant>) -> Duration {
         started.map_or(Duration::ZERO, |started| started.elapsed())
     }
 

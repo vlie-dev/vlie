@@ -135,6 +135,39 @@ which return the selected archive's `JarId`):
 | `jar_services`                       | `(db, jar: JarId<'db>) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>>`                 | Reads service lists. Verified archives share a memo. Directories are read fresh and runtime images return empty                                                                                                                                                                                                                                 |
 | `jdk_module_descriptors_for_archive` | `(db, archive: JarId<'db>) -> Arc<[ModuleDescriptor]>`                           | Returns decoded JDK module descriptors for one `lib/modules` image or `lib/ct.sym` at `archive.release(db)`, backed by a single-flight process memo and persistent LMDB `Table::DeclIndex` cache (`REQ-9779`)                                                                                                                                   |
 
+### Host-owned binary archives
+
+The classpath's optional immutable `LibraryBinaries` view supplies
+ZIP-based binary archives through `LibraryBinaryReader`. The tracked
+`binary_archive` query reads the host's answer for a `JarId`: an entry
+owned by the filesystem, an unreadable host entry, or immutable archive
+bytes. All class, stub, callable, symbol, reference, service and module
+queries for that identity depend on the same host answer. The database
+rebuild preserves the reader handle. Replacing the handle invalidates
+its dependent queries even if a caller holds an earlier `JarId`. The
+observed archive identity also enters the semantic environment
+fingerprint, using a distinct tag for filesystem ownership, host
+unreadability and the digest of the full host byte buffer. The scanned
+archive digest retains its existing central-directory identity.
+
+Host bytes use the ordinary ZIP compatibility, class-file, metadata and
+multi-release decoding, including `ct.sym` release views. Host-owned
+unreadable entries never fall back to the filesystem.
+Release-availability queries read the selected signature archive through
+the same class-index query. A host-owned JDK without a listed signature
+archive has no filesystem signature fallback. The filesystem adapter
+continues to serve unowned ZIPs, class directories and JDK runtime
+images, and the filesystem prefetch path is independent of the host
+reader.
+
+The index compares the host ZIP's central-directory digest with the
+scanned digest. For a replaced archive, the class index and direct
+stub/symbol lookup can describe the observed content and the reference
+summary remains conservative. Host-owned bytes never read or publish
+through the filesystem's content-keyed process and disk caches; Salsa
+memoizes the host queries and source-set/merged maps key on the actual
+index identities.
+
 ### Parsed stub sharing
 
 The process-wide bounded `StubMemo` shares immutable parsed class stubs
@@ -237,14 +270,16 @@ single-flight memo discipline with their own slot map, are built on
 first use by a `WorkspaceAndDeps` symbol search or, for an archive that
 can hold a Kotlin file facade, by a lookup of top-level Kotlin
 declarations (`jar_callable_index`), and are queued for the cache writer
-like class indexes. Prefetch does not build them. An archive without a
-complete module mapping is first searched for a class with Kotlin
-metadata (`jar_may_hold_callables`, `SPC-0270`). The writer stores the
-answer only after a complete read under the requested identity. A
-process-wide counter (`index_builds`) records the class indexes and
-symbol indexes built from archives and those searches, which a warm
-start over an unchanged classpath leaves at zero (`REQ-7432`). Module
-and service metadata use the scanned content hash and a separate
+like class indexes. Prefetch does not build them. Unhashed, transient,
+and host-owned archive views build from the selected reader directly,
+bypassing the shared content-keyed memo and disk cache. An archive
+without a complete module mapping is first searched for a class with
+Kotlin metadata (`jar_may_hold_callables`, `SPC-0270`). The writer
+stores the answer only after a complete read under the requested
+identity. A process-wide counter (`index_builds`) records the class
+indexes and symbol indexes built from archives and those searches, which
+a warm start over an unchanged classpath leaves at zero (`REQ-7432`).
+Module and service metadata use the scanned content hash and a separate
 in-process fingerprint of path and filesystem metadata. Their results
 are retained only when the opened archive supplies that hash. Module and
 service files in class directories are read directly. The symbol and
@@ -607,11 +642,11 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 94` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 96` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 32` (`queries.rs`) |
-| `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
+| `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 5` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
-| `Table::DeclIndex` | 16-byte archive hash, marker `kotlin\0\0`, presence schema 1, index schema, stub format, release, source set                                        | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`)                                             |
+| `Table::DeclIndex` | 16-byte archive hash, marker `kotlin\0\0`, presence schema 2, index schema, stub format, release, source set                                        | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`)                                             |
 
 - The wire snapshot in `library_disk_cache_contract.rs::wire_snapshot`
   pairs the storage versions with the `xxh3_64` hash of a representative

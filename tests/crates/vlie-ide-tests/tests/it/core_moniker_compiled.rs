@@ -91,6 +91,15 @@ fn a_member_function_has_the_moniker_of_its_class_file() {
         let class = ("lib.overrides", "Base");
         assert_eq!(found, compiled("kotlin-overrides.jar", class, name));
     }
+    let source = include_str!(
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt"
+    );
+    let bounded = declared("Signatures.kt", source, "both");
+    assert_eq!(bounded, ["lib/Base#both(Llib/Left;)"]);
+    assert_eq!(
+        bounded,
+        compiled("kotlin-member-signatures.jar", ("lib", "Base"), "both")
+    );
 }
 
 /// REQ-9852: so has a top-level one, which the class of its file holds.

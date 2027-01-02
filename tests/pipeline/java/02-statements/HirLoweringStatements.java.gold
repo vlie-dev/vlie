@@ -1275,11 +1275,12 @@ Scopes {
   Idx::<ScopeData<'_>>(4) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(3)])
   Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(4), bindings: [])
   Idx::<ScopeData<'_>>(6) = Declaration (parent: Idx::<ScopeData<'_>>(5), bindings: [Idx::<Binding<'_>>(4)])
-  Idx::<ScopeData<'_>>(7) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(6)])
-  Idx::<ScopeData<'_>>(8) = Lambda (parent: Idx::<ScopeData<'_>>(7), bindings: [])
-  Idx::<ScopeData<'_>>(9) = Block (parent: Idx::<ScopeData<'_>>(8), bindings: [])
-  Idx::<ScopeData<'_>>(10) = Declaration (parent: Idx::<ScopeData<'_>>(9), bindings: [Idx::<Binding<'_>>(7)])
-  Idx::<ScopeData<'_>>(11) = Block (parent: Idx::<ScopeData<'_>>(7), bindings: [])
+  Idx::<ScopeData<'_>>(7) = For (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(8) = Declaration (parent: Idx::<ScopeData<'_>>(7), bindings: [Idx::<Binding<'_>>(6)])
+  Idx::<ScopeData<'_>>(9) = Lambda (parent: Idx::<ScopeData<'_>>(8), bindings: [])
+  Idx::<ScopeData<'_>>(10) = Block (parent: Idx::<ScopeData<'_>>(9), bindings: [])
+  Idx::<ScopeData<'_>>(11) = Declaration (parent: Idx::<ScopeData<'_>>(10), bindings: [Idx::<Binding<'_>>(7)])
+  Idx::<ScopeData<'_>>(12) = Block (parent: Idx::<ScopeData<'_>>(8), bindings: [])
 }
 
 ## HIR (HirLoweringStatements.colonSwitchPatternReparent)

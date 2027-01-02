@@ -1,0 +1,12 @@
+## Source
+fun outer() {
+    class T
+    class Local<T>(val value: T)
+    val outside: T? = null
+}
+
+## Semantic
+  (count: 0)
+
+## References
+4:18 type `T` -> T

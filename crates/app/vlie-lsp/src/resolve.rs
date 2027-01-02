@@ -78,6 +78,15 @@ pub enum ResolveItem {
         /// The selection's start offset.
         offset: u32,
     },
+    /// A call hierarchy item of a local or anonymous class, whose source
+    /// position is valid only in the text the item was computed on.
+    BodyCall {
+        /// The selection's start offset.
+        offset: u32,
+        /// The kind of declaration the selection names.
+        #[serde(rename = "symbolKind")]
+        symbol_kind: vlie_ide_symbol_queries::SymbolKind,
+    },
     /// A code lens: the declaration it counts, and what it counts.
     Lens {
         /// The declaration.

@@ -402,10 +402,14 @@ once per session.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
-  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/persisted_hash.rs,
+  tests/crates/vlie-ide-symbol-search-tests/tests/it/workspace_symbol_index_contract.rs,
+  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs]
 
@@ -418,16 +422,21 @@ persisted index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+- tests: [crates/frontend/vlie-class-file/src/class_references.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/closure_contract.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/core_declaration_hashes.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/declaration_hash_contract.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/dependency_condensation.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/environment_contract.rs,
+  tests/crates/vlie-ide-invalidation-tests/src/persisted_hash.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/persisted_usages.rs,
+  tests/crates/vlie-ide-symbol-queries-tests/tests/it/references_and_usages.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs,
   tests/crates/vlie-ide-tests/tests/scale.rs,
-  tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
-  tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
-  tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs,
-  crates/frontend/vlie-class-file/src/class_references.rs,
+  tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 

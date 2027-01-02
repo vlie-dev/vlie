@@ -792,12 +792,12 @@ and `function_declaration_node` paths all resolve IDs through the cached
 
 Lowering records lexical scopes in `BodyScopes`
 (`crates/frontend/vlie-hir-model/src/scopes.rs`, re-exported by
-`vlie-name-resolution::scopes`) for functions, blocks, Java
-post-declaration regions (`ScopeKind::Declaration`), `for` loops,
-lambdas, `when` subjects, `catch` clauses, try-with-resources headers,
-and Java pattern scopes (`REQ-8366`). Because `vlie-hir-queries` has no
-access to name resolution or resolved types, `ScopeData` stores
-unresolved `PatternIntroduction` rules evaluated downstream by
+`vlie-name-resolution::scopes`) for functions, blocks, Java declarator
+regions (`ScopeKind::Declaration`), `for` loops, lambdas, `when`
+subjects, `catch` clauses, try-with-resources headers, and Java pattern
+scopes (`REQ-8366`). Because `vlie-hir-queries` has no access to name
+resolution or resolved types, `ScopeData` stores unresolved
+`PatternIntroduction` rules evaluated downstream by
 `vlie-name-resolution`.
 
 `BodyScopes` is read-only once built and carries an index of its tree
@@ -862,12 +862,16 @@ empty block statement, so flow analysis can report it unreachable.
 
 - **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to
   one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes,
-  and type-use annotations when locating initializers (`REQ-2619`).
-  Type-use annotations on `new @A T @B [n]`, `@A T::m`, and
-  `(@A T) expr` are ignored as metadata (`REQ-2620`) so metadata never
-  becomes a synthetic initializer or operand that misleads definite
-  assignment or type checking; every Java grammar position accepting
-  type-use annotations applies this guard. Local
+  and type-use annotations when locating initializers (`REQ-2619`). Each
+  declarator opens its own declaration scope before its initializer.
+  Earlier declarators enclose subsequent declarators, so their bindings
+  remain visible while later names are absent. These scopes close at the
+  end of the enclosing block or `for` loop. Type-use annotations on
+  `new @A T @B [n]`, `@A T::m`, and `(@A T) expr` are ignored as
+  metadata (`REQ-2620`) so metadata never becomes a synthetic
+  initializer or operand that misleads definite assignment or type
+  checking; every Java grammar position accepting type-use annotations
+  applies this guard. Local
   `CLASS_DECL`/`INTERFACE_DECL`/`ENUM_DECL`/`RECORD_DECL` declarations
   register in `Body.local_classes` without emitting a statement
   (`REQ-8138`).
@@ -933,10 +937,11 @@ empty block statement, so flow analysis can report it unreachable.
   lowered as a `Stmt` (rather than dropped as in ordinary blocks) so the
   group counts as non-empty for `J19007` and `case 1: break; ;` reports
   `J20001` at `;`, matching javac's `JCCase.stats`. Local variables
-  declared in a group open a `ScopeKind::Declaration` scope carried
-  forward to subsequent groups in the switch block (JLS 6.3), while
-  pattern variables stay confined to their own group. A malformed empty
-  `case :` lowers its pattern to `Pat::Missing`.
+  declared in a group open one `ScopeKind::Declaration` scope per
+  declarator. The original bindings carry forward in a declaration scope
+  for subsequent groups in the switch block (JLS 6.3), while pattern
+  variables stay confined to their own group. A malformed empty `case :`
+  lowers its pattern to `Pat::Missing`.
 - **Kotlin `when` lowering** represents an `else` entry with
   `Pat::Wild`, a single condition with its own pattern, comma-separated
   conditions with `Pat::Or` in source order, and a malformed empty entry

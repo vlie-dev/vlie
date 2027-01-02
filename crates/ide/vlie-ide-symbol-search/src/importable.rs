@@ -12,10 +12,11 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_item_tree::Visibility;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_declaration_index::ClassViewKey;
+use vlie_salsa::{Db, DeclOrigin, InternedPath, SourceFile, TypeId};
 
 use crate::workspace_symbols::FileSymbol;
 
@@ -57,24 +58,58 @@ pub fn cancellable<T>(db: &dyn Db, items: impl Iterator<Item = T>) -> impl Itera
 
 /// Every class on the classpath an import can name, by simple name and then
 /// qualified name: the top-level classes and their member types, leaving out
-/// anonymous and local classes, Kotlin file facades and the JDK's internal
-/// packages, which no source imports.
+/// anonymous and local classes, known Kotlin file facades and the JDK's
+/// internal packages. An archive without a complete metadata map leaves
+/// possible facade candidates for the later per-compilation check.
 #[salsa::tracked(returns(clone))]
 pub fn classpath_types(db: &dyn Db) -> Arc<[ClasspathType]> {
     let Some(classpath) = db.classpath() else {
         return Arc::from([]);
     };
     let index = vlie_library_index::classpath_class_index(db, classpath);
-    let mut out: Vec<ClasspathType> = cancellable(db, index.classes())
-        .filter_map(vlie_library_index::library_class_name)
-        .filter(|name| !name.facade)
-        .map(|name| ClasspathType {
-            simple: name.simple,
-            fqn: name.fqn,
-            package: name.package,
+    let archives = vlie_library_index::classpath_jar_indexes(db, classpath);
+    // Module files and metadata-only stubs describe facades without
+    // opening ordinary class files. Keep a candidate if any copy could
+    // be a type, because another compilation may select that copy.
+    let facades: Vec<FxHashSet<&str>> = archives
+        .iter()
+        .map(|archive| {
+            let mut names: FxHashSet<_> = archive.builtin_facades().collect();
+            if let Some(module) = archive.kotlin_module() {
+                for package in module.packages.keys() {
+                    names.extend(module.facade_classes(package));
+                }
+            }
+            names
         })
         .collect();
-    out.sort_unstable_by(|a, b| (&a.simple, &a.fqn).cmp(&(&b.simple, &b.fqn)));
+    let mut out = Vec::new();
+    for binary in cancellable(db, index.classes())
+        .filter(|binary| vlie_library_index::library_class_name_candidate(binary))
+    {
+        for copy in index.copies(binary) {
+            let at = copy.jar_index as usize;
+            if facades.get(at).is_some_and(|known| known.contains(binary)) {
+                continue;
+            }
+            let Some(entry) = classpath.jars(db).get(at) else {
+                continue;
+            };
+            let Some(name) = vlie_library_index::archive_class_name(db, entry.jar_id(db), binary)
+            else {
+                continue;
+            };
+            out.push(ClasspathType {
+                simple: name.simple,
+                fqn: name.fqn,
+                package: name.package,
+            });
+        }
+    }
+    out.sort_unstable_by(|a, b| {
+        (&a.simple, &a.fqn, &a.package).cmp(&(&b.simple, &b.fqn, &b.package))
+    });
+    out.dedup();
     out.into()
 }
 
@@ -94,12 +129,28 @@ pub fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &str) -> b
     };
     let types = classpath_types(db);
     let simple = fqn.rsplit('.').next().unwrap_or(fqn);
-    let Ok(at) =
-        types.binary_search_by(|t| (t.simple.as_str(), t.fqn.as_str()).cmp(&(simple, fqn)))
-    else {
-        return true;
-    };
-    let ty = &types[at];
+    let at = types.partition_point(|ty| (ty.simple.as_str(), ty.fqn.as_str()) < (simple, fqn));
+    let candidates = &types[at..];
+    if candidates.first().is_none_or(|ty| ty.fqn != fqn) {
+        // A raw binary class omitted from the import candidate list is
+        // not an eligible classpath import. Other names may be source types.
+        return vlie_library_index::classpath_class_index(db, classpath)
+            .location(fqn)
+            .is_none();
+    }
+    candidates
+        .iter()
+        .take_while(|ty| ty.fqn == fqn)
+        .any(|ty| selected_type_is_nameable(db, file, classpath, ty))
+}
+
+/// Check a candidate against the archive and member chain of the reader.
+fn selected_type_is_nameable(
+    db: &dyn Db,
+    file: SourceFile,
+    classpath: vlie_salsa::ClasspathInput,
+    ty: &ClasspathType,
+) -> bool {
     let mut classes = ty.classes().split('.');
     let Some(top) = classes.next() else {
         return true;
@@ -110,28 +161,65 @@ pub fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &str) -> b
     } else {
         format!("{}.{binary}", ty.package)
     };
-    let index = vlie_library_index::classpath_class_index(db, classpath);
-    let Some(location) = index.location(&binary) else {
-        return true;
+    if !vlie_library_index::library_class_name_candidate(&binary) {
+        return false;
+    }
+    let view = ClassViewKey::of_file(db, file.file_id(db));
+    let Some(location) = vlie_declaration_index::class_copy_named(db, view, &binary) else {
+        return false;
     };
     if file.language(db) == Language::Java && location.is_kotlin_builtin() {
         return false;
     }
-    let own_package = vlie_ide_symbol_queries::navigation::file_package(db, file);
-    let Some(tid) = vlie_declaration_index::classpath_type_id(db, &ty.package, top) else {
-        return true;
+    let Some(entry) = classpath.jars(db).get(location.jar_index as usize) else {
+        return false;
     };
-    if vlie_declaration_index::classpath_type_id_from(db, file.file_id(db), &ty.package, top)
-        .is_none()
-    {
+    let index = vlie_library_index::jar_class_index(db, entry.jar_id(db));
+    let known_facade =
+        index.builtin_facades().any(|name| name == binary)
+            || index.kotlin_module().is_some_and(|module| {
+                module.packages.values().flatten().any(|part| {
+                    part.class == binary || part.facade.as_deref() == Some(binary.as_str())
+                })
+            });
+    if known_facade {
         return false;
     }
-    if ty.package != own_package
-        && vlie_declaration_index::type_decl(db, tid).visibility(db) != Visibility::Public
-    {
+    let stub = vlie_library_index::lookup_class_stub(
+        db,
+        entry.jar_id(db),
+        InternedPath::new(db, location.class_path.clone()),
+    );
+    let name = if location.is_kotlin_builtin() {
+        vlie_library_index::archive_class_name(db, entry.jar_id(db), &binary)
+    } else {
+        vlie_library_index::decoded_class_name(&binary, stub.as_deref(), |outer| {
+            let copy = vlie_declaration_index::class_copy_named(db, view, outer)?;
+            let entry = classpath.jars(db).get(copy.jar_index as usize)?;
+            vlie_library_index::lookup_class_stub(
+                db,
+                entry.jar_id(db),
+                InternedPath::new(db, copy.class_path),
+            )
+        })
+    };
+    let Some(name) = name else {
+        return false;
+    };
+    if name.fqn != ty.fqn || name.package != ty.package {
         return false;
     }
-    member_types_accessible(db, tid, classes, &own_package)
+    if name.is_facade(stub.as_deref().filter(|stub| !stub.parse_failed())) {
+        return false;
+    }
+    let own_package = vlie_ide_symbol_queries::navigation::file_package(db, file);
+    let Some(tid) =
+        vlie_declaration_index::classpath_type_id_from(db, file.file_id(db), &ty.package, top)
+    else {
+        return false;
+    };
+    vlie_declaration_index::is_importable_from_in(db, view, tid, &own_package)
+        && member_types_accessible(db, view, tid, classes, &own_package)
 }
 
 /// Whether an import in `language` can name a declaration of `package`. No
@@ -152,8 +240,20 @@ pub fn qualified(container: &str, name: &str) -> SmolStr {
 
 /// Whether an import in `from` can name the classpath type `ty`.
 pub fn classpath_type_is_importable(db: &dyn Db, from: SourceFile, ty: &ClasspathType) -> bool {
+    let Some(classpath) = db.classpath() else {
+        return false;
+    };
     package_is_importable(from.language(db), &ty.package)
-        && classpath_type_is_nameable(db, from, &ty.fqn)
+        && classpath_types(db)
+            .binary_search_by(|candidate| {
+                (&candidate.simple, &candidate.fqn, &candidate.package).cmp(&(
+                    &ty.simple,
+                    &ty.fqn,
+                    &ty.package,
+                ))
+            })
+            .is_ok()
+        && selected_type_is_nameable(db, from, classpath, ty)
 }
 
 /// Whether an import in `from` can name the workspace type `symbol` of
@@ -201,23 +301,26 @@ pub fn workspace_type_is_accessible(
         return false;
     };
     let own_package = vlie_ide_symbol_queries::navigation::file_package(db, from);
-    vlie_declaration_index::is_importable_from(db, tid, &own_package)
-        && member_types_accessible(db, tid, classes, &own_package)
+    let view = ClassViewKey::of_file(db, from.file_id(db));
+    vlie_declaration_index::is_importable_from_in(db, view, tid, &own_package)
+        && member_types_accessible(db, view, tid, classes, &own_package)
 }
 
 /// Whether each member type `names` walks down from `tid` is declared there
 /// and importable from `package`.
 fn member_types_accessible<'db, 'a>(
     db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     mut tid: TypeId<'db>,
     names: impl Iterator<Item = &'a str>,
     package: &str,
 ) -> bool {
     for name in names {
-        let Some(nested) = vlie_declaration_index::declared_nested_type_id(db, tid, name) else {
+        let Some(nested) = vlie_declaration_index::declared_nested_type_id_in(db, view, tid, name)
+        else {
             return false;
         };
-        if !vlie_declaration_index::is_importable_from(db, nested, package) {
+        if !vlie_declaration_index::is_importable_from_in(db, view, nested, package) {
             return false;
         }
         tid = nested;

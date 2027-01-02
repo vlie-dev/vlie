@@ -45,7 +45,7 @@ fn wire_snapshot() {
             LIBRARY_SYMBOL_SCHEMA_VERSION,
             xxhash_rust::xxh3::xxh3_64(&bytes)
         ),
-        (3, 11_228_928_335_576_470_021)
+        (5, 11_228_928_335_576_470_021)
     );
 }
 

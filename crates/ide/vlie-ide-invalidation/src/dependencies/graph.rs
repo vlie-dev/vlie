@@ -266,7 +266,9 @@ impl Condensation {
                     return false;
                 }
                 if next >= lowest && seen.insert(next) {
-                    missing.remove(&next);
+                    if missing.remove(&next) && missing.is_empty() {
+                        return true;
+                    }
                     queue.push(next);
                 }
             }

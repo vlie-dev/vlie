@@ -188,13 +188,18 @@ enum LineKind {
 /// What each of `lines` is in Markdown. A `<pre>` that no line ends starts no
 /// block, so the lines after it keep their meaning.
 fn line_kinds<'a>(lines: impl DoubleEndedIterator<Item = &'a str> + Clone) -> Vec<LineKind> {
-    let ends_block = |line: &str| line.to_ascii_lowercase().contains("</pre>");
+    let ends_block = |line: &str| {
+        let lower = line.to_ascii_lowercase();
+        lower
+            .match_indices("</pre")
+            .any(|(at, _)| lower[at + 5..].trim_start().starts_with('>'))
+    };
     let after_last = lines.clone().rev().position(ends_block);
     let count = lines.clone().count();
     // The number of lines up to the last that can end a block.
     let closed = after_last.map_or(0, |after| count - after);
     let mut fence: Option<(char, usize)> = None;
-    let (mut blank, mut indented, mut block) = (false, false, false);
+    let (mut blank, mut indented, mut block) = (true, false, false);
     let mut out = Vec::with_capacity(count);
     for (index, line) in lines.enumerate() {
         let trimmed = line.trim();
@@ -219,14 +224,19 @@ fn line_kinds<'a>(lines: impl DoubleEndedIterator<Item = &'a str> + Clone) -> Ve
                 true
             }
             (Some(_), None) => true,
+            // Four-space indentation begins a code block, including a fence marker.
+            (None, _) if columns && (blank || indented) => {
+                indented = !trimmed.is_empty();
+                indented
+            }
             // Text after the ticks that holds a tick makes it a code span.
-            (None, Some((c, run))) if c == '~' || !trimmed[run..].contains('`') => {
+            (None, Some((c, run))) if !columns && (c == '~' || !trimmed[run..].contains('`')) => {
                 fence = Some((c, run));
                 true
             }
             (None, _) => {
-                indented = !trimmed.is_empty() && columns && (blank || indented);
-                indented
+                indented = false;
+                false
             }
         };
         blank = trimmed.is_empty();
@@ -392,7 +402,23 @@ fn markdown(lines: &[Line<'_>], markup: Markup, links: Option<&DocLinks<'_>>) ->
         part.push('\n');
     }
     out.push_str(&convert(&prose, markup, links));
-    out.trim().to_owned()
+    let text = out.trim_end();
+    if lines
+        .iter()
+        .find(|line| !line.text.trim().is_empty())
+        .is_some_and(|line| line.code)
+    {
+        // Remove the initial blank lines while preserving the indentation
+        // of a code block that is the first content of a block tag.
+        let start = text
+            .split_inclusive('\n')
+            .take_while(|line| line.trim().is_empty())
+            .map(str::len)
+            .sum::<usize>();
+        text[start..].to_owned()
+    } else {
+        text.trim_start().to_owned()
+    }
 }
 
 /// The Markdown `text` of a block tag with the lines of each paragraph
@@ -400,7 +426,7 @@ fn markdown(lines: &[Line<'_>], markup: Markup, links: Option<&DocLinks<'_>>) ->
 fn flowed(text: &str) -> String {
     let mut out = String::new();
     let mut apart = true;
-    for (line, kind) in text.lines().zip(line_kinds(text.lines().map(str::trim))) {
+    for (line, kind) in text.lines().zip(line_kinds(text.lines())) {
         let prose = line.trim();
         let code = kind != LineKind::Text;
         let starts = code || prose.is_empty() || prose.starts_with("- ");
@@ -416,7 +442,7 @@ fn flowed(text: &str) -> String {
 /// `text` after `head`, on lines of its own when it starts with a block,
 /// which Markdown reads only at the start of a line.
 fn headed(head: &str, text: &str) -> String {
-    let block = ["```", "~~~", "- "]
+    let block = ["```", "~~~", "- ", "    ", "\t"]
         .iter()
         .any(|marker| text.starts_with(marker));
     let gap = if block { "\n\n" } else { " " };

@@ -146,15 +146,7 @@ impl<'db> NamePlace<'_, 'db> {
 /// Whether the class with the body `members` is a local or an anonymous one, or
 /// a member of one: something other than classes is between it and the file.
 fn is_declared_in_code(members: &SyntaxNode) -> bool {
-    let mut members = members.clone();
-    while let Some(class) = members.parent() {
-        let Some(outer) = class.parent().filter(|_| is_type_declaration(class.kind())) else {
-            return true;
-        };
-        if !is_class_body(outer.kind()) {
-            return outer.parent().is_some();
-        }
-        members = outer;
-    }
-    false
+    members
+        .parent()
+        .is_some_and(|class| crate::access::is_class_declared_in_code(&class))
 }

@@ -4,6 +4,8 @@
 //! Scoring and linear-time camel-case/abbreviation matching for workspace
 //! symbol search.
 
+pub(super) const TYPO_SCORE: u32 = 100;
+
 /// How well `name` matches: exact, an abbreviation by the query's capitals,
 /// prefix, camel-case humps, substring and subsequence in that order, a
 /// case-sensitive match a step above its case-insensitive one, and a typo
@@ -17,7 +19,7 @@ pub fn score(name: &str, query: &str, lowered: &str) -> u32 {
         }
         // Typo-only ASCII matches cannot match a prefix or any run of humps.
         if !is_subsequence_ascii(lowered.as_bytes(), name.as_bytes()) {
-            return 100;
+            return TYPO_SCORE;
         }
         if abbreviation_matches(name, query) {
             return 900;
@@ -41,7 +43,7 @@ pub fn score(name: &str, query: &str, lowered: &str) -> u32 {
     }
     // Typo-only ASCII matches cannot match a prefix or any run of humps.
     if name.is_ascii() && !is_subsequence(lowered, &name_lower) {
-        return 100;
+        return TYPO_SCORE;
     }
     if abbreviation_matches(name, query) {
         return 900;
@@ -58,7 +60,7 @@ pub fn score(name: &str, query: &str, lowered: &str) -> u32 {
     if is_subsequence(lowered, &name_lower) {
         return 300;
     }
-    100
+    TYPO_SCORE
 }
 
 fn is_subsequence(needle: &str, hay: &str) -> bool {

@@ -322,6 +322,7 @@ path identify the same files.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-ide-diagnostic-reports-tests/tests/it/cache_boundaries.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
@@ -395,6 +396,7 @@ maintenance operations on unrelated directories MUST be independent.
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-ide-workspace-indexes-tests/src/contracts.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 When a workspace file changes, the process MUST rewrite only the

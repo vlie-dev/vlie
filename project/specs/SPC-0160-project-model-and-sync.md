@@ -1481,8 +1481,8 @@ convention module outside the workspace root. Worktrees synced with one
 model thus have one fingerprint. The match covers a whole path only
 (`vlie_core::replace_root`), and accepts each spelling of a Windows
 directory: with or without the verbatim prefix `\\?\`, with either
-separator, and in any case. A path outside the worktree counts as
-written.
+separator, and in any case. Relative paths do not define a root
+spelling. A path outside the worktree counts as written.
 
 ### Sync messages
 

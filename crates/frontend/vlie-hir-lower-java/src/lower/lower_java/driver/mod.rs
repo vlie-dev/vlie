@@ -129,6 +129,7 @@ pub(super) struct ForLowerState<'db> {
     pub(super) loop_label: Option<LabelId>,
     pub(super) init_nodes: Vec<SyntaxNode>,
     pub(super) init_index: usize,
+    pub(super) opened_for_locals: usize,
     pub(super) cond_node: Option<SyntaxNode>,
     pub(super) condition: Option<ExprId<'db>>,
     pub(super) update_nodes: Vec<SyntaxNode>,
@@ -230,7 +231,6 @@ pub(super) struct SwitchColonState<'db> {
     pub(super) carried: usize,
     pub(super) opened: usize,
     pub(super) declared: Vec<BindingId<'db>>,
-    pub(super) decl_scope_idx: Option<(Idx<ScopeData<'db>>, usize)>,
     // Phase 2c trailing rules
     pub(super) trailing_rules: Vec<SyntaxNode>,
     pub(super) rule_index: usize,
@@ -323,6 +323,7 @@ pub(super) enum JavaLowerTask<'db> {
     SwitchColonGroups(Box<SwitchColonState<'db>>),
     FinishLocalVarDeclExpr {
         node: SyntaxNode,
+        pop_scopes: usize,
     },
     FinishExprStmt,
     IfAfterCond(Box<IfLowerState<'db>>),
@@ -536,7 +537,7 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 }
                 JavaLowerTask::CatchContinue(node) => self.continue_catch_clause(&node),
                 JavaLowerTask::SwitchColonGroups(state) => self.step_switch_colon_groups(state),
-                JavaLowerTask::FinishLocalVarDeclExpr { node } => {
+                JavaLowerTask::FinishLocalVarDeclExpr { node, pop_scopes } => {
                     let stmts = self
                         .stmts
                         .pop()
@@ -549,6 +550,9 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                         },
                         &node,
                     );
+                    for _ in 0..pop_scopes {
+                        self.ctx.pop_scope();
+                    }
                     self.exprs.push(id);
                 }
                 JavaLowerTask::FinishExprStmt => {

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use vlie_item_tree::persist::PerFileIndex;
 use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, ModulePlacement, SourceFile};
 use vlie_source_index::{DeclarationPart, walk_declarations};
 use vlie_store::Table;
 use vlie_syntax_kind::SyntaxKind;
@@ -90,7 +90,7 @@ pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> each::HashedDeclarat
 }
 
 /// Keep at most `cap` files' [`declaration_hashes`].
-pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+pub(super) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     declaration_hashes::set_lru_capacity(db, cap);
 }
 
@@ -186,7 +186,7 @@ fn unit_declaration_hash<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> u64 {
 /// below the workspace root, its declarations, and its build module, compilation and language
 /// versions, which decide what its declarations resolve to and which files
 /// see them.
-pub fn hash_compiled_declarations(db: &dyn Db, file: SourceFile, hasher: &mut Xxh3) {
+pub(super) fn hash_compiled_declarations(db: &dyn Db, file: SourceFile, hasher: &mut Xxh3) {
     let id = file.file_id(db);
     let portable = portable(db);
     hasher.update(portable.text(file.path(db)).as_bytes());
@@ -219,10 +219,11 @@ pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64 {
 }
 
 /// The fingerprint of what the whole workspace is compiled with, apart from
-/// its own declarations: the compilations and their classpaths, the build
-/// modules' edges, names and generated roots, every classpath archive's
-/// content hash, and the extensions with their configuration, which add
-/// members to a declaration. A path in it counts from its workspace root.
+/// its own declarations: the compilations and their classpaths, test
+/// compilation membership, the build modules' edges, names and generated
+/// roots, Java module placements, each archive's content hash and
+/// declaration view, and the extensions and configuration that add
+/// members to a declaration. A path counts from its workspace root.
 #[salsa::tracked(returns(clone))]
 pub fn environment_fingerprint(db: &dyn Db) -> u64 {
     let mut hasher = Xxh3::new();
@@ -237,6 +238,11 @@ pub fn environment_fingerprint(db: &dyn Db) -> u64 {
         add(&releases
             .map(|(id, release)| (portable.id(id), *release))
             .collect::<BTreeMap<_, _>>());
+        add(&compilations
+            .tests(db)
+            .iter()
+            .map(|id| portable.id(id))
+            .collect::<BTreeSet<_>>());
     }
     if let Some(assignments) = db.module_assignments() {
         let dependencies = assignments.dependencies(db).iter();
@@ -250,6 +256,35 @@ pub fn environment_fingerprint(db: &dyn Db) -> u64 {
             .collect::<BTreeMap<_, _>>());
         add(&portable.names::<BTreeSet<_>>(assignments.generated_roots(db)));
     }
+    if let Some(placements) = db.module_placements() {
+        // A patch placement can change the readability of every source in
+        // its compilation, even one that never spells the patched file.
+        // Keep physical paths and compilation views rather than local VFS ids.
+        let mut placements: Vec<_> = placements
+            .by_file(db)
+            .iter()
+            .map(|(&file, placement)| {
+                let path = db
+                    .lookup_file(file)
+                    .map(|file| portable.name(file.path(db)));
+                let compilation = db
+                    .file_compilations()
+                    .and_then(|table| table.compilation_of(db, file))
+                    .map(|id| portable.id(&id));
+                let module = db
+                    .module_assignments()
+                    .and_then(|table| table.module_of(db, file))
+                    .map(|module| portable.name(&module));
+                let (name, root) = match placement {
+                    ModulePlacement::SourcePath { name, root } => (name, Some(portable.name(root))),
+                    ModulePlacement::Patch { name } => (name, None),
+                };
+                (path, compilation, module, name, root)
+            })
+            .collect();
+        placements.sort_unstable();
+        add(&placements);
+    }
     add(db.active_extensions());
     if let Some(files) = db.extension_config_files() {
         add(&portable.name(files.root(db)));
@@ -260,7 +295,14 @@ pub fn environment_fingerprint(db: &dyn Db) -> u64 {
     }
     if let Some(classpath) = db.classpath() {
         for jar in classpath.jars(db).iter() {
-            hasher.update(&jar.hash);
+            add(&(
+                portable.path(&jar.path),
+                jar.hash,
+                vlie_library_index::queries::observed_archive_identity(db, jar.jar_id(db)),
+                jar.release,
+                jar.jdk_platform,
+                &jar.source_set,
+            ));
         }
     }
     hasher.digest()

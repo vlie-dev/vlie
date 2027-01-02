@@ -77,14 +77,20 @@ pub(super) struct Declarations<'a> {
     class_params: &'a [TypeParam],
     from_source: bool,
     language: Language,
+    document_package: Option<smol_str::SmolStr>,
 }
 
 impl<'a> Declarations<'a> {
     /// The declarations of `class` in a document that is its source, or that
     /// the renderer wrote.
-    pub(super) fn of_class(class: &'a ClassItem, from_source: bool, language: Language) -> Self {
+    pub(super) fn of_class(
+        class: &'a ClassItem,
+        from_source: bool,
+        language: Language,
+        package: Option<smol_str::SmolStr>,
+    ) -> Self {
         let members = class.members.iter().filter_map(Declaration::of_member);
-        Self::new(members, &class.type_params, from_source, language)
+        Self::new(members, &class.type_params, from_source, language, package)
     }
 
     /// The top-level functions and properties of the source file `tree`.
@@ -94,7 +100,7 @@ impl<'a> Declarations<'a> {
             Item::Property(p) => Some(Declaration::Property(p)),
             _ => None,
         });
-        Self::new(items, &[], true, language)
+        Self::new(items, &[], true, language, None)
     }
 
     fn new(
@@ -102,6 +108,7 @@ impl<'a> Declarations<'a> {
         class_params: &'a [TypeParam],
         from_source: bool,
         language: Language,
+        document_package: Option<smol_str::SmolStr>,
     ) -> Self {
         let mut by_name: FxHashMap<&str, Vec<Declaration<'_>>> = FxHashMap::default();
         for declaration in declarations {
@@ -115,6 +122,7 @@ impl<'a> Declarations<'a> {
             class_params,
             from_source,
             language,
+            document_package,
         }
     }
 
@@ -158,7 +166,7 @@ impl<'a> Declarations<'a> {
     /// The declaration the metadata `info` describes. The outer option is
     /// empty for metadata that describes no declaration of its own.
     fn of_metadata(&self, info: &KotlinMemberInfo) -> Option<Option<Declaration<'a>>> {
-        let exact = !self.from_source;
+        let package = self.document_package.as_deref();
         Some(match info {
             KotlinMemberInfo::Function(function) => {
                 unique(self.named(&function.name).filter(|found| {
@@ -166,11 +174,15 @@ impl<'a> Declarations<'a> {
                     if kotlin_parameters_match(
                         &f.params,
                         &function.value_parameters,
-                        exact,
+                        package,
+                    ) && kotlin_parameters_match(
+                        &f.context_params,
+                        &function.context_parameters,
+                        package,
                     ) && receiver_matches(
                         f.receiver_type.as_ref(),
                         function.receiver.as_ref(),
-                        exact,
+                        package,
                     ))
                 }))
             }
@@ -180,7 +192,7 @@ impl<'a> Declarations<'a> {
                     if kotlin_parameters_match(
                         &c.params,
                         &constructor.value_parameters,
-                        exact,
+                        package,
                     ))
                 }))
             }
@@ -190,7 +202,11 @@ impl<'a> Declarations<'a> {
                     if receiver_matches(
                         p.receiver_type.as_ref(),
                         property.receiver.as_ref(),
-                        exact,
+                        package,
+                    ) && kotlin_parameters_match(
+                        &p.context_params,
+                        &property.context_parameters,
+                        package,
                     ))
                 }))
             }
@@ -264,6 +280,7 @@ impl<'a> Declarations<'a> {
                         matches_kotlin_type(&param.type_ref, ty)
                     } else {
                         written == stub_type_name(ty)
+                            && qualified_java_type_matches(&param.type_ref, ty)
                     };
                     (written, same)
                 };
@@ -278,9 +295,13 @@ pub(super) fn unique<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
     matches.next().is_none().then_some(first)
 }
 
-fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>, exact: bool) -> bool {
+fn receiver_matches(
+    written: Option<&TypeRef>,
+    metadata: Option<&KotlinType>,
+    package: Option<&str>,
+) -> bool {
     match (written, metadata) {
-        (Some(written), Some(ty)) => declaration_type_matches(written, ty, exact),
+        (Some(written), Some(ty)) => declaration_type_matches(written, ty, package),
         (None, None) => true,
         _ => false,
     }
@@ -289,26 +310,96 @@ fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>, ex
 fn kotlin_parameters_match(
     written: &[vlie_item_tree::ParamItem],
     metadata: &[KotlinValueParameter],
-    exact: bool,
+    package: Option<&str>,
 ) -> bool {
     written.len() == metadata.len()
         && written.iter().zip(metadata).all(|(param, meta)| {
             param.name.as_str() == meta.name.as_str()
+                && param.modifiers.contains(vlie_item_tree::Modifiers::VARARG)
+                    == meta.vararg_element_type.is_some()
                 && declaration_type_matches(
                     &param.type_ref,
                     meta.vararg_element_type.as_ref().unwrap_or(&meta.ty),
-                    exact,
+                    package,
                 )
         })
 }
 
-fn declaration_type_matches(written: &TypeRef, metadata: &KotlinType, exact: bool) -> bool {
-    if exact {
+fn declaration_type_matches(
+    written: &TypeRef,
+    metadata: &KotlinType,
+    package: Option<&str>,
+) -> bool {
+    if let Some(package) = package {
         let decoded = vlie_declaration_types::kotlin_metadata_type_ref(metadata);
-        crate::render::source_type_text(written, true)
-            == crate::render::source_type_text(&decoded, true)
+        let text = |ty: &TypeRef| {
+            vlie_ide_symbol_queries::type_text::formatted_type(
+                ty,
+                true,
+                &Default::default(),
+                Some(package),
+                false,
+            )
+        };
+        text(written) == text(&decoded)
     } else {
         kotlin_type_matches(written, metadata)
+    }
+}
+
+/// The simple name of the class or type parameter metadata names. A raw
+/// Kotlin ClassId distinguishes literal dollar letters from nested classes.
+fn metadata_simple_name(ty: &KotlinType) -> Option<&str> {
+    match &ty.classifier {
+        KotlinClassifier::Class(name) | KotlinClassifier::TypeAlias(name) => {
+            if let Some(raw) = ty.raw_class_id() {
+                vlie_declaration_types::decode_raw_class_id(raw)?.1.pop()
+            } else {
+                name.rsplit(['.', '$']).next()
+            }
+        }
+        KotlinClassifier::TypeParameter { name, .. } => Some(name.as_str()),
+        KotlinClassifier::Unresolved => None,
+    }
+}
+
+/// A source name agrees with the class or type variable metadata names. A
+/// written qualifier must be a suffix of the full class path: importing an
+/// outer class permits `Outer.Inner`, but `first.Value` and `second.Value`
+/// refer to distinct classes.
+pub(super) fn metadata_name_matches(
+    name: &str,
+    qualifier: &[vlie_item_tree::Name],
+    ty: &KotlinType,
+) -> bool {
+    if metadata_simple_name(ty) != Some(name) {
+        return false;
+    }
+    if qualifier.is_empty() {
+        return true;
+    }
+    if let Some(raw) = ty.raw_class_id() {
+        let Some((package, mut classes)) = vlie_declaration_types::decode_raw_class_id(raw) else {
+            return false;
+        };
+        classes.pop();
+        return qualifier
+            .iter()
+            .rev()
+            .map(vlie_item_tree::Name::as_str)
+            .eq(package
+                .into_iter()
+                .chain(classes)
+                .rev()
+                .take(qualifier.len()));
+    }
+    match &ty.classifier {
+        KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => qualifier
+            .iter()
+            .rev()
+            .map(vlie_item_tree::Name::as_str)
+            .eq(path.rsplit(['.', '$']).skip(1).take(qualifier.len())),
+        _ => false,
     }
 }
 
@@ -328,15 +419,48 @@ fn kotlin_type_matches(written: &TypeRef, metadata: &KotlinType) -> bool {
         .into_iter()
         .flatten()
         .any(|ty| {
-            let classifier = match &ty.classifier {
-                KotlinClassifier::Class(name) | KotlinClassifier::TypeAlias(name) => {
-                    name.rsplit(['.', '$']).next().unwrap_or(name)
-                }
-                KotlinClassifier::TypeParameter { name, .. } => name.as_str(),
-                KotlinClassifier::Unresolved => return false,
+            let same = match written {
+                TypeRef::Named {
+                    name, qualifier, ..
+                } => metadata_name_matches(name.as_str(), qualifier, ty),
+                _ => metadata_simple_name(ty) == Some(name.as_str()),
             };
-            name == classifier || (ty.suspend && suspend_function_matches(&name, classifier, ty))
+            same || (ty.suspend
+                && metadata_simple_name(ty)
+                    .is_some_and(|classifier| suspend_function_matches(&name, classifier, ty)))
         })
+}
+
+/// A Java source qualification distinguishes otherwise equal erased simple
+/// names. The array dimensions were already matched by the caller.
+fn qualified_java_type_matches(
+    written: &TypeRef,
+    stub: &vlie_binary_declarations::TypeRef,
+) -> bool {
+    let mut written = written.unannotated();
+    while let TypeRef::Array { element, .. } = written {
+        written = element.unannotated();
+    }
+    let mut stub = stub;
+    while let vlie_binary_declarations::TypeRef::Array { inner, .. } = stub {
+        stub = inner;
+    }
+    let TypeRef::Named { qualifier, .. } = written else {
+        return true;
+    };
+    if qualifier.is_empty() {
+        return true;
+    }
+    let (vlie_binary_declarations::TypeRef::Single(path)
+    | vlie_binary_declarations::TypeRef::Generic { base: path, .. }) = stub
+    else {
+        return false;
+    };
+    qualifier
+        .iter()
+        .rev()
+        .map(vlie_item_tree::Name::as_str)
+        .eq(path.rsplit(['.', '$']).skip(1).take(qualifier.len()))
 }
 
 /// Kotlin metadata denotes suspend functions as FunctionN with one additional

@@ -7,6 +7,7 @@ use smallvec::SmallVec;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
+use super::stmt::local_declaration_scope_count;
 use super::{
     CaseLabelsState, JavaLowerDriver, JavaLowerTask, SwitchColonState, SwitchRuleOneState,
     SwitchRulesState,
@@ -87,7 +88,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             carried: 0,
             opened: 0,
             declared: Vec::new(),
-            decl_scope_idx: None,
             trailing_rules: Vec::new(),
             rule_index: 0,
         });
@@ -425,7 +425,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         state.opened += usize::from(self.ctx.push_pattern_scope(&when_true));
         state.stmt_index = 0;
         state.declared.clear();
-        state.decl_scope_idx = None;
         self.stmts
             .push(Vec::with_capacity(state.raw_cases[i].statements.len()));
         self.step_switch_colon_group_stmt(state);
@@ -436,19 +435,19 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         if state.stmt_index < state.raw_cases[i].statements.len() {
             let c = state.raw_cases[i].statements[state.stmt_index].clone();
             state.stmt_index += 1;
-            if c.kind() == SyntaxKind::LOCAL_VAR_DECL {
-                let scope_idx = self.ctx.push_scope(ScopeKind::Declaration);
-                state.opened += 1;
-                let before = self.ctx.scope_bindings_len(scope_idx);
-                state.decl_scope_idx = Some((scope_idx, before));
-            } else {
-                state.decl_scope_idx = None;
+            let declaration = c.kind() == SyntaxKind::LOCAL_VAR_DECL;
+            if declaration {
+                state.opened += local_declaration_scope_count(&c);
             }
             self.tasks.push(JavaLowerTask::SwitchColonAfterGroupStmt {
                 state,
                 child: c.clone(),
             });
-            self.tasks.push(JavaLowerTask::StmtOrExpr(c));
+            if declaration {
+                self.start_local_var_expr(c, true);
+            } else {
+                self.tasks.push(JavaLowerTask::StmtOrExpr(c));
+            }
             return;
         }
 
@@ -501,9 +500,20 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         child: &SyntaxNode,
     ) {
         let e = self.pop_expr();
-        if let Some((scope_idx, before)) = state.decl_scope_idx.take() {
-            let locals = self.ctx.scope_bindings_since(scope_idx, before);
-            state.declared.extend(locals);
+        if child.kind() == SyntaxKind::LOCAL_VAR_DECL
+            && let Expr::Block { stmts, .. } = &self.ctx.exprs[e]
+        {
+            // Every declarator's binding belongs to the switch block, even
+            // though each declaration opens a distinct continuation scope.
+            state.declared.extend(stmts.iter().filter_map(|&stmt| {
+                let Stmt::Let { pat, .. } = &self.ctx.stmts[stmt] else {
+                    return None;
+                };
+                let Pat::Bind { binding, .. } = &self.ctx.pats[*pat] else {
+                    return None;
+                };
+                Some(*binding)
+            }));
         }
         let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(e), child);
         self.stmts

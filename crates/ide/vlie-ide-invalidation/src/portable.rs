@@ -29,11 +29,17 @@ pub mod stored_range {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     /// Serialize `range` as `(start, end)`.
+    ///
+    /// # Errors
+    /// Returns an error if the serializer cannot write the pair.
     pub fn serialize<S: Serializer>(range: &TextRange, s: S) -> Result<S::Ok, S::Error> {
         (u32::from(range.start()), u32::from(range.end())).serialize(s)
     }
 
     /// Deserialize a validated `(start, end)` pair into a `TextRange`.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid pair or a start greater than its end.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<TextRange, D::Error> {
         let (start, end) = <(u32, u32)>::deserialize(d)?;
         if start > end {
@@ -83,6 +89,7 @@ impl Portable {
         text
     }
 
+    /// Rewrite a logical name that can include a workspace root.
     pub fn name(&self, name: &SmolStr) -> SmolStr {
         match self.text(name) {
             Cow::Borrowed(_) => name.clone(),
@@ -90,14 +97,15 @@ impl Portable {
         }
     }
 
-    pub fn names<'a, C: FromIterator<SmolStr>>(
+    /// Rewrite each name and collect the results.
+    pub(super) fn names<'a, C: FromIterator<SmolStr>>(
         &self,
         names: impl IntoIterator<Item = &'a SmolStr>,
     ) -> C {
         names.into_iter().map(|name| self.name(name)).collect()
     }
 
-    fn path(&self, path: &Path) -> PathBuf {
+    pub(super) fn path(&self, path: &Path) -> PathBuf {
         // A path that isn't Unicode keeps naming its checkout.
         match path.to_str().map(|text| self.text(text)) {
             Some(Cow::Owned(replaced)) => PathBuf::from(replaced),
@@ -105,7 +113,8 @@ impl Portable {
         }
     }
 
-    pub fn id(&self, id: &CompilationId) -> CompilationId {
+    /// Rewrite a compilation's build-module identity.
+    pub(super) fn id(&self, id: &CompilationId) -> CompilationId {
         let CompilationId { module, name } = id;
         CompilationId {
             module: self.name(module),

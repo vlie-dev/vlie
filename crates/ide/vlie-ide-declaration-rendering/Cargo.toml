@@ -8,9 +8,6 @@ repository.workspace = true
 publish.workspace = true
 description = "Source and binary declaration rendering, attached library documents and documentation, hover, library-aware destinations, and owned API type presentation."
 
-[package.metadata.vlie]
-test-tools = ["jdk"]
-
 [lints]
 workspace = true
 
@@ -44,9 +41,3 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 zip = { workspace = true }
 
-[dev-dependencies]
-tempfile = "3"
-vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
-vlie-ide-text-search = { path = "../vlie-ide-text-search" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

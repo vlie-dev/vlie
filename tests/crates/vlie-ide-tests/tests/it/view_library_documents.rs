@@ -11,12 +11,12 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
 use vlie_ide_declaration_rendering::library::{
-    declaration_symbols, library_definition, library_document, library_document_at, library_hover,
-    library_location_in, library_symbol_at, library_type_definition, source_parameter_names,
+    library_definition, library_document, library_document_at, library_hover, library_location_in,
+    library_symbol_at, library_type_definition,
 };
-use vlie_ide_symbol_queries::archive::{LibraryDocument, parse_document_path, type_in_archive};
+use vlie_ide_symbol_queries::archive::{LibraryDocument, parse_document_path};
 use vlie_ide_symbol_queries::navigation::Destination;
-use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
+use vlie_ide_tests::library_jar::{class_file, field_class};
 
 /// A database whose classpath is the detected JDK's `ct.sym` at release
 /// 17, as a project with a build model reads it, or `None` on a machine
@@ -245,29 +245,6 @@ fn a_climbing_binary_name_has_no_relative_path() {
     for bad in ["../../evil", "a/../../evil", "/etc/evil", "a\\..\\evil"] {
         assert_eq!(named(bad).relative_path(), None, "{bad}");
     }
-}
-
-/// A minimal Java 8 class `name` with a public field `value` of the type
-/// `descriptor` names.
-fn field_class(name: &str, descriptor: &str) -> Vec<u8> {
-    let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 7];
-    for (i, text) in [
-        (1, name),
-        (3, "java/lang/Object"),
-        (5, "value"),
-        (6, descriptor),
-    ] {
-        bytes.push(1);
-        bytes.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
-        bytes.extend_from_slice(text.as_bytes());
-        if i < 5 {
-            bytes.extend_from_slice(&[7, 0, i]);
-        }
-    }
-    for word in [0x21_u16, 2, 4, 0, 1, 1, 5, 6, 0, 0, 0] {
-        bytes.extend_from_slice(&word.to_be_bytes());
-    }
-    bytes
 }
 
 /// Both jars declare p.Box.value at index zero with a different descriptor.
@@ -845,198 +822,4 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
         owner.nested.iter().any(|nested| nested.name == "Text"
             && nested.kind == vlie_extension_abi::ClassKind::TypeAlias)
     );
-}
-
-/// A document rendered from class files holds every member class, whatever
-/// its depth, so each has a location in it, and none of an anonymous class
-/// or of one that no source name can spell.
-#[test]
-fn a_rendered_document_holds_classes_nested_at_any_depth() {
-    let dir = tempfile::tempdir().unwrap();
-    let names = [
-        "p/A", "p/A$B", "p/A$B$C", "p/A$B2", "p/A$1", "p/A$1$D", "p/A$", "p/A$-E",
-    ];
-    let classes = names.map(|name| (format!("{name}.class"), class_file(name, 52)));
-    let entries: Vec<(&str, &[u8])> = classes
-        .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-        .collect();
-    let db = archive_db(jar_of(dir.path().join("deep.jar"), &entries));
-    let document = library_document(db.db(), 0, "p.A").unwrap();
-    let headers: Vec<&str> = document
-        .text
-        .lines()
-        .filter(|line| line.contains("class ") && !line.starts_with("//"))
-        .collect();
-    assert_eq!(
-        headers,
-        [
-            "public class A {",
-            "    public static class B {",
-            "        public static class C {",
-            "    public static class B2 {",
-        ],
-        "{}",
-        document.text
-    );
-    let deep = type_in_archive(db.db(), 0, "p", &["A".into(), "B".into(), "C".into()]).unwrap();
-    let symbol = DefKind::Type(deep);
-    let found =
-        library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol).unwrap();
-    assert_eq!(&found.document.text[found.focus_range], "C");
-    let at = library_symbol_at(db.db(), &found.document, found.focus_range.start());
-    assert!(at.is_some_and(|(there, _)| there == symbol));
-}
-
-/// The source file named after a class is its document only when it declares
-/// the class, as a file the class file names is.
-#[test]
-fn a_source_file_that_declares_another_class_is_passed_over() {
-    let dir = tempfile::tempdir().unwrap();
-    let class = vlie_ide_tests::test_jar::nameless_box_class("Boxes.java");
-    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
-    jar_of(
-        dir.path().join("box-sources.jar"),
-        &[
-            ("p/Box.java", b"package p; class Other {}"),
-            (
-                "p/Boxes.java",
-                vlie_ide_tests::test_jar::BOX_SOURCE.as_bytes(),
-            ),
-        ],
-    );
-    let db = archive_db(entry);
-    let document = library_document(db.db(), 0, "p.Box").unwrap();
-    assert_eq!(&*document.text, vlie_ide_tests::test_jar::BOX_SOURCE);
-    let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
-    let view = vlie_declaration_index::ClassViewKey::POOL;
-    assert!(library_location_in(db.db(), view, &DefKind::Type(owner)).is_some());
-}
-
-/// A source file that isn't UTF-8 is still the class's document, and its
-/// comments are still its documentation.
-#[test]
-fn a_source_file_in_another_encoding_is_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let class = vlie_ide_tests::test_jar::nameless_box_class("Box.java");
-    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
-    let mut source = b"package p;\n/** Caf\xe9 box. */\n".to_vec();
-    source.extend_from_slice(b"public abstract class Box {}\n");
-    jar_of(
-        dir.path().join("box-sources.jar"),
-        &[("p/Box.java", &source)],
-    );
-    let db = archive_db(entry);
-    let document = library_document(db.db(), 0, "p.Box").unwrap();
-    assert!(document.from_source, "{}", document.text);
-    let at = TextSize::from(document.text.find("Box {").unwrap() as u32);
-    let hover = library_hover(db.db(), &document, at).unwrap();
-    assert!(hover.markdown.contains("box."), "{}", hover.markdown);
-}
-
-/// The fields of one Java declaration each have their own name in a library
-/// source, for a location and for the symbol at it.
-#[test]
-fn a_later_java_declarator_has_its_own_place() {
-    let dir = tempfile::tempdir().unwrap();
-    let class = field_class("p/Box", "Lp/First;");
-    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
-    let source = "package p;\npublic class Box { public First other, value; }\n";
-    jar_of(
-        dir.path().join("box-sources.jar"),
-        &[("p/Box.java", source.as_bytes())],
-    );
-    let db = archive_db(entry);
-    let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
-    let field = DefKind::Field(vlie_hir_queries::MemberId::new(owner, 0));
-    let view = vlie_declaration_index::ClassViewKey::POOL;
-    let found = library_location_in(db.db(), view, &field).unwrap();
-    assert_eq!(&source[found.focus_range], "value");
-    let at = |name: &str| TextSize::from(source.find(name).unwrap() as u32);
-    let named = library_symbol_at(db.db(), &found.document, at("value"));
-    assert!(named.is_some_and(|(symbol, _)| symbol == field));
-    assert!(library_symbol_at(db.db(), &found.document, at("other")).is_none());
-    let declared = declaration_symbols(db.db(), &found.document);
-    assert!(declared.contains(&(field, found.focus_range)));
-}
-
-/// The declarations of a facade's document are its top-level functions and
-/// properties, in the order the text declares them, as a class's are.
-#[test]
-fn declaration_symbols_follow_the_text() {
-    let fixtures =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
-    let jar = fixtures.join("kotlin-callables.jar");
-    let hash = vlie_runtime::hash_archive(&jar).unwrap();
-    let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));
-    for (class, name) in [
-        ("lib.calls.CallablesKt", "shout"),
-        ("lib.calls.Box", "item"),
-    ] {
-        let document = library_document(db.db(), 0, class).unwrap();
-        let declared = declaration_symbols(db.db(), &document);
-        assert!(declared.is_sorted_by_key(|(_, range)| range.start()));
-        assert!(
-            declared
-                .iter()
-                .any(|(_, range)| &document.text[*range] == name),
-            "{class}: {}",
-            document.text
-        );
-        for (symbol, range) in declared {
-            let found = library_symbol_at(db.db(), &document, range.start());
-            assert!(found.is_some_and(|(there, _)| there == symbol), "{class}");
-        }
-    }
-}
-
-/// The idle flush of the memo budget evicts the parameter names read from
-/// source archives.
-#[test]
-fn a_memo_flush_evicts_source_parameter_names() {
-    let logs = Arc::new(parking_lot::Mutex::new(None));
-    let dir = tempfile::tempdir().unwrap();
-    let boxes = ["p/Box", "p/Case"].map(|name| {
-        let class =
-            vlie_ide_tests::library_jar::abstract_class(name, "Any.java", &[("put", "(I)V")]);
-        (format!("{name}.class"), class)
-    });
-    let entries: Vec<(&str, &[u8])> = boxes
-        .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-        .collect();
-    let entry = jar_of(dir.path().join("boxes.jar"), &entries);
-    let mut db = vlie_salsa::TestDb::with_logs(logs.clone());
-    let edited = db.add_java("class User {}").0;
-    db.seal_workspace();
-    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
-    db.db_mut().set_classpath(classpath);
-    let mut read_again = |flush: bool| {
-        if flush {
-            vlie_ide_declaration_rendering::set_memo_capacity(
-                db.db_mut(),
-                vlie_core::MemoBudget::Flush,
-            );
-        }
-        let read = |db: &vlie_salsa::TestDb, class: &str| {
-            source_parameter_names(db.db(), 0, &SmolStr::new(class)).unwrap()
-        };
-        read(&db, "p/Box.class");
-        read(&db, "p/Case.class");
-        // Salsa evicts when a revision starts.
-        db.set_file_text(
-            edited,
-            if flush {
-                "class User { }"
-            } else {
-                "class User {  }"
-            },
-        );
-        *logs.lock() = Some(Vec::new());
-        read(&db, "p/Box.class");
-        let queries = logs.lock().take().unwrap().join("\n");
-        queries.contains("source_parameters(")
-    };
-    assert!(!read_again(false));
-    assert!(read_again(true));
 }

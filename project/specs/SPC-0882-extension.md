@@ -127,7 +127,7 @@ TypeScript 7.0.
   because `SPC-0880`, not the extension, owns which variables the server
   reads. A bundled candidate sets `VLIE_BUNDLED_SERVER=1` in the launch
   environment to suppress the server release notice (`REQ-0797`).
-- **Protocol check:** `src/protocol.ts` declares protocol range 2–14 and
+- **Protocol check:** `src/protocol.ts` declares protocol range 2–15 and
   reads the custom feature lists. A skipped incompatible candidate
   produces one warning per session. A local initialize incompatibility
   retries the bundled pair in auto mode; an incompatible remote

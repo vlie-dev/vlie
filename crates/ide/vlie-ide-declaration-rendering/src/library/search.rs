@@ -15,7 +15,10 @@ use vlie_core::Language;
 use vlie_item_tree::Item;
 use vlie_salsa::Db;
 
-use super::sources::{ArchivedSource, SourceClass, SourceLayout, Sources, attached_sources};
+use super::sources::{
+    ArchivedSource, LibrarySourceReader, SourceClass, SourceLayout, Sources,
+    attached_sources_with_reader,
+};
 use super::{archive_hex, class_stub, document_path, parse_document_path};
 
 /// An archive of sources with the classpath's views of the classes in it.
@@ -40,7 +43,7 @@ struct View {
 ///
 /// Two entries of the same content have one name, by which a path opens the
 /// first, so only that one is a view.
-pub fn source_archives(db: &dyn Db) -> Vec<SourceArchive> {
+pub fn source_archives(db: &dyn Db, reader: &dyn LibrarySourceReader) -> Vec<SourceArchive> {
     let Some(classpath) = db.classpath() else {
         return Vec::new();
     };
@@ -55,7 +58,7 @@ pub fn source_archives(db: &dyn Db) -> Vec<SourceArchive> {
         if !names.insert(archive.clone()) {
             continue;
         }
-        let Some((path, layout)) = attached_sources(entry) else {
+        let Some((path, layout)) = attached_sources_with_reader(entry, reader) else {
             continue;
         };
         let place = *places
@@ -78,8 +81,9 @@ pub fn source_archives(db: &dyn Db) -> Vec<SourceArchive> {
 }
 
 impl SourceArchive {
-    pub fn open(&self) -> Option<Sources> {
-        Sources::open(&self.path)
+    /// Open the source entries through the same port used for attachment discovery.
+    pub fn open(&self, reader: &dyn LibrarySourceReader) -> Option<Sources> {
+        Sources::open_with(&self.path, reader)
     }
 
     /// The path of a document that shows `source`, a file of `sources`: that
