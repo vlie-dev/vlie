@@ -45,7 +45,8 @@ analysis MUST report K19002 ContinueOutsideLoop.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunction_class_init.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunction_object_declaration.kt,

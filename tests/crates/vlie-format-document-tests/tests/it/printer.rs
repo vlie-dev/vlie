@@ -598,3 +598,23 @@ fn a_no_break_marker_is_consumed_by_text_not_by_empty_elements() {
     assert_eq!(printed.code, "ab\n\nc");
     assert_eq!(printed.spans().len(), 3);
 }
+
+#[test]
+fn deferred_suffixes_restore_the_breaks_requested_indentation() {
+    let doc = list(vec![
+        joined_text("head"),
+        indent(line_suffix(list(vec![space(), joined_text("// first")]))),
+        indent(indent(line_suffix(joined_text("// second")))),
+        hard_line(),
+        joined_text("tail"),
+    ]);
+    assert_eq!(print(&doc, &options(80)).code, "head // first\n        // second\ntail");
+    assert_eq!(print(&doc, &LayoutOptions::new(IndentStyle::Tabs, 4, 80)).code, "head // first\n\t\t// second\ntail");
+    let doc = indent(list(vec![
+        joined_text("head"),
+        line_suffix(list(vec![space(), joined_text("// first")])),
+        hard_line(),
+        joined_text("tail"),
+    ]));
+    assert_eq!(print(&doc, &options(80)).code, "head // first\n    tail");
+}

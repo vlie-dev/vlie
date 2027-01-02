@@ -503,9 +503,12 @@ properties compare exact text, byte spans, width boundaries, and
 source-order mappings after suffix movement. The formatter companion
 `tests/crates/vlie-formatter-tests/` tests the public source, import,
 range, splice and indentation APIs, including the output and source maps
-of comment attachment. Generated-source properties guard idempotence,
-tokens and comment preservation, disjoint range isolation, and exact
-splice boundaries. Small exact-layout and range tests exercise
+of comment attachment. Pairwise import comparisons check section
+precedence and path order under every placement policy. Document tests
+check restoration of break indentation after suffixes at different
+depths, in both indentation styles. Generated-source properties guard
+idempotence, tokens and comment preservation, disjoint range isolation,
+and exact splice boundaries. Small exact-layout and range tests exercise
 individual decisions, including mixed CRLF and bare CR member separators
 and multiline variants with an empty first line. Fixture pairs guard
 full-file and range rendering. The formatter reads no project

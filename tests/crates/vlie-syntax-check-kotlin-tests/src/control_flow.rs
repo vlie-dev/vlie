@@ -287,3 +287,23 @@ fn labeled_returns_match_the_expression_body_function_frame() {
         );
     }
 }
+
+#[test]
+fn nested_return_frames_restore_the_outer_function_or_initializer() {
+    let source = concat!(
+        "class C { init { ",
+        "fun local() { return }; return; ",
+        "val x = object { fun member() { return }; init { return } }; ",
+        "return } } ",
+        "fun outer() { class Local { init { return } }; return }"
+    );
+    let diagnostics = super::check_kotlin(source, DiagnosticKind::KReturnOutsideFunction);
+    let returns: Vec<_> = source.match_indices("return").map(|(offset, _)| offset).collect();
+    let expected = [returns[1], returns[3], returns[4], returns[5]].map(|offset| offset - 1);
+    let actual: Vec<_> = diagnostics.iter().map(|d| {
+        let start = usize::from(d.range.start());
+        assert_eq!(usize::from(d.range.end()), start + " return".len());
+        start
+    }).collect();
+    assert_eq!(actual, expected);
+}

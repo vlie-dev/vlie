@@ -497,3 +497,24 @@ fn try_resources_distinguish_qualifiers_from_resource_expressions() {
         }
     }
 }
+
+#[test]
+fn nested_jump_frames_restore_the_outer_loop_and_method() {
+    let source = concat!(
+        "class A { void m() { while (true) { ",
+        "Runnable r = () -> { break; }; ",
+        "class B { { return; } void n() { continue; } } ",
+        "continue; } return; } }"
+    );
+    for (kind, needle) in [
+        (JBreakOutsideSwitchOrLoop, " break;"),
+        (JContinueOutsideLoop, " continue;"),
+        (JReturnOutsideMethod, " return;"),
+    ] {
+        let diagnostics = super::check(source, "ControlFlow", kind, Default::default());
+        let start = source.find(needle).unwrap();
+        assert_eq!(diagnostics.len(), 1, "{kind:?}: {diagnostics:?}");
+        assert_eq!(usize::from(diagnostics[0].range.start()), start);
+        assert_eq!(usize::from(diagnostics[0].range.end()), start + needle.len());
+    }
+}

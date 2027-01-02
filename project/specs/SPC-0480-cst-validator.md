@@ -163,7 +163,10 @@ via `&|_| true`):
 ### Traversal context (`SyntaxContext`)
 
 `SyntaxContext` (`analysis/context.rs`) maintains per-language stack
-summaries updated on `Enter` and restored on `Exit`:
+summaries updated on `Enter` and restored on `Exit`. The Java and Kotlin
+validator companions check restoration across nested declarations by
+asserting exact spans of invalid jumps and checking jumps after leaving
+the nested frame.
 
 - **Java jump stack (`java_jump_stack`)**:
   per-method/constructor/lambda/type frame storing

@@ -1923,6 +1923,7 @@ out of range.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs,

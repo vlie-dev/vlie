@@ -180,3 +180,41 @@ fn import_order_is_total_and_section_order_is_contiguous() {
         }
     }
 }
+
+#[test]
+fn import_section_precedence_overrides_path_order() {
+    let module_z = key(ImportKind::Module, "z", None);
+    let module_a = key(ImportKind::Module, "a", None);
+    let type_z = key(ImportKind::Type, "z.Z", None);
+    let type_a = key(ImportKind::Type, "a.A", None);
+    let static_z = key(ImportKind::Static, "z.Z.f", None);
+    let static_a = key(ImportKind::Static, "a.A.f", None);
+    for (placement, expected) in [
+        (StaticImports::First, [module_a, module_z, static_a, static_z, type_a, type_z]),
+        (StaticImports::Last, [module_a, module_z, type_a, type_z, static_a, static_z]),
+    ] {
+        let layout = ImportLayout::new(placement, AliasImports::Last);
+        for (index, left) in expected.iter().enumerate() {
+            for (other, right) in expected.iter().enumerate() {
+                assert_eq!(layout.compare(Language::Java, *left, *right), index.cmp(&other));
+                assert_eq!(layout.same_section(Language::Java, *left, *right), index / 2 == other / 2);
+            }
+        }
+    }
+    let alias_a = key(ImportKind::Type, "a.A", Some("Z"));
+    let alias_z = key(ImportKind::Type, "z.Z", Some("A"));
+    for language in [Language::Kotlin, Language::KotlinScript] {
+        for (placement, expected) in [
+            (AliasImports::Sorted, [type_a, alias_a, type_z, alias_z]),
+            (AliasImports::Last, [type_a, type_z, alias_a, alias_z]),
+        ] {
+            let layout = ImportLayout::new(StaticImports::First, placement);
+            for (index, left) in expected.iter().enumerate() {
+                for (other, right) in expected.iter().enumerate() {
+                    assert_eq!(layout.compare(language, *left, *right), index.cmp(&other));
+                    assert_eq!(layout.same_section(language, *left, *right), placement == AliasImports::Sorted || index / 2 == other / 2);
+                }
+            }
+        }
+    }
+}

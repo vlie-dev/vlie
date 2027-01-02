@@ -45,6 +45,7 @@
 //! | Best fitting picks flattest fitting variant. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_picks_flattest_fitting_variant` |
 //! | Line suffix flushes before next hard break and eof. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::line_suffix_flushes_before_next_hard_break_and_eof` |
 //! | Queued line suffixes keep their own lines at breaks and eof. | a pure data structure or algorithm | REQ-1421, REQ-8203 | `tests/it/printer.rs::queued_line_suffixes_keep_their_own_lines_at_breaks_and_eof` |
+//! | Deferred suffixes preserve their own indentation and restore the requested break depth. | a pure data structure or algorithm | REQ-8203 | `tests/it/printer.rs::deferred_suffixes_restore_the_breaks_requested_indentation` |
 //! | Best fitting measures suffix width at each flush. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_measures_suffix_width_at_each_flush` |
 //! | Best fitting counts a suffix in the same line continuation. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_counts_a_suffix_in_the_same_line_continuation` |
 //! | Best fitting rejects text that would overtake a line suffix. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_rejects_text_that_would_overtake_a_line_suffix` |
