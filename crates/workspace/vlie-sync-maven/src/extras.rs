@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use super::compiler::{
-    JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, normalize_pom_path,
-    read_compiler_args,
+    JavaLevel, compiler_plugin_args, execution_goals, execution_is_bound, has_empty_child,
+    java_level_number, normalize_pom_path, read_compiler_args,
 };
 use vlie_sync_core::config::SourceFilter;
 
@@ -123,6 +123,9 @@ pub fn parse_compiler_extras(
         else {
             continue;
         };
+        if !execution_is_bound(execution) {
+            continue;
+        }
         collect_gen(cfg);
         let id = child_text(execution, "id").unwrap_or_default();
         if id == "default-compile" || id == "default-testCompile" {
@@ -130,14 +133,7 @@ pub fn parse_compiler_extras(
             processor_outputs[usize::from(is_test)] = processor_output(Some(cfg), is_test);
             continue;
         }
-        let goals: Vec<&str> = execution
-            .children()
-            .filter(|n| n.has_tag_name("goals"))
-            .flat_map(|g| g.children())
-            .filter(|n| n.has_tag_name("goal"))
-            .filter_map(|g| g.text())
-            .map(str::trim)
-            .collect();
+        let goals: Vec<&str> = execution_goals(execution).collect();
         let is_compile = goals.contains(&"compile");
         let is_test = goals.contains(&"testCompile");
         if !is_compile && !is_test {

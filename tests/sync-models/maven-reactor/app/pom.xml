@@ -1,0 +1,26 @@
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1</version>
+  </parent>
+  <artifactId>app</artifactId>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.testRelease>21</maven.compiler.testRelease>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>example</groupId>
+      <artifactId>lib</artifactId>
+      <version>1</version>
+    </dependency>
+    <dependency>
+      <groupId>external</groupId>
+      <artifactId>assertions</artifactId>
+      <version>1</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

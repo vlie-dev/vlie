@@ -37,6 +37,10 @@ vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" 
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-gold = { path = "../vlie-gold" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" , features = ["test-utils"] }
 tracing = { workspace = true }

@@ -5,8 +5,9 @@
 
 use std::path::Path;
 
-use vlie_project_model::detector::has_bazel_workspace_marker;
-use vlie_project_model::wrapper::{BuildSystem, has_gradle_wrapper, has_maven_wrapper};
+use vlie_project_model::detector::bazel_workspace_marker_from;
+use vlie_project_model::discovery::{DiskWorkspaceSource, WorkspaceSource};
+use vlie_project_model::wrapper::{BuildSystem, has_gradle_wrapper_from, has_maven_wrapper_from};
 
 use super::config::ProjectConfig;
 use super::options::BuildTool;
@@ -21,6 +22,16 @@ pub fn selected_build_system(
     named: Option<BuildTool>,
     published: Option<&ProjectConfig>,
 ) -> BuildSystem {
+    selected_build_system_from(&DiskWorkspaceSource, root, named, published)
+}
+
+/// Select the sync tool using the supplied workspace observations.
+pub fn selected_build_system_from(
+    source: &dyn WorkspaceSource,
+    root: &Path,
+    named: Option<BuildTool>,
+    published: Option<&ProjectConfig>,
+) -> BuildSystem {
     match named {
         Some(BuildTool::Gradle) => return BuildSystem::Gradle,
         Some(BuildTool::Maven) => return BuildSystem::Maven,
@@ -28,26 +39,29 @@ pub fn selected_build_system(
         None => {}
     }
     match published.and_then(|model| model.build_system.as_deref()) {
-        Some("maven") if root.join("pom.xml").is_file() || has_maven_wrapper(root) => {
+        Some("maven")
+            if source.is_file(&root.join("pom.xml")) || has_maven_wrapper_from(source, root) =>
+        {
             BuildSystem::Maven
         }
         Some("gradle")
-            if detect_build_system(root) == BuildSystem::Gradle || has_gradle_wrapper(root) =>
+            if detect_build_system_from(source, root) == BuildSystem::Gradle
+                || has_gradle_wrapper_from(source, root) =>
         {
             BuildSystem::Gradle
         }
-        Some("bazel") if has_bazel_workspace_marker(root) => BuildSystem::Bazel,
-        _ => detect_build_system_or_wrapper(root),
+        Some("bazel") if bazel_workspace_marker_from(source, root).is_some() => BuildSystem::Bazel,
+        _ => detect_build_system_or_wrapper(source, root),
     }
 }
 
 /// The tool the files at `root` name, else the one whose wrapper is there.
-fn detect_build_system_or_wrapper(root: &Path) -> BuildSystem {
-    match detect_build_system(root) {
+fn detect_build_system_or_wrapper(source: &dyn WorkspaceSource, root: &Path) -> BuildSystem {
+    match detect_build_system_from(source, root) {
         BuildSystem::Unknown => {
-            if has_gradle_wrapper(root) {
+            if has_gradle_wrapper_from(source, root) {
                 BuildSystem::Gradle
-            } else if has_maven_wrapper(root) {
+            } else if has_maven_wrapper_from(source, root) {
                 BuildSystem::Maven
             } else {
                 BuildSystem::Unknown
@@ -76,15 +90,25 @@ pub fn build_tool_display(
 
 /// The tool the build files at `root` name.
 pub fn detect_build_system(root: &Path) -> BuildSystem {
-    if root.join("build.gradle.kts").is_file()
-        || root.join("build.gradle").is_file()
-        || root.join("settings.gradle.kts").is_file()
-        || root.join("settings.gradle").is_file()
+    detect_build_system_from(&DiskWorkspaceSource, root)
+}
+
+/// Detect the tool named by build descriptors in a workspace observation
+/// source, without probing processes or reading descriptor content.
+pub fn detect_build_system_from(source: &dyn WorkspaceSource, root: &Path) -> BuildSystem {
+    if [
+        "build.gradle.kts",
+        "build.gradle",
+        "settings.gradle.kts",
+        "settings.gradle",
+    ]
+    .into_iter()
+    .any(|name| source.is_file(&root.join(name)))
     {
         BuildSystem::Gradle
-    } else if root.join("pom.xml").is_file() {
+    } else if source.is_file(&root.join("pom.xml")) {
         BuildSystem::Maven
-    } else if has_bazel_workspace_marker(root) {
+    } else if bazel_workspace_marker_from(source, root).is_some() {
         BuildSystem::Bazel
     } else {
         BuildSystem::Unknown

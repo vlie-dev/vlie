@@ -82,10 +82,10 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 The standalone project and sync files `.vlie/project.json`,
 `.vlie/sync-run.json`, `.vlie/captured.json`,
 `.vlie/sync-generation.json`, and the filtered Maven JARs under
-`.vlie/unpacked/` are written through `vlie_core::fs::write_atomic`
+`.vlie/unpacked/` are written through `vlie_runtime::fs::write_atomic`
 (REQ-8627). The repository model template cache, its checkout-dependent
-marker, the bundled Bazel aspect repository files, and the per-user
-trust list use the same path.
+marker, capture exchange answers, the bundled Bazel aspect repository
+files, and the per-user trust list use the same path.
 
 The helper creates a unique temporary file in the target directory using
 exclusive creation, writes the complete content through a buffered,

@@ -141,7 +141,15 @@ impl<'a> RootSpelling<'a> {
         let share = if verbatim {
             rest.strip_prefix(r"UNC\")
         } else {
-            rest.strip_prefix(r"\\")
+            rest.strip_prefix(r"\\").or_else(|| {
+                rest.strip_prefix("//").filter(|path| {
+                    !path.starts_with(['/', '\\'])
+                        && path
+                            .split(['/', '\\'])
+                            .nth(1)
+                            .is_some_and(|part| !part.is_empty())
+                })
+            })
         };
         if let Some(path) = share {
             return Some(windows(&[r"\\?\UNC\", r"\\"], path));
@@ -368,6 +376,35 @@ fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
 /// Returns the filesystem error or rejects a relative path or a path with
 /// `..` after a missing directory.
 pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
+    canonical_target_from(&DiskCanonicalPathSource, path)
+}
+
+/// Observe existing path identity without opening an authorized handle.
+pub trait CanonicalPathSource {
+    /// Resolve an existing path, following symbolic links.
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
+    /// Check that a directory entry exists, without following its final link.
+    fn entry_exists(&self, path: &Path) -> io::Result<()>;
+}
+
+/// Local filesystem path observations.
+pub struct DiskCanonicalPathSource;
+
+impl CanonicalPathSource for DiskCanonicalPathSource {
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        path.canonicalize()
+    }
+
+    fn entry_exists(&self, path: &Path) -> io::Result<()> {
+        path.symlink_metadata().map(|_| ())
+    }
+}
+
+/// Derive a canonical target using the supplied path observations.
+///
+/// # Errors
+/// Returns an error for relative, unresolved, or inaccessible paths.
+pub fn canonical_target_from(source: &dyn CanonicalPathSource, path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -377,13 +414,13 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
     let mut existing = path;
     let mut missing = Vec::new();
     loop {
-        match existing.canonicalize() {
+        match source.canonicalize(existing) {
             Ok(mut canonical) => {
                 canonical.extend(missing.into_iter().rev());
                 return Ok(canonical);
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                match existing.symlink_metadata() {
+                match source.entry_exists(existing) {
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error),
                     Ok(_) => return Err(error),

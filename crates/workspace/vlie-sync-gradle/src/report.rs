@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::process::Output;
+use vlie_core::ProcessOutput;
 
 use serde_json::Value;
 
@@ -52,12 +52,12 @@ pub(super) fn sanitize_raw_model(path: &Path, options: &SyncOptions) -> Result<(
 /// warned about. A download can fail a build, or only drop a jar from a
 /// lenient resolution, whose causes the init script prints.
 pub(super) fn downloads(
-    output: &Output,
+    output: &ProcessOutput,
     root: &Path,
     options: &SyncOptions,
 ) -> Vec<DownloadFailure> {
     let dropped = String::from_utf8_lossy(&output.stderr).contains("vlie-cause: ");
-    if output.status.success() && !dropped {
+    if output.success && !dropped {
         return Vec::new();
     }
     let failures = download::failures(BuildTool::Gradle, output, root, options);
@@ -68,12 +68,12 @@ pub(super) fn downloads(
 }
 
 /// The error of a run that gave no model.
-pub(super) fn no_model(output: &Output, root: &Path, options: &SyncOptions) -> SyncError {
+pub(super) fn no_model(output: &ProcessOutput, root: &Path, options: &SyncOptions) -> SyncError {
     download::failure(BuildTool::Gradle, output, root, options)
         .unwrap_or_else(|| SyncError::GradleFailed(model_error_lines(output)))
 }
 
-fn model_error_lines(output: &Output) -> String {
+fn model_error_lines(output: &ProcessOutput) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     if let Some(start) = stderr.find("Dependency verification failed") {
         return stderr[start..]

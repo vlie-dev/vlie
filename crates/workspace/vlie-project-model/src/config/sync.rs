@@ -136,7 +136,18 @@ fn parse_sync(content: &str, path: &Path) -> Result<SyncSection, ConfigError> {
 /// # Errors
 /// Returns [`ConfigError`] when the file cannot be read or its `[sync]` section is invalid.
 pub fn load_sync(path: &Path) -> Result<SyncSection, ConfigError> {
-    parse_sync(&super::read_config(path)?, path)
+    load_sync_with(&crate::discovery::DiskWorkspaceSource, path)
+}
+
+/// Load sync settings using authorized workspace observations.
+///
+/// # Errors
+/// Returns a configuration error if the file is unreadable or its sync settings are invalid.
+pub fn load_sync_with(
+    source: &dyn crate::discovery::WorkspaceSource,
+    path: &Path,
+) -> Result<SyncSection, ConfigError> {
+    parse_sync(&super::read_config_from(source, path)?, path)
 }
 
 /// Find the nearest workspace configuration and load its build settings.

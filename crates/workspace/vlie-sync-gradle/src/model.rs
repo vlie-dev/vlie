@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use vlie_runtime::jdk_feature_version;
 
 use super::generation::{GenerationOutcome, apply_generation_outcome, load_outcome};
-use super::invocation::{InitScript, invoke_gradle};
-use super::jvm::Jvms;
+use super::invocation::invoke_gradle;
 use super::model_run::{ModelRunContext, read_model_output, run_model};
 use super::report;
 use super::wrapper::gradle_release;
@@ -26,15 +25,17 @@ const INTERRUPTED: &str = "an earlier sync was interrupted after Gradle wrote th
      re-run `vlie sync --resync` to rebuild it";
 
 pub(super) fn extract_model(
-    root: &Path,
-    options: &SyncOptions,
-    jvms: &Jvms,
-    gradle: &Path,
-    script: &InitScript,
+    ctx: &ModelRunContext<'_>,
     java_home: &mut String,
-    scope: ExtractionScope,
 ) -> Result<Extracted, SyncError> {
-    let output_path = raw_output_path(root);
+    let ModelRunContext {
+        root,
+        options,
+        jvms,
+        scope,
+        output_path,
+        ..
+    } = *ctx;
 
     // A model recovered from an interrupted run, or salvaged from a run that
     // failed after writing it, may lack what the failing part would have
@@ -42,7 +43,7 @@ pub(super) fn extract_model(
     // the model is never reported as complete (REQ-8698). Both go through
     // the same post-processing as a model from a clean run.
     let (mut raw, failure, downloads, generation_outcome) =
-        match recover_interrupted(&output_path, options, scope)? {
+        match recover_interrupted(output_path, options, scope)? {
             Some((recovered, outcome)) => {
                 tracing::warn!(
                     root = %root.display(),
@@ -58,23 +59,14 @@ pub(super) fn extract_model(
                 )
             }
             None => {
-                let ctx = ModelRunContext {
-                    gradle,
-                    script,
-                    root,
-                    output_path: &output_path,
-                    jvms,
-                    options,
-                    scope,
-                };
-                let run = run_model(&ctx, java_home);
-                report::sanitize_raw_model(&output_path, options)?;
+                let run = run_model(ctx, java_home);
+                report::sanitize_raw_model(output_path, options)?;
                 let run = run?;
                 (run.raw, run.failure, run.downloads, run.generation_outcome)
             }
         };
     apply_generation_outcome(&mut raw, &generation_outcome);
-    sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
+    sync_and_merge_buildsrc(ctx, java_home, &mut raw)?;
     drop_kotlin_dsl_roots(&mut raw);
     drop_javac_operands(&mut raw);
     pin_legacy_source_platform(&mut raw, java_home, &jvms.installed);
@@ -87,7 +79,7 @@ pub(super) fn extract_model(
     // `recover_interrupted` relies on.
     Ok(Extracted {
         config: raw,
-        raw_output: Some(output_path),
+        raw_output: Some(output_path.to_path_buf()),
     })
 }
 
@@ -102,6 +94,10 @@ pub(super) fn extract_model(
 /// `None` under `--resync`, which reuses nothing, and for a file that
 /// fails decoding or validation, or has a malformed generation sidecar.
 /// Both files are removed so the run that follows reads its own output.
+///
+/// # Errors
+/// Returns a sync error when the model or sidecar cannot be read, resolved,
+/// sanitized, or cleared.
 pub fn recover_interrupted(
     output_path: &Path,
     options: &SyncOptions,
@@ -165,13 +161,18 @@ pub fn recover_interrupted(
 ///
 /// An error that [`SyncError::ends_sync`], which fails the whole sync.
 fn sync_and_merge_buildsrc(
-    root: &Path,
-    gradle: &Path,
-    script: &InitScript,
+    ctx: &ModelRunContext<'_>,
     java_home: &str,
-    options: &SyncOptions,
     raw: &mut ProjectConfig,
 ) -> Result<(), SyncError> {
+    let ModelRunContext {
+        root,
+        gradle,
+        script,
+        options,
+        runner,
+        ..
+    } = *ctx;
     let buildsrc_dir = root.join("buildSrc");
     let has_build_script = buildsrc_dir.join("build.gradle").exists()
         || buildsrc_dir.join("build.gradle.kts").exists();
@@ -192,7 +193,7 @@ fn sync_and_merge_buildsrc(
     let output_path = raw_output_path(&buildsrc_dir);
     let result: Result<ProjectConfig, SyncError> = (|| {
         clear_raw_files(&output_path)?;
-        let output = invoke_gradle(gradle, &args, &buildsrc_dir, java_home, options)?;
+        let output = invoke_gradle(gradle, &args, &buildsrc_dir, java_home, options, runner)?;
         let (mut model, failure, downloads) = read_model_output(
             &buildsrc_dir,
             &output_path,

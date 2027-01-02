@@ -159,6 +159,20 @@ fn maps_grouped_requirements_edit_to_meta_testsuite() {
 }
 
 #[test]
+fn sync_model_fixture_changes_select_the_meta_testsuite() {
+    let graph = sample_graph();
+    let scope = ChangeScope::classify(
+        &graph,
+        vec!["tests/sync-models/maven-reactor/model.gold".to_owned()],
+        true,
+    );
+    assert!(scope.run_meta_testsuite);
+    assert!(!scope.run_all_diagnostics);
+    assert!(!scope.run_layers);
+    assert!(scope.gold_filters.is_empty());
+}
+
+#[test]
 fn a_root_dependency_edit_tests_everything_in_every_tier() {
     let graph = sample_graph();
     for path in [

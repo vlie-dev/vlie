@@ -89,11 +89,10 @@ old.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
-  tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/kotlin_model.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/compilations.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/pom_models.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs]
 
 The project model MUST record the version of the Kotlin compiler that

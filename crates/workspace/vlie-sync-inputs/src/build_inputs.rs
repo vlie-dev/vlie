@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::hashes::{BUILD_INPUT_PATTERNS, Place};
+use super::hashes::{BUILD_INPUT_PATTERNS, BuildDiscoverySource, DiskBuildDiscoverySource, Place};
 
 /// The build inputs of one workspace.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,24 +72,42 @@ impl BuildInputs {
     /// admitted even outside those trees. `path` is the resolved path.
     #[must_use]
     pub fn admits_file(&self, path: &Path) -> bool {
+        self.admits_file_from(&DiskBuildDiscoverySource, path)
+    }
+
+    /// Admit a file using the same directory observations as discovery.
+    pub fn admits_file_from(&self, source: &dyn BuildDiscoverySource, path: &Path) -> bool {
         self.contains_file(path)
-            || self
-                .trees
-                .iter()
-                .any(|(tree, place)| place.reaches_file(tree, path))
+            || self.trees.iter().any(|(tree, place)| {
+                place.reaches_file_with(tree, path, |dir| source.has_vcs_marker(dir))
+            })
     }
 
     /// Admit a conventionally named input before the first discovery has
     /// landed. Only paths reachable by the workspace build walk qualify.
     #[must_use]
     pub fn admits_root_file(root: &Path, path: &Path) -> bool {
-        let root = resolved(root);
-        let bazel = vlie_project_model::detector::has_bazel_workspace_marker(&root)
-            || vlie_project_model::model_file::load_project_config(&root)
+        Self::admits_root_file_from(&DiskBuildDiscoverySource, root, path, |root| {
+            vlie_project_model::model_file::load_project_config(root)
                 .ok()
                 .flatten()
-                .is_some_and(|model| model.build_system.as_deref() == Some("bazel"));
-        Place::Build { bazel }.reaches_file(&root, path)
+                .is_some_and(|model| model.build_system.as_deref() == Some("bazel"))
+        })
+    }
+
+    /// Admit an input from discovery and the published model's build system.
+    pub fn admits_root_file_from(
+        source: &dyn BuildDiscoverySource,
+        root: &Path,
+        path: &Path,
+        published_bazel: impl FnOnce(&Path) -> bool,
+    ) -> bool {
+        let root = source.resolved(root);
+        let bazel =
+            vlie_project_model::detector::bazel_workspace_marker_from(source.workspace(), &root)
+                .is_some()
+                || published_bazel(&root);
+        Place::Build { bazel }.reaches_file_with(&root, path, |dir| source.has_vcs_marker(dir))
     }
 
     /// The build directories, and the directories of the builds' own plugins,
@@ -111,14 +129,19 @@ impl BuildInputs {
     /// created or removed, can change the model's freshness.
     #[must_use]
     pub fn affected_by(&self, path: &Path) -> bool {
-        if self.names(path) {
-            return true;
-        }
-        let real = resolved(path);
-        real != path && self.names(&real)
+        self.affected_by_from(&DiskBuildDiscoverySource, path)
     }
 
-    fn names(&self, path: &Path) -> bool {
+    /// Match a change using the path and directory observations of discovery.
+    pub fn affected_by_from(&self, source: &dyn BuildDiscoverySource, path: &Path) -> bool {
+        if self.names(source, path) {
+            return true;
+        }
+        let real = source.resolved(path);
+        real != path && self.names(source, &real)
+    }
+
+    fn names(&self, source: &dyn BuildDiscoverySource, path: &Path) -> bool {
         // A directory that holds an input, or is one, takes it along. The
         // paths below `path` sort right after it.
         let from = path.to_path_buf();
@@ -131,7 +154,7 @@ impl BuildInputs {
             || self
                 .trees
                 .iter()
-                .any(|(tree, place)| grows_in(path, tree, *place))
+                .any(|(tree, place)| grows_in(source, path, tree, *place))
     }
 }
 
@@ -140,11 +163,20 @@ impl BuildInputs {
 /// caller-provided spelling.
 #[must_use]
 pub fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
-    let path = resolved(path);
+    folder_holding_from(&DiskBuildDiscoverySource, roots, path)
+}
+
+/// Resolve the containing folder using build path observations.
+pub fn folder_holding_from(
+    source: &dyn BuildDiscoverySource,
+    roots: &[PathBuf],
+    path: &Path,
+) -> Option<PathBuf> {
+    let path = source.resolved(path);
     roots
         .iter()
         .filter_map(|root| {
-            let physical = resolved(root);
+            let physical = source.resolved(root);
             path.starts_with(&physical)
                 .then_some((physical.components().count(), root))
         })
@@ -158,6 +190,15 @@ pub fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
 /// retains the caller's root spelling. This only inspects the filesystem.
 #[must_use]
 pub fn build_file_for(roots: &[PathBuf], document: Option<&Path>) -> Option<PathBuf> {
+    build_file_for_from(&DiskBuildDiscoverySource, roots, document)
+}
+
+/// Select the descriptor using the discovery source's workspace observations.
+pub fn build_file_for_from(
+    source: &dyn BuildDiscoverySource,
+    roots: &[PathBuf],
+    document: Option<&Path>,
+) -> Option<PathBuf> {
     let descriptor = |root: &Path| {
         [
             "build.gradle.kts",
@@ -175,15 +216,15 @@ pub fn build_file_for(roots: &[PathBuf], document: Option<&Path>) -> Option<Path
         .find_map(|name| {
             let path = root.join(name);
             let present = if name == "WORKSPACE" {
-                vlie_project_model::detector::exact_file_exists(root, name)
+                vlie_project_model::detector::exact_file_exists_from(source.workspace(), root, name)
             } else {
-                vlie_project_model::detector::regular_descriptor_exists(root, name)
+                source.workspace().is_file(&path)
             };
             present.then_some(path)
         })
     };
     if let Some(document) = document {
-        let root = folder_holding(roots, document)?;
+        let root = folder_holding_from(source, roots, document)?;
         descriptor(&root)
     } else {
         roots.iter().find_map(|root| descriptor(root))
@@ -193,11 +234,11 @@ pub fn build_file_for(roots: &[PathBuf], document: Option<&Path>) -> Option<Path
 /// Whether `path`, inside `tree`, can be a build file the walk of `tree`
 /// from `place` finds, or a directory that brings some. Only a path that no
 /// name decides is looked up on the disk.
-fn grows_in(path: &Path, tree: &Path, place: Place) -> bool {
+fn grows_in(source: &dyn BuildDiscoverySource, path: &Path, tree: &Path, place: Place) -> bool {
     let Ok(relative) = path.strip_prefix(tree) else {
         return false;
     };
-    place.holds_input(relative) || (place.within(relative).is_some() && path.is_dir())
+    place.holds_input(relative) || (place.within(relative).is_some() && source.is_directory(path))
 }
 
 /// Resolve `path` by canonicalizing its deepest existing prefix and stripping

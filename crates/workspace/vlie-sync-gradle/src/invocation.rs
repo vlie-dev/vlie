@@ -3,10 +3,9 @@
 
 //! The bundled init script, process lifetime, command arguments and reports.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
 use rustc_hash::FxHashSet;
+use std::path::{Path, PathBuf};
+use vlie_core::{ProcessOutput, ProcessRequest, ProcessRunner};
 
 use super::wrapper::GradleRelease;
 use vlie_sync_core::capture::CaptureKit;
@@ -152,6 +151,9 @@ impl Drop for InitScript {
 /// to a directory named by the process and a counter, because syncs that run
 /// at once, from one process or from binaries of different versions, would
 /// otherwise overwrite each other's script at one shared path.
+///
+/// # Errors
+/// Returns a sync error if the script directory or file cannot be created.
 pub fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
     let init_script = include_str!("vlie-gradle-init.gradle");
 
@@ -176,48 +178,52 @@ pub fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
 ///
 /// # Errors
 ///
-/// What [`tool::run`] gives.
+/// What [`tool::run_request`] gives.
 pub fn invoke_gradle(
     gradle: &Path,
     args: &[PathBuf],
     root: &Path,
     java_home: &str,
     options: &SyncOptions,
-) -> Result<std::process::Output, SyncError> {
-    let mut cmd = Command::new(gradle);
-    cmd.args(args).current_dir(root);
+    runner: &dyn ProcessRunner,
+) -> Result<ProcessOutput, SyncError> {
+    let mut request = ProcessRequest::new(gradle).current_dir(root);
+    request
+        .args
+        .extend(args.iter().map(|arg| arg.as_os_str().to_owned()));
     for (name, value) in &options.settings.gradle.properties {
-        cmd.arg(format!("-P{name}={value}"));
+        request = request.arg(format!("-P{name}={value}"));
     }
     for script in &options.settings.gradle.init_scripts {
-        cmd.arg("--init-script")
+        request = request
+            .arg("--init-script")
             .arg(options.init_script_path(script));
     }
-    if java_home.is_empty() {
-        cmd.env_remove("JAVA_HOME");
+    request = if java_home.is_empty() {
+        request.env_remove("JAVA_HOME")
     } else {
-        cmd.env("JAVA_HOME", java_home);
-    }
+        request.env("JAVA_HOME", java_home)
+    };
     // Only the run that compiles captures; the init script reads the
     // environment (ADR-0592).
     let kit = options
         .capture
         .as_ref()
         .filter(|_| args.iter().any(|a| a.as_os_str() == "vlieGenerate"));
-    CaptureKit::apply_or_clear(kit, &mut cmd);
+    request = CaptureKit::apply_or_clear_request(kit, request);
     if let Some(home) =
         vlie_sync_core::process::fallback_gradle_user_home(options.sync_environment())
     {
-        cmd.env("GRADLE_USER_HOME", home);
+        request = request.env("GRADLE_USER_HOME", home);
     }
     if options.verbose {
         options.report_info(&format!(
             "Invoking Gradle: {} {:?}",
             gradle.display(),
-            loggable_args(&cmd, options)
+            loggable_args(&request, options)
         ));
     }
-    let mut run = || tool::run(&mut cmd, BuildTool::Gradle, options);
+    let run = || tool::run_request(runner, &request, BuildTool::Gradle, options);
     match kit {
         Some(kit) => kit.answering(options, run),
         None => run(),
@@ -226,9 +232,11 @@ pub fn invoke_gradle(
 
 /// The arguments of `cmd` with the values of the build properties of
 /// `.vlie.toml` left out, which may be secrets.
-fn loggable_args(cmd: &Command, options: &SyncOptions) -> Vec<String> {
+fn loggable_args(request: &ProcessRequest, options: &SyncOptions) -> Vec<String> {
     let properties = &options.settings.gradle.properties;
-    cmd.get_args()
+    request
+        .args
+        .iter()
         .map(|arg| {
             let arg = arg.to_string_lossy();
             let named = arg.strip_prefix("-P").and_then(|p| p.split_once('='));

@@ -5,17 +5,15 @@
 //! (`dependency:tree`, `dependency:list`) and, for the modules it leaves
 //! without a classpath, one per-coordinate synthetic reactor resolve run.
 
-use std::path::Path;
-use std::process::Command;
-
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::effective::effective_pom_classpaths;
 use super::pom::{PomDependency, ReactorProject};
+use super::runner::MavenRunner;
 use super::toolchain::LocalRepository;
 use super::tree::{module_report, tree_dependencies};
-use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, best_effort, maven_run};
-use vlie_sync_core::{SyncError, SyncOptions};
+use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, best_effort};
+use vlie_sync_core::SyncError;
 
 /// One classpath per reactor module, in reactor order; `None` for a module
 /// whose classpath Maven didn't report.
@@ -35,20 +33,16 @@ pub struct RecoveredClasspaths {
 /// run's reports and at most one more lifecycle-less run (`REQ-9518`,
 /// `REQ-9796`).
 pub fn reactor_classpaths(
-    mvn: &Path,
-    root: &Path,
     reactor: &[ReactorProject],
     generate: bool,
     repository: &LocalRepository,
-    options: &SyncOptions,
 ) -> Result<RecoveredClasspaths, SyncError> {
+    let root = repository.runner.root;
     let (mut lists, trees): (Vec<_>, Vec<_>) = reactor
         .iter()
         .map(|project| {
             let path = project.dir.join(DEPENDENCY_LIST);
-            let report = std::fs::read_to_string(&path)
-                .ok()
-                .map(|text| module_report(&text));
+            let report = super::read_text(&path).map(|text| module_report(&text));
             std::fs::remove_file(&path).ok();
             report.map_or((None, None), |r| (r.list, r.tree))
         })
@@ -73,12 +67,10 @@ pub fn reactor_classpaths(
             .any(|p| uses_reactor_plugin(p, &reactor_plugin_coords));
     if generate && !missed_indices.is_empty() && has_reactor_plugin_consumer {
         generate_missed_sources(
-            mvn,
-            root,
+            &repository.runner,
             reactor,
             &missed_indices,
             &reactor_plugin_coords,
-            options,
         )?;
     }
 
@@ -103,7 +95,14 @@ pub fn reactor_classpaths(
             .copied()
             .filter(|i| exact.contains_key(i) || !reactor[*i].dependencies.is_empty())
             .collect();
-        let recovered = effective_pom_classpaths(root, reactor, &resolve, &exact, repository)?;
+        let recovered = effective_pom_classpaths(
+            root,
+            reactor,
+            &resolve,
+            &exact,
+            repository,
+            &vlie_sync_inputs::hashes::DiskBuildDiscoverySource,
+        )?;
         for (index, result) in resolve.into_iter().zip(recovered) {
             // A list Maven wrote is replaced only by a proven classpath.
             if (lists[index].is_none() || result.proven) && result.entries.is_some() {
@@ -156,13 +155,12 @@ pub fn uses_reactor_plugin(
 }
 
 fn generate_missed_sources(
-    mvn: &Path,
-    root: &Path,
+    runner: &MavenRunner<'_>,
     reactor: &[ReactorProject],
     modules: &[usize],
     reactor_plugin_coords: &FxHashSet<(&str, &str)>,
-    options: &SyncOptions,
 ) -> Result<(), SyncError> {
+    let root = runner.root;
     let dirs: Vec<String> = modules
         .iter()
         .copied()
@@ -193,6 +191,6 @@ fn generate_missed_sources(
         "-fn".to_string(),
         "-q".to_string(),
     ]);
-    best_effort(maven_run(&mut Command::new(mvn), &args, root, options))?;
+    best_effort(runner.run(&args))?;
     Ok(())
 }

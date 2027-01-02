@@ -232,7 +232,8 @@ names, `"all"`, or other foreign-tool names.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
+- tests:
+  [tests/crates/vlie-project-model-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,

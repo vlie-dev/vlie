@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
+use vlie_core::{ProcessOutput, ProcessRunner};
 
 use super::invocation::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 use vlie_sync_core::capture::CaptureKit;
@@ -139,6 +140,9 @@ fn has_skip_native_codegen(args: &[PathBuf]) -> bool {
 
 /// Persist `outcome` beside `output_path` before the model run starts,
 /// so interrupted recovery restores its source-generation attribution.
+///
+/// # Errors
+/// Returns a sync error when the sidecar cannot be replaced or removed.
 pub fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> Result<(), SyncError> {
     let path = state_path_for(output_path);
     if outcome.is_empty() {
@@ -153,6 +157,9 @@ pub fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> Result<(
 
 /// Load a persisted generation outcome. A missing sidecar also represents
 /// a successful generation run; a malformed sidecar cannot establish that.
+///
+/// # Errors
+/// Returns a sync error when the sidecar cannot be read or decoded.
 pub fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, SyncError> {
     let path = state_path_for(output_path);
     let file = match std::fs::File::open(path) {
@@ -174,20 +181,10 @@ pub fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, SyncError> 
 /// Returns `true` when every failed task in `output` was a user-source Java or
 /// Kotlin compilation error (with no non-compile producer, generator, or
 /// non-task build failures).
-pub fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
+pub fn is_only_user_compile_failure(output: &ProcessOutput) -> bool {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    // Reject if any `* What went wrong:` block reports a non-task build failure
-    // alongside a user compile failure.
-    let mut lines = stderr.lines();
-    while let Some(line) = lines.next() {
-        if line.trim().starts_with("* What went wrong:") {
-            let first_problem = lines.by_ref().map(str::trim).find(|l| !l.is_empty());
-            if let Some(problem) = first_problem
-                && !problem.starts_with("Execution failed for task '")
-            {
-                return false;
-            }
-        }
+    if non_compile_failures(&stderr).reported {
+        return false;
     }
     let mut outcome = GenerationOutcome::default();
     let summary = collect_failed_generator_tasks(
@@ -199,11 +196,37 @@ pub fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
     summary.generator_failures == 0 && summary.ignored_compile_failures > 0
 }
 
+#[derive(Default)]
+struct NonCompileFailures {
+    reported: bool,
+    global: bool,
+}
+
+fn non_compile_failures(stderr: &str) -> NonCompileFailures {
+    // A planning failure names its task even when no task executed. Other
+    // failed build blocks have no task owner, so they affect the build globally.
+    let mut failures = NonCompileFailures::default();
+    let mut lines = stderr.lines();
+    while let Some(line) = lines.next() {
+        if line.trim().starts_with("* What went wrong:") {
+            let first_problem = lines.by_ref().map(str::trim).find(|l| !l.is_empty());
+            if let Some(problem) = first_problem
+                && !problem.starts_with("Execution failed for task '")
+            {
+                failures.reported = true;
+                failures.global |= unplannable_task_path(problem).is_none();
+            }
+        }
+    }
+    failures
+}
+
 struct GenerationContext<'a> {
     gradle: &'a Path,
     root: &'a Path,
     java_home: &'a str,
     options: &'a SyncOptions,
+    runner: &'a dyn ProcessRunner,
 }
 
 #[derive(Default)]
@@ -226,12 +249,14 @@ pub fn run_generation(
     java_home: &str,
     options: &SyncOptions,
     state: &mut GenerationState,
-) -> Result<Option<std::process::Output>, SyncError> {
+    runner: &dyn ProcessRunner,
+) -> Result<Option<ProcessOutput>, SyncError> {
     let ctx = GenerationContext {
         gradle,
         root,
         java_home,
         options,
+        runner,
     };
     let mut args: Vec<PathBuf> = model_args
         .iter()
@@ -248,7 +273,7 @@ pub fn run_generation(
     let mut graph = TaskGraphMetadata::default();
     match plan_generation(&ctx, &mut args, &mut graph, state) {
         Ok(output) => {
-            if !output.status.success() {
+            if !output.success {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let missing = missing_protoc_plugins(&stderr);
                 if !missing.is_empty() && !has_skip_native_codegen(model_args) {
@@ -265,7 +290,7 @@ pub fn run_generation(
                     let mut fallback = args.clone();
                     fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                     match plan_generation(&ctx, &mut fallback, &mut graph, state) {
-                        Ok(retry) if retry.status.success() => {
+                        Ok(retry) if retry.success => {
                             model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                             state.outcome.merge_from(&state.skipped_native);
                             return Ok(Some(retry));
@@ -279,7 +304,13 @@ pub fn run_generation(
                                 &graph.deps,
                                 &mut state.outcome,
                             );
-                            if retry_summary.generator_failures == 0
+                            let report =
+                                non_compile_failures(&String::from_utf8_lossy(&retry.stderr));
+                            if report.global {
+                                state.outcome.all_failed = true;
+                            }
+                            if !report.reported
+                                && retry_summary.generator_failures == 0
                                 && retry_summary.ignored_compile_failures > 0
                             {
                                 model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
@@ -302,11 +333,13 @@ pub fn run_generation(
                     &graph.deps,
                     &mut state.outcome,
                 );
+                let report = non_compile_failures(&stderr);
                 let only_user_compile_errors = !before
+                    && !report.reported
                     && summary.generator_failures == 0
                     && summary.ignored_compile_failures > 0;
                 if !only_user_compile_errors {
-                    if !state.outcome.has_attribution() && !before {
+                    if report.global || (!state.outcome.has_attribution() && !before) {
                         state.outcome.all_failed = true;
                     }
                     state.outcome.record_reason(
@@ -344,13 +377,23 @@ fn plan_generation(
     args: &mut Vec<PathBuf>,
     graph: &mut TaskGraphMetadata,
     state: &mut GenerationState,
-) -> Result<std::process::Output, SyncError> {
-    let mut excluded = 0;
+) -> Result<ProcessOutput, SyncError> {
+    let mut excluded = args
+        .windows(2)
+        .filter(|pair| pair[0].as_os_str() == "--exclude-task")
+        .count();
     loop {
         if let Some(kit) = &ctx.options.capture {
             kit.rewind(&state.captured_before);
         }
-        let output = invoke_gradle(ctx.gradle, args, ctx.root, ctx.java_home, ctx.options)?;
+        let output = invoke_gradle(
+            ctx.gradle,
+            args,
+            ctx.root,
+            ctx.java_home,
+            ctx.options,
+            ctx.runner,
+        )?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         collect_task_owners(&stderr, &mut graph.owners);
         collect_generator_deps(&stderr, &mut graph.deps);
@@ -364,7 +407,7 @@ fn plan_generation(
             record_generator_warning(warning, &graph.owners, &mut state.outcome);
             report_once(warning, &mut state.reported, ctx.options);
         }
-        if output.status.success() || excluded == MAX_EXCLUDED_TASKS {
+        if output.success {
             return Ok(output);
         }
         if let Some(vlie_gen) = unplannable_vlie_generate(&stderr) {
@@ -374,18 +417,24 @@ fn plan_generation(
         let Some((task, cause)) = unplannable_task(&stderr) else {
             return Ok(output);
         };
-        if args.iter().any(|arg| arg.as_os_str() == task) {
+        attribute_task_failure(task, &graph.owners, &mut state.outcome);
+        let at_limit = excluded >= MAX_EXCLUDED_TASKS;
+        let reason = if at_limit {
+            format!(
+                "source generation task {task} cannot be planned after {excluded} exclusions: {cause}"
+            )
+        } else {
+            format!("source generation left out task {task}, which cannot be planned: {cause}")
+        };
+        state.outcome.record_reason(reason.clone());
+        report_once(&reason, &mut state.reported, ctx.options);
+        if at_limit
+            || args
+                .windows(2)
+                .any(|pair| pair[0].as_os_str() == "--exclude-task" && pair[1].as_os_str() == task)
+        {
             return Ok(output);
         }
-        attribute_task_failure(task, &graph.owners, &mut state.outcome);
-        state.outcome.record_reason(format!(
-            "source generation left out task {task}, which cannot be planned: {cause}"
-        ));
-        report_once(
-            &format!("source generation left out task {task}, which cannot be planned: {cause}"),
-            &mut state.reported,
-            ctx.options,
-        );
         args.push(PathBuf::from("--exclude-task"));
         args.push(PathBuf::from(task));
         excluded += 1;
@@ -395,15 +444,14 @@ fn plan_generation(
 fn collect_task_owners(stderr: &str, owners: &mut FxHashMap<String, Vec<(String, String)>>) {
     for line in prefixed_lines(stderr, "vlie-generator-owner: ") {
         let mut parts = line.split_whitespace();
-        let Some(task) = parts.next() else {
+        let (Some(task), Some(module), Some(source_set), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
             continue;
         };
-        let Some(module) = parts.next() else {
+        if gradle_task_module(task).is_none() || !absolute_gradle_path(module) {
             continue;
-        };
-        let Some(source_set) = parts.next() else {
-            continue;
-        };
+        }
         let entry = owners.entry(task.to_owned()).or_default();
         let pair = (module.to_owned(), source_set.to_owned());
         if !entry.contains(&pair) {
@@ -416,9 +464,12 @@ fn collect_task_owners(stderr: &str, owners: &mut FxHashMap<String, Vec<(String,
 pub fn collect_generator_deps(stderr: &str, deps: &mut FxHashMap<String, Vec<String>>) {
     for line in prefixed_lines(stderr, "vlie-generator-dep: ") {
         let mut parts = line.split_whitespace();
-        let (Some(owner), Some(dep)) = (parts.next(), parts.next()) else {
+        let (Some(owner), Some(dep), None) = (parts.next(), parts.next(), parts.next()) else {
             continue;
         };
+        if gradle_task_module(owner).is_none() || gradle_task_module(dep).is_none() {
+            continue;
+        }
         let entry = deps.entry(dep.to_owned()).or_default();
         if !entry.iter().any(|existing| existing == owner) {
             entry.push(owner.to_owned());
@@ -443,7 +494,7 @@ fn collect_skipped_generators(
             if let Some(ss) = source_set
                 && let Some(module) = gradle_task_module(task)
             {
-                target.record_compilation(module, ss.to_owned());
+                target.record_compilation(module.to_owned(), ss.to_owned());
             } else {
                 attribute_task_failure(task, task_owners, target);
             }
@@ -468,7 +519,7 @@ fn record_missing_protoc_plugins(
         } else if let Some((module, ss)) = infer_proto_task_owner(task) {
             skipped_native.record_compilation(module, ss);
         } else if let Some(module) = gradle_task_module(task) {
-            skipped_native.record_module(module);
+            skipped_native.record_module(module.to_owned());
         } else {
             skipped_native.all_failed = true;
         }
@@ -487,7 +538,7 @@ fn infer_proto_task_owner(task: &str) -> Option<(String, String)> {
         let first = chars.next()?.to_lowercase().to_string();
         format!("{first}{}", chars.as_str())
     };
-    Some((module, ss))
+    Some((module.to_owned(), ss))
 }
 
 fn attribute_task_failure(
@@ -504,7 +555,7 @@ fn attribute_task_failure(
         return;
     }
     if let Some(module) = gradle_task_module(task) {
-        outcome.record_module(module);
+        outcome.record_module(module.to_owned());
     } else {
         outcome.all_failed = true;
     }
@@ -512,19 +563,25 @@ fn attribute_task_failure(
 
 fn record_vlie_generate_failure(task: &str, outcome: &mut GenerationOutcome) {
     match gradle_task_module(task) {
-        Some(module) if module != ":" => outcome.record_module(module),
+        Some(module) if module != ":" => outcome.record_module(module.to_owned()),
         _ => outcome.all_failed = true,
     }
     outcome.record_reason(format!("source generation task {task} failed"));
 }
 
-fn gradle_task_module(task: &str) -> Option<String> {
+fn absolute_gradle_path(path: &str) -> bool {
+    path == ":"
+        || path
+            .strip_prefix(':')
+            .is_some_and(|path| path.split(':').all(|part| !part.is_empty()))
+}
+
+fn gradle_task_module(task: &str) -> Option<&str> {
+    if task == ":" || !absolute_gradle_path(task) {
+        return None;
+    }
     let (prefix, _) = task.rsplit_once(':')?;
-    Some(if prefix.is_empty() {
-        ":".to_owned()
-    } else {
-        prefix.to_owned()
-    })
+    Some(if prefix.is_empty() { ":" } else { prefix })
 }
 
 fn record_generator_warning(
@@ -680,8 +737,7 @@ fn report_once(warning: &str, reported: &mut FxHashSet<String>, options: &SyncOp
 fn unplannable_task_path(line: &str) -> Option<&str> {
     let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
     let (task, _) = rest.split_once('\'')?;
-    let path = task.strip_prefix(':')?;
-    path.split(':').all(|part| !part.is_empty()).then_some(task)
+    gradle_task_module(task).map(|_| task)
 }
 
 /// The task Gradle's failure report says it could not determine the
@@ -690,7 +746,10 @@ fn unplannable_task_path(line: &str) -> Option<&str> {
 pub fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
     let mut lines = stderr.lines().map(str::trim);
     let task = lines.find_map(unplannable_task_path)?;
-    if task.ends_with(":vlieGenerate") {
+    if matches!(
+        task.rsplit(':').next(),
+        Some("vlieGenerate" | "vliePrepareClasspath" | "vlieProjectModel")
+    ) {
         return None;
     }
     let cause = lines

@@ -170,6 +170,26 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `PersistedReader`               | `vlie-salsa`                     | `CheckoutReader` (`vlie-item-tree` over `vlie-store::Store`)                                         | `MemoryPersistedReader`     |
 | `ExtensionHost`                 | `vlie-extension-abi`             | `StarlarkHost` (`vlie-extension-starlark`), `WasmHost` (`vlie-extension-wasm`)                       | `MockExtensionHost`         |
 | `ProcessRunner`                 | `vlie-core`                      | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
+| `WorkspaceSource`         | `vlie-project-model`             | `DiskWorkspaceSource`                                                                                | `MemoryWorkspaceSource`     |
+| `CanonicalPathSource`     | `vlie-core`                      | `DiskCanonicalPathSource`                                                                            | `MemoryWorkspaceSource`     |
+| `PathIdentitySource`      | `vlie-project-model`             | `DiskPathIdentitySource`                                                                             | `MemoryWorkspaceSource`     |
+| `RepositorySource`        | `vlie-project-model`             | `DiskWorkspaceSource`                                                                                | `MemoryWorkspaceSource`     |
+| `FingerprintSource`       | `vlie-project-model`             | `DiskFingerprintSource`                                                                              | `MemoryFingerprintSource`   |
+| `TrustStore`              | `vlie-project-model`             | `DiskTrustStore`                                                                                     | `MemoryTrustStore`          |
+| `ModelFileStore`          | `vlie-project-model`             | `DiskModelFileStore`                                                                                 | `MemoryModelFileStore`      |
+| `CacheDirectorySource`    | `vlie-sync-core`                 | `DiskCacheDirectorySource`                                                                           | `MemoryCacheDirectories`    |
+| `TemplateCacheSource`     | `vlie-sync-core`                 | `DiskTemplateCache`                                                                                  | `MemoryTemplateCache`       |
+| `CaptureExchangeSource`   | `vlie-sync-core`                 | `DiskCaptureExchange`                                                                                | `MemoryCaptureExchange`     |
+| `CaptureCollectionSource` | `vlie-sync-core`                 | `DiskCaptureCollection`                                                                              | `MemoryCaptureCollection`   |
+| `LauncherLookup`          | `vlie-sync-core`                 | `DiskLauncherLookup`                                                                                 | `MemoryLauncherLookup`      |
+| `BazelArtifactSource`     | `vlie-sync-bazel`                | `DiskBazelArtifactSource`                                                                            | `MemoryWorkspaceSource`     |
+| `EditorConfigSource`      | `vlie-project-model`             | `WorkspaceEditorConfigSource`                                                                        | `MemoryEditorConfigSource`  |
+| `BuildDiscoverySource`    | `vlie-sync-inputs`               | `DiskBuildDiscoverySource`                                                                           | `MemoryWorkspaceSource`     |
+| `BuildSnapshotSource`     | `vlie-sync-inputs`               | `DiskBuildSnapshotSource`                                                                            | `MemoryBuildSnapshotSource` |
+| `WrapperSource`           | `vlie-sync-core`                 | `DiskWrapperSource`                                                                                  | `MemoryWorkspaceSource`     |
+| `ClasspathSource`         | `vlie-sync-core`                 | `DiskClasspathSource`                                                                                | `MemoryClasspathSource`     |
+| `SyncAttemptStore`        | `vlie-sync-core`                 | `DiskSyncAttemptStore`                                                                               | `MemorySyncAttemptStore`    |
+| `SyncBackend`             | `vlie-sync-core`                 | `FullSyncBackend` and `ProcessSyncBackend` (`vlie-sync-dispatch`)                                    | `MockSyncBackend`           |
 | `ReleaseTransport`              | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
 | `Clock`                         | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
 | `PathProbe`                     | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
@@ -598,7 +618,12 @@ the companion test boundaries.
 | `vlie-name-resolution-tests`                     | Name resolution, completion, constants, source indexing, and statement flow contract tests.                           |
 | `vlie-oracle-tests`                              | Conformance oracle CLI, compiler fixture parsing, verdict hashing, and type-record format tests.                      |
 | `vlie-parser-tests`                              | Lexer, syntax, Java and Kotlin parser, AST, incremental parse, and syntax-check tests.                                |
-| `vlie-project-tests`                             | Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests.                       |
+| `vlie-project-model-tests`                       | Public project model, configuration, trust, and convention contracts.                                                 |
+| `vlie-sync-dispatch-tests`                       | Cross-backend dispatch and sync orchestration contracts.                                                              |
+| `vlie-sync-bazel-tests`                          | Bazel extraction and action-model contracts.                                                                          |
+| `vlie-sync-core-tests`                           | Shared execution, capture, resolution, and nested-build contracts.                                                    |
+| `vlie-sync-gradle-tests`                         | Gradle extraction and build-model contracts.                                                                          |
+| `vlie-sync-maven-tests`                          | Maven extraction, reactor, and build-model contracts.                                                                 |
 | `vlie-release-check-tests`                       | Public release policy and HTTP transport tests.                                                                       |
 | `vlie-runtime-tests`                             | Public runtime scheduler, cancellation, confined filesystem, and telemetry tests.                                     |
 | `vlie-salsa-tests`                               | Public Salsa database, input, identity, memoization, and cancellation tests.                                          |

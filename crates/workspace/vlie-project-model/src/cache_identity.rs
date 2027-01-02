@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 use xxhash_rust::xxh3::xxh3_64;
 
+use crate::config::ProjectSection;
+use crate::discovery::DiskWorkspaceSource;
+use crate::repo_group::RepositorySource;
 use crate::{
     ConventionModel, ProjectConfig, WorktreeLocation, detect_project, load_from,
     load_project_config,
@@ -17,6 +20,31 @@ use crate::{
 /// What stands for the worktree's directory in a fingerprinted model. No path
 /// holds a NUL, so the marker never equals a path the model names.
 pub const WORKTREE_MARKER: &str = "\0";
+
+/// Repository, JDK and configured language observations used in a fingerprint.
+pub trait FingerprintSource {
+    /// Repository path identity.
+    fn repository(&self) -> &dyn RepositorySource;
+    /// Feature version and release-file digest of a compilation JDK.
+    fn jdk_identity(&self, home: &Path) -> (Option<u32>, Option<u64>);
+    /// Configured language levels under the workspace.
+    fn project_config(&self, root: &Path) -> ProjectSection;
+}
+
+/// Fingerprint observations from local files.
+pub struct DiskFingerprintSource;
+
+impl FingerprintSource for DiskFingerprintSource {
+    fn repository(&self) -> &dyn RepositorySource {
+        &DiskWorkspaceSource
+    }
+    fn jdk_identity(&self, home: &Path) -> (Option<u32>, Option<u64>) {
+        jdk_identity(home)
+    }
+    fn project_config(&self, root: &Path) -> ProjectSection {
+        load_from(root).unwrap_or_default().project
+    }
+}
 
 /// Fingerprint the loaded model, convention roots, compilation toolchains,
 /// and configured language versions independently of sync freshness and reporting metadata.
@@ -28,7 +56,17 @@ pub fn workspace_model_fingerprint(
     model: Option<&ProjectConfig>,
     conventions: Option<&ConventionModel>,
 ) -> u64 {
-    let spellings = worktree_spellings(root);
+    workspace_model_fingerprint_from(&DiskFingerprintSource, root, model, conventions)
+}
+
+/// Fingerprint a model with supplied repository, JDK and configuration observations.
+pub fn workspace_model_fingerprint_from(
+    source: &dyn FingerprintSource,
+    root: &Path,
+    model: Option<&ProjectConfig>,
+    conventions: Option<&ConventionModel>,
+) -> u64 {
+    let spellings = worktree_spellings_from(source.repository(), root);
     let incomplete_compilations: BTreeSet<(String, String)> = model
         .map(|m| m.incomplete_compilations().into_iter().collect())
         .unwrap_or_default();
@@ -82,9 +120,9 @@ pub fn workspace_model_fingerprint(
         .collect();
     let releases: Vec<_> = homes
         .into_iter()
-        .map(|home| jdk_identity(Path::new(home)))
+        .map(|home| source.jdk_identity(Path::new(home)))
         .collect();
-    let config = load_from(root).unwrap_or_default().project;
+    let config = source.project_config(root);
     let model = xxh3_64(&model_bytes);
     xxh3_64(
         format!("{model:016x}:{incomplete_compilations:?}:{conventions:?}:{releases:?}:{config:?}")
@@ -96,12 +134,20 @@ pub fn workspace_model_fingerprint(
 /// with what replaces it: the worktree's canonical directory, and `root` as
 /// the caller wrote it where a symbolic link makes that differ.
 pub fn worktree_spellings(root: &Path) -> Vec<(String, String)> {
-    let worktree = WorktreeLocation::of(root).directory;
+    worktree_spellings_from(&DiskWorkspaceSource, root)
+}
+
+/// Derive the worktree spellings from repository observations.
+pub fn worktree_spellings_from(
+    source: &dyn RepositorySource,
+    root: &Path,
+) -> Vec<(String, String)> {
+    let worktree = WorktreeLocation::of_from(source, root).directory;
     let mut spellings = vec![(
         worktree.to_string_lossy().into_owned(),
         WORKTREE_MARKER.to_owned(),
     )];
-    if let Ok(canonical) = root.canonicalize()
+    if let Ok(canonical) = source.identity().canonicalize(root)
         && canonical != root
         && let Ok(below) = canonical.strip_prefix(&worktree)
     {

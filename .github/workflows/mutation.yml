@@ -96,7 +96,7 @@ jobs:
           fixture="$RUNNER_TEMP/bazel-android-fixture"
           disk_cache="$HOME/.cache/bazel-android-disk-cache"
           mkdir -p "$disk_cache"
-          cp -R tests/crates/vlie-project-tests/tests/fixtures/bazel-android "$fixture"
+          cp -R tests/crates/vlie-sync-dispatch-tests/tests/fixtures/bazel-android "$fixture"
           cd "$fixture"
           ATTEMPT_LIMIT=600 "$GITHUB_WORKSPACE/tools/attempt.sh" "Android build tools" \
             bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...

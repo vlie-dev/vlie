@@ -608,8 +608,8 @@ regardless of configuration.
   [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs]
 
@@ -2013,8 +2013,8 @@ A stack overflow kills the process, so no error handler can contain it.
   [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/crates/vlie-tests/tests/it/multiplatform.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_kmp_visibility.rs,

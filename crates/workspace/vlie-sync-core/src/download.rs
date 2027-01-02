@@ -4,12 +4,14 @@
 //! Reading from a build tool's output which download failed and why.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
+
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 pub use vlie_project_model::download::{DownloadFailure, DownloadFailureKind, listed};
 
 use super::network;
 use super::options::{BuildTool, SyncError, SyncOptions};
+use super::tool::BuildOutput;
 
 /// What a line that reports a refused proxy says.
 const PROXY: &[&str] = &[
@@ -267,10 +269,10 @@ fn read_stream(text: &str, proxy_needle: Option<&str>, offline: bool, found: &mu
 
 /// The download failures `output` reports, one for each kind and host, the
 /// most telling kind first.
-fn read(output: &Output, proxy: Option<&str>, offline: bool) -> Vec<Report> {
+fn read(output: BuildOutput<'_>, proxy: Option<&str>, offline: bool) -> Vec<Report> {
     let proxy_needle = proxy.map(|address| format!("Connect to {address}"));
     let mut found = Vec::new();
-    for stream in [&output.stderr, &output.stdout] {
+    for stream in [output.stderr, output.stdout] {
         read_stream(
             &String::from_utf8_lossy(stream),
             proxy_needle.as_deref(),
@@ -306,27 +308,38 @@ fn read(output: &Output, proxy: Option<&str>, offline: bool) -> Vec<Report> {
 }
 
 /// The failed downloads `output` of `tool`'s run at `root` reports.
-pub fn failures(
+pub fn failures<'a>(
     tool: BuildTool,
-    output: &Output,
+    output: impl Into<BuildOutput<'a>>,
+    root: &Path,
+    options: &SyncOptions,
+) -> Vec<DownloadFailure> {
+    failures_from(&DiskBuildDiscoverySource, tool, output, root, options)
+}
+
+/// Download reports using the supplied network settings observations.
+pub fn failures_from<'a>(
+    source: &dyn BuildDiscoverySource,
+    tool: BuildTool,
+    output: impl Into<BuildOutput<'a>>,
     root: &Path,
     options: &SyncOptions,
 ) -> Vec<DownloadFailure> {
     let environment = options.sync_environment();
-    let proxy = network::tool_proxy(tool, environment, root);
+    let proxy = network::tool_proxy_from(source, tool, environment, root);
     let reports = read(
-        output,
+        output.into(),
         proxy.as_ref().map(|p| p.address.as_str()),
         options.offline,
     );
     if reports.is_empty() {
         return Vec::new();
     }
-    let settings = network::settings_file(tool, environment, root);
-    let trust_store = network::trust_store_source(tool, environment, root);
+    let settings = network::settings_file_from(source, tool, environment, root);
+    let trust_store = network::trust_store_source_from(source, tool, environment, root);
     let proxy_file = proxy
         .map(|proxy| PathBuf::from(proxy.source))
-        .filter(|source| source.is_file());
+        .filter(|path| source.is_file(path));
     reports
         .into_iter()
         .map(|(kind, host, detail)| {
@@ -347,9 +360,9 @@ pub fn failures(
 }
 
 /// [`failures`] as the error of a run that failed, `None` when it names none.
-pub fn failure(
+pub fn failure<'a>(
     tool: BuildTool,
-    output: &Output,
+    output: impl Into<BuildOutput<'a>>,
     root: &Path,
     options: &SyncOptions,
 ) -> Option<SyncError> {

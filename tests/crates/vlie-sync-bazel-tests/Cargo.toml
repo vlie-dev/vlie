@@ -1,0 +1,29 @@
+[package]
+name = "vlie-sync-bazel-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Bazel extraction and action-model contracts."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-sync-bazel = { path = "../../../crates/workspace/vlie-sync-bazel" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["bazel-artifacts"] }
+vlie-test-support = { path = "../vlie-test-support" }
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

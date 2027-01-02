@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 
 /// Resolution errors.
@@ -117,6 +117,33 @@ pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
     Ok(*vlie_runtime::hash_classpath_entry_cached(path)?.as_bytes())
 }
 
+/// Observations of resolved classpath entries. The classpath owner decides
+/// which paths to load; the adapter fingerprints their contents, including
+/// directories of class files, without choosing model dependencies.
+pub trait ClasspathSource {
+    /// Fingerprint the archive or class directory.
+    ///
+    /// # Errors
+    /// Returns an I/O error when the path is missing or cannot be read.
+    fn hash(&self, path: &Path) -> Result<[u8; 16], ResolveError>;
+
+    /// Whether a non-analyzed compiler's output path is a class directory.
+    fn is_directory(&self, path: &Path) -> bool;
+}
+
+/// The classpath source using the runtime's cached content fingerprints.
+pub struct DiskClasspathSource;
+
+impl ClasspathSource for DiskClasspathSource {
+    fn hash(&self, path: &Path) -> Result<[u8; 16], ResolveError> {
+        compute_jar_hash(path)
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+}
+
 /// The classpath a [`ProjectConfig`](crate::ProjectConfig) names.
 ///
 /// Reads each dependency archive the model names, computes its hash, and
@@ -124,7 +151,16 @@ pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
 /// populating the Salsa `ClasspathInput`, beside every archive it couldn't
 /// resolve, for the caller to report.
 pub fn resolve_classpath(config: &crate::ProjectConfig) -> ResolvedClasspath {
-    let mut jars = Vec::new();
+    resolve_classpath_from(config, &DiskClasspathSource)
+}
+
+/// Resolve a model's archive references from the supplied source of content
+/// fingerprints and class directory observations.
+pub fn resolve_classpath_from(
+    config: &crate::ProjectConfig,
+    source: &dyn ClasspathSource,
+) -> ResolvedClasspath {
+    let mut jars: Vec<ResolvedJar> = Vec::new();
     let mut unresolved = Vec::new();
     // Dedup by resolved *path*, not by GAV id: two modules can declare the
     // same `group:artifact:version` id but resolve to genuinely different
@@ -140,14 +176,12 @@ pub fn resolve_classpath(config: &crate::ProjectConfig) -> ResolvedClasspath {
     // that class from the *other* modules' files resolved as
     // permanently unresolved, with no way to tell it apart from a
     // genuine missing dependency.
-    let mut seen: FxHashSet<String> = FxHashSet::default();
+    let mut seen: FxHashMap<String, Option<usize>> = FxHashMap::default();
     let mut seen_pool: FxHashSet<usize> = FxHashSet::default();
     let mut seen_missing_pool: FxHashSet<(&str, usize)> = FxHashSet::default();
 
-    // Every archive reference shape is read: pooled `dependency_refs`,
-    // ordered `compilation.classpath` archive entries, and inline
-    // `dependencies`. Chaining them ensures models that list archives only in
-    // `compilation.classpath` still register every archive in the pool.
+    // Read every archive reference shape: pooled dependency references,
+    // ordered compilation and exported classpaths, and inline dependencies.
     for module in &config.modules {
         let mut pooled = Vec::with_capacity(module.dependency_refs.len());
         let mut record_pool_index = |index: usize| match config.jar_pool.get(index) {
@@ -168,8 +202,13 @@ pub fn resolve_classpath(config: &crate::ProjectConfig) -> ResolvedClasspath {
         for r in &module.dependency_refs {
             record_pool_index(r.index);
         }
-        for compilation in module.effective_compilations() {
-            for item in &compilation.classpath {
+        let compilations = module.effective_compilations();
+        for classpath in std::iter::once(&module.exported_classpath).chain(
+            compilations
+                .iter()
+                .map(|compilation| &compilation.classpath),
+        ) {
+            for item in classpath {
                 if let crate::ClasspathItem::Archive { index } = item {
                     record_pool_index(*index);
                 }
@@ -177,29 +216,22 @@ pub fn resolve_classpath(config: &crate::ProjectConfig) -> ResolvedClasspath {
         }
         for dep in module.dependencies.iter().chain(pooled) {
             vlie_runtime::cancellation::checkpoint();
-            if seen.contains(dep.path.as_str()) {
+            if let Some(previous) = seen.get(dep.path.as_str()) {
+                if let Some(index) = previous
+                    && jars[*index].source_path.is_none()
+                {
+                    jars[*index].source_path = dep.source_path.as_ref().map(PathBuf::from);
+                }
                 continue;
             }
-            seen.insert(dep.path.clone());
-
-            let jar_path = PathBuf::from(&dep.path);
-            match compute_jar_hash(&jar_path) {
-                Ok(hash) => {
-                    let source_path = dep.source_path.as_ref().map(PathBuf::from);
-                    jars.push(ResolvedJar {
-                        path: jar_path,
-                        hash,
-                        source_path,
-                    });
-                }
-                Err(ResolveError::IoError(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                    unresolved.push(UnresolvedArchive::NotFound { path: jar_path });
-                }
-                Err(e) => unresolved.push(UnresolvedArchive::Unreadable {
-                    path: jar_path,
-                    reason: e.to_string(),
-                }),
-            }
+            let index = record_archive(
+                &mut jars,
+                &mut unresolved,
+                source,
+                PathBuf::from(&dep.path),
+                dep.source_path.as_ref().map(PathBuf::from),
+            );
+            seen.insert(dep.path.clone(), index);
         }
     }
 
@@ -214,20 +246,46 @@ pub fn resolve_classpath(config: &crate::ProjectConfig) -> ResolvedClasspath {
                 .filter(|o| !o.analyzed_from_source())
             {
                 let path = PathBuf::from(&output.path);
-                if !path.is_dir() || !seen.insert(output.path.clone()) {
+                if seen.contains_key(&output.path) || !source.is_directory(&path) {
                     continue;
                 }
-                if let Ok(hash) = compute_jar_hash(&path) {
-                    jars.push(ResolvedJar {
-                        path,
-                        hash,
-                        source_path: None,
-                    });
-                }
+                let index = record_archive(&mut jars, &mut unresolved, source, path, None);
+                seen.insert(output.path.clone(), index);
             }
         }
     }
 
     jars.sort_by(|a, b| a.path.cmp(&b.path));
     ResolvedClasspath { jars, unresolved }
+}
+
+fn record_archive(
+    jars: &mut Vec<ResolvedJar>,
+    unresolved: &mut Vec<UnresolvedArchive>,
+    source: &dyn ClasspathSource,
+    path: PathBuf,
+    source_path: Option<PathBuf>,
+) -> Option<usize> {
+    match source.hash(&path) {
+        Ok(hash) => {
+            let index = jars.len();
+            jars.push(ResolvedJar {
+                path,
+                hash,
+                source_path,
+            });
+            Some(index)
+        }
+        Err(ResolveError::IoError(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            unresolved.push(UnresolvedArchive::NotFound { path });
+            None
+        }
+        Err(error) => {
+            unresolved.push(UnresolvedArchive::Unreadable {
+                path,
+                reason: error.to_string(),
+            });
+            None
+        }
+    }
 }

@@ -7,6 +7,10 @@
 
 use std::path::{Path, PathBuf};
 
+use vlie_sync_inputs::hashes::{
+    BuildDiscoverySource, DiskBuildDiscoverySource, element_text, maven_base_from, parse_xml,
+};
+
 use super::environment::SyncEnvironment;
 use super::options::BuildTool;
 
@@ -90,15 +94,23 @@ pub fn options(
     environment: &SyncEnvironment,
     root: &Path,
 ) -> Vec<(String, Vec<String>)> {
+    options_from(&DiskBuildDiscoverySource, tool, environment, root)
+}
+
+/// The options of a build with explicitly supplied file observations.
+pub(crate) fn options_from(
+    source: &dyn BuildDiscoverySource,
+    tool: BuildTool,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Vec<(String, Vec<String>)> {
     let variable = |name: &str| (name.to_owned(), variable_words(environment, name));
     let file = |name: &str, read: fn(&str) -> Vec<String>| {
-        let base = vlie_project_model::trust::strip_verbatim_prefix(
-            &root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
-        );
-        let path = vlie_sync_inputs::hashes::maven_base(&base)
-            .unwrap_or(&base)
-            .join(name);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let base = source
+            .canonicalize(root)
+            .unwrap_or_else(|_| vlie_project_model::trust::strip_verbatim_prefix(root));
+        let path = maven_base_from(source, &base).unwrap_or(&base).join(name);
+        let text = settings_text(source, &path).unwrap_or_default();
         (path.display().to_string(), read(&text))
     };
     match tool {
@@ -119,21 +131,25 @@ pub fn options(
 }
 
 /// The path the first of `flags` in Maven's highest-precedence argument source names.
-fn maven_argument(environment: &SyncEnvironment, root: &Path, flags: [&str; 2]) -> Option<PathBuf> {
+fn maven_argument(
+    layers: &[(String, Vec<String>)],
+    root: &Path,
+    flags: [&str; 2],
+) -> Option<PathBuf> {
     let mut found = None;
-    for (_, arguments) in options(BuildTool::Maven, environment, root) {
-        let mut arguments = arguments.into_iter();
+    for (_, arguments) in layers {
+        let mut arguments = arguments.iter().map(String::as_str);
         while let Some(argument) = arguments.next() {
-            let value = if flags.contains(&argument.as_str()) {
+            let value = if flags.contains(&argument) {
                 arguments.next()
             } else {
                 argument
                     .split_once('=')
                     .filter(|(flag, _)| flags.contains(flag))
-                    .map(|(_, value)| value.to_owned())
+                    .map(|(_, value)| value)
             };
             if let Some(value) = value.filter(|value| !value.is_empty()) {
-                found = Some(vlie_core::join_path(root, Path::new(&value)));
+                found = Some(vlie_core::join_path(root, Path::new(value)));
                 break;
             }
         }
@@ -157,6 +173,16 @@ pub fn settings_layers(
     environment: &SyncEnvironment,
     root: &Path,
 ) -> Vec<PathBuf> {
+    settings_layers_from(&DiskBuildDiscoverySource, tool, environment, root)
+}
+
+/// Find the settings layers using the supplied file observations.
+pub fn settings_layers_from(
+    source: &dyn BuildDiscoverySource,
+    tool: BuildTool,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Vec<PathBuf> {
     let home = environment.home();
     let installed = |name: &str, file: &str| {
         environment
@@ -165,14 +191,17 @@ pub fn settings_layers(
             .map(|home| Path::new(home).join(file))
     };
     let layers = match tool {
-        BuildTool::Maven => [
-            maven_argument(environment, root, ["-s", "--settings"])
-                .or_else(|| home.map(|home| home.join(".m2/settings.xml"))),
-            maven_argument(environment, root, ["-gs", "--global-settings"])
-                .or_else(|| installed("MAVEN_HOME", "conf/settings.xml"))
-                .or_else(|| installed("M2_HOME", "conf/settings.xml")),
-            None,
-        ],
+        BuildTool::Maven => {
+            let arguments = options_from(source, tool, environment, root);
+            [
+                maven_argument(&arguments, root, ["-s", "--settings"])
+                    .or_else(|| home.map(|home| home.join(".m2/settings.xml"))),
+                maven_argument(&arguments, root, ["-gs", "--global-settings"])
+                    .or_else(|| installed("MAVEN_HOME", "conf/settings.xml"))
+                    .or_else(|| installed("M2_HOME", "conf/settings.xml")),
+                None,
+            ]
+        }
         BuildTool::Gradle => [
             gradle_user_home(environment).map(|home| home.join("gradle.properties")),
             Some(root.join("gradle.properties")),
@@ -195,24 +224,48 @@ pub fn settings_file(
     environment: &SyncEnvironment,
     root: &Path,
 ) -> Option<PathBuf> {
-    let layers = settings_layers(tool, environment, root);
+    settings_file_from(&DiskBuildDiscoverySource, tool, environment, root)
+}
+
+/// Choose the settings file using the supplied file observations.
+pub fn settings_file_from(
+    source: &dyn BuildDiscoverySource,
+    tool: BuildTool,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Option<PathBuf> {
+    let layers = settings_layers_from(source, tool, environment, root);
     let user = match tool {
         // Bazel's first layer is the project's.
         BuildTool::Bazel => layers.last(),
         BuildTool::Maven | BuildTool::Gradle => layers.first(),
     };
-    layers.iter().find(|path| path.is_file()).or(user).cloned()
+    layers
+        .iter()
+        .find(|path| source.is_file(path))
+        .or(user)
+        .cloned()
 }
 
 /// The properties of a Java properties file: comments, line continuations,
 /// escapes, and `=`, `:` or blank between a key and its value.
 pub fn properties(path: &Path) -> Vec<(String, String)> {
-    parse_properties(&std::fs::read_to_string(path).unwrap_or_default())
+    properties_from(&DiskBuildDiscoverySource, path)
+}
+
+/// Read Java properties from regular files in the supplied observations.
+pub fn properties_from(source: &dyn BuildDiscoverySource, path: &Path) -> Vec<(String, String)> {
+    parse_properties(&settings_text(source, path).unwrap_or_default())
+}
+
+fn settings_text(source: &dyn BuildDiscoverySource, path: &Path) -> Option<String> {
+    String::from_utf8(source.read_bytes(path)?).ok()
 }
 
 fn parse_properties(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
-    let mut lines = text.lines();
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines = normalized.lines();
     while let Some(line) = lines.next() {
         let mut line = line.trim_start().to_owned();
         if line.starts_with(['#', '!']) || line.is_empty() {
@@ -238,39 +291,37 @@ fn parse_properties(text: &str) -> Vec<(String, String)> {
 }
 
 fn unescaped(text: &str) -> String {
-    let mut out = String::new();
+    let mut out = Vec::new();
     let mut characters = text.chars();
     while let Some(character) = characters.next() {
         if character != '\\' {
-            out.push(character);
+            out.extend_from_slice(character.encode_utf16(&mut [0; 2]));
             continue;
         }
         match characters.next() {
-            Some('t') => out.push('\t'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('f') => out.push('\u{c}'),
+            Some('t') => out.push(u16::from(b'\t')),
+            Some('n') => out.push(u16::from(b'\n')),
+            Some('r') => out.push(u16::from(b'\r')),
+            Some('f') => out.push(12),
             Some('u') => {
                 let code: String = characters.by_ref().take(4).collect();
-                out.extend(u32::from_str_radix(&code, 16).ok().and_then(char::from_u32));
+                out.extend(u16::from_str_radix(&code, 16).ok());
             }
-            Some(other) => out.push(other),
+            Some(other) => out.extend_from_slice(other.encode_utf16(&mut [0; 2])),
             None => {}
         }
     }
-    out
+    String::from_utf16_lossy(&out)
 }
 
 /// The first active proxy of a Maven settings file.
-fn maven_proxy(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let document = roxmltree::Document::parse(&text).ok()?;
+fn maven_proxy(source: &dyn BuildDiscoverySource, path: &Path) -> Option<String> {
+    let text = settings_text(source, path)?;
+    let document = parse_xml(&text)?;
     let child = |node: roxmltree::Node<'_, '_>, name: &str| {
         node.children()
             .find(|child| child.has_tag_name(name))
-            .and_then(|child| child.text())
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty())
+            .and_then(element_text)
     };
     let proxy = document
         .descendants()
@@ -288,12 +339,13 @@ fn maven_proxy(path: &Path) -> Option<String> {
 /// The Java system properties set for `tool` at `root`, each with where it is
 /// set, a stronger setting after a weaker one of the same name.
 fn system_properties(
+    source: &dyn BuildDiscoverySource,
     tool: BuildTool,
     environment: &SyncEnvironment,
     root: &Path,
 ) -> Vec<(String, String, String)> {
     let mut set = Vec::new();
-    for (source, arguments) in options(tool, environment, root) {
+    for (source, arguments) in options_from(source, tool, environment, root) {
         set.extend(arguments.iter().filter_map(|argument| {
             let (name, value) = argument.strip_prefix("-D")?.split_once('=')?;
             Some((name.to_owned(), value.to_owned(), source.clone()))
@@ -301,11 +353,18 @@ fn system_properties(
     }
     // Gradle sets what its property files say over its JVM's options.
     if tool == BuildTool::Gradle {
-        for path in settings_layers(tool, environment, root).iter().rev() {
-            set.extend(properties(path).into_iter().filter_map(|(key, value)| {
-                let name = key.strip_prefix("systemProp.")?.to_owned();
-                Some((name, value.trim().to_owned(), path.display().to_string()))
-            }));
+        for path in settings_layers_from(source, tool, environment, root)
+            .iter()
+            .rev()
+        {
+            set.extend(
+                properties_from(source, path)
+                    .into_iter()
+                    .filter_map(|(key, value)| {
+                        let name = key.strip_prefix("systemProp.")?.to_owned();
+                        Some((name, value.trim().to_owned(), path.display().to_string()))
+                    }),
+            );
         }
     }
     set
@@ -323,11 +382,21 @@ fn last_set<'a>(set: &'a [(String, String, String)], name: &str) -> Option<(&'a 
 /// read their settings files and Java system properties, not the proxy
 /// variables.
 pub fn tool_proxy(tool: BuildTool, environment: &SyncEnvironment, root: &Path) -> Option<Proxy> {
+    tool_proxy_from(&DiskBuildDiscoverySource, tool, environment, root)
+}
+
+/// Discover the configured proxy using the supplied file observations.
+pub fn tool_proxy_from(
+    source: &dyn BuildDiscoverySource,
+    tool: BuildTool,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Option<Proxy> {
     if tool == BuildTool::Maven {
-        let settings = settings_layers(tool, environment, root);
+        let settings = settings_layers_from(source, tool, environment, root);
         let found = settings.iter().find_map(|path| {
             Some(Proxy {
-                address: maven_proxy(path)?,
+                address: maven_proxy(source, path)?,
                 source: path.display().to_string(),
             })
         });
@@ -335,7 +404,7 @@ pub fn tool_proxy(tool: BuildTool, environment: &SyncEnvironment, root: &Path) -
             return found;
         }
     }
-    let set = system_properties(tool, environment, root);
+    let set = system_properties(source, tool, environment, root);
     [("https", "443"), ("http", "80")]
         .into_iter()
         .find_map(|(scheme, port)| {
@@ -349,15 +418,16 @@ pub fn tool_proxy(tool: BuildTool, environment: &SyncEnvironment, root: &Path) -
         })
 }
 
-/// Where the trust store of `tool`'s JVM is set, when something sets one.
-pub fn trust_store_source(
+/// Find the file supplying the JVM trust store setting in the observations.
+pub fn trust_store_source_from(
+    source: &dyn BuildDiscoverySource,
     tool: BuildTool,
     environment: &SyncEnvironment,
     root: &Path,
 ) -> Option<PathBuf> {
-    let set = system_properties(tool, environment, root);
-    let (_, source) = last_set(&set, "javax.net.ssl.trustStore")?;
-    Some(PathBuf::from(source)).filter(|path| path.is_file())
+    let set = system_properties(source, tool, environment, root);
+    let (_, path) = last_set(&set, "javax.net.ssl.trustStore")?;
+    Some(PathBuf::from(path)).filter(|path| source.is_file(path))
 }
 
 fn is_host_port(s: &str, require_port: bool) -> bool {
@@ -402,6 +472,7 @@ pub fn split_proxy_authority(raw: &str) -> (Option<&str>, &str) {
         let authority_end = at + 1 + host_end;
         let candidate_authority = &rest[..authority_end];
         if let Some((login, host)) = candidate_authority.rsplit_once('@')
+            && first_seg.contains(':')
             && (!is_host_port(first_seg, false) || is_host_port(host, true))
         {
             return (Some(login), host);
@@ -425,30 +496,29 @@ pub fn variable_proxy(environment: &SyncEnvironment) -> Option<Proxy> {
     })
 }
 
-/// The secrets the settings files of a build at `root` hold, where
-/// `is_secret` says which names hold one.
-pub fn settings_secrets(
+/// Discover settings credentials in the supplied file observations.
+pub fn settings_secrets_from(
+    source: &dyn BuildDiscoverySource,
     environment: &SyncEnvironment,
     root: &Path,
     is_secret: impl Fn(&str) -> bool,
 ) -> Vec<String> {
     let mut secrets = Vec::new();
-    for path in settings_layers(BuildTool::Maven, environment, root) {
-        let Ok(text) = std::fs::read_to_string(path) else {
+    for path in settings_layers_from(source, BuildTool::Maven, environment, root) {
+        let Some(text) = settings_text(source, &path) else {
             continue;
         };
-        let Ok(document) = roxmltree::Document::parse(&text) else {
+        let Some(document) = parse_xml(&text) else {
             continue;
         };
         for node in document.descendants() {
             let text = |node: roxmltree::Node<'_, '_>, name: &str| {
                 node.children()
                     .find(|child| child.has_tag_name(name))
-                    .and_then(|child| child.text())
-                    .map(|text| text.trim().to_owned())
+                    .and_then(element_text)
             };
             if node.has_tag_name("password") || node.has_tag_name("passphrase") {
-                secrets.extend(node.text().map(|text| text.trim().to_owned()));
+                secrets.extend(element_text(node));
             // A server's HTTP header that carries a token.
             } else if let Some(name) = text(node, "name")
                 && (is_secret(&name) || name.to_ascii_lowercase().contains("authorization"))
@@ -459,8 +529,8 @@ pub fn settings_secrets(
             }
         }
     }
-    for path in settings_layers(BuildTool::Gradle, environment, root) {
-        for (key, value) in properties(&path) {
+    for path in settings_layers_from(source, BuildTool::Gradle, environment, root) {
+        for (key, value) in properties_from(source, &path) {
             if is_secret(&key) {
                 secrets.push(value);
             } else if value.contains("://")
@@ -478,7 +548,7 @@ pub fn settings_secrets(
     // `machine h login u password p`, which Bazel and the Maven wrapper read.
     if let Some(home) = environment.home() {
         for name in [".netrc", "_netrc"] {
-            let Ok(netrc) = std::fs::read_to_string(home.join(name)) else {
+            let Some(netrc) = settings_text(source, &home.join(name)) else {
                 continue;
             };
             secrets.extend(netrc_secrets(&netrc));

@@ -6,6 +6,7 @@
 //! typed view of those properties.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -159,6 +160,31 @@ impl Default for EditorConfigLookup {
     }
 }
 
+/// Access to the configuration files and directory boundary of a workspace.
+pub trait EditorConfigSource {
+    /// Whether lookup may enter this directory.
+    fn contains(&self, directory: &Path) -> bool;
+
+    /// Read the configuration text, rejecting files larger than `limit`.
+    ///
+    /// # Errors
+    /// Returns an error when the file is absent, invalid, or unreadable.
+    fn read(&self, path: &Path, limit: u64) -> io::Result<String>;
+}
+
+/// The regular-file adapter used by workspace and standalone lookup.
+pub struct WorkspaceEditorConfigSource;
+
+impl EditorConfigSource for WorkspaceEditorConfigSource {
+    fn contains(&self, directory: &Path) -> bool {
+        vlie_runtime::filesystem::workspace_contains(directory)
+    }
+
+    fn read(&self, path: &Path, limit: u64) -> io::Result<String> {
+        crate::regular_file::read_workspace_text(path, limit)
+    }
+}
+
 struct OwnedSection {
     name: String,
     pairs: Vec<(String, String)>,
@@ -170,17 +196,25 @@ impl EditorConfigLookup {
     /// and a file with `root = true` ends the search.
     #[must_use]
     pub fn properties(&self, path: &Path) -> EditorConfigProperties {
+        self.properties_from(&normalize_path(path), &WorkspaceEditorConfigSource)
+    }
+
+    /// Resolve properties using a workspace's configuration source. `path`
+    /// is an absolute, lexically normalized source path.
+    #[must_use]
+    pub fn properties_from(
+        &self,
+        path: &Path,
+        source: &impl EditorConfigSource,
+    ) -> EditorConfigProperties {
         const MAX_EDITORCONFIG_BYTES: u64 = 1024 * 1024;
-        let path = normalize_path(path);
         let mut files: Vec<(&Path, Vec<OwnedSection>)> = Vec::new();
         for dir in path.ancestors().skip(1) {
-            if !vlie_runtime::filesystem::workspace_contains(dir) {
+            if !source.contains(dir) {
                 break;
             }
             let config = dir.join(&self.file_name);
-            let Ok(text) =
-                crate::regular_file::read_workspace_text(&config, MAX_EDITORCONFIG_BYTES)
-            else {
+            let Ok(text) = source.read(&config, MAX_EDITORCONFIG_BYTES) else {
                 continue;
             };
             let parsed = parser::parse(&text);
@@ -204,7 +238,7 @@ impl EditorConfigLookup {
         }
         let mut properties = EditorConfigProperties::default();
         for (dir, sections) in files.into_iter().rev() {
-            let Some(relative) = relative_path(dir, &path) else {
+            let Some(relative) = relative_path(dir, path) else {
                 continue;
             };
             for section in sections {

@@ -574,8 +574,8 @@ answer to any name, so then nothing is reported.
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/jdk.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_dispatch_contracts/jdk_sync.rs]
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/jdk.rs,
+  tests/crates/vlie-sync-dispatch-tests/tests/it/sync_dispatch_contracts/jdk_sync.rs]
 
 When `vlie sync` runs a build's compile with capture on (REQ-6951), it
 MUST record every diagnostic the build's javac reports in that compile,
@@ -1014,12 +1014,12 @@ the ingestion boundary.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_collect.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_collection.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_exchange.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/capture_tests.rs,
+  [tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/capture_collect.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/capture_collection.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/capture_exchange.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/capture_kit.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/capture_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A sync with capture on whose compile ran without the capture MUST state
@@ -1038,20 +1038,21 @@ a build whose javac reported nothing.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/capture_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
-  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
+  [tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/capture_collection.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/capture_policy.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/capture_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/compiler_tests.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/compilations.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/contracts/lifecycle.rs,
+  tests/crates/vlie-sync-maven-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/capture.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/capture_kit.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/run.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/run_contract.rs,
+  tests/crates/vlie-sync-dispatch-tests/tests/it/capture_mode.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
@@ -1221,6 +1222,8 @@ path when it runs javac, and junit-framework's
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-6924]
+- tests:
+  [tests/crates/vlie-sync-maven-tests/tests/it/maven_public/compilation_tests.rs]
 
 A `requires`, an `import module` or the target of a qualified `exports`
 or `opens` MUST find a module of the workspace only when the build

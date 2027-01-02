@@ -122,6 +122,20 @@ fn a_root_is_stripped_in_each_spelling() {
     }
 }
 
+/// A UNC root spelled using slashes still has Windows path identity.
+#[test]
+fn a_slash_unc_root_matches_windows_path_spellings() {
+    let root = RootSpelling::of("//host/share/dir").unwrap();
+    assert!(root.is_windows());
+    assert_eq!(
+        root.strip(r"\\HOST\SHARE\DIR\file", Backslash::Plain),
+        Some(r"\file")
+    );
+    assert_eq!(root.strip("//host/other/dir/file", Backslash::Plain), None);
+    assert_eq!(root.strip("/host/share/dir/file", Backslash::Plain), None);
+    assert!(RootSpelling::of("//").unwrap().is_volume());
+}
+
 #[test]
 fn user_cache_dir_is_absolute() {
     assert!(user_cache_dir().is_absolute());

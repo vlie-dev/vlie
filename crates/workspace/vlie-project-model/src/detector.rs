@@ -7,12 +7,10 @@
 //! to identify source roots, language versions, and module boundaries.
 
 use crate::CONFIG_FILE_NAME;
-use crate::convention::{SourceRootEntry, detect_source_roots};
+use crate::convention::{SourceRootEntry, source_roots_from};
+use crate::discovery::{DiskWorkspaceSource, WorkspaceSource};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use vlie_runtime::filesystem::{
-    read_directory, workspace_contains, workspace_directory_exists, workspace_file_exists,
-};
 
 pub use vlie_core::{JavaVersion, KotlinVersion};
 
@@ -51,17 +49,12 @@ pub struct ConventionModule {
 }
 
 impl ConventionModule {
-    /// Single-module project (root directory is the only module).
-    pub fn single(root: &Path) -> Self {
-        Self::from_conventions(root)
-    }
-
-    /// Detect source roots by convention in the given directory.
-    pub fn from_conventions(path: &Path) -> Self {
-        let versions = detect_versions(path);
+    /// Detect a module using workspace observations.
+    pub fn from_source(source: &dyn WorkspaceSource, path: &Path) -> Self {
+        let versions = detect_versions(source, path);
         Self {
             path: path.to_path_buf(),
-            source_roots: detect_source_roots(path),
+            source_roots: source_roots_from(source, path),
             java_version: versions.java,
             kotlin_version: versions.kotlin,
         }
@@ -77,8 +70,8 @@ struct DetectedVersions {
 
 const MAX_BUILD_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
-fn read_build_file_lossy(path: &Path) -> std::io::Result<String> {
-    let bytes = crate::regular_file::read_workspace(path, MAX_BUILD_FILE_BYTES)?;
+fn read_build_file_lossy(source: &dyn WorkspaceSource, path: &Path) -> std::io::Result<String> {
+    let bytes = source.read(path, MAX_BUILD_FILE_BYTES)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -91,10 +84,10 @@ fn read_build_file_lossy(path: &Path) -> std::io::Result<String> {
 /// stops both files existing (e.g. mid-migration), and Gradle is checked first only
 /// because it was supported first, with no other significance to the order. Returns a
 /// default (both `None`) if no build file is found or nothing matches.
-fn detect_versions(module_root: &Path) -> DetectedVersions {
+fn detect_versions(source: &dyn WorkspaceSource, module_root: &Path) -> DetectedVersions {
     for filename in &["build.gradle.kts", "build.gradle"] {
         let build_file = vlie_core::join_path(module_root, Path::new(filename));
-        if let Ok(contents) = read_build_file_lossy(&build_file) {
+        if let Ok(contents) = read_build_file_lossy(source, &build_file) {
             let versions = DetectedVersions {
                 java: parse_java_version_from_gradle(&contents),
                 kotlin: parse_kotlin_version_from_gradle(&contents),
@@ -105,7 +98,7 @@ fn detect_versions(module_root: &Path) -> DetectedVersions {
         }
     }
     let pom = vlie_core::join_path(module_root, Path::new("pom.xml"));
-    if let Ok(contents) = read_build_file_lossy(&pom) {
+    if let Ok(contents) = read_build_file_lossy(source, &pom) {
         let versions = DetectedVersions {
             java: parse_java_version_from_maven(&contents),
             kotlin: parse_kotlin_version_from_maven(&contents),
@@ -228,7 +221,15 @@ fn parse_kotlin_version_from_maven(contents: &str) -> Option<KotlinVersion> {
 ///
 /// Returns `None` if no recognized build system is found.
 pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
-    if !workspace_directory_exists(workspace_root) {
+    detect_project_from(&DiskWorkspaceSource, workspace_root)
+}
+
+/// Detect the project using workspace observations.
+pub fn detect_project_from(
+    source: &dyn WorkspaceSource,
+    workspace_root: &Path,
+) -> Option<ConventionModel> {
+    if !source.is_directory(workspace_root) {
         return None;
     }
     let span = tracing::debug_span!(
@@ -238,10 +239,10 @@ pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
         file_count = tracing::field::Empty,
     );
     let _entered = span.enter();
-    let model = detect_build_system(workspace_root).map(|build_system| ConventionModel {
+    let model = detect_build_system(source, workspace_root).map(|build_system| ConventionModel {
         root: workspace_root.to_path_buf(),
         build_system,
-        modules: detect_modules(workspace_root, build_system),
+        modules: detect_modules(source, workspace_root, build_system),
     });
     // Convention detection identifies directories without enumerating source files.
     span.record("file_count", 0_u64);
@@ -257,33 +258,35 @@ pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
 /// either, the nearest `.vlie.toml` does.
 #[must_use]
 pub fn enclosing_workspace(directory: &Path) -> Option<PathBuf> {
+    enclosing_workspace_from(&DiskWorkspaceSource, directory)
+}
+
+/// Find the enclosing workspace using workspace observations.
+pub fn enclosing_workspace_from(source: &dyn WorkspaceSource, directory: &Path) -> Option<PathBuf> {
     let mut gradle_settings: Option<&Path> = None;
     let mut bazel_marker: Option<&Path> = None;
     let mut build_run_outermost: Option<&Path> = None;
     let mut build_run_ended = false;
     let mut config_file: Option<&Path> = None;
 
-    for dir in directory
-        .ancestors()
-        .take_while(|dir| workspace_contains(dir))
-    {
-        if descriptor_exists(dir, ".vlie/project.json") {
+    for dir in directory.ancestors().take_while(|dir| source.contains(dir)) {
+        if descriptor_exists(source, dir, ".vlie/project.json") {
             return Some(dir.to_path_buf());
         }
-        let has_gradle_settings = descriptor_exists(dir, "settings.gradle")
-            || descriptor_exists(dir, "settings.gradle.kts");
+        let has_gradle_settings = descriptor_exists(source, dir, "settings.gradle")
+            || descriptor_exists(source, dir, "settings.gradle.kts");
         if gradle_settings.is_none() && has_gradle_settings {
             gradle_settings = Some(dir);
         }
-        let has_bazel = has_bazel_workspace_marker(dir);
+        let has_bazel = bazel_workspace_marker_from(source, dir).is_some();
         if bazel_marker.is_none() && has_bazel {
             bazel_marker = Some(dir);
         }
         if !build_run_ended {
             let has_build = has_gradle_settings
-                || descriptor_exists(dir, "build.gradle.kts")
-                || descriptor_exists(dir, "build.gradle")
-                || descriptor_exists(dir, "pom.xml")
+                || descriptor_exists(source, dir, "build.gradle.kts")
+                || descriptor_exists(source, dir, "build.gradle")
+                || descriptor_exists(source, dir, "pom.xml")
                 || has_bazel;
             if has_build {
                 build_run_outermost = Some(dir);
@@ -291,7 +294,7 @@ pub fn enclosing_workspace(directory: &Path) -> Option<PathBuf> {
                 build_run_ended = true;
             }
         }
-        if config_file.is_none() && descriptor_exists(dir, CONFIG_FILE_NAME) {
+        if config_file.is_none() && descriptor_exists(source, dir, CONFIG_FILE_NAME) {
             config_file = Some(dir);
         }
     }
@@ -303,16 +306,16 @@ pub fn enclosing_workspace(directory: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {
-    if descriptor_exists(root, "build.gradle.kts")
-        || descriptor_exists(root, "build.gradle")
-        || descriptor_exists(root, "settings.gradle.kts")
-        || descriptor_exists(root, "settings.gradle")
+fn detect_build_system(source: &dyn WorkspaceSource, root: &Path) -> Option<DetectedBuildSystem> {
+    if descriptor_exists(source, root, "build.gradle.kts")
+        || descriptor_exists(source, root, "build.gradle")
+        || descriptor_exists(source, root, "settings.gradle.kts")
+        || descriptor_exists(source, root, "settings.gradle")
     {
         Some(DetectedBuildSystem::Gradle)
-    } else if descriptor_exists(root, "pom.xml") {
+    } else if descriptor_exists(source, root, "pom.xml") {
         Some(DetectedBuildSystem::Maven)
-    } else if has_bazel_workspace_marker(root) {
+    } else if bazel_workspace_marker_from(source, root).is_some() {
         Some(DetectedBuildSystem::Bazel)
     } else {
         None
@@ -327,75 +330,89 @@ const BAZEL_WORKSPACE_MARKERS: [&str; 3] = ["MODULE.bazel", "WORKSPACE.bazel", "
 /// name matches case-sensitively so a `workspace/` directory or lowercase
 /// `workspace` file on macOS/Windows never matches `WORKSPACE`.
 pub fn bazel_workspace_marker(root: &Path) -> Option<PathBuf> {
-    BAZEL_WORKSPACE_MARKERS
-        .iter()
-        .find(|&&name| exact_file_exists(root, name))
-        .map(|name| root.join(name))
+    bazel_workspace_marker_from(&DiskWorkspaceSource, root)
 }
 
-/// Whether `root` holds a Bazel workspace marker file (`MODULE.bazel`,
-/// `WORKSPACE.bazel`, or `WORKSPACE`).
-pub fn has_bazel_workspace_marker(root: &Path) -> bool {
-    bazel_workspace_marker(root).is_some()
+/// Find the first exact Bazel marker using workspace observations.
+pub fn bazel_workspace_marker_from(source: &dyn WorkspaceSource, root: &Path) -> Option<PathBuf> {
+    BAZEL_WORKSPACE_MARKERS
+        .iter()
+        .find(|&&name| exact_file_exists_from(source, root, name))
+        .map(|name| root.join(name))
 }
 
 /// Whether `root` contains a file named `name` with an exact case-sensitive
 /// directory entry match (safe on case-insensitive filesystems such as macOS
 /// APFS and Windows NTFS).
 pub fn exact_file_exists(root: &Path, name: &str) -> bool {
-    if !regular_descriptor_exists(root, name) {
+    exact_file_exists_from(&DiskWorkspaceSource, root, name)
+}
+
+/// Match an actual case-sensitive directory entry using workspace observations.
+pub fn exact_file_exists_from(source: &dyn WorkspaceSource, root: &Path, name: &str) -> bool {
+    if !source.is_file(&root.join(name)) {
         return false;
     }
-    read_directory(root).is_ok_and(|entries| entries.iter().any(|entry| entry.name == name))
+    source
+        .names(root)
+        .is_ok_and(|entries| entries.iter().any(|entry| entry == name))
 }
 
-/// Whether the authorized descriptor path names a regular file.
-pub fn regular_descriptor_exists(root: &Path, name: &str) -> bool {
-    workspace_file_exists(&root.join(name))
-}
-
-fn detect_modules(root: &Path, build_system: DetectedBuildSystem) -> Vec<ConventionModule> {
+fn detect_modules(
+    source: &dyn WorkspaceSource,
+    root: &Path,
+    build_system: DetectedBuildSystem,
+) -> Vec<ConventionModule> {
     match build_system {
-        DetectedBuildSystem::Gradle => detect_gradle_modules(root),
-        DetectedBuildSystem::Maven => detect_maven_modules(root),
-        DetectedBuildSystem::Bazel => vec![ConventionModule::single(root)],
+        DetectedBuildSystem::Gradle => detect_gradle_modules(source, root),
+        DetectedBuildSystem::Maven => detect_maven_modules(source, root),
+        DetectedBuildSystem::Bazel => vec![ConventionModule::from_source(source, root)],
     }
 }
 
-fn descriptor_exists(root: &Path, name: &str) -> bool {
-    workspace_file_exists(&vlie_core::join_path(root, Path::new(name)))
+fn descriptor_exists(source: &dyn WorkspaceSource, root: &Path, name: &str) -> bool {
+    source.is_file(&vlie_core::join_path(root, Path::new(name)))
 }
 
-fn has_build_file(path: &Path) -> bool {
-    descriptor_exists(path, "build.gradle")
-        || descriptor_exists(path, "build.gradle.kts")
-        || descriptor_exists(path, "pom.xml")
+fn has_build_file(source: &dyn WorkspaceSource, path: &Path) -> bool {
+    descriptor_exists(source, path, "build.gradle")
+        || descriptor_exists(source, path, "build.gradle.kts")
+        || descriptor_exists(source, path, "pom.xml")
 }
 
-fn detect_gradle_modules(root: &Path) -> Vec<ConventionModule> {
-    let mut modules = vec![ConventionModule::from_conventions(root)];
-    modules.extend(submodules(root, has_build_file));
+fn detect_gradle_modules(source: &dyn WorkspaceSource, root: &Path) -> Vec<ConventionModule> {
+    let mut modules = vec![ConventionModule::from_source(source, root)];
+    modules.extend(submodules(source, root, |path| {
+        has_build_file(source, path)
+    }));
     modules
 }
 
 /// The modules in the directories right in `root` that `is_module` accepts,
 /// in the order of their paths.
-fn submodules(root: &Path, is_module: impl Fn(&Path) -> bool) -> Vec<ConventionModule> {
-    let mut paths: Vec<PathBuf> = read_directory(root)
+fn submodules(
+    source: &dyn WorkspaceSource,
+    root: &Path,
+    is_module: impl Fn(&Path) -> bool,
+) -> Vec<ConventionModule> {
+    let mut paths: Vec<PathBuf> = source
+        .names(root)
         .unwrap_or_default()
         .into_iter()
-        .map(|entry| root.join(entry.name))
-        .filter(|path| workspace_directory_exists(path) && is_module(path))
+        .map(|entry| root.join(entry))
+        .filter(|path| source.is_directory(path) && is_module(path))
         .collect();
     paths.sort();
     paths
         .iter()
-        .map(|path| ConventionModule::from_conventions(path))
+        .map(|path| ConventionModule::from_source(source, path))
         .collect()
 }
 
-fn detect_maven_modules(root: &Path) -> Vec<ConventionModule> {
-    let mut modules = vec![ConventionModule::from_conventions(root)];
-    modules.extend(submodules(root, |path| descriptor_exists(path, "pom.xml")));
+fn detect_maven_modules(source: &dyn WorkspaceSource, root: &Path) -> Vec<ConventionModule> {
+    let mut modules = vec![ConventionModule::from_source(source, root)];
+    modules.extend(submodules(source, root, |path| {
+        descriptor_exists(source, path, "pom.xml")
+    }));
     modules
 }

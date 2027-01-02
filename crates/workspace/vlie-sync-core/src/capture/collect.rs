@@ -5,8 +5,7 @@
 //! enters.
 
 use std::ffi::OsString;
-use std::fs::File;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -24,6 +23,95 @@ const MESSAGE_LIMIT: usize = 4096;
 /// The longest reason a compilation without its capture keeps.
 const REASON_LIMIT: usize = 512;
 
+/// Files and capture records observed during collection and recompilation.
+/// The disk adapter opens regular files without following their final link.
+pub trait CaptureCollectionSource {
+    /// List capture directory entries.
+    ///
+    /// # Errors
+    /// Returns an I/O error when listing the directory fails.
+    fn entries(&self, directory: &Path) -> io::Result<Vec<PathBuf>>;
+    /// Names of entries held by the kit.
+    fn held(&self, kit: &CaptureKit) -> FxHashSet<OsString> {
+        self.entries(&kit.dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|path| path.file_name().map(OsString::from))
+            .collect()
+    }
+    /// Open a regular file without following its final link.
+    ///
+    /// # Errors
+    /// Returns an I/O error if the requested file cannot be opened.
+    fn open_regular(&self, path: &Path) -> io::Result<Box<dyn Read>>;
+    /// Resolve canonical input identity.
+    ///
+    /// # Errors
+    /// Returns an I/O error when the path cannot be resolved.
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
+    /// Whether the entry itself is a regular file.
+    fn is_regular(&self, path: &Path) -> bool;
+    /// Remove a capture file.
+    ///
+    /// # Errors
+    /// Returns an I/O error when file removal fails.
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
+    /// Discard the capture directory.
+    fn discard_capture(&self, kit: &CaptureKit);
+    /// Read the published capture record.
+    fn load_record(&self, root: &Path) -> Option<CapturedModel>;
+    /// Publish the capture record.
+    ///
+    /// # Errors
+    /// Returns an I/O error if atomic publication fails.
+    fn write_record(&self, root: &Path, model: &CapturedModel) -> io::Result<()>;
+}
+
+/// The filesystem and published capture record for a real sync.
+pub struct DiskCaptureCollection;
+
+impl CaptureCollectionSource for DiskCaptureCollection {
+    fn entries(&self, directory: &Path) -> io::Result<Vec<PathBuf>> {
+        std::fs::read_dir(directory)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect()
+    }
+
+    fn held(&self, kit: &CaptureKit) -> FxHashSet<OsString> {
+        kit.held()
+    }
+
+    fn open_regular(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+        Ok(Box::new(vlie_runtime::filesystem::open_read_no_follow(
+            path,
+        )?))
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        path.canonicalize()
+    }
+
+    fn is_regular(&self, path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
+
+    fn discard_capture(&self, kit: &CaptureKit) {
+        kit.discard();
+    }
+
+    fn load_record(&self, root: &Path) -> Option<CapturedModel> {
+        load_captured(root)
+    }
+
+    fn write_record(&self, root: &Path, model: &CapturedModel) -> io::Result<()> {
+        write_captured(root, model)
+    }
+}
+
 /// Reads the lines the kit's compilations wrote, keeps the ones that pass
 /// the checks at the trust boundary, gives each compilation the module whose
 /// directory holds its output, or else its reported files, and writes
@@ -40,15 +128,31 @@ pub fn collect(
     config: &ProjectConfig,
     kit: &CaptureKit,
 ) -> io::Result<Option<CapturedModel>> {
-    let read = read_lines(root, config, kit);
-    kit.discard();
+    collect_from(&DiskCaptureCollection, root, config, kit)
+}
+
+/// Collect through the supplied capture filesystem and publication observations.
+///
+/// # Errors
+/// Returns an error when the capture directory is unreadable or publication fails.
+pub fn collect_from(
+    source: &dyn CaptureCollectionSource,
+    root: &Path,
+    config: &ProjectConfig,
+    kit: &CaptureKit,
+) -> io::Result<Option<CapturedModel>> {
+    let read = read_lines(source, root, config, kit);
+    source.discard_capture(kit);
     let (compilations, mut off, compiled) = read?;
     if !compiled {
         // No javac ran, as when Maven finds every class up to date. A record
         // of an earlier sync with capture off can't stand for this one, which
         // was asked to capture: it is replaced by one that says nothing was
         // compiled and how to capture.
-        if !load_captured(root).is_some_and(|earlier| earlier.disabled) {
+        if !source
+            .load_record(root)
+            .is_some_and(|earlier| earlier.disabled)
+        {
             return Ok(None);
         }
         off.push(
@@ -64,32 +168,28 @@ pub fn collect(
         off,
         disabled: false,
     };
-    write_captured(root, &model)?;
+    source.write_record(root, &model)?;
     Ok(Some(model))
 }
 
 /// The compilations the kit's files hold, each distinct reason one ran
 /// without its capture, and whether any javac ran.
 fn read_lines(
+    source: &dyn CaptureCollectionSource,
     root: &Path,
     config: &ProjectConfig,
     kit: &CaptureKit,
 ) -> io::Result<(Vec<CapturedCompilation>, Vec<String>, bool)> {
-    let mut entries = Vec::new();
-    for entry in std::fs::read_dir(&kit.dir)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|x| x == "jsonl") {
-            entries.push(path);
-        }
-    }
+    let mut entries = source.entries(&kit.dir)?;
+    entries.retain(|path| path.extension().is_some_and(|x| x == "jsonl"));
     entries.sort();
     let compiled = !entries.is_empty();
-    let modules = ModuleDirs::of(config, root);
-    let mut sources = Sources::under(root);
+    let modules = ModuleDirs::of(config, root, source);
+    let mut sources = Sources::under(root, source);
     let mut compilations = Vec::new();
     let mut off = Vec::new();
     for path in entries {
-        let (compilation, reasons) = read_compilation(&path, &mut sources);
+        let (compilation, reasons) = read_compilation(source, &path, &mut sources);
         for reason in reasons {
             // One reason holds for every compile of a JDK.
             if !off.contains(&reason) {
@@ -110,23 +210,35 @@ fn read_lines(
 /// since, so a build that is run once more over what it left gives each
 /// compilation's diagnostics once. Those it found up to date stay.
 pub fn drop_recompiled(kit: &CaptureKit, earlier: &FxHashSet<OsString>) {
+    drop_recompiled_from(&DiskCaptureCollection, kit, earlier);
+}
+
+/// Reconcile repeated compilations using the supplied capture file observations.
+pub fn drop_recompiled_from(
+    source: &dyn CaptureCollectionSource,
+    kit: &CaptureKit,
+    earlier: &FxHashSet<OsString>,
+) {
     let output = |name: &OsString| {
         let path = kit.dir.join(name);
         if path.extension().is_none_or(|x| x != "jsonl") {
             return None;
         }
         let mut header = String::new();
-        BufReader::new(File::open(path).ok()?)
+        BufReader::new(source.open_regular(&path).ok()?)
             .read_line(&mut header)
             .ok()?;
         let header: serde_json::Value = serde_json::from_str(&header).ok()?;
+        if header.get("compilation")?.as_bool() != Some(true) {
+            return None;
+        }
         header.get("output")?.as_str().map(str::to_owned)
     };
-    let held = kit.held();
+    let held = source.held(kit);
     let again: FxHashSet<String> = held.difference(earlier).filter_map(output).collect();
     for name in earlier {
         if output(name).is_some_and(|output| again.contains(&output))
-            && let Err(error) = std::fs::remove_file(kit.dir.join(name))
+            && let Err(error) = source.remove_file(&kit.dir.join(name))
         {
             tracing::warn!(%error, "a compilation that ran again is captured twice");
         }
@@ -135,16 +247,21 @@ pub fn drop_recompiled(kit: &CaptureKit, earlier: &FxHashSet<OsString>) {
 
 /// The compilation the file at `path` holds, and why some or all of it is
 /// missing.
-fn read_compilation(path: &Path, sources: &mut Sources) -> (CapturedCompilation, Vec<String>) {
+fn read_compilation(
+    source: &dyn CaptureCollectionSource,
+    path: &Path,
+    sources: &mut Sources<'_>,
+) -> (CapturedCompilation, Vec<String>) {
     let mut compilation = CapturedCompilation::default();
     let mut reasons = Vec::new();
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => {
-            reasons.push(format!("a compilation's capture couldn't be read: {error}"));
-            return (compilation, reasons);
-        }
-    };
+    let mut text = String::new();
+    if let Err(error) = source
+        .open_regular(path)
+        .and_then(|mut file| file.read_to_string(&mut text))
+    {
+        reasons.push(format!("a compilation's capture couldn't be read: {error}"));
+        return (compilation, reasons);
+    }
     let mut generated = FxHashSet::default();
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -156,7 +273,11 @@ fn read_compilation(path: &Path, sources: &mut Sources) -> (CapturedCompilation,
             continue;
         };
         let field = |name: &str| value.get(name).and_then(|v| v.as_str());
-        if value.get("compilation").is_some() {
+        if value
+            .get("compilation")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        {
             compilation.output = field("output").map(str::to_string);
             compilation.proc = field("proc").map(str::to_string);
             compilation.processors = field("processor")
@@ -208,33 +329,49 @@ struct Source {
 
 /// The project's source files that diagnostics name, each read once however
 /// many diagnostics it has.
-pub struct Sources {
+pub struct Sources<'a> {
+    source: &'a dyn CaptureCollectionSource,
     /// The project's canonical root; none when it can't be resolved, and then
     /// no file is inside it.
     root: Option<PathBuf>,
-    read: FxHashMap<String, Option<Source>>,
+    paths: FxHashMap<String, Option<PathBuf>>,
+    read: FxHashMap<PathBuf, Option<Source>>,
 }
 
-impl Sources {
+impl<'a> Sources<'a> {
     /// Start a source cache confined to a build root.
-    pub fn under(root: &Path) -> Self {
+    pub fn under(root: &Path, source: &'a dyn CaptureCollectionSource) -> Self {
         Self {
-            root: root.canonicalize().ok(),
+            source,
+            root: source.canonicalize(root).ok(),
+            paths: FxHashMap::default(),
             read: FxHashMap::default(),
         }
     }
 
     /// `file`'s canonical path when it lies inside the project.
     fn inside(&self, file: &str) -> Option<PathBuf> {
-        let file = Path::new(file).canonicalize().ok()?;
+        let file = self.source.canonicalize(Path::new(file)).ok()?;
         file.starts_with(self.root.as_ref()?).then_some(file)
     }
 
-    /// `file` when it is a readable file inside the project.
+    /// `file` when it is a readable file inside the project. Its first
+    /// observation also supplies diagnostics that name it through other aliases.
     fn get(&mut self, file: &str) -> Option<&Source> {
-        if !self.read.contains_key(file) {
-            let source = self.inside(file).and_then(|path| {
-                let bytes = std::fs::read(&path).ok()?;
+        if !self.paths.contains_key(file) {
+            let path = self.inside(file);
+            self.paths.insert(file.to_owned(), path);
+        }
+        let path = self.paths.get(file)?.as_ref()?;
+        self.read
+            .entry(path.clone())
+            .or_insert_with(|| {
+                let mut bytes = Vec::new();
+                self.source
+                    .open_regular(path)
+                    .ok()?
+                    .read_to_end(&mut bytes)
+                    .ok()?;
                 let units = String::from_utf8_lossy(&bytes).encode_utf16().count();
                 Some(Source {
                     path: path.to_string_lossy().into_owned(),
@@ -242,10 +379,8 @@ impl Sources {
                     units: u32::try_from(units).ok()?,
                     hash: vlie_core::ContentHash::of_bytes(&bytes).to_string(),
                 })
-            });
-            self.read.insert(file.to_string(), source);
-        }
-        self.read.get(file)?.as_ref()
+            })
+            .as_ref()
     }
 }
 
@@ -266,7 +401,7 @@ pub fn line_count(text: &[u8]) -> usize {
 /// A diagnostic that names a file but no position in it is left out too.
 /// Those are javac's deferred notes, which count what other diagnostics
 /// would say, such as `compiler.note.deprecated.filename`.
-pub fn checked(value: &serde_json::Value, sources: &mut Sources) -> Option<CapturedDiagnostic> {
+pub fn checked(value: &serde_json::Value, sources: &mut Sources<'_>) -> Option<CapturedDiagnostic> {
     let text = |name: &str| value.get(name).and_then(|v| v.as_str());
     let number = |name: &str| value.get(name)?.as_u64()?.try_into().ok();
     let key = text("key")?;
@@ -325,7 +460,7 @@ pub fn checked(value: &serde_json::Value, sources: &mut Sources) -> Option<Captu
 /// One captured generated class, or `None` when it fails a check at the
 /// trust boundary: a binary name, and an existing `.class` file inside the
 /// project.
-pub fn checked_class(value: &serde_json::Value, sources: &Sources) -> Option<CapturedClass> {
+pub fn checked_class(value: &serde_json::Value, sources: &Sources<'_>) -> Option<CapturedClass> {
     let name = value.get("generated")?.as_str()?;
     let valid = !name.is_empty()
         && name.split('.').all(|part| {
@@ -338,7 +473,7 @@ pub fn checked_class(value: &serde_json::Value, sources: &Sources) -> Option<Cap
         return None;
     }
     let file = sources.inside(value.get("file")?.as_str()?)?;
-    if file.extension().is_none_or(|x| x != "class") || !file.is_file() {
+    if file.extension().is_none_or(|x| x != "class") || !sources.source.is_regular(&file) {
         return None;
     }
     Some(CapturedClass {
@@ -359,14 +494,18 @@ pub struct ModuleDirs<'a> {
 
 impl<'a> ModuleDirs<'a> {
     /// Index the configured module directories under the build root.
-    pub fn of(config: &'a ProjectConfig, root: &'a Path) -> Self {
+    pub fn of(
+        config: &'a ProjectConfig,
+        root: &'a Path,
+        source: &dyn CaptureCollectionSource,
+    ) -> Self {
         let mut modules = FxHashMap::default();
         for module in &config.modules {
             let Some(path) = module.path.as_deref() else {
                 continue;
             };
             let dir = root.join(path);
-            if let Ok(canonical) = dir.canonicalize() {
+            if let Ok(canonical) = source.canonicalize(&dir) {
                 modules.insert(canonical, module.id.as_str());
             }
             modules.insert(dir, module.id.as_str());

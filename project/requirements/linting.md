@@ -54,9 +54,10 @@ diagnostic already detects.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
+- tests:
+  [tests/crates/vlie-project-model-tests/tests/it/model_api/rules.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 `[lint.rules]` entries MUST accept either a level string (`"error"`,
@@ -195,9 +196,9 @@ every declaration's comment whatever its access.
 - tests:
   [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/lint.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,

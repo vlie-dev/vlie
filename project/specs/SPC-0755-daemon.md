@@ -352,8 +352,10 @@ prefix `\\?\`. A client path with that prefix names the same path as one
 without it, and output spells it without. The daemon lexically
 normalizes client paths before selecting the longest matching
 path-component prefix, then resolves daemon-side symlinks. The longest
-matching prefix also wins in the reverse direction. With a nonempty map,
-an absolute client path outside it is reported as unmapped.
+matching prefix also wins in the reverse direction. The reverse
+translation checks the forward mapping and rejects a client spelling
+shadowed by another declaration. With a nonempty map, an absolute client
+path outside it is reported as unmapped.
 
 Repeatable `--allow-root` options grant workspace admission under the
 canonical daemon-side directories they name. `--token-root` scopes the
@@ -414,7 +416,8 @@ navigation, edit and log output, including colored messages and paths
 adjacent to sentence punctuation. A path of a Windows daemon is
 translated in each spelling (`vlie_core::RootSpelling`): with either
 separator between any two parts, with or without its verbatim prefix, in
-any letter case, and with backslashes doubled as in a JSON string. A
+any letter case, and with backslashes doubled as in a JSON string. A UNC
+share can also begin with `//`, preserving the same share identity. A
 mapped directory may be a whole drive or share. The client's root and
 the rest of the path are joined by one separator. A POSIX client gets
 `/` throughout the path, because a backslash is part of a name there. A

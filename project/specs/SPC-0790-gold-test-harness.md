@@ -91,7 +91,8 @@ implemented.
 This specification owns Vlie's gold-file test infrastructure: the
 `vlie-testsuite` diagnostics and pipeline runners, the per-layer gold
 trees under `tests/layers/`, the multi-file project golds under
-`tests/projects/`, fixture headers/annotations/verdicts, incremental
+`tests/projects/`, deterministic build model golds under
+`tests/sync-models/`, fixture headers/annotations/verdicts, incremental
 edit checks, descriptor-driven coverage and counterpart tests, and
 reader property/fuzz verification. Side-by-side compiler comparison
 (`cargo xtask oracle`) belongs to `SPC-0815`, and real-world corpus
@@ -130,12 +131,13 @@ rendered text to the byte passes: a missing, empty or truncated one, one
 with text after its last section and one that isn't UTF-8 all fail, and
 a missing or unreadable gold is named as that.
 
-| Suite                        | Fixture root                          | Sidecar                  | Runner                                             |
-| ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------------- |
-| `vlie-testsuite` diagnostics | `tests/diagnostics/<lang>/<MM-slug>/` | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
-| `vlie-testsuite` pipeline    | `tests/pipeline/<lang>/<feature>/`    | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
-| Per-layer gold trees         | `tests/layers/<layer>/<lang>/`        | `<Name>.<lang>.<d>.gold` | `tests/crates/vlie-testsuite/tests/layers.rs`      |
-| Multi-file project golds     | `tests/projects/<name>/`              | `project.gold`           | `tests/crates/vlie-testsuite/tests/it/projects.rs` |
+| Suite                        | Fixture root                          | Sidecar                  | Runner                                                |
+| ---------------------------- | ------------------------------------- | ------------------------ | ----------------------------------------------------- |
+| `vlie-testsuite` diagnostics | `tests/diagnostics/<lang>/<MM-slug>/` | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs`    |
+| `vlie-testsuite` pipeline    | `tests/pipeline/<lang>/<feature>/`    | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs`    |
+| Per-layer gold trees         | `tests/layers/<layer>/<lang>/`        | `<Name>.<lang>.<d>.gold` | `tests/crates/vlie-testsuite/tests/layers.rs`         |
+| Multi-file project golds     | `tests/projects/<name>/`              | `project.gold`           | `tests/crates/vlie-testsuite/tests/it/projects.rs`    |
+| Build-sync model golds       | `tests/sync-models/<name>/`           | `model.gold`             | `tests/crates/vlie-testsuite/tests/it/sync_models.rs` |
 
 - `<lang>` is `java` or `kotlin`.
 - `<MM-slug>` mirrors the diagnostic theme catalog (`00-lexical`,
@@ -146,6 +148,15 @@ a missing or unreadable gold is named as that.
   `tests/pipeline/kotlin/02-statements/` (`nl_*` fixtures) (`REQ-8123`).
 - Java and Kotlin gold tests share one gold format so outputs compare
   directly (`REQ-8126`).
+- Build-sync model fixtures replay recorded tool report inputs through
+  the backend process boundary and compare the complete extracted
+  `ProjectConfig` through `vlie_gold::sync_model::assert_model`. The
+  `## Source` section contains the fixture's descriptor and report
+  inputs in path order, and `## Model` holds the serialized model. The
+  renderer normalizes absolute paths at the temporary workspace prefix
+  to `{{workspace}}`, compares the full sidecar byte for byte, and
+  leaves every other field intact. The fixtures run in the meta suite,
+  and fixture-only edits select that suite.
 
 ```bash
 cargo test --workspace --test diagnostics # run diagnostics and pipeline suites
@@ -281,9 +292,10 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   process-local tracing subscriber (`scanner_trace.rs` and
   `scanner_requests.rs` in `vlie-vfs-tests`); tests that confine their
   process to a few directories (`confined_reader.rs` in
-  `vlie-vfs-tests`, `confined_configuration.rs` and
-  `confined_discovery.rs` in `vlie-project-tests`, `confined_store.rs`
-  in `vlie-store-tests`, `confined_writer.rs` in
+  `vlie-vfs-tests`, `confined_configuration.rs` in
+  `vlie-sync-dispatch-tests`, `confined_discovery.rs` in
+  `vlie-project-model-tests`, `confined_store.rs` in
+  `vlie-store-tests`, `confined_writer.rs` in
   `vlie-workspace-writes-tests`, `confined_archive_fingerprints.rs` in
   `vlie-workspace-tests`, `confined_extension_reads.rs` in
   `vlie-workspace-extensions-tests`, `confined_commands.rs` in
@@ -1094,9 +1106,10 @@ The edit sequence covers:
   including intervening multiline attributes, with the module path
   resolved through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a
   gold directory below `tests/layers/`, `tests/diagnostics/`,
-  `tests/pipeline/` or `tests/projects/`, when a table is malformed or
-  has no rows, and when a crate in the test's `REQUIRED` list has no
-  section (`REQ-9464`). The parser has tests of its own.
+  `tests/pipeline/`, `tests/projects/` or `tests/sync-models/`, when a
+  table is malformed or has no rows, and when a crate in the test's
+  `REQUIRED` list has no section (`REQ-9464`). The parser has tests of
+  its own.
 - **Javac counterpart and position alignment
   (`tests/crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies
   against committed Java verdicts that every targeted Java code's
@@ -1133,9 +1146,9 @@ The edit sequence covers:
   runtime images
   (`tests/crates/vlie-binary-library-tests/tests/it/jimage.rs`), the
   configuration, EditorConfig files and the project model
-  (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
-  (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
-  components
+  (`tests/crates/vlie-project-model-tests/tests/it/readers.rs`),
+  baselines (`crates/workspace/vlie-workspace/src/baseline.rs`),
+  WebAssembly components
   (`tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`),
   daemon messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
   (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source

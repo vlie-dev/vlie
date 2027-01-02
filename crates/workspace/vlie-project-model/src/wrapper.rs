@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use crate::discovery::WorkspaceSource;
+
 /// Detected build system for sync operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildSystem {
@@ -18,11 +20,11 @@ pub enum BuildSystem {
 }
 
 /// Check if a Gradle wrapper script exists as a regular file in `root`.
-pub fn has_gradle_wrapper(root: &Path) -> bool {
-    root.join("gradlew").is_file() || root.join("gradlew.bat").is_file()
+pub fn has_gradle_wrapper_from(source: &dyn WorkspaceSource, root: &Path) -> bool {
+    source.is_file(&root.join("gradlew")) || source.is_file(&root.join("gradlew.bat"))
 }
 
 /// Check if a Maven wrapper script exists as a regular file in `root`.
-pub fn has_maven_wrapper(root: &Path) -> bool {
-    root.join("mvnw").is_file() || root.join("mvnw.cmd").is_file()
+pub fn has_maven_wrapper_from(source: &dyn WorkspaceSource, root: &Path) -> bool {
+    source.is_file(&root.join("mvnw")) || source.is_file(&root.join("mvnw.cmd"))
 }

@@ -5,7 +5,6 @@
 //! module packaging.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -13,8 +12,9 @@ use super::compiler::JavaLevel;
 use super::pom::{ReactorIndex, ReactorProject};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
+use super::runner::MavenRunner;
 use super::toolchain::{HostJdk, LocalRepository, Toolchains};
-use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
+use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven};
 use vlie_sync_core::capture::{self, CaptureKit, KitError};
 use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
 use vlie_sync_core::model_file::load_project_config;
@@ -77,7 +77,7 @@ pub fn compile_processors(
     host: &HostJdk,
     toolchains: &Toolchains,
 ) -> Result<Vec<ProcessorRun>, SyncError> {
-    let (mvn, root, options) = (local.mvn, local.root, local.options);
+    let (root, options) = (local.runner.root, local.runner.options);
     let mut archives = FxHashMap::default();
     let reactor_plugin_coords = reactor_plugin_coordinates(reactor);
     let reactor_index = ReactorIndex::new(reactor);
@@ -126,7 +126,7 @@ pub fn compile_processors(
         })
         .map(|(index, _)| index)
         .collect();
-    let poms = reactor_poms(root);
+    let poms = reactor_poms(root, &vlie_sync_inputs::hashes::DiskBuildDiscoverySource);
     let mut poms_by_dir: FxHashMap<&Path, Vec<PathBuf>> = FxHashMap::default();
     for m in &poms {
         poms_by_dir
@@ -214,7 +214,7 @@ pub fn compile_processors(
             kit.record_off("the per-sync Maven compiler launcher could not be written");
         }
     }
-    let run = |args: &[String]| maven_run(&mut Command::new(mvn), args, root, options);
+    let run = |args: &[String]| local.runner.run(args);
     let started = std::time::Instant::now();
     let output = run(&args)?;
     let failed = tool::maven_failure(&output).is_some();
@@ -281,27 +281,12 @@ pub fn runs_processor_in_reactor(
     repository: Option<&Path>,
     archives: &mut FxHashMap<String, bool>,
 ) -> bool {
-    let args: Vec<&String> = level.options.iter().chain(&level.args).collect();
-    if args
-        .iter()
-        .rev()
-        .find(|a| a.starts_with("-proc:"))
-        .is_some_and(|a| *a == "-proc:none")
-    {
+    let args: Vec<String> = level.options.iter().chain(&level.args).cloned().collect();
+    let options = vlie_compiler_options::JavacOptions::parse(&args);
+    if options.proc.as_deref() == Some("none") {
         return false;
     }
-    if !level.processor_path.is_empty() {
-        return true;
-    }
-    let named = [
-        "-processor",
-        "-processorpath",
-        "--processor-path",
-        "--processor-module-path",
-        "-proc:full",
-        "-proc:only",
-    ];
-    if args.iter().any(|a| named.contains(&a.as_str())) {
+    if !level.processor_path.is_empty() || options.requests_processing() {
         return true;
     }
     let reactor_has_source_processor = reactor.iter().any(|p| p.declares_source_processor);
@@ -429,7 +414,7 @@ pub enum ModelLifecycle {
 /// The lifecycle the model run at `root`, which must be canonical, needs,
 /// judged from the model the previous sync wrote and file times.
 pub fn model_lifecycle(root: &Path) -> ModelLifecycle {
-    let reactor = reactor_poms(root);
+    let reactor = reactor_poms(root, &vlie_sync_inputs::hashes::DiskBuildDiscoverySource);
     let previous = previous_reactor(root, &reactor);
     // Declared generator output the last sync found missing is not built,
     // whatever the compile records say.
@@ -606,11 +591,17 @@ pub fn newest_modified(path: &Path) -> Option<std::time::SystemTime> {
     Some(max_time)
 }
 
-pub fn package_modules(
+/// Package outer reactor modules using the supplied process runner before
+/// a nested build needs their archives.
+///
+/// # Errors
+/// Propagates an error ending the whole sync, including cancellation.
+pub fn package_modules_with_process(
     root: &Path,
     modules: &[String],
     nested: &str,
     options: &SyncOptions,
+    process: &dyn vlie_core::ProcessRunner,
 ) -> Result<(), SyncError> {
     if ensure_workspace_trusted(root, options, "Maven").is_err() {
         return Ok(());
@@ -636,8 +627,11 @@ pub fn package_modules(
         "-q".to_string(),
     ];
     args.extend(VERIFICATION_SKIPS.iter().map(|s| (*s).to_string()));
-    let failure = match maven_run(&mut Command::new(mvn), &args, root, options) {
-        Ok(output) if output.status.success() => return Ok(()),
+    let fallback =
+        vlie_sync_core::process::fallback_maven_local_repo(options.sync_environment(), root);
+    let runner = MavenRunner::new(&mvn, root, options, process, fallback);
+    let failure = match runner.run(&args) {
+        Ok(output) if output.success => return Ok(()),
         Ok(output) => tool::error_lines(BuildTool::Maven, &output),
         Err(e) if e.ends_sync() => return Err(e),
         Err(e) => e.to_string(),

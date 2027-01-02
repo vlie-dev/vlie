@@ -4,7 +4,7 @@
 //! Maven launcher selection and invocation.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use vlie_core::{ProcessOutput, ProcessRequest, ProcessRunner};
 
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::tool;
@@ -27,49 +27,89 @@ pub fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncErr
         .ok_or(SyncError::NoMaven)
 }
 
-/// One Maven run of `args` at `root`, in batch mode, offline under
-/// `--offline` (REQ-9514), timed and stated on standard error (REQ-9515),
-/// and killed past the sync's timeout (REQ-1130). Maven 3.9 outside batch
-/// mode colors the reports it writes to a file, so a dependency list's path
-/// would carry a color code (BUG-0972).
-///
-/// # Errors
-///
-/// What tool::run gives.
-pub fn maven_run(
-    command: &mut Command,
-    args: &[String],
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<std::process::Output, SyncError> {
-    command.args(args).arg("-B").current_dir(root);
-    // The daemon defaults to parallel reactor execution and decorated logs.
-    // Keep Maven's serial execution and report format for the model readers.
-    if options.settings.maven.daemon == Some(true)
-        && Path::new(command.get_program())
-            .file_stem()
-            .is_some_and(|name| name.eq_ignore_ascii_case("mvnd"))
-    {
-        command.args(["--serial", "--raw-streams"]);
+/// A Maven launcher and its invocation settings, bound to the sync's
+/// process port. Every phase of one extraction uses the same launcher and
+/// repository fallback.
+pub struct MavenRunner<'a> {
+    mvn: &'a Path,
+    pub(crate) root: &'a Path,
+    pub(crate) options: &'a SyncOptions,
+    process: &'a dyn ProcessRunner,
+    fallback_repository: Option<PathBuf>,
+}
+
+impl<'a> MavenRunner<'a> {
+    /// Bind the launcher and process port to a build with an already
+    /// selected optional repository fallback.
+    pub fn new(
+        mvn: &'a Path,
+        root: &'a Path,
+        options: &'a SyncOptions,
+        process: &'a dyn ProcessRunner,
+        fallback_repository: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            mvn,
+            root,
+            options,
+            process,
+            fallback_repository,
+        }
     }
-    if options.offline {
-        command.arg("-o");
+
+    /// One Maven run in batch mode, offline under `--offline` (REQ-9514),
+    /// with timeout and cancellation (REQ-1130) and a progress line
+    /// (REQ-9515).
+    ///
+    /// # Errors
+    /// Propagates the process-port errors classified by `tool::run_request`.
+    pub fn run(&self, args: &[String]) -> Result<ProcessOutput, SyncError> {
+        let mut request = ProcessRequest::new(self.mvn).current_dir(self.root);
+        request.args.extend(
+            args.iter()
+                .map(|arg| std::ffi::OsString::from(arg.as_str())),
+        );
+        // Maven 3.9 outside batch mode colors its dependency-list output.
+        request.args.push("-B".into());
+        // Maven Daemon defaults to parallel execution and decorated logs.
+        if self.options.settings.maven.daemon == Some(true)
+            && self
+                .mvn
+                .file_stem()
+                .is_some_and(|name| name.eq_ignore_ascii_case("mvnd"))
+        {
+            request
+                .args
+                .extend(["--serial", "--raw-streams"].map(std::ffi::OsString::from));
+        }
+        if self.options.offline {
+            request.args.push("-o".into());
+        }
+        if let Some(repo) = &self.fallback_repository {
+            request
+                .args
+                .push(format!("-Dmaven.repo.local={}", repo.display()).into());
+        }
+        if !self.options.settings.maven.profiles.is_empty() {
+            request
+                .args
+                .push(format!("-P{}", self.options.settings.maven.profiles.join(",")).into());
+        }
+        for (name, value) in &self.options.settings.maven.properties {
+            request.args.push(format!("-D{name}={value}").into());
+        }
+        request.envs.extend(
+            self.options
+                .sync_environment()
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+        let started = std::time::Instant::now();
+        let output = tool::run_request(self.process, &request, BuildTool::Maven, self.options);
+        self.options
+            .report_info(&run_line(args, started.elapsed().as_secs_f64()));
+        output
     }
-    if let Some(repo) =
-        vlie_sync_core::process::fallback_maven_local_repo(options.sync_environment(), root)
-    {
-        command.arg(format!("-Dmaven.repo.local={}", repo.display()));
-    }
-    if !options.settings.maven.profiles.is_empty() {
-        command.arg(format!("-P{}", options.settings.maven.profiles.join(",")));
-    }
-    for (name, value) in &options.settings.maven.properties {
-        command.arg(format!("-D{name}={value}"));
-    }
-    let started = std::time::Instant::now();
-    let output = tool::run(command, BuildTool::Maven, options);
-    options.report_info(&run_line(args, started.elapsed().as_secs_f64()));
-    output
 }
 
 /// The output of a best-effort Maven run, which the sync goes on without:
@@ -80,8 +120,8 @@ pub fn maven_run(
 /// An error that `SyncError::ends_sync`, which no best-effort fallback
 /// may hide.
 pub fn best_effort(
-    ran: Result<std::process::Output, SyncError>,
-) -> Result<Option<std::process::Output>, SyncError> {
+    ran: Result<ProcessOutput, SyncError>,
+) -> Result<Option<ProcessOutput>, SyncError> {
     match ran {
         Ok(output) => Ok(Some(output)),
         Err(e) if e.ends_sync() => Err(e),

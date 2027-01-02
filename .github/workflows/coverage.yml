@@ -213,7 +213,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
-          key: maven-sync-tests-v1-${{ hashFiles('tests/crates/vlie-project-tests/tests/fixtures/maven-processor/pom.xml', 'mise.lock') }}
+          key: maven-sync-tests-v1-${{ hashFiles('tests/crates/vlie-sync-maven-tests/tests/fixtures/maven-processor/pom.xml', 'mise.lock') }}
           restore-keys: maven-sync-tests-v1-
       - name: Fill the Maven repository of the sync tests
         if: contains(matrix.tools, 'maven')
@@ -242,7 +242,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-sync-tests-v1-${{ hashFiles('tests/crates/vlie-project-tests/tests/it/bazel_sync.rs', 'tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs', 'tests/crates/vlie-project-tests/tests/fixtures/bazel-android/**', 'tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs', 'mise.lock') }}
+          key: bazel-sync-tests-v1-${{ hashFiles('tests/crates/vlie-sync-dispatch-tests/tests/it/bazel_sync.rs', 'tests/crates/vlie-sync-dispatch-tests/tests/it/bazel_kotlin_sync.rs', 'tests/crates/vlie-sync-dispatch-tests/tests/fixtures/bazel-android/**', 'tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs', 'mise.lock') }}
           restore-keys: bazel-sync-tests-v1-
       - name: Restore the Android Bazel disk cache
         if: contains(matrix.tools, 'android')
@@ -250,7 +250,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-android-disk-cache
-          key: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/crates/vlie-project-tests/tests/fixtures/bazel-android/**', 'mise.lock') }}
+          key: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/crates/vlie-sync-dispatch-tests/tests/fixtures/bazel-android/**', 'mise.lock') }}
           # Bazel looks each output up by a hash of what it was made from, so
           # an older cache saves all but what changed.
           restore-keys: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-
@@ -267,7 +267,7 @@ jobs:
           fixture="$RUNNER_TEMP/bazel-android-fixture"
           disk_cache="$HOME/.cache/bazel-android-disk-cache"
           mkdir -p "$disk_cache"
-          cp -R tests/crates/vlie-project-tests/tests/fixtures/bazel-android "$fixture"
+          cp -R tests/crates/vlie-sync-dispatch-tests/tests/fixtures/bazel-android "$fixture"
           cd "$fixture"
           ATTEMPT_LIMIT=600 "$GITHUB_WORKSPACE/tools/attempt.sh" "Android build tools" \
             bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...

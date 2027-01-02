@@ -8,8 +8,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::build_inputs::BuildInputs;
-use super::hashes::{BuildStates, build_files_and_inputs};
-use super::input_hash::{BuildInput, InputChange, hash_build_input};
+use super::hashes::{
+    BuildDiscoverySource, BuildStates, DiskBuildDiscoverySource, build_files_and_inputs_from,
+};
+use super::input_hash::{BuildInput, InputChange};
 use vlie_project_model::model::{MODEL_FEATURES, ProjectConfig};
 use vlie_project_model::model_file::PROJECT_CONFIG_PATH;
 
@@ -75,13 +77,34 @@ pub fn model_freshness(root: &Path, model: &ProjectConfig) -> Freshness {
 /// which a watcher covers, even before a model has been published.
 #[must_use]
 pub fn check_model(root: &Path, model: Option<&ProjectConfig>) -> (Freshness, BuildInputs) {
-    let (current, inputs) = build_files_and_inputs(root, model);
-    let freshness = model.map_or(Freshness::Unknown, |model| compare(root, model, &current));
+    check_model_from(&DiskBuildDiscoverySource, root, model)
+}
+
+/// Observe build inputs and compare the published model through one source.
+pub fn check_model_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    model: Option<&ProjectConfig>,
+) -> (Freshness, BuildInputs) {
+    let (current, inputs) = build_files_and_inputs_from(source, root, model);
+    let freshness = model.map_or(Freshness::Unknown, |model| {
+        compare_from(source, root, model, &current)
+    });
     (freshness, inputs)
 }
 
 /// [`model_freshness`] over the inputs `current`, already read.
 pub fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Freshness {
+    compare_from(&DiskBuildDiscoverySource, root, model, current)
+}
+
+/// Compare recorded inputs, probing only missing recorded keys through the source.
+pub fn compare_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    model: &ProjectConfig,
+    current: &BuildStates,
+) -> Freshness {
     let changed: Vec<StaleInput> = if let Some(recorded) = &model.build_files {
         let keys: BTreeSet<&String> = recorded.keys().chain(current.keys()).collect();
         keys.into_iter()
@@ -96,7 +119,7 @@ pub fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Fre
                         change => change,
                     },
                     // Only a recorded key is absent from the inputs found.
-                    None => why_not_found(&path),
+                    None => why_not_found(&source.hash(&path)),
                 };
                 Some(StaleInput { path, change })
             })
@@ -120,8 +143,8 @@ pub fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Fre
 
 /// The change of a recorded input at `path` that is no longer among the
 /// inputs found.
-fn why_not_found(path: &Path) -> InputChange {
-    match hash_build_input(path) {
+fn why_not_found(input: &BuildInput) -> InputChange {
+    match input {
         BuildInput::Missing => InputChange::Deleted,
         BuildInput::NotRegular => InputChange::NotRegular,
         BuildInput::Unreadable => InputChange::Unreadable,
@@ -136,6 +159,15 @@ fn why_not_found(path: &Path) -> InputChange {
 /// descriptor, else the model itself. Empty when nothing changed.
 #[must_use]
 pub fn stale_anchors(root: &Path, changed: &[StaleInput]) -> Vec<PathBuf> {
+    stale_anchors_from(&DiskBuildDiscoverySource, root, changed)
+}
+
+/// Find the diagnostic anchors using descriptor observations from the source.
+pub fn stale_anchors_from(
+    source: &dyn BuildDiscoverySource,
+    root: &Path,
+    changed: &[StaleInput],
+) -> Vec<PathBuf> {
     if changed.is_empty() {
         return Vec::new();
     }
@@ -149,7 +181,9 @@ pub fn stale_anchors(root: &Path, changed: &[StaleInput]) -> Vec<PathBuf> {
     }
     let descriptor = ROOT_DESCRIPTORS
         .iter()
-        .find(|&&name| vlie_project_model::detector::exact_file_exists(root, name))
+        .find(|&&name| {
+            vlie_project_model::detector::exact_file_exists_from(source.workspace(), root, name)
+        })
         .map(|name| root.join(name));
     vec![descriptor.unwrap_or_else(|| root.join(PROJECT_CONFIG_PATH))]
 }

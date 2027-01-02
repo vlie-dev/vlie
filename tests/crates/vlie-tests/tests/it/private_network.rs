@@ -7,7 +7,7 @@
 //! REQ-1145). Nothing either of them printed, sent, logged or wrote holds a
 //! credential.
 
-#[path = "../../../vlie-project-tests/tests/it/private_network/fixture.rs"]
+#[path = "../../../vlie-sync-dispatch-tests/tests/it/private_network/fixture.rs"]
 mod fixture;
 
 use std::collections::BTreeSet;

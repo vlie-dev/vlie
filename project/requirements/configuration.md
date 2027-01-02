@@ -12,11 +12,15 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+- tests:
+  [tests/crates/vlie-project-model-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/options.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/sync.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
@@ -33,9 +37,9 @@ observer callbacks.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/compiler.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When neither an ancestor `.vlie.toml` nor a user configuration file is
@@ -49,15 +53,17 @@ disabled, no overrides, latest language versions) and report no error.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/options.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/lint.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/rules.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/starlark.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/sync.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
@@ -79,9 +85,9 @@ with a partial configuration.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
-  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs]
+  tests/crates/vlie-project-model-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/rules.rs]
 
 When `.vlie.toml` contains an unrecognized top-level table or an
 unrecognized structural field inside a fixed-schema section,
@@ -153,8 +159,8 @@ or `smart-casts`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` and `.editorconfig` both set a formatting property,
@@ -178,9 +184,9 @@ query's declared memoization capacity as compiled and set no capacity.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs]
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/compiler.rs]
 
 The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary
 crate, so the LSP server can reuse it.
@@ -219,8 +225,8 @@ displayed at its resolved severity.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
@@ -261,8 +267,8 @@ again MUST change nothing.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -279,8 +285,8 @@ language server MUST log a warning and format that file as if
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  [tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` sets a top-level `schema_version` greater than the
@@ -298,10 +304,10 @@ on a newer version.
 - tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
   crates/base/vlie-core/src/user_config_path.rs,
   crates/app/vlie-lsp/src/formatting.rs,
-  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,

@@ -147,9 +147,9 @@ and responses only.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/counts.rs,
-  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
-  tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-sync-dispatch-tests/tests/it/freshness.rs,
+  tests/crates/vlie-sync-dispatch-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -370,6 +370,12 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlied-tests/tests/it/transport_listening.rs,
   tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_host_relief.rs,
+  tests/crates/vlie-project-model-tests/tests/confined_discovery.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/path_map.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/working_set.rs,
+  tests/crates/vlie-project-model-tests/tests/it/path_map.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_mapped_model.rs,
+  tests/crates/vlie-project-model-tests/tests/it/project_path_mapping_grammar.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
@@ -379,17 +385,14 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-tests/tests/it/ipc_protocol.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-core-tests/tests/paths.rs,
   tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
   tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
   tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
   crates/base/vlie-ipc/src/wire.rs,
-  tests/crates/vlie-project-tests/tests/it/project_path_mapping_grammar.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/path_map.rs,
-  tests/crates/vlie-project-tests/tests/confined_discovery.rs,
-  tests/crates/vlie-project-tests/tests/it/path_map.rs,
   tests/crates/vlie-store-tests/tests/confined_store.rs,
-  tests/crates/vlie-project-tests/tests/it/project_mapped_model.rs,
-  tests/crates/vlie-project-tests/tests/confined_configuration.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/nested_paths.rs,
+  tests/crates/vlie-sync-dispatch-tests/tests/confined_configuration.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/confined_extension_reads.rs,
   tests/crates/vlie-workspace-tests/tests/confined_archive_fingerprints.rs,
@@ -429,7 +432,7 @@ work without creating additional analysis threads.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
+  [tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/resolve.rs]
 
 `vlie sync` MUST resolve dependency coordinates to JAR paths and content
 hashes from `~/.gradle/caches` and `~/.m2/repository`.
@@ -441,20 +444,21 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_generation_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire.rs,
+  tests/crates/vlie-project-model-tests/tests/it/model_api/completeness.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/contracts/wire.rs,
+  tests/crates/vlie-sync-core-tests/tests/it/sync_core_api/resolve.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/failure_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/generation_failure_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/generation_integration_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/java_classpath_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/kmp_exports.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/resolution_generation_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/resolution_output_tests.rs,
+  tests/crates/vlie-sync-gradle-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,

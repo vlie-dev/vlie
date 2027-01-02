@@ -127,19 +127,25 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 1. **Salsa-free parsing
    (`crates/workspace/vlie-project-model/src/config.rs`)**:
-   `find_config_file` makes the starting directory absolute and walks
-   upward to the filesystem root, returning the nearest `.vlie.toml`
-   (`REQ-3300`). Relative directory names therefore search ancestors
-   above the invocation directory as well. `vlie check`, `vlie rename`
-   and the navigation queries start at the workspace as the caller names
-   it, so a file above a symbolic link to the workspace applies.
-   `vlie mcp` and `vlie doctor` start at the canonical path of the
-   workspace. If no ancestor file exists, it selects the user
-   `config.toml` if present (`REQ-8853`). Files are selected as a whole;
-   their settings are never merged. `load_from` parses that file into a
-   plain `Config` struct, or returns `Config::default` (fully
-   permissive, no overrides) when no file is found (`REQ-3301`).
-   `vlie check --config <PATH>` calls `load(path)` directly.
+   `find_config_file` makes the starting directory absolute using the
+   working directory of its `WorkspaceSource` and walks upward through
+   directories admitted by that source, returning the nearest accessible
+   regular `.vlie.toml` (`REQ-3300`). Relative directory names therefore
+   search ancestors above the invocation directory as well.
+   `vlie check`, `vlie rename` and the navigation queries start at the
+   workspace as the caller names it, so a file above a symbolic link to
+   the workspace applies. `vlie mcp` and `vlie doctor` start at the
+   canonical path of the workspace. If no ancestor file exists, it
+   selects the user `config.toml` if present and admitted by the same
+   source (`REQ-8853`). Inherited configuration watch candidates follow
+   the same admission rules. Files are selected as a whole; their
+   settings are never merged. `load_from` parses that file into a plain
+   `Config` struct, or returns `Config::default` (fully permissive, no
+   overrides) when no file is found (`REQ-3301`).
+   `vlie check --config <PATH>` calls `load(path)` directly. Sync-only
+   loading uses the same bounded workspace read and validates the
+   `[sync]` table without requiring analysis-specific values to be
+   valid.
 2. **Salsa application (`crates/workspace/vlie-workspace/src/config.rs`
    & `extensions.rs`)**:
 
@@ -652,7 +658,10 @@ exist. A confined daemon worker stops the search at its workspace root.
 A file that is not a regular file, is over 1 MiB, or cannot be read as
 UTF-8 is skipped. The file name is opened as `.editorconfig`, so a
 differently capitalized file is read only where the file system treats
-the names as one.
+the names as one. `EditorConfigLookup` resolves paths and document
+precedence against `EditorConfigSource`, whose workspace adapter
+supplies the boundary and regular-file reads. The same matching and
+indentation rules apply to any source implementing that contract.
 
 **Lines.** A leading byte order mark is skipped, lines end in LF or
 CRLF, and each line is trimmed. A line starting with `#` or `;` is a

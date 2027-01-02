@@ -1,0 +1,149 @@
+## Source
+### app/build.gradle
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+plugins { id 'java' }
+
+### app/src/main/java/p/App.java
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+package p;
+
+public class App {}
+
+### app/src/test/java/p/AppTest.java
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+package p;
+
+class AppTest {}
+
+### gradle/wrapper/gradle-wrapper.properties
+# SPDX-FileCopyrightText: 2027 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
+
+### model-stderr.txt
+* What went wrong:
+Gradle build finished with deprecation errors.
+
+### raw-model.json
+{
+  "version": 4,
+  "model_features": 1,
+  "build_system": "gradle",
+  "module_edges_complete": true,
+  "modules": [
+    {
+      "id": ":app",
+      "path": "app",
+      "source_roots": [
+        { "path": "app/src/main/java", "kind": "source", "language": "java" },
+        { "path": "app/build/generated-sources/kotlin-dsl-accessors/kotlin", "kind": "source", "language": "kotlin" },
+        { "path": "app/src/test/java", "kind": "test", "language": "java" }
+      ],
+      "compiler": {
+        "java_compiler_args": ["-proc:full", "p.App"]
+      },
+      "compilations": [
+        {
+          "name": "main",
+          "source_roots": ["app/src/main/java", "app/build/generated-sources/kotlin-dsl-accessors/kotlin"],
+          "scopes": ["compile"],
+          "java_compiler_args": ["-proc:full", "p.App"]
+        },
+        {
+          "name": "test",
+          "source_roots": ["app/src/test/java"],
+          "scopes": ["test"],
+          "depends_on": ["main"],
+          "java_compiler_args": ["-proc:full", "p.App"],
+          "java_compiler_command_line": true
+        }
+      ]
+    }
+  ]
+}
+
+### settings.gradle
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+rootProject.name = 'fixture'
+include 'app'
+
+## Model
+{
+  "build_system": "gradle",
+  "failed_builds": [
+    {
+      "error": "* What went wrong:\nGradle build finished with deprecation errors.",
+      "path": "."
+    }
+  ],
+  "model_features": 1,
+  "module_edges_complete": true,
+  "modules": [
+    {
+      "compilations": [
+        {
+          "java_compiler_args": [
+            "-proc:full"
+          ],
+          "name": "main",
+          "scopes": [
+            "compile"
+          ],
+          "source_roots": [
+            "app/src/main/java"
+          ],
+          "target_platform": "jvm"
+        },
+        {
+          "depends_on": [
+            "main"
+          ],
+          "java_compiler_args": [
+            "-proc:full",
+            "p.App"
+          ],
+          "java_compiler_command_line": true,
+          "name": "test",
+          "scopes": [
+            "test"
+          ],
+          "source_roots": [
+            "app/src/test/java"
+          ],
+          "target_platform": "jvm"
+        }
+      ],
+      "compiler": {
+        "java_compiler_args": [
+          "-proc:full"
+        ]
+      },
+      "dependencies": [],
+      "id": ":app",
+      "module_deps": [],
+      "path": "app",
+      "source_roots": [
+        {
+          "generated": false,
+          "kind": "source",
+          "language": "java",
+          "path": "app/src/main/java"
+        },
+        {
+          "generated": false,
+          "kind": "test",
+          "language": "java",
+          "path": "app/src/test/java"
+        }
+      ]
+    }
+  ],
+  "version": 4
+}

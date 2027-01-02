@@ -1,0 +1,34 @@
+[package]
+name = "vlie-sync-gradle-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Gradle extraction and build-model contracts."
+
+[package.metadata.vlie]
+test-tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-gradle = { path = "../../../crates/workspace/vlie-sync-gradle" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+which = "8"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

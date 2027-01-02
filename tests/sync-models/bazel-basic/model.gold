@@ -1,0 +1,158 @@
+## Source
+### MODULE.bazel
+# SPDX-FileCopyrightText: 2027 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+module(name = "fixture")
+bazel_dep(name = "rules_java", version = "9.3.0")
+bazel_dep(name = "rules_kotlin", version = "2.5.0")
+
+### action-query-stderr.txt
+ERROR: cannot query actions
+
+### app.vlie-target.json
+{
+  "label": "//app:app",
+  "package": "app",
+  "kind": "kt_jvm_library",
+  "is_kotlin": true,
+  "srcs": [{ "path": "app/App.kt" }]
+}
+
+### app/App.kt
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class App
+
+### app/BUILD.bazel
+# SPDX-FileCopyrightText: 2027 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library")
+
+kt_jvm_library(name = "app", srcs = ["App.kt"])
+
+### build-events.ndjson
+{"namedSetOfFiles":{"files":[{"name":"lib.vlie-target.json"},{"name":"app.vlie-target.json"}]}}
+
+### lib.vlie-target.json
+{
+  "label": "//lib:lib",
+  "package": "lib",
+  "kind": "java_library",
+  "srcs": [{ "path": "lib/Lib.java" }],
+  "javac_options": ["--release", "21"],
+  "javac_options_tokenized": true
+}
+
+### lib/BUILD.bazel
+# SPDX-FileCopyrightText: 2027 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_java//java:defs.bzl", "java_library")
+
+java_library(name = "lib", srcs = ["Lib.java"], javacopts = ["--release", "21"])
+
+### lib/Lib.java
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+public class Lib {}
+
+## Model
+{
+  "build_system": "bazel",
+  "failed_builds": [
+    {
+      "error": "ERROR: cannot query actions",
+      "path": "."
+    }
+  ],
+  "model_features": 0,
+  "module_edges_complete": true,
+  "modules": [
+    {
+      "compilations": [
+        {
+          "classpath_incomplete": true,
+          "generated_sources_incomplete": true,
+          "java_compiler_args": [],
+          "kotlin_compiler_args": [],
+          "name": "main",
+          "scopes": [
+            "compile"
+          ],
+          "source_filter": {
+            "includes": [
+              "App.kt"
+            ]
+          },
+          "source_roots": [
+            "app"
+          ],
+          "target_platform": "jvm"
+        }
+      ],
+      "compiler": {},
+      "dependencies": [],
+      "display_name": "//app:app",
+      "id": "//app:app",
+      "module_deps": [],
+      "path": "app",
+      "source_roots": [
+        {
+          "generated": false,
+          "kind": "source",
+          "language": "kotlin",
+          "path": "app"
+        }
+      ]
+    },
+    {
+      "compilations": [
+        {
+          "java_compiler_args": [
+            "--release",
+            "21"
+          ],
+          "java_release": 21,
+          "name": "main",
+          "scopes": [
+            "compile"
+          ],
+          "source_filter": {
+            "includes": [
+              "Lib.java"
+            ]
+          },
+          "source_roots": [
+            "lib"
+          ],
+          "target_platform": "jvm"
+        }
+      ],
+      "compiler": {
+        "java_compiler_args": [
+          "--release",
+          "21"
+        ],
+        "java_release": 21
+      },
+      "dependencies": [],
+      "display_name": "//lib:lib",
+      "id": "//lib:lib",
+      "module_deps": [],
+      "path": "lib",
+      "source_roots": [
+        {
+          "generated": false,
+          "kind": "source",
+          "language": "java",
+          "path": "lib"
+        }
+      ]
+    }
+  ],
+  "version": 4
+}

@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 
 use super::compiler::normalize_pom_path;
 use super::toolchain::JarArtifact;
-use super::tree::artifact_extension;
+use super::tree::{artifact_extension, normalized_classifier};
 use vlie_sync_core::config::{SourceFilter, SourceRootConfig};
+use vlie_sync_inputs::hashes::BuildDiscoverySource;
 
 /// The Ant include/exclude pattern filter that a `<fileset>` applies to archive
 /// filenames and that `<unpack>` applies to the entries it extracts, as the
@@ -274,22 +275,24 @@ pub fn source_copies(
 
 /// Preserve each compilation's view of shared sources if a reactor dependency
 /// prevented the copy. A populated output remains authoritative.
-pub fn recover_copies(root: &Path, copies: &[SourceCopy], roots: &mut [SourceRootConfig]) {
-    for source in roots.iter_mut().filter(|s| s.generated) {
-        let output = Path::new(&source.path);
+pub fn recover_copies(
+    root: &Path,
+    copies: &[SourceCopy],
+    roots: &mut [SourceRootConfig],
+    source: &dyn BuildDiscoverySource,
+) {
+    for root_config in roots.iter_mut().filter(|s| s.generated) {
+        let output = Path::new(&root_config.path);
         let mut matches = copies.iter().filter(|c| c.output == output);
         let Some(copy) = matches.next() else { continue };
         if matches.next().is_none()
-            && !output.exists()
-            && let Ok(input) = copy
-                .input
-                .canonicalize()
-                .map(|p| vlie_project_model::trust::strip_verbatim_prefix(&p))
+            && source.canonicalize(output).is_err()
+            && let Ok(input) = source.canonicalize(&copy.input)
             && input.starts_with(root)
-            && input.is_dir()
+            && source.is_directory(&input)
         {
-            source.path = input.to_string_lossy().into_owned();
-            source.excludes.extend_from_slice(&copy.excludes);
+            root_config.path = input.to_string_lossy().into_owned();
+            root_config.excludes.extend_from_slice(&copy.excludes);
         }
     }
 }
@@ -517,7 +520,9 @@ pub fn parse_unpacked_archives(
                 else {
                     continue;
                 };
-                let classifier = xml_child_text(item, "classifier").filter(|c| !c.is_empty());
+                let classifier = xml_child_text(item, "classifier");
+                let classifier =
+                    normalized_classifier(&item_type, classifier.as_deref()).map(str::to_owned);
                 let raw_out = xml_child_text(item, "outputDirectory").or_else(|| exec_out.clone());
                 let mut matched_filters: Vec<SourceFilter> = Vec::new();
                 let mut copied_path: Option<PathBuf> = None;

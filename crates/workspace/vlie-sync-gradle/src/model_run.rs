@@ -4,6 +4,7 @@
 //! Generation and model-task execution, retries and decoding.
 
 use std::path::{Path, PathBuf};
+use vlie_core::{ProcessOutput, ProcessRunner};
 
 use super::generation::{self, GenerationOutcome, GenerationState, run_generation, save_outcome};
 use super::invocation::{InitScript, build_warnings, invoke_gradle};
@@ -27,6 +28,7 @@ pub(super) struct ModelRunContext<'a> {
     pub(super) jvms: &'a Jvms,
     pub(super) options: &'a SyncOptions,
     pub(super) scope: ExtractionScope,
+    pub(super) runner: &'a dyn ProcessRunner,
 }
 
 /// What the model run of a Gradle sync gave.
@@ -47,7 +49,7 @@ pub(super) struct ModelRun {
 ///
 /// # Errors
 ///
-/// What [`tool::run`] gives, a network failure (REQ-1140), or
+/// What [`tool::run_request`] gives, a network failure (REQ-1140), or
 /// [`SyncError::GradleFailed`] with the first relevant lines of its report
 /// (REQ-1142), when Gradle wrote no model.
 pub(super) fn run_model(
@@ -62,6 +64,7 @@ pub(super) fn run_model(
         jvms,
         options,
         scope,
+        runner,
     } = *ctx;
     let release = gradle_release(gradle);
     let mut args = script.model_args(release);
@@ -92,6 +95,7 @@ pub(super) fn run_model(
         java_home_used,
         options,
         &mut gen_state,
+        runner,
     )?;
     if let Some(other) = generation.as_ref().and_then(|out| {
         fitting_java_home(
@@ -111,11 +115,12 @@ pub(super) fn run_model(
             java_home_used,
             options,
             &mut gen_state,
+            runner,
         )?;
     }
     save_outcome(output_path, &gen_state.outcome)?;
-    let mut output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
-    if !output.status.success() {
+    let mut output = invoke_gradle(gradle, &args, root, java_home_used, options, runner)?;
+    if !output.success {
         // A model run that wrote no model on a JVM its Gradle doesn't run on
         // failed for that, whatever its message (REQ-0996): Gradle 6.0.1
         // on Java 25 fails as its Groovy can't initialize.
@@ -145,13 +150,14 @@ pub(super) fn run_model(
                 java_home_used,
                 options,
                 &mut gen_state,
+                runner,
             )?;
             save_outcome(output_path, &gen_state.outcome)?;
-            output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
+            output = invoke_gradle(gradle, &args, root, java_home_used, options, runner)?;
         }
     }
 
-    if !output.status.success()
+    if !output.success
         && !output_path.exists()
         && retry::needs_dead_jcenter_plugin_substitution(&String::from_utf8_lossy(&output.stderr))
         && !args
@@ -169,14 +175,16 @@ pub(super) fn run_model(
             java_home_used,
             options,
             &mut gen_state,
+            runner,
         )?;
         save_outcome(output_path, &gen_state.outcome)?;
-        output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
+        output = invoke_gradle(gradle, &args, root, java_home_used, options, runner)?;
     }
 
     // Retry an included build under its trusted enclosing build's dependency
     // verification policy when standalone verification could not load it.
-    if !output.status.success()
+    let mut verification_failure = None;
+    if !output.success
         && !output_path.exists()
         && release.is_none_or(|r| r >= GradleRelease::DEPENDENCY_VERIFICATION)
         && String::from_utf8_lossy(&output.stderr).contains("Dependency verification failed")
@@ -200,10 +208,11 @@ pub(super) fn run_model(
             java_home_used,
             options,
             &mut gen_state,
+            runner,
         )?;
         save_outcome(output_path, &gen_state.outcome)?;
-        match invoke_gradle(gradle, &args, outer, java_home_used, options) {
-            Ok(retry) => output = retry,
+        match invoke_gradle(gradle, &args, outer, java_home_used, options, runner) {
+            Ok(retry) => verification_failure = Some(std::mem::replace(&mut output, retry)),
             Err(error) if error.ends_sync() => return Err(error),
             _ => {}
         }
@@ -211,6 +220,15 @@ pub(super) fn run_model(
 
     let mut preparation_failures =
         retry_classpath_preparation(ctx, &mut args, java_home_used, &mut output)?;
+    // The enclosing retry may first require replanning a producer. Use its
+    // output for that decision, then retain the original verification error
+    // if the enclosing build still failed to produce a model.
+    if !output.success
+        && !output_path.exists()
+        && let Some(original) = verification_failure
+    {
+        output = original;
+    }
     let (raw, failure, downloads) = read_model_output(root, output_path, scope, &output, options)?;
     let failure = if preparation_failures.is_empty() {
         failure
@@ -232,7 +250,7 @@ pub(super) fn read_model_output(
     root: &Path,
     output_path: &Path,
     scope: ExtractionScope,
-    output: &std::process::Output,
+    output: &ProcessOutput,
     options: &SyncOptions,
 ) -> Result<(ProjectConfig, Option<String>, Vec<DownloadFailure>), SyncError> {
     // A build that produced a model produced a model, whatever its exit code
@@ -273,13 +291,13 @@ pub(super) fn read_model_output(
         }
         Some(Err(ModelError::Json(parse_error))) => {
             remove_raw_files(output_path);
-            if output.status.success() {
+            if output.success {
                 return Err(SyncError::ParseError(parse_error.to_string()));
             }
             return Err(report::no_model(output, root, options));
         }
         None => {
-            if output.status.success() {
+            if output.success {
                 return Err(SyncError::ParseError(
                     "Gradle did not produce sync output".into(),
                 ));
@@ -287,7 +305,7 @@ pub(super) fn read_model_output(
             return Err(report::no_model(output, root, options));
         }
     };
-    let failure = (!output.status.success()
+    let failure = (!output.success
         && !generation::is_only_user_compile_failure(output))
     .then(|| {
         // Visible, not silent: a model salvaged from a failed build may be
@@ -314,18 +332,18 @@ fn retry_classpath_preparation(
     ctx: &ModelRunContext<'_>,
     args: &mut Vec<PathBuf>,
     java_home: &str,
-    output: &mut std::process::Output,
+    output: &mut ProcessOutput,
 ) -> Result<Vec<String>, SyncError> {
     let mut preparation_failures = Vec::new();
     for _ in 0..generation::MAX_EXCLUDED_TASKS {
-        if output.status.success() || ctx.output_path.exists() {
+        if output.success || ctx.output_path.exists() {
             break;
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
         let Some((task, cause)) = generation::unplannable_task(&stderr) else {
             break;
         };
-        if task.ends_with(":vlieProjectModel") || args.iter().any(|arg| arg.as_os_str() == task) {
+        if args.iter().any(|arg| arg.as_os_str() == task) {
             break;
         }
         preparation_failures.push(format!(
@@ -340,7 +358,14 @@ fn retry_classpath_preparation(
         } else {
             ctx.root
         };
-        *output = invoke_gradle(ctx.gradle, args, model_root, java_home, ctx.options)?;
+        *output = invoke_gradle(
+            ctx.gradle,
+            args,
+            model_root,
+            java_home,
+            ctx.options,
+            ctx.runner,
+        )?;
     }
     Ok(preparation_failures)
 }

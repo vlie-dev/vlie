@@ -107,10 +107,10 @@ pub(super) fn wrapper_release(gradle: &Path) -> Option<GradleRelease> {
     let properties = gradle
         .parent()?
         .join("gradle/wrapper/gradle-wrapper.properties");
-    let text = std::fs::read_to_string(properties).ok()?;
-    let url = text
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("distributionUrl="))?;
+    let url = vlie_sync_core::network::properties(&properties)
+        .into_iter()
+        .rev()
+        .find_map(|(key, value)| (key == "distributionUrl").then_some(value))?;
     GradleRelease::from_distribution(url.rsplit('/').next()?)
 }
 

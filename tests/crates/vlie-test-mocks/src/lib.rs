@@ -24,6 +24,10 @@
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
 
+pub mod classpath;
+pub mod sync_backend;
+pub mod sync_storage;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -256,7 +260,7 @@ impl StampSource for UnreliableStampSource {
 /// scripted responses without spawning child processes.
 #[derive(Default)]
 pub struct MockProcessRunner {
-    responses: Mutex<FxHashMap<PathBuf, io::Result<ProcessOutput>>>,
+    responses: Mutex<FxHashMap<PathBuf, ProcessResponse>>,
     exact: Mutex<FxHashMap<(PathBuf, Vec<std::ffi::OsString>), ProcessOutput>>,
     exact_inputs: Mutex<Vec<ScriptedProcessInput>>,
     requests: Mutex<Vec<ProcessRequest>>,
@@ -269,6 +273,8 @@ struct ScriptedProcessInput {
     output: ProcessOutput,
 }
 
+type ProcessResponse = Arc<dyn Fn(&ProcessRequest) -> io::Result<ProcessOutput> + Send + Sync>;
+
 impl MockProcessRunner {
     /// Creates an empty process runner.
     pub fn new() -> Self {
@@ -277,14 +283,25 @@ impl MockProcessRunner {
 
     /// Scripts `output` for invocations of `program`.
     pub fn script_ok(&self, program: impl Into<PathBuf>, output: ProcessOutput) {
-        self.responses.lock().insert(program.into(), Ok(output));
+        self.script_with(program, move |_| Ok(output.clone()));
     }
 
     /// Scripts an I/O error kind for invocations of `program`.
     pub fn script_err(&self, program: impl Into<PathBuf>, kind: io::ErrorKind, message: &str) {
+        let message = message.to_owned();
+        self.script_with(program, move |_| Err(io::Error::new(kind, message.clone())));
+    }
+
+    /// Scripts a response to each request of a program, using its arguments
+    /// and environment to model the behavior of that program.
+    pub fn script_with(
+        &self,
+        program: impl Into<PathBuf>,
+        respond: impl Fn(&ProcessRequest) -> io::Result<ProcessOutput> + Send + Sync + 'static,
+    ) {
         self.responses
             .lock()
-            .insert(program.into(), Err(io::Error::new(kind, message)));
+            .insert(program.into(), Arc::new(respond));
     }
 
     /// Script an output for one executable and argument list. A specific
@@ -333,10 +350,9 @@ impl ProcessRunner for MockProcessRunner {
         {
             return Ok(output.clone());
         }
-        let responses = self.responses.lock();
-        match responses.get(&request.program) {
-            Some(Ok(out)) => Ok(out.clone()),
-            Some(Err(err)) => Err(io::Error::new(err.kind(), err.to_string())),
+        let response = self.responses.lock().get(&request.program).cloned();
+        match response {
+            Some(respond) => respond(request),
             None => Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!(
@@ -695,3 +711,38 @@ pub mod xtask_effects;
 
 #[cfg(feature = "xtask")]
 pub mod xtask_locks;
+
+/// In-memory workspace configuration source.
+pub mod editorconfig;
+
+/// Scripted byte-stream substitute.
+pub mod reader;
+
+mod build_snapshot;
+pub use build_snapshot::MemoryBuildSnapshotSource;
+
+mod workspace_source;
+pub use workspace_source::MemoryWorkspaceSource;
+
+pub mod cache_directories;
+
+pub mod template_cache;
+
+pub mod capture_exchange;
+
+mod trust_store;
+pub use trust_store::MemoryTrustStore;
+
+mod fingerprint;
+pub use fingerprint::MemoryFingerprintSource;
+
+mod model_file;
+pub use model_file::MemoryModelFileStore;
+
+#[cfg(feature = "bazel-artifacts")]
+mod bazel_artifacts;
+
+pub mod capture_collection;
+
+mod launcher_lookup;
+pub use launcher_lookup::MemoryLauncherLookup;

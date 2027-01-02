@@ -17,6 +17,12 @@ source input, including boundaries and near misses, with small inputs.
   and a layer fixture in `tests/layers/<layer>/<lang>/`, where it
   renders only that layer's dump. Each layer crate runs its tree through
   the one `vlie-gold` entry point, with no source loader of its own.
+- A deterministic build-extraction contract that spans backend phases
+  belongs in `tests/sync-models/<fixture>/`. Store the build descriptors
+  and tool report inputs with the expected complete `model.gold`; the
+  `vlie-testsuite` meta runner uses shared process substitutes and the
+  strict `vlie-gold` sync-model renderer. Keep unit-level parser and
+  process-request checks in the owning companion crates.
 - Write full, fast, isolated unit tests covering each crate's public
   API, invariants, error paths, and port contracts using shared
   substitutes from `tests/crates/vlie-test-mocks/`. Full unit-test
@@ -29,13 +35,13 @@ source input, including boundaries and near misses, with small inputs.
   `tests/crates/vlie-test-mocks/`, and verify both the mock and real
   production adapter against shared contract tests.
 
-| Kind            | Location                                                                       |
-| --------------- | ------------------------------------------------------------------------------ |
-| Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                       |
-| Unit test       | `tests/crates/<crate>-tests/`                                                  |
-| Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                 |
-| Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests |
-| Inline snapshot | `expect_test` in the test that owns it                                         |
+| Kind            | Location                                                                        |
+| --------------- | ------------------------------------------------------------------------------- |
+| Gold fixture    | `tests/diagnostics/`, `tests/layers/`, or `tests/sync-models/` at the workspace |
+| Unit test       | `tests/crates/<crate>-tests/`                                                   |
+| Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                  |
+| Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests  |
+| Inline snapshot | `expect_test` in the test that owns it                                          |
 
 Keep no `tests/` directories under `crates/` or at root `tests/it/`, and
 keep no inline tests or test-only helpers inside `crates/` or root
@@ -466,7 +472,10 @@ related location, because a reviewer then reads a diagnostics change
 without a token or tree diff around it. A layer gold,
 `Name.<lang>.<dump>.gold` in `tests/layers/<layer>/<lang>/`, holds
 `## Source` and that one layer's dump. `tests/diagnostics/README.md`
-shows both.
+shows both. A sync-model gold holds `## Source` with the fixture's
+descriptors and report inputs, followed by `## Model` with the complete
+extracted project model as JSON. Absolute paths inside the fixture
+workspace are normalized to `{{workspace}}` in the model.
 
 - Inspect the diff before you regenerate a snapshot or gold file.
 - Regeneration with `UPDATE_EXPECT=1` writes only the `.gold` sidecars

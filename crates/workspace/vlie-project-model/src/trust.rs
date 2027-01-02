@@ -17,11 +17,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use self::paths::normalize_existing_root_from;
 use self::paths::{
-    normalize_existing_root, normalize_root_for_revoke, path_starts_with, paths_equal,
-    resolve_trust_file, utc_now_iso8601,
+    normalize_root_for_revoke_from, path_starts_with, paths_equal, resolve_trust_file_from,
+    utc_now_iso8601,
 };
 pub use self::paths::{resolved_path, strip_verbatim_prefix};
+use crate::discovery::{DiskPathIdentitySource, PathIdentitySource};
 
 /// File name of the per-user trust list inside [`vlie_core::user_config_dir`].
 pub const TRUST_FILE_NAME: &str = "trust.toml";
@@ -108,7 +110,7 @@ pub enum TrustError {
 }
 
 /// Guard releasing an exclusive OS file lock on drop.
-struct FileLockGuard(File);
+pub struct FileLockGuard(File);
 
 impl Drop for FileLockGuard {
     fn drop(&mut self) {
@@ -125,6 +127,58 @@ fn lock_exclusive(path: &Path) -> Result<FileLockGuard, std::io::Error> {
     let file = vlie_runtime::filesystem::open_canonical_write(path)?;
     file.lock()?;
     Ok(FileLockGuard(file))
+}
+
+/// Authorized storage for the per-user trust list.
+pub trait TrustStore {
+    /// Update lease held throughout a read/modify/write.
+    type Lock;
+    /// Path identity observations.
+    fn identity(&self) -> &dyn PathIdentitySource;
+    /// Check whether the caller can access the store.
+    fn require_access(&self) -> Result<(), TrustError>;
+    /// Acquire the exclusive update lease.
+    fn lock(&self, path: &Path) -> std::io::Result<Self::Lock>;
+    /// Read the checked trust file.
+    fn read(&self, path: &Path) -> std::io::Result<String>;
+    /// Atomically publish the trust file.
+    fn write(&self, path: &Path, text: &str) -> std::io::Result<()>;
+    /// Check whether the trust file exists.
+    fn exists(&self, path: &Path) -> bool;
+    /// Current UTC timestamp.
+    fn now(&self) -> String;
+}
+
+/// Local trust storage with canonical opens and an OS file lock.
+pub struct DiskTrustStore;
+
+impl TrustStore for DiskTrustStore {
+    type Lock = FileLockGuard;
+
+    fn identity(&self) -> &dyn PathIdentitySource {
+        &DiskPathIdentitySource
+    }
+    fn require_access(&self) -> Result<(), TrustError> {
+        require_unconfined()
+    }
+    fn lock(&self, path: &Path) -> std::io::Result<Self::Lock> {
+        lock_exclusive(path)
+    }
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        let mut file = vlie_runtime::filesystem::open_canonical_read(path)?;
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        Ok(text)
+    }
+    fn write(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        vlie_runtime::fs::write_atomic(path, |file| file.write_all(text.as_bytes()))
+    }
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+    fn now(&self) -> String {
+        utc_now_iso8601()
+    }
 }
 
 /// Returns whether `root` is present in the per-user trust list.
@@ -153,11 +207,23 @@ pub fn inspect_workspace_trust(
     root: &Path,
     config_dir: Option<&Path>,
 ) -> Result<(PathBuf, bool), TrustError> {
-    require_unconfined()?;
+    inspect_workspace_trust_from(&DiskTrustStore, root, config_dir)
+}
+
+/// Apply trust policy to the supplied store.
+///
+/// # Errors
+/// Returns a trust error if the store or workspace cannot be inspected safely.
+pub fn inspect_workspace_trust_from(
+    store: &impl TrustStore,
+    root: &Path,
+    config_dir: Option<&Path>,
+) -> Result<(PathBuf, bool), TrustError> {
+    store.require_access()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
-    let workspace = normalize_existing_root(root)?;
-    let path = resolve_trust_file(config_dir, &workspace)?;
-    let list = read_trust_list(&path)?;
+    let workspace = normalize_existing_root_from(store.identity(), root)?;
+    let path = resolve_trust_file_from(store.identity(), config_dir, &workspace)?;
+    let list = read_trust_list_from(store, &path)?;
     let trusted = list.workspaces.iter().any(|entry| {
         paths_equal(
             &strip_verbatim_prefix(&entry.root),
@@ -187,18 +253,30 @@ pub fn trust_workspace(root: &Path) -> Result<PathBuf, TrustError> {
 ///
 /// See [`trust_workspace`].
 pub fn trust_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<PathBuf, TrustError> {
-    require_unconfined()?;
+    trust_workspace_in_from(&DiskTrustStore, root, config_dir)
+}
+
+/// Apply trust policy to the supplied store.
+///
+/// # Errors
+/// Returns a trust error if the workspace cannot be resolved or the store cannot be updated.
+pub fn trust_workspace_in_from(
+    store: &impl TrustStore,
+    root: &Path,
+    config_dir: Option<&Path>,
+) -> Result<PathBuf, TrustError> {
+    store.require_access()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
-    let workspace = normalize_existing_root(root)?;
-    let trust_file = resolve_trust_file(config_dir, &workspace)?;
+    let workspace = normalize_existing_root_from(store.identity(), root)?;
+    let trust_file = resolve_trust_file_from(store.identity(), config_dir, &workspace)?;
     let lock_path = trust_file
         .parent()
         .unwrap_or(config_dir)
         .join(TRUST_LOCK_NAME);
-    let _lock = lock_exclusive(&lock_path)?;
+    let _lock = store.lock(&lock_path)?;
 
-    let mut list = read_trust_list(&trust_file)?;
-    let now = utc_now_iso8601();
+    let mut list = read_trust_list_from(store, &trust_file)?;
+    let now = store.now();
     if let Some(existing) = list.workspaces.iter_mut().find(|entry| {
         paths_equal(
             &strip_verbatim_prefix(&entry.root),
@@ -214,7 +292,7 @@ pub fn trust_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<Path
             trusted_at: now,
         });
     }
-    write_trust_list_atomic(&trust_file, &list)?;
+    write_trust_list_atomic(store, &trust_file, &list)?;
     Ok(workspace.path)
 }
 
@@ -238,20 +316,32 @@ pub fn revoke_workspace(root: &Path) -> Result<bool, TrustError> {
 ///
 /// See [`revoke_workspace`].
 pub fn revoke_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<bool, TrustError> {
-    require_unconfined()?;
+    revoke_workspace_in_from(&DiskTrustStore, root, config_dir)
+}
+
+/// Apply trust policy to the supplied store.
+///
+/// # Errors
+/// Returns a trust error if the root cannot be resolved or the store cannot be updated.
+pub fn revoke_workspace_in_from(
+    store: &impl TrustStore,
+    root: &Path,
+    config_dir: Option<&Path>,
+) -> Result<bool, TrustError> {
+    store.require_access()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
-    let workspace = normalize_root_for_revoke(root)?;
-    let trust_file = resolve_trust_file(config_dir, &workspace)?;
-    if !trust_file.exists() {
+    let workspace = normalize_root_for_revoke_from(store.identity(), root)?;
+    let trust_file = resolve_trust_file_from(store.identity(), config_dir, &workspace)?;
+    if !store.exists(&trust_file) {
         return Ok(false);
     }
     let lock_path = trust_file
         .parent()
         .unwrap_or(config_dir)
         .join(TRUST_LOCK_NAME);
-    let _lock = lock_exclusive(&lock_path)?;
+    let _lock = store.lock(&lock_path)?;
 
-    let mut list = read_trust_list(&trust_file)?;
+    let mut list = read_trust_list_from(store, &trust_file)?;
     let before = list.workspaces.len();
     list.workspaces.retain(|entry| {
         !paths_equal(
@@ -263,7 +353,7 @@ pub fn revoke_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<boo
     if list.workspaces.len() == before {
         return Ok(false);
     }
-    write_trust_list_atomic(&trust_file, &list)?;
+    write_trust_list_atomic(store, &trust_file, &list)?;
     Ok(true)
 }
 
@@ -288,13 +378,25 @@ pub fn list_trusted_workspaces() -> Result<Vec<TrustedWorkspace>, TrustError> {
 pub fn list_trusted_workspaces_in(
     config_dir: Option<&Path>,
 ) -> Result<Vec<TrustedWorkspace>, TrustError> {
-    require_unconfined()?;
+    list_trusted_workspaces_in_from(&DiskTrustStore, config_dir)
+}
+
+/// Apply trust policy to the supplied store.
+///
+/// # Errors
+/// Returns a trust error if the store cannot be accessed or decoded.
+pub fn list_trusted_workspaces_in_from(
+    store: &impl TrustStore,
+    config_dir: Option<&Path>,
+) -> Result<Vec<TrustedWorkspace>, TrustError> {
+    store.require_access()?;
     let Some(config_dir) = config_dir else {
         return Ok(Vec::new());
     };
-    let config_dir = std::path::absolute(config_dir)?;
-    let trust_file = vlie_core::canonical_target(&config_dir)?.join(TRUST_FILE_NAME);
-    let list = read_trust_list(&trust_file)?;
+    let config_dir = store.identity().absolute(config_dir)?;
+    let trust_file = vlie_core::path::canonical_target_from(store.identity(), &config_dir)?
+        .join(TRUST_FILE_NAME);
+    let list = read_trust_list_from(store, &trust_file)?;
     Ok(list.workspaces)
 }
 
@@ -304,17 +406,27 @@ const VCS_ROOT_MARKERS: [&str; 4] = [".git", ".hg", ".svn", ".jj"];
 
 /// Returns whether `dir` itself carries a VCS root marker.
 pub fn has_vcs_root_marker(dir: &Path) -> bool {
+    has_vcs_root_marker_from(&DiskPathIdentitySource, dir)
+}
+
+/// Apply repository root policy using supplied identity observations.
+pub fn has_vcs_root_marker_from(identity: &dyn PathIdentitySource, dir: &Path) -> bool {
     VCS_ROOT_MARKERS
         .iter()
-        .any(|marker| dir.join(marker).symlink_metadata().is_ok())
+        .any(|marker| identity.entry_exists(&dir.join(marker)).is_ok())
 }
 
 /// Returns whether `a` and `b` canonicalize to the same directory.
 pub fn same_canonical_root(a: &Path, b: &Path) -> bool {
-    let Ok(na) = normalize_existing_root(a) else {
+    same_canonical_root_from(&DiskPathIdentitySource, a, b)
+}
+
+/// Apply repository root policy using supplied identity observations.
+pub fn same_canonical_root_from(identity: &dyn PathIdentitySource, a: &Path, b: &Path) -> bool {
+    let Ok(na) = normalize_existing_root_from(identity, a) else {
         return false;
     };
-    let Ok(nb) = normalize_existing_root(b) else {
+    let Ok(nb) = normalize_existing_root_from(identity, b) else {
         return false;
     };
     paths_equal(
@@ -327,10 +439,19 @@ pub fn same_canonical_root(a: &Path, b: &Path) -> bool {
 /// Returns whether `child`'s canonical path lies at or inside `parent`'s
 /// canonical path (after following symbolic links on both).
 pub fn is_nested_under_canonical(child: &Path, parent: &Path) -> bool {
-    let Ok(nc) = normalize_existing_root(child) else {
+    is_nested_under_canonical_from(&DiskPathIdentitySource, child, parent)
+}
+
+/// Apply repository root policy using supplied identity observations.
+pub fn is_nested_under_canonical_from(
+    identity: &dyn PathIdentitySource,
+    child: &Path,
+    parent: &Path,
+) -> bool {
+    let Ok(nc) = normalize_existing_root_from(identity, child) else {
         return false;
     };
-    let Ok(np) = normalize_existing_root(parent) else {
+    let Ok(np) = normalize_existing_root_from(identity, parent) else {
         return false;
     };
     path_starts_with(&nc.path, &np.path, np.case_insensitive)
@@ -339,10 +460,19 @@ pub fn is_nested_under_canonical(child: &Path, parent: &Path) -> bool {
 /// Returns whether `child`'s canonical path crosses any nested VCS root
 /// strictly beneath `parent`'s canonical path.
 pub fn has_nested_vcs_root(child: &Path, parent: &Path) -> bool {
-    let Ok(nc) = normalize_existing_root(child) else {
+    has_nested_vcs_root_from(&DiskPathIdentitySource, child, parent)
+}
+
+/// Apply repository root policy using supplied identity observations.
+pub fn has_nested_vcs_root_from(
+    identity: &dyn PathIdentitySource,
+    child: &Path,
+    parent: &Path,
+) -> bool {
+    let Ok(nc) = normalize_existing_root_from(identity, child) else {
         return true;
     };
-    let Ok(np) = normalize_existing_root(parent) else {
+    let Ok(np) = normalize_existing_root_from(identity, parent) else {
         return true;
     };
     if !path_starts_with(&nc.path, &np.path, np.case_insensitive) {
@@ -350,7 +480,7 @@ pub fn has_nested_vcs_root(child: &Path, parent: &Path) -> bool {
     }
     let mut cursor = nc.path.as_path();
     while !paths_equal(cursor, &np.path, np.case_insensitive) {
-        if has_vcs_root_marker(cursor) {
+        if has_vcs_root_marker_from(identity, cursor) {
             return true;
         }
         let Some(next) = cursor.parent() else {
@@ -375,13 +505,19 @@ fn require_unconfined() -> Result<(), TrustError> {
 }
 
 pub fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
-    let mut file = match vlie_runtime::filesystem::open_canonical_read(path) {
-        Ok(file) => file,
+    read_trust_list_from(&DiskTrustStore, path)
+}
+
+/// Decode the trust list through the authorized store.
+///
+/// # Errors
+/// Returns a trust error if the file cannot be read or its TOML is invalid.
+pub fn read_trust_list_from(store: &impl TrustStore, path: &Path) -> Result<TrustList, TrustError> {
+    let text = match store.read(path) {
+        Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TrustList::default()),
         Err(e) => return Err(TrustError::Io(e)),
     };
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     toml::from_str(text).map_err(|source| TrustError::Parse {
         path: path.to_path_buf(),
@@ -389,8 +525,12 @@ pub fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
     })
 }
 
-fn write_trust_list_atomic(path: &Path, list: &TrustList) -> Result<(), TrustError> {
+fn write_trust_list_atomic(
+    store: &impl TrustStore,
+    path: &Path,
+    list: &TrustList,
+) -> Result<(), TrustError> {
     let encoded = toml::to_string_pretty(list)?;
-    vlie_runtime::fs::write_atomic(path, |file| file.write_all(encoded.as_bytes()))?;
+    store.write(path, &encoded)?;
     Ok(())
 }

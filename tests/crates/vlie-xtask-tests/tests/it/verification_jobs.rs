@@ -213,10 +213,10 @@ fn only_the_bazel_sync_tests_prepare_android() {
             .map(|(krate, _)| krate.as_str())
             .collect()
     };
-    assert_eq!(with(TestTool::Android), ["vlie-project-tests"]);
+    assert_eq!(with(TestTool::Android), ["vlie-sync-dispatch-tests"]);
     assert_eq!(
         with(TestTool::Bazel),
-        ["vlie-project-tests", "vlie-workspace-tests"]
+        ["vlie-sync-dispatch-tests", "vlie-workspace-tests"]
     );
     // Tests that start Cargo or rustfmt get the pinned Rust toolchain.
     assert_eq!(

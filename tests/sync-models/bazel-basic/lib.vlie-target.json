@@ -1,0 +1,8 @@
+{
+  "label": "//lib:lib",
+  "package": "lib",
+  "kind": "java_library",
+  "srcs": [{ "path": "lib/Lib.java" }],
+  "javac_options": ["--release", "21"],
+  "javac_options_tokenized": true
+}

@@ -4,8 +4,13 @@
 //! Public build input discovery, content snapshot, and model freshness
 //! tests.
 
-use std::path::{Path, PathBuf};
-use vlie_sync_inputs::build_inputs::{build_file_for, folder_holding};
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
+use vlie_sync_inputs::build_inputs::{
+    build_file_for, build_file_for_from, folder_holding, folder_holding_from,
+};
+use vlie_test_mocks::MemoryWorkspaceSource;
 use vlie_test_support as _;
 
 /// A descriptor uses root order, then descriptor preference, and a
@@ -13,27 +18,27 @@ use vlie_test_support as _;
 /// descriptor.
 #[test]
 fn build_file_for_respects_folder_and_descriptor_precedence() {
-    let temp = tempfile::tempdir().unwrap();
-    let outer = temp.path().join("outer");
+    let outer = std::path::absolute("virtual-outer").unwrap();
     let inner = outer.join("inner");
-    std::fs::create_dir_all(&inner).unwrap();
-    std::fs::write(outer.join("pom.xml"), "").unwrap();
-    std::fs::write(outer.join("build.gradle.kts"), "").unwrap();
+    let mut source = MemoryWorkspaceSource::new(outer.clone());
+    source.directory(&inner);
+    source.file(outer.join("pom.xml"), "");
+    source.file(outer.join("build.gradle.kts"), "");
     let roots = [outer.clone(), inner.clone()];
     assert_eq!(
-        build_file_for(&roots, None),
+        build_file_for_from(&source, &roots, None),
         Some(outer.join("build.gradle.kts"))
     );
     let document = inner.join("src/Missing.kt");
-    assert_eq!(build_file_for(&roots, Some(&document)), None);
-    std::fs::write(inner.join("BUILD"), "").unwrap();
+    assert_eq!(build_file_for_from(&source, &roots, Some(&document)), None);
+    source.file(inner.join("BUILD"), "");
     assert_eq!(
-        build_file_for(&roots, Some(&document)),
+        build_file_for_from(&source, &roots, Some(&document)),
         Some(inner.join("BUILD"))
     );
     let through_missing = outer.join("missing/../inner/src/Missing.kt");
     assert_eq!(
-        build_file_for(&roots, Some(&through_missing)),
+        build_file_for_from(&source, &roots, Some(&through_missing)),
         Some(inner.join("BUILD"))
     );
 }
@@ -61,29 +66,40 @@ fn build_file_for_preserves_the_linked_folder_spelling() {
 
 #[test]
 fn a_path_belongs_to_its_deepest_folder() {
-    let roots = [PathBuf::from("/w"), PathBuf::from("/w/app")];
+    let outer = std::path::absolute("virtual-workspace").unwrap();
+    let mut source = MemoryWorkspaceSource::new(outer.clone());
+    let inner = outer.join("app");
+    source.directory(&inner);
+    let roots = [outer.clone(), inner.clone()];
     assert_eq!(
-        folder_holding(&roots, Path::new("/w/app/build.gradle")),
-        Some(PathBuf::from("/w/app"))
+        folder_holding_from(&source, &roots, &inner.join("build.gradle")),
+        Some(inner)
     );
     assert_eq!(
-        folder_holding(&roots, Path::new("/w/pom.xml")),
-        Some(PathBuf::from("/w"))
+        folder_holding_from(&source, &roots, &outer.join("pom.xml")),
+        Some(outer.clone())
     );
-    assert_eq!(folder_holding(&roots, Path::new("/x/pom.xml")), None);
+    assert_eq!(
+        folder_holding_from(
+            &source,
+            &roots,
+            &outer.with_extension("outside").join("pom.xml")
+        ),
+        None
+    );
 }
 
 /// Missing intermediate directories do not change the physical
 /// ownership of a path that goes back up through them.
 #[test]
 fn folder_holding_resolves_parent_after_missing_directory() {
-    let temp = tempfile::tempdir().unwrap();
-    let outer = temp.path().to_path_buf();
+    let outer = std::path::absolute("virtual-outer").unwrap();
     let inner = outer.join("inner");
-    std::fs::create_dir(&inner).unwrap();
+    let mut source = MemoryWorkspaceSource::new(outer.clone());
+    source.directory(&inner);
     let roots = [outer.clone(), inner.clone()];
     let path = outer.join("missing/../inner/App.java");
-    assert_eq!(folder_holding(&roots, &path), Some(inner));
+    assert_eq!(folder_holding_from(&source, &roots, &path), Some(inner));
 }
 
 #[cfg(unix)]
@@ -172,4 +188,213 @@ fn build_file_for_requires_exact_workspace_file() {
         build_file_for(&roots, None),
         Some(root.join("MODULE.bazel"))
     );
+
+    let mut source = MemoryWorkspaceSource::new(root.to_path_buf());
+    source.file(root.join("workspace"), "");
+    source.case_alias(root.join("WORKSPACE"), root.join("workspace"));
+    assert!(build_file_for_from(&source, &roots, None).is_none());
+    source.file(root.join("MODULE.bazel"), "");
+    assert_eq!(
+        build_file_for_from(&source, &roots, None),
+        Some(root.join("MODULE.bazel"))
+    );
+}
+
+#[test]
+fn empty_build_inputs_admit_no_paths_or_watch_trees() {
+    use vlie_sync_inputs::BuildInputs;
+    let inputs = BuildInputs::default();
+    let path = Path::new("workspace/pom.xml");
+    assert!(inputs.files().next().is_none());
+    assert!(inputs.trees().next().is_none());
+    assert!(inputs.plugin_trees().next().is_none());
+    assert!(!inputs.contains_file(path));
+    assert!(!inputs.allows_file(path));
+    assert!(!inputs.admits_file(path));
+    assert!(!inputs.affected_by(path));
+    assert!(!BuildInputs::name_patterns().is_empty());
+}
+
+#[test]
+fn build_inputs_distinguish_named_future_files_from_ancestors_and_pruned_trees() {
+    use vlie_sync_inputs::{BuildInputs, Freshness, build_input_path, check_model};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = build_input_path(temp.path());
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    std::fs::write(root.join("build.gradle"), "apply from: 'scripts/tool.txt'").unwrap();
+    std::fs::write(root.join(".vlie.toml"), "schema_version = 1\n").unwrap();
+    std::fs::create_dir(root.join("scripts")).unwrap();
+    std::fs::create_dir_all(root.join("another/.git")).unwrap();
+    let (freshness, inputs) = check_model(&root, None);
+    assert_eq!(freshness, Freshness::Unknown);
+    let explicit = root.join("scripts/tool.txt");
+    let future = root.join("app/build.gradle.kts");
+    assert!(inputs.contains_file(&explicit));
+    assert!(inputs.allows_file(&explicit));
+    assert!(inputs.admits_file(&explicit));
+    assert!(inputs.affected_by(&explicit));
+    assert!(!inputs.contains_file(&future));
+    assert!(inputs.allows_file(&future));
+    assert!(inputs.admits_file(&future));
+    assert!(inputs.affected_by(&future));
+    assert!(!inputs.allows_file(&root.join("scripts")));
+    assert!(!inputs.admits_file(&root.join("scripts")));
+    assert!(inputs.affected_by(&root.join("scripts")));
+    let nested_repository = root.join("another/pom.xml");
+    assert!(inputs.allows_file(&nested_repository));
+    assert!(!inputs.admits_file(&nested_repository));
+    assert!(!BuildInputs::admits_root_file(&root, &nested_repository));
+    assert!(BuildInputs::admits_root_file(&root, &future));
+    for path in [
+        root.join("src/fixture/pom.xml"),
+        root.join("build/out.gradle"),
+        root.join("notes.txt"),
+    ] {
+        assert!(!inputs.allows_file(&path), "{path:?}");
+        assert!(!inputs.admits_file(&path), "{path:?}");
+        assert!(!inputs.affected_by(&path), "{path:?}");
+        assert!(!BuildInputs::admits_root_file(&root, &path), "{path:?}");
+    }
+}
+
+#[test]
+fn build_inputs_admit_bazel_packages_under_ordinary_output_names() {
+    use vlie_sync_inputs::{BuildInputs, build_input_path, check_model};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = build_input_path(temp.path());
+    std::fs::write(root.join("MODULE.bazel"), "").unwrap();
+    std::fs::write(root.join(".vlie.toml"), "schema_version = 1\n").unwrap();
+    let (_, inputs) = check_model(&root, None);
+    for name in ["src/BUILD", "build/BUILD.bazel", "target/lib/defs.bzl"] {
+        let path = root.join(name);
+        assert!(inputs.admits_file(&path));
+        assert!(BuildInputs::admits_root_file(&root, &path));
+    }
+    for name in [
+        "bazel-out/BUILD",
+        "bazel-bin/defs.bzl",
+        ".git/BUILD",
+        "src/Main.java",
+    ] {
+        let path = root.join(name);
+        assert!(!inputs.admits_file(&path));
+        assert!(!BuildInputs::admits_root_file(&root, &path));
+    }
+}
+
+#[test]
+fn discovered_plugin_trees_admit_arbitrary_names_but_exclude_build_artifacts() {
+    use vlie_project_model::ProjectConfig;
+    use vlie_sync_inputs::{build_input_path, check_model};
+
+    let dir = tempfile::tempdir().unwrap();
+    let base = build_input_path(dir.path());
+    let root = base.join("workspace");
+    let plugin = base.join("module/buildSrc");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(root.join(".vlie.toml"), "schema_version = 1\n").unwrap();
+    let model: ProjectConfig = serde_json::from_str(r#"{"version":4,"build_system":"gradle","modules":[{"id":":module","path":"../module","source_roots":[]}]}"#).unwrap();
+    let (_, inputs) = check_model(&root, Some(&model));
+    assert_eq!(
+        inputs.plugin_trees().collect::<Vec<_>>(),
+        [plugin.as_path()]
+    );
+    assert!(inputs.trees().any(|tree| tree == root));
+    assert!(inputs.trees().any(|tree| tree == plugin));
+    for name in [
+        "src/main/resources/metadata",
+        "src/main/java/build/Plugin.java",
+        "rules.txt",
+    ] {
+        let file = plugin.join(name);
+        assert!(inputs.allows_file(&file));
+        assert!(inputs.admits_file(&file));
+    }
+    for name in [
+        "build/classes/Plugin.class",
+        "target/result",
+        ".gradle/record",
+    ] {
+        let file = plugin.join(name);
+        assert!(!inputs.allows_file(&file));
+        assert!(!inputs.admits_file(&file));
+    }
+}
+
+#[test]
+fn watch_queries_use_the_same_source_for_directory_pruning_and_aliases() {
+    use vlie_sync_inputs::hashes::build_files_and_inputs_from;
+    let root = std::path::absolute("virtual-watch-root").unwrap();
+    let mut source = MemoryWorkspaceSource::new(root.clone());
+    source.file(
+        root.join("build.gradle"),
+        "apply from: 'scripts/future.conf'",
+    );
+    source.directory(root.join("scripts"));
+    source.directory(root.join("app"));
+    source.file(root.join("nested/.git"), "gitdir: other");
+    source.link(root.join("app-alias"), root.join("app"));
+    source.link(root.join("script-alias"), root.join("scripts"));
+    let (_, inputs) = build_files_and_inputs_from(&source, &root, None);
+
+    let named = root.join("scripts/future.conf");
+    assert!(inputs.contains_file(&named));
+    assert!(inputs.admits_file_from(&source, &named));
+    assert!(inputs.affected_by_from(&source, &named));
+    assert!(inputs.affected_by_from(&source, &root.join("script-alias/future.conf")));
+    assert!(inputs.affected_by_from(&source, &root.join("scripts")));
+    assert!(!inputs.admits_file_from(&source, &root.join("scripts")));
+    let future = root.join("app/build.gradle");
+    assert!(!inputs.contains_file(&future));
+    assert!(inputs.admits_file_from(&source, &future));
+    assert!(inputs.affected_by_from(&source, &root.join("app-alias/build.gradle")));
+    let repo_input = root.join("nested/pom.xml");
+    assert!(inputs.allows_file(&repo_input));
+    assert!(!inputs.admits_file_from(&source, &repo_input));
+    assert!(!inputs.admits_file_from(&source, &root.join("src/fixture/pom.xml")));
+}
+
+#[test]
+fn initial_admission_includes_bazel_names_only_for_a_marker_or_published_model() {
+    use vlie_sync_inputs::build_inputs::BuildInputs;
+    use vlie_test_mocks::MemoryWorkspaceSource;
+    let base = std::path::absolute("virtual-initial-inputs").unwrap();
+    let mut source = MemoryWorkspaceSource::new(&base);
+    let file = base.join("src/BUILD");
+    source.directory(base.join("src"));
+    assert!(!BuildInputs::admits_root_file_from(
+        &source,
+        &base,
+        &file,
+        |_| false
+    ));
+    assert!(BuildInputs::admits_root_file_from(
+        &source,
+        &base,
+        &file,
+        |root| root == base
+    ));
+    source.file(base.join("MODULE.bazel"), "");
+    assert!(BuildInputs::admits_root_file_from(
+        &source,
+        &base,
+        &file,
+        |_| panic!("marker already established Bazel")
+    ));
+    source.directory(base.join("src/.git"));
+    assert!(!BuildInputs::admits_root_file_from(
+        &source,
+        &base,
+        &file,
+        |_| true
+    ));
+    assert!(!BuildInputs::admits_root_file_from(
+        &source,
+        &base,
+        &base.join("src/A.java"),
+        |_| true
+    ));
 }

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -29,6 +29,57 @@ const MAX_SRCJAR_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_TARGET_DIR_PREFIX_LEN: usize = 120;
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A seekable build artifact, such as a generated source archive.
+pub trait ArtifactFile: Read + Seek {}
+
+impl<T: Read + Seek> ArtifactFile for T {}
+
+/// The workspace and execution-root observations used to prepare a Bazel model.
+pub trait BazelArtifactSource {
+    /// Whether a path names an existing artifact, including a class directory.
+    fn exists(&self, path: &Path) -> bool;
+    /// Whether a path names a regular source or archive.
+    fn is_file(&self, path: &Path) -> bool;
+    /// Open an artifact for streaming, seekable archive reads.
+    ///
+    /// # Errors
+    /// Returns an error when the path cannot be opened as a regular file.
+    fn open(&self, path: &Path) -> io::Result<Box<dyn ArtifactFile>>;
+    /// Copy a source file to its validated destination in the staging tree.
+    ///
+    /// # Errors
+    /// Returns an error when the source cannot be read or the destination
+    /// cannot be written.
+    fn copy_file(&self, path: &Path, destination: &Path) -> io::Result<()>;
+}
+
+/// Read and copy artifacts from the local filesystem.
+pub struct DiskBazelArtifactSource;
+
+impl BazelArtifactSource for DiskBazelArtifactSource {
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+
+    fn open(&self, path: &Path) -> io::Result<Box<dyn ArtifactFile>> {
+        use vlie_project_model::regular_file::{Opened, open};
+        match open(path)? {
+            Opened::Regular(file) => Ok(Box::new(file)),
+            Opened::Special => Err(io::ErrorKind::InvalidInput.into()),
+        }
+    }
+
+    fn copy_file(&self, path: &Path, destination: &Path) -> io::Result<()> {
+        let mut source = self.open(path)?;
+        let mut destination = fs::File::create(destination)?;
+        io::copy(&mut source, &mut destination).map(|_| ())
+    }
+}
 
 /// Deterministic, collision-free directory name under `.vlie/bazel-gen/` for a
 /// Bazel target label.
@@ -89,6 +140,7 @@ fn safe_materialized_relative_path(raw: &str) -> Option<PathBuf> {
 /// external-repository sources (which must be materialized like generated
 /// sources so source roots stay workspace-relative).
 fn partition_hand_written_sources<'a>(
+    source: &dyn BazelArtifactSource,
     workspace_root: &Path,
     srcs: &'a [AspectFile],
 ) -> (Vec<&'a AspectFile>, Vec<&'a AspectFile>) {
@@ -101,7 +153,7 @@ fn partition_hand_written_sources<'a>(
             continue;
         }
         if let Some(rel) = safe_relative_path(&normalized)
-            && workspace_root.join(&rel).is_file()
+            && source.is_file(&workspace_root.join(&rel))
         {
             local.push(src);
         } else {
@@ -118,6 +170,7 @@ struct MaterializedSources {
 }
 
 fn materialize_sources(
+    source: &dyn BazelArtifactSource,
     staging_root: &Path,
     execution_root: &Path,
     target: &AspectTarget,
@@ -147,7 +200,7 @@ fn materialize_sources(
         .chain(external_srcs.iter().copied())
     {
         let src_path = resolve_execroot_path(execution_root, &gen_src.path);
-        if !src_path.is_file() {
+        if !source.is_file(&src_path) {
             incomplete = true;
             continue;
         }
@@ -166,7 +219,7 @@ fn materialize_sources(
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&src_path, &dest)?;
+        source.copy_file(&src_path, &dest)?;
         let rel_str = slash_string(&rel_file);
         if seen.insert(rel_str.clone()) {
             rel_paths.push(rel_str);
@@ -175,11 +228,12 @@ fn materialize_sources(
 
     for srcjar in &target.generated_srcjars {
         let jar_path = resolve_execroot_path(execution_root, &srcjar.path);
-        if !jar_path.is_file() {
+        if !source.is_file(&jar_path) {
             incomplete = true;
             continue;
         }
         unpack_srcjar(
+            source,
             &jar_path,
             &abs_root,
             &mut rel_paths,
@@ -204,13 +258,14 @@ fn materialize_sources(
 }
 
 fn unpack_srcjar(
+    source: &dyn BazelArtifactSource,
     jar_path: &Path,
     dest_root: &Path,
     out_paths: &mut Vec<String>,
     seen: &mut FxHashSet<String>,
     kotlin: bool,
 ) -> Result<(), SyncError> {
-    let file = fs::File::open(jar_path)?;
+    let file = source.open(jar_path)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|err| {
         SyncError::ParseError(format!(
             "failed to read generated srcjar {}: {err}",
@@ -362,15 +417,18 @@ fn source_languages<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 pub(super) fn build_target_sources(
+    source: &dyn BazelArtifactSource,
     workspace_root: &Path,
     staging_root: &Path,
     execution_root: &Path,
     target: &AspectTarget,
     root_kind: &str,
 ) -> Result<TargetSources, SyncError> {
-    let (local_srcs, external_srcs) = partition_hand_written_sources(workspace_root, &target.srcs);
+    let (local_srcs, external_srcs) =
+        partition_hand_written_sources(source, workspace_root, &target.srcs);
     let (hand_roots, mut include_patterns) = group_hand_written_sources(&local_srcs);
-    let materialized = materialize_sources(staging_root, execution_root, target, &external_srcs)?;
+    let materialized =
+        materialize_sources(source, staging_root, execution_root, target, &external_srcs)?;
 
     let mut source_roots = Vec::new();
     let mut comp_source_roots = Vec::new();

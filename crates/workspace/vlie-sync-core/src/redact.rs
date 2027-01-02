@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock};
 
 use regex_lite::Regex;
 use rustc_hash::FxHashSet;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use super::environment::SyncEnvironment;
 use super::network;
@@ -174,6 +175,23 @@ impl Redactor {
         properties: impl IntoIterator<Item = (&'a String, &'a String)>,
         root: &Path,
     ) -> Self {
+        Self::of_from(
+            &DiskBuildDiscoverySource,
+            environment,
+            named,
+            properties,
+            root,
+        )
+    }
+
+    /// Collect all credentials using the supplied build file observations.
+    pub fn of_from<'a>(
+        source: &dyn BuildDiscoverySource,
+        environment: &SyncEnvironment,
+        named: &[String],
+        properties: impl IntoIterator<Item = (&'a String, &'a String)>,
+        root: &Path,
+    ) -> Self {
         let mut secrets = Secrets::default();
         for (name, value) in environment.iter() {
             let (name, value) = (name.to_string_lossy(), value.to_string_lossy());
@@ -199,7 +217,7 @@ impl Redactor {
             secrets.add_assigned(&value);
         }
         for tool in [BuildTool::Maven, BuildTool::Gradle] {
-            for (_, arguments) in network::options(tool, environment, root) {
+            for (_, arguments) in network::options_from(source, tool, environment, root) {
                 for argument in &arguments {
                     secrets.add_assigned(argument);
                     if let Some((name, value)) = argument.split_once('=')
@@ -216,7 +234,7 @@ impl Redactor {
             }
             secrets.add_assigned(value);
         }
-        for secret in network::settings_secrets(environment, root, names_a_secret) {
+        for secret in network::settings_secrets_from(source, environment, root, names_a_secret) {
             secrets.add(&secret);
             secrets.add_assigned(&secret);
         }

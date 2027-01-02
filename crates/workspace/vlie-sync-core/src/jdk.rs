@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 /// The discovery steps that found no JDK, in the order they ran.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -223,15 +224,30 @@ pub fn same_directory(a: &Path, b: &Path) -> bool {
 }
 
 fn has_javac(home: &Path) -> bool {
+    has_javac_from(&DiskBuildDiscoverySource, home)
+}
+
+fn has_javac_from(source: &dyn BuildDiscoverySource, home: &Path) -> bool {
     let bin = home.join("bin");
-    bin.join("javac").is_file() || bin.join("javac.exe").is_file()
+    source.is_file(&bin.join("javac")) || source.is_file(&bin.join("javac.exe"))
 }
 
 /// A compiler home with a readable feature version, or the enclosing JDK
 /// when the supplied runtime is Java 8's nested `jre`.
 pub fn versioned_jdk_home(home: &Path) -> Option<PathBuf> {
+    versioned_jdk_home_from(&DiskBuildDiscoverySource, home)
+}
+
+/// Read the feature version from a regular JDK release file.
+pub fn jdk_feature_version_from(source: &dyn BuildDiscoverySource, home: &Path) -> Option<u32> {
+    let release = String::from_utf8(source.read_bytes(&home.join("release"))?).ok()?;
+    vlie_core::parse_jdk_release_feature_version(&release)
+}
+
+/// Select a versioned compiler home using supplied filesystem observations.
+pub fn versioned_jdk_home_from(source: &dyn BuildDiscoverySource, home: &Path) -> Option<PathBuf> {
     jdk_home_matching(home, |candidate| {
-        has_javac(candidate) && vlie_runtime::jdk_feature_version(candidate).is_some()
+        has_javac_from(source, candidate) && jdk_feature_version_from(source, candidate).is_some()
     })
 }
 

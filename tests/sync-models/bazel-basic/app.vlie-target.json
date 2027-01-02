@@ -1,0 +1,7 @@
+{
+  "label": "//app:app",
+  "package": "app",
+  "kind": "kt_jvm_library",
+  "is_kotlin": true,
+  "srcs": [{ "path": "app/App.kt" }]
+}

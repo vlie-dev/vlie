@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{Backslash, RootSpelling};
 
 use super::super::config::{ClasspathItem, ModuleConfig, ProjectConfig};
-use vlie_sync_inputs::build_inputs::resolved;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 /// The drive a Windows path starts with, such as `C:`, or nothing.
 fn drive_of(path: &str) -> &str {
@@ -33,21 +33,30 @@ pub fn is_rooted(path: &str) -> bool {
 /// resolved lexically. A `..` at the root stays there.
 /// Normalize components of an absolute path.
 pub fn normalize_rooted(path: &str) -> String {
+    let unprefixed = path
+        .starts_with(r"\\?\")
+        .then(|| vlie_project_model::trust::paths::strip_windows_verbatim_str(path));
+    let path = unprefixed.as_deref().unwrap_or(path);
     let drive = drive_of(path);
     let rest = &path[drive.len()..];
-    let root = if rest.starts_with(r"\\") {
-        "//"
-    } else if rest.starts_with(['/', '\\']) {
+    let mut components = rest.split(['/', '\\']).filter(|seg| !seg.is_empty());
+    if drive.is_empty()
+        && RootSpelling::of(rest).is_some_and(|root| root.is_windows())
+        && let (Some(server), Some(share)) = (components.next(), components.next())
+    {
+        let below = normalize_segments(components, false).join("/");
+        return if below.is_empty() {
+            format!("//{server}/{share}")
+        } else {
+            format!("//{server}/{share}/{below}")
+        };
+    }
+    let root = if rest.starts_with(['/', '\\']) {
         "/"
     } else {
         ""
     };
-    let normalized = normalize_rel_path(rest);
-    let below = normalized
-        .split('/')
-        .skip_while(|segment| *segment == "..")
-        .collect::<Vec<_>>()
-        .join("/");
+    let below = normalize_segments(rest.split(['/', '\\']), false).join("/");
     format!("{drive}{root}{below}")
 }
 
@@ -55,21 +64,28 @@ pub fn normalize_rooted(path: &str) -> String {
 /// separator. A `..` that climbs above the path's start stays, for the build
 /// that includes this one to resolve.
 pub fn normalize_rel_path(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in path.split(['/', '\\']) {
+    normalize_segments(path.split(['/', '\\']), true).join("/")
+}
+
+fn normalize_segments<'a>(
+    segments: impl Iterator<Item = &'a str>,
+    retain_parents: bool,
+) -> Vec<&'a str> {
+    let mut parts = Vec::new();
+    for seg in segments {
         match seg {
             "" | "." => {}
             ".." => {
                 if parts.last().is_some_and(|p| *p != "..") {
                     parts.pop();
-                } else {
+                } else if retain_parents {
                     parts.push("..");
                 }
             }
             other => parts.push(other),
         }
     }
-    parts.join("/")
+    parts
 }
 
 /// Resolves `..` and `.` segments of a `:`-separated module id, as
@@ -105,14 +121,19 @@ pub struct Mount {
 }
 
 impl Mount {
-    /// A build in `rel`, relative to the outer build's root.
+    /// A build in `rel`, relative to the outer build's root or absolute
+    /// when the roots do not share an ancestor.
     pub fn at(rel: &str) -> Self {
-        let dir = normalize_rel_path(rel);
+        let dir = if is_rooted(rel) {
+            normalize_rooted(rel)
+        } else {
+            normalize_rel_path(rel)
+        };
         let id_prefix = format!(":{}", dir.replace('/', ":"));
         Self { dir, id_prefix }
     }
 
-    /// The nested build's directory, relative to the outer build's root.
+    /// The nested build's relative or absolute directory.
     pub fn dir(&self) -> &str {
         &self.dir
     }
@@ -137,12 +158,36 @@ impl Mount {
         if path.is_empty() || path == "." {
             return self.dir.clone();
         }
-        normalize_rel_path(&format!("{}/{path}", self.dir))
+        let joined = format!("{}/{path}", self.dir);
+        if is_rooted(&self.dir) {
+            normalize_rooted(&joined)
+        } else {
+            normalize_rel_path(&joined)
+        }
     }
+}
+
+/// Express a canonical build directory relative to the canonical including
+/// root, retaining parent segments. A path on another drive or share has
+/// no common rooted ancestor and keeps its absolute spelling.
+pub(super) fn build_mount_path(root: &Path, dir: &Path) -> String {
+    for (ascents, ancestor) in root.ancestors().enumerate() {
+        if !ancestor.has_root() {
+            break;
+        }
+        if let Ok(rest) = dir.strip_prefix(ancestor) {
+            let mut relative = PathBuf::new();
+            relative.extend(std::iter::repeat_n("..", ascents));
+            relative.push(rest);
+            return relative.to_string_lossy().replace('\\', "/");
+        }
+    }
+    dir.to_string_lossy().replace('\\', "/")
 }
 
 /// A build's root directory, as given and with its links resolved.
 pub struct BuildRoot<'a> {
+    source: &'a dyn BuildDiscoverySource,
     given: &'a Path,
     canonical: PathBuf,
 }
@@ -156,9 +201,15 @@ fn below(path: &str, root: &Path) -> Option<String> {
 
 impl<'a> BuildRoot<'a> {
     pub fn of(root: &'a Path) -> Self {
+        Self::of_from(root, &DiskBuildDiscoverySource)
+    }
+
+    /// Resolve model paths using the supplied filesystem observations.
+    pub(crate) fn of_from(root: &'a Path, source: &'a dyn BuildDiscoverySource) -> Self {
         Self {
+            source,
             given: root,
-            canonical: resolved(root),
+            canonical: source.resolved(root),
         }
     }
 
@@ -175,21 +226,21 @@ impl<'a> BuildRoot<'a> {
         below(&spelled, &self.canonical)
             .or_else(|| below(&spelled, self.given))
             .or_else(|| {
-                let linked = normalize_rooted(&resolved(&given).to_string_lossy());
+                let linked = normalize_rooted(&self.source.resolved(&given).to_string_lossy());
                 below(&linked, &self.canonical)
             })
             .unwrap_or(spelled)
     }
 
-    /// The directory the model's `path` names.
+    /// The directory spelling the model's `path` names. Preserve parent
+    /// segments so the filesystem resolves a link before following `..`.
     pub fn directory(&self, path: &str) -> PathBuf {
-        let relative = self.relative(path);
-        if is_rooted(&relative) {
-            PathBuf::from(relative)
-        } else if relative.is_empty() {
-            self.canonical.clone()
+        let spelling =
+            vlie_project_model::trust::paths::strip_windows_verbatim_str(path).replace('\\', "/");
+        if is_rooted(&spelling) {
+            PathBuf::from(spelling)
         } else {
-            self.canonical.join(relative)
+            self.canonical.join(spelling)
         }
     }
 
@@ -217,7 +268,16 @@ impl<'a> BuildRoot<'a> {
 /// is: its entry is the model's record of what didn't sync (REQ-7067), and
 /// nothing reads files through it.
 pub fn confine_to_root(model: &mut ProjectConfig, root: &Path) -> Vec<String> {
-    let root = BuildRoot::of(root);
+    confine_to_root_from(&DiskBuildDiscoverySource, model, root)
+}
+
+/// Confine the model using the supplied path observations.
+pub fn confine_to_root_from(
+    source: &dyn BuildDiscoverySource,
+    model: &mut ProjectConfig,
+    root: &Path,
+) -> Vec<String> {
+    let root = BuildRoot::of_from(root, source);
     let mut warnings: Vec<String> = Vec::new();
     // A module names each root itself and in a compilation, and is told of
     // it once.

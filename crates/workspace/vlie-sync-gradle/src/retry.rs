@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use vlie_sync_core::environment::SyncEnvironment;
+use vlie_sync_inputs::hashes::{BuildDiscoverySource, DiskBuildDiscoverySource};
 
 use rustc_hash::FxHashSet;
 
@@ -52,19 +53,12 @@ pub(super) fn is_gradle_9_plugin_incompatibility(stderr: &str) -> bool {
         || stderr.contains("org.gradle.api.internal.HasConvention")
 }
 
-fn gradle_user_home(home: &Path, environment: &SyncEnvironment) -> PathBuf {
+fn gradle_user_home(home: Option<&Path>, environment: &SyncEnvironment) -> Option<PathBuf> {
     environment
         .var("GRADLE_USER_HOME")
         .filter(|value| !value.is_empty())
-        .map_or_else(|| home.join(".gradle"), PathBuf::from)
-}
-
-fn children(dir: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".gradle")))
 }
 
 /// Gradle's completed toolchains can supply a daemon JVM even without mise.
@@ -73,42 +67,40 @@ pub(super) fn same_binary(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleRelease, u32)>)> {
+fn gradle_binary_in(
+    source: &dyn BuildDiscoverySource,
+    install_dir: &Path,
+) -> Option<(PathBuf, (GradleRelease, u32))> {
     #[cfg(windows)]
     const BIN_NAME: &str = "gradle.bat";
     #[cfg(not(windows))]
     const BIN_NAME: &str = "gradle";
 
     let direct = install_dir.join("bin").join(BIN_NAME);
-    if direct.is_file() {
-        let ver = install_dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(GradleRelease::parse_version);
+    let version = install_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(GradleRelease::parse_version);
+    if source.is_file(&direct)
+        && let Some(ver) = version
+    {
         return Some((direct, ver));
     }
-    let Ok(entries) = std::fs::read_dir(install_dir) else {
-        return None;
-    };
-    let mut subdirs: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
+    let mut subdirs: Vec<PathBuf> = source
+        .entries(install_dir)
+        .into_iter()
+        .filter(|p| source.is_directory(p))
         .collect();
     subdirs.sort();
     for sub in subdirs {
         let candidate = sub.join("bin").join(BIN_NAME);
-        if candidate.is_file() {
-            let ver = sub
+        if source.is_file(&candidate)
+            && let Some(ver) = sub
                 .file_name()
                 .and_then(|n| n.to_str())
                 .and_then(GradleRelease::parse_version)
-                .or_else(|| {
-                    install_dir
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .and_then(GradleRelease::parse_version)
-                });
+                .or(version)
+        {
             return Some((candidate, ver));
         }
     }
@@ -117,18 +109,20 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
 
 /// Only completed wrapper distributions can supply a Gradle 8 retry.
 pub(super) fn discover_gradle_installations(environment: &SyncEnvironment) -> Vec<InstalledGradle> {
-    environment
-        .home()
-        .and_then(|home| {
-            let mise = mise_data_dir_from(Some(&home), |name| {
-                environment.var(name).map(OsString::from)
-            })?;
-            Some(discover_gradle_installations_under(
-                &mise,
-                &gradle_user_home(&home, environment),
-            ))
-        })
-        .unwrap_or_default()
+    discover_gradle_installations_in(&DiskBuildDiscoverySource, environment)
+}
+
+/// Discover independent managed and wrapper caches from the sync environment.
+pub fn discover_gradle_installations_in(
+    source: &dyn BuildDiscoverySource,
+    environment: &SyncEnvironment,
+) -> Vec<InstalledGradle> {
+    let home = environment.home();
+    let mise = mise_data_dir_from(home.as_deref(), |name| {
+        environment.var(name).map(OsString::from)
+    });
+    let gradle = gradle_user_home(home.as_deref(), environment);
+    discover_gradle_installations_at(source, mise.as_deref(), gradle.as_deref())
 }
 
 /// `MISE_DATA_DIR`, else `mise` in `XDG_DATA_HOME`, in `LOCALAPPDATA` on
@@ -153,25 +147,50 @@ pub fn mise_data_dir_from(
 
 /// Discover complete Gradle distributions under explicit managed and wrapper-cache roots.
 pub fn discover_gradle_installations_under(mise: &Path, gradle: &Path) -> Vec<InstalledGradle> {
-    let mise = children(&mise.join("installs/gradle"));
-    let wrappers = children(&gradle.join("wrapper/dists")).flat_map(|dist| {
-        let name = dist.file_name().unwrap_or_default().to_string_lossy();
-        let marker = format!("{name}.zip.ok");
-        children(&dist).filter(move |hash| hash.join(&marker).is_file())
-    });
+    discover_gradle_installations_from(&DiskBuildDiscoverySource, mise, gradle)
+}
+
+/// Discover complete Gradle distributions using supplied filesystem observations.
+pub fn discover_gradle_installations_from(
+    source: &dyn BuildDiscoverySource,
+    mise: &Path,
+    gradle: &Path,
+) -> Vec<InstalledGradle> {
+    discover_gradle_installations_at(source, Some(mise), Some(gradle))
+}
+
+fn discover_gradle_installations_at(
+    source: &dyn BuildDiscoverySource,
+    mise: Option<&Path>,
+    gradle: Option<&Path>,
+) -> Vec<InstalledGradle> {
+    let mise = mise
+        .into_iter()
+        .flat_map(|mise| source.entries(&mise.join("installs/gradle")));
+    let wrappers = gradle
+        .into_iter()
+        .flat_map(|gradle| source.entries(&gradle.join("wrapper/dists")))
+        .flat_map(|dist| {
+            let name = dist.file_name().unwrap_or_default().to_string_lossy();
+            let marker = format!("{name}.zip.ok");
+            source
+                .entries(&dist)
+                .into_iter()
+                .filter(move |hash| source.is_file(&hash.join(&marker)))
+        });
     let mut seen = FxHashSet::default();
     let mut found = Vec::new();
     for dir in mise.chain(wrappers) {
-        let Ok(canon) = dir.canonicalize() else {
+        let Ok(canon) = source.canonicalize(&dir) else {
             continue;
         };
-        if !canon.is_dir() {
+        if !source.is_directory(&canon) {
             continue;
         }
-        let Some((bin, Some((release, patch)))) = gradle_binary_in(&canon) else {
+        let Some((bin, (release, patch))) = gradle_binary_in(source, &canon) else {
             continue;
         };
-        let canon_bin = bin.canonicalize().unwrap_or(bin);
+        let canon_bin = source.canonicalize(&bin).unwrap_or(bin);
         if seen.insert(canon_bin.clone()) {
             found.push(InstalledGradle {
                 release,

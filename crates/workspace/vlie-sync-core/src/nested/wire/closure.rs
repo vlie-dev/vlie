@@ -7,6 +7,8 @@
 use std::collections::VecDeque;
 use std::path::Path;
 
+use vlie_sync_inputs::hashes::BuildDiscoverySource;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::TargetPlatform;
 
@@ -243,83 +245,129 @@ fn closure_has_incomplete_export(
     })
 }
 
-/// Insert `items` into `comp.classpath` at the position Maven's classpath
-/// order gives `m` (`REQ-9995`): replacing a retained non-existent archive
-/// in-place if present; for transitive matches anchored to a reactor sibling,
-/// inserting at the sibling's advancing cursor right after the sibling; and
-/// for direct matches, inserting before the first classpath entry belonging
-/// to a later declared POM dependency.
-pub(super) fn insert_in_maven_order(
-    comp: &mut CompilationConfig,
-    m: &MatchedSibling,
-    items: &[ClasspathItem],
-    declared: &[DeclaredDependency],
-    jar_pool: &[DependencyConfig],
-    module_coords: &FxHashMap<String, (Option<String>, String)>,
-    sibling_cursors: &mut FxHashMap<String, usize>,
-) -> Option<usize> {
-    // 1. Replace an absent retained archive in-place when present.
-    let absent_pos = comp.classpath.iter().position(|item| {
-        if let ClasspathItem::Archive { index } = item
-            && let Some(dep) = jar_pool.get(*index)
-        {
-            dep.artifact == m.artifact
-                && m.group.as_deref().is_none_or(|g| dep.group == g)
-                && !Path::new(&dep.path).is_file()
-        } else {
-            false
-        }
-    });
-    if let Some(pos) = absent_pos {
-        let removed = match comp.classpath.remove(pos) {
-            ClasspathItem::Archive { index } => Some(index),
-            ClasspathItem::Compilation { .. } => None,
-        };
-        let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
-        let new_items: Vec<ClasspathItem> = items
-            .iter()
-            .filter(|item| seen.insert((*item).clone()))
-            .cloned()
-            .collect();
-        let inserted = new_items.len();
-        if inserted > 0 {
-            comp.classpath.splice(pos..pos, new_items);
-        }
-        let delta = inserted as isize - 1;
-        if delta != 0 {
-            for c in sibling_cursors.values_mut() {
-                if *c > pos {
-                    *c = (*c as isize + delta).max(0) as usize;
+/// The immutable observations that give one nested Maven module its
+/// classpath order. All of its compilations share these lookups, while each
+/// compilation keeps its own insertion cursors.
+pub(super) struct MavenClasspathOrder<'a> {
+    pub(super) source: &'a dyn BuildDiscoverySource,
+    pub(super) declared: &'a [DeclaredDependency],
+    pub(super) jar_pool: &'a [DependencyConfig],
+    pub(super) module_coords: &'a FxHashMap<String, (Option<String>, String)>,
+}
+
+impl MavenClasspathOrder<'_> {
+    /// Insert `items` into `comp.classpath` at the position Maven's classpath
+    /// order gives `m` (`REQ-9995`): replacing a retained non-existent archive
+    /// in-place if present; for transitive matches anchored to a reactor sibling,
+    /// inserting at the sibling's advancing cursor right after the sibling; and
+    /// for direct matches, inserting before the first classpath entry belonging
+    /// to a later declared POM dependency.
+    pub(super) fn insert(
+        &self,
+        comp: &mut CompilationConfig,
+        m: &MatchedSibling,
+        items: &[ClasspathItem],
+        sibling_cursors: &mut FxHashMap<String, usize>,
+    ) -> Option<usize> {
+        // 1. Replace an absent retained archive in-place when present.
+        let absent_pos = comp.classpath.iter().position(|item| {
+            if let ClasspathItem::Archive { index } = item
+                && let Some(dep) = self.jar_pool.get(*index)
+            {
+                dep.artifact == m.artifact
+                    && m.group.as_deref().is_none_or(|g| dep.group == g)
+                    && !self.source.is_file(Path::new(&dep.path))
+            } else {
+                false
+            }
+        });
+        if let Some(pos) = absent_pos {
+            let removed = match comp.classpath.remove(pos) {
+                ClasspathItem::Archive { index } => Some(index),
+                ClasspathItem::Compilation { .. } => None,
+            };
+            let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
+            let new_items: Vec<ClasspathItem> = items
+                .iter()
+                .filter(|item| seen.insert((*item).clone()))
+                .cloned()
+                .collect();
+            let inserted = new_items.len();
+            if inserted > 0 {
+                comp.classpath.splice(pos..pos, new_items);
+            }
+            let delta = inserted as isize - 1;
+            if delta != 0 {
+                for c in sibling_cursors.values_mut() {
+                    if *c > pos {
+                        *c = (*c as isize + delta).max(0) as usize;
+                    }
                 }
             }
+            if let Some(sib_id) = m.via_sibling.as_deref() {
+                let end = pos + inserted;
+                sibling_cursors
+                    .entry(sib_id.to_string())
+                    .and_modify(|cur| *cur = (*cur).max(end))
+                    .or_insert(end);
+            }
+            return removed;
         }
-        if let Some(sib_id) = m.via_sibling.as_deref() {
-            let end = pos + inserted;
-            sibling_cursors
-                .entry(sib_id.to_string())
-                .and_modify(|cur| *cur = (*cur).max(end))
-                .or_insert(end);
-        }
-        return removed;
-    }
 
-    // 2. For transitive matches introduced by a reactor sibling, maintain an
-    // advancing insertion cursor anchored directly after that sibling so the
-    // entire transitive closure stays immediately after the sibling even when
-    // the sibling is the last declared POM dependency or a model-only edge.
-    if let Some(sib_id) = m.via_sibling.as_deref() {
-        let anchor = sibling_cursors.get(sib_id).copied().or_else(|| {
+        // 2. For transitive matches introduced by a reactor sibling, maintain an
+        // advancing insertion cursor anchored directly after that sibling so the
+        // entire transitive closure stays immediately after the sibling even when
+        // the sibling is the last declared POM dependency or a model-only edge.
+        if let Some(sib_id) = m.via_sibling.as_deref() {
+            let anchor = sibling_cursors.get(sib_id).copied().or_else(|| {
+                comp.classpath
+                    .iter()
+                    .position(|item| {
+                        matches!(
+                            item,
+                            ClasspathItem::Compilation { module, .. } if module == sib_id
+                        )
+                    })
+                    .map(|pos| pos + 1)
+            });
+            if let Some(start) = anchor {
+                let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
+                let new_items: Vec<ClasspathItem> = items
+                    .iter()
+                    .filter(|item| seen.insert((*item).clone()))
+                    .cloned()
+                    .collect();
+                let inserted = new_items.len();
+                if inserted > 0 {
+                    comp.classpath.splice(start..start, new_items);
+                    for (key, val) in sibling_cursors.iter_mut() {
+                        if key != sib_id && *val >= start {
+                            *val += inserted;
+                        }
+                    }
+                }
+                sibling_cursors.insert(sib_id.to_string(), start + inserted);
+                return None;
+            }
+        }
+
+        // 3. Otherwise, insert before the earliest entry in `comp.classpath`
+        // corresponding to a dependency declared after `m` in the POM.
+        let insert_at = m.pom_order.and_then(|order| {
+            let later = self.declared.get(order + 1..)?;
+            if later.is_empty() {
+                return None;
+            }
             comp.classpath
                 .iter()
-                .position(|item| {
-                    matches!(
-                        item,
-                        ClasspathItem::Compilation { module, .. } if module == sib_id
-                    )
+                .enumerate()
+                .find(|(_, item)| {
+                    classpath_item_matches_any(item, later, self.jar_pool, self.module_coords)
                 })
-                .map(|pos| pos + 1)
+                .map(|(idx, _)| idx)
         });
-        if let Some(start) = anchor {
+
+        if let Some(start) = insert_at {
             let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
             let new_items: Vec<ClasspathItem> = items
                 .iter()
@@ -329,57 +377,23 @@ pub(super) fn insert_in_maven_order(
             let inserted = new_items.len();
             if inserted > 0 {
                 comp.classpath.splice(start..start, new_items);
-                for (key, val) in sibling_cursors.iter_mut() {
-                    if key != sib_id && *val >= start {
+            }
+            if inserted > 0 {
+                for val in sibling_cursors.values_mut() {
+                    if *val >= start {
                         *val += inserted;
                     }
                 }
             }
-            sibling_cursors.insert(sib_id.to_string(), start + inserted);
-            return None;
-        }
-    }
-
-    // 3. Otherwise, insert before the earliest entry in `comp.classpath`
-    // corresponding to a dependency declared after `m` in the POM.
-    let insert_at = m.pom_order.and_then(|order| {
-        let later = declared.get(order + 1..)?;
-        if later.is_empty() {
-            return None;
-        }
-        comp.classpath
-            .iter()
-            .enumerate()
-            .find(|(_, item)| classpath_item_matches_any(item, later, jar_pool, module_coords))
-            .map(|(idx, _)| idx)
-    });
-
-    if let Some(start) = insert_at {
-        let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
-        let new_items: Vec<ClasspathItem> = items
-            .iter()
-            .filter(|item| seen.insert((*item).clone()))
-            .cloned()
-            .collect();
-        let inserted = new_items.len();
-        if inserted > 0 {
-            comp.classpath.splice(start..start, new_items);
-        }
-        if inserted > 0 {
-            for val in sibling_cursors.values_mut() {
-                if *val >= start {
-                    *val += inserted;
+        } else {
+            for item in items {
+                if !comp.classpath.contains(item) {
+                    comp.classpath.push(item.clone());
                 }
             }
         }
-    } else {
-        for item in items {
-            if !comp.classpath.contains(item) {
-                comp.classpath.push(item.clone());
-            }
-        }
+        None
     }
-    None
 }
 
 fn classpath_item_matches_any(

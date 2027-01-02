@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::actions::{CompilerInputs, TargetActions};
 use super::javac::{parse_javac_options, tokenize_javac_options};
+pub use super::sources::{ArtifactFile, BazelArtifactSource, DiskBazelArtifactSource};
 use super::sources::{StagingDirGuard, build_target_sources};
 use vlie_sync_core::config::{
     ClasspathItem, CompilationConfig, CompilerConfig, DependencyConfig, DependencyRef,
@@ -280,7 +281,13 @@ struct TargetCompiler {
     boot_classpath_incomplete: bool,
 }
 
-fn build_target_compiler(execution_root: &Path, target: &AspectTarget) -> TargetCompiler {
+struct ModelArtifacts<'a> {
+    execution_root: &'a Path,
+    source: &'a dyn BazelArtifactSource,
+}
+
+fn build_target_compiler(artifacts: &ModelArtifacts<'_>, target: &AspectTarget) -> TargetCompiler {
+    let execution_root = artifacts.execution_root;
     let tokenized_opts =
         tokenize_javac_options(&target.javac_options, target.javac_options_tokenized);
     let parsed_opts = parse_javac_options(&tokenized_opts);
@@ -319,7 +326,7 @@ fn build_target_compiler(execution_root: &Path, target: &AspectTarget) -> Target
             .iter()
             .map(|p| resolve_execroot_path(execution_root, p))
             .collect();
-        if boot_paths.iter().any(|p| !p.exists()) {
+        if boot_paths.iter().any(|p| !artifacts.source.exists(p)) {
             boot_classpath_incomplete = true;
         }
         javac_args.push("-bootclasspath".to_owned());
@@ -373,7 +380,7 @@ struct TargetClasspath {
 }
 
 fn build_target_classpath(
-    execution_root: &Path,
+    artifacts: &ModelArtifacts<'_>,
     target: &AspectTarget,
     scope: &str,
     index: &WorkspaceJarIndex,
@@ -381,6 +388,7 @@ fn build_target_classpath(
     jar_pool: &mut Vec<DependencyConfig>,
     jar_index: &mut FxHashMap<String, usize>,
 ) -> TargetClasspath {
+    let execution_root = artifacts.execution_root;
     let mut classpath = Vec::new();
     let mut dependency_refs = Vec::new();
     let mut seen_dep_indices = FxHashSet::default();
@@ -457,7 +465,7 @@ fn build_target_classpath(
                 });
             }
         } else {
-            if !abs_path.exists() {
+            if !artifacts.source.exists(&abs_path) {
                 incomplete = true;
             }
             let idx = intern_jar(jar_pool, jar_index, &abs_path, scope);
@@ -503,9 +511,10 @@ fn action_target(
     target: &AspectTarget,
     inputs: &CompilerInputs,
     kotlin: bool,
-    execution_root: &Path,
+    artifacts: &ModelArtifacts<'_>,
     ksp2_cache: &mut FxHashMap<PathBuf, Vec<String>>,
 ) -> AspectTarget {
+    let execution_root = artifacts.execution_root;
     let mut variant = target.clone();
     variant.is_kotlin = kotlin;
     variant.srcs.clear();
@@ -608,7 +617,7 @@ fn action_target(
             for path in ksp2.values("--processor_classpath") {
                 let jar = resolve_execroot_path(execution_root, path);
                 let providers = ksp2_cache.entry(jar).or_insert_with_key(|jar_path| {
-                    let Ok(file) = std::fs::File::open(jar_path) else {
+                    let Ok(file) = artifacts.source.open(jar_path) else {
                         return Vec::new();
                     };
                     let Ok(mut archive) = zip::ZipArchive::new(file) else {
@@ -650,6 +659,10 @@ pub struct PreparedProject {
 
 impl PreparedProject {
     /// Publish generated sources only for the model that will be returned.
+    ///
+    /// # Errors
+    /// Returns an error if the staged generated-source tree cannot be
+    /// published.
     pub fn commit(self, workspace_root: &Path) -> Result<ProjectConfig, SyncError> {
         self.staging.commit(workspace_root, self.materialized_any)?;
         Ok(self.config)
@@ -657,12 +670,40 @@ impl PreparedProject {
 }
 
 /// Construct Vlie's project model and stage its generated sources.
+///
+/// # Errors
+/// Returns an error if generated-source artifacts cannot be read or staged.
 pub fn prepare_project_config(
+    workspace_root: &Path,
+    execution_root: &Path,
+    targets: Vec<AspectTarget>,
+    failed_targets: &FxHashSet<String>,
+) -> Result<PreparedProject, SyncError> {
+    prepare_project_config_from(
+        &DiskBazelArtifactSource,
+        workspace_root,
+        execution_root,
+        targets,
+        failed_targets,
+    )
+}
+
+/// Construct the model from supplied artifact observations, staging its
+/// generated sources.
+///
+/// # Errors
+/// Returns an error if generated-source artifacts cannot be read or staged.
+pub fn prepare_project_config_from(
+    source: &dyn BazelArtifactSource,
     workspace_root: &Path,
     execution_root: &Path,
     mut targets: Vec<AspectTarget>,
     failed_targets: &FxHashSet<String>,
 ) -> Result<PreparedProject, SyncError> {
+    let artifacts = ModelArtifacts {
+        execution_root,
+        source,
+    };
     // Keep a deterministic, usable configuration for each target's model.
     // Index outputs of the other built configurations as well so dependency
     // edges through platform transitions still resolve to their source module.
@@ -696,12 +737,12 @@ pub fn prepare_project_config(
         if let Some(inputs) = &target.actions.kotlin {
             variants.push((
                 comp_name.to_owned(),
-                action_target(target, inputs, true, execution_root, &mut ksp2_cache),
+                action_target(target, inputs, true, &artifacts, &mut ksp2_cache),
             ));
             if let Some(java) = &target.actions.java {
                 variants.push((
                     format!("{comp_name}Java"),
-                    action_target(target, java, false, execution_root, &mut ksp2_cache),
+                    action_target(target, java, false, &artifacts, &mut ksp2_cache),
                 ));
             }
         } else if let Some(java) = &target.actions.java {
@@ -719,12 +760,12 @@ pub fn prepare_project_config(
                 variants.push((comp_name.to_owned(), missing));
                 variants.push((
                     format!("{comp_name}Java"),
-                    action_target(target, java, false, execution_root, &mut ksp2_cache),
+                    action_target(target, java, false, &artifacts, &mut ksp2_cache),
                 ));
             } else {
                 variants.push((
                     comp_name.to_owned(),
-                    action_target(target, java, false, execution_root, &mut ksp2_cache),
+                    action_target(target, java, false, &artifacts, &mut ksp2_cache),
                 ));
             }
         } else {
@@ -739,6 +780,7 @@ pub fn prepare_project_config(
         let mut module_compiler = None;
         for (name, variant) in &variants {
             let sources = build_target_sources(
+                source,
                 workspace_root,
                 staging.path(),
                 execution_root,
@@ -747,7 +789,7 @@ pub fn prepare_project_config(
             )?;
             materialized_any |= sources.materialized_any;
 
-            let mut compiler = build_target_compiler(execution_root, variant);
+            let mut compiler = build_target_compiler(&artifacts, variant);
             let kotlin_args = variant
                 .is_kotlin
                 .then(|| {
@@ -767,7 +809,7 @@ pub fn prepare_project_config(
                 }
             }
             let cp = build_target_classpath(
-                execution_root,
+                &artifacts,
                 variant,
                 scope,
                 &index,
@@ -789,7 +831,7 @@ pub fn prepare_project_config(
                 || variant
                     .processor_classpath
                     .iter()
-                    .any(|path| !resolve_execroot_path(execution_root, path).exists());
+                    .any(|path| !source.exists(&resolve_execroot_path(execution_root, path)));
 
             let mut qualified_friends = Vec::new();
             if variant.is_kotlin {

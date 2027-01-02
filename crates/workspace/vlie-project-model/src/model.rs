@@ -99,7 +99,12 @@ pub struct FailedBuild {
 impl ProjectConfig {
     /// Keep a build's source paths independent of its checkout location.
     pub fn relativize_sources(&mut self, root: &Path) {
-        let resolved_root = crate::trust::resolved_path(root);
+        self.relativize_sources_from(root, crate::trust::resolved_path);
+    }
+
+    /// Relativize source names with supplied path resolution.
+    pub fn relativize_sources_from(&mut self, root: &Path, resolve: impl Fn(&Path) -> PathBuf) {
+        let resolved_root = resolve(root);
         for module in &mut self.modules {
             let paths = module.source_roots.iter_mut().map(|r| &mut r.path).chain(
                 module
@@ -125,7 +130,7 @@ impl ProjectConfig {
                         if let Ok(relative) = stripped.strip_prefix(&resolved_root) {
                             return Some(relative.to_path_buf());
                         }
-                        crate::trust::resolved_path(&stripped)
+                        resolve(&stripped)
                             .strip_prefix(&resolved_root)
                             .ok()
                             .map(Path::to_path_buf)
@@ -207,6 +212,13 @@ impl ProjectConfig {
             for module in &self.modules {
                 if !module.unresolved_dependencies.is_empty() {
                     report.extend(["\n  module ", &module.id, " has unresolved dependencies"]);
+                }
+                if module.exported_classpath_incomplete {
+                    report.extend([
+                        "\n  module ",
+                        &module.id,
+                        " has an incomplete exported classpath",
+                    ]);
                 }
                 for compilation in &module.compilations {
                     if compilation.generated_sources_incomplete {

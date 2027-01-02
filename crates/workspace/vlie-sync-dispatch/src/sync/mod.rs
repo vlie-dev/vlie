@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use vlie_core::ProcessRunner;
 use vlie_project_model::refinement::ExtractionScope;
 use vlie_project_model::wrapper::BuildSystem;
 use vlie_sync_core::driver::{Extracted, SyncBackend};
@@ -34,7 +35,27 @@ pub use vlie_sync_inputs::{
 /// `vlie-sync-maven`, and `vlie-sync-bazel`.
 pub struct FullSyncBackend;
 
-impl SyncBackend for FullSyncBackend {
+/// Multi-tool dispatcher using supplied process adapters for build invocations
+/// and for uncancelled Gradle daemon cleanup.
+pub struct ProcessSyncBackend<'a> {
+    process: &'a dyn ProcessRunner,
+    cleanup_process: &'a dyn ProcessRunner,
+}
+
+impl<'a> ProcessSyncBackend<'a> {
+    /// Bind the dispatcher to the primary and cleanup process adapters.
+    pub const fn new(
+        process: &'a dyn ProcessRunner,
+        cleanup_process: &'a dyn ProcessRunner,
+    ) -> Self {
+        Self {
+            process,
+            cleanup_process,
+        }
+    }
+}
+
+impl SyncBackend for ProcessSyncBackend<'_> {
     fn extract(
         &self,
         root: &Path,
@@ -44,9 +65,19 @@ impl SyncBackend for FullSyncBackend {
         input_hashes: &BTreeMap<String, String>,
     ) -> Result<Extracted, SyncError> {
         match build_system {
-            BuildSystem::Gradle => vlie_sync_gradle::extract(root, options, scope),
-            BuildSystem::Maven => vlie_sync_maven::extract(root, options),
-            BuildSystem::Bazel => vlie_sync_bazel::extract(root, options, input_hashes),
+            BuildSystem::Gradle => vlie_sync_gradle::extract_with_process(
+                root,
+                options,
+                scope,
+                self.process,
+                self.cleanup_process,
+            ),
+            BuildSystem::Maven => {
+                vlie_sync_maven::extract_with_process(root, options, self.process)
+            }
+            BuildSystem::Bazel => {
+                vlie_sync_bazel::extract_with_process(root, options, input_hashes, self.process)
+            }
             BuildSystem::Unknown => Err(SyncError::NoBuild),
         }
     }
@@ -58,7 +89,47 @@ impl SyncBackend for FullSyncBackend {
         nested_rel: &str,
         options: &SyncOptions,
     ) -> Result<(), SyncError> {
-        vlie_sync_maven::package_modules(root, modules, nested_rel, options)
+        vlie_sync_maven::package_modules_with_process(
+            root,
+            modules,
+            nested_rel,
+            options,
+            self.process,
+        )
+    }
+}
+
+impl SyncBackend for FullSyncBackend {
+    fn extract(
+        &self,
+        root: &Path,
+        options: &SyncOptions,
+        build_system: BuildSystem,
+        scope: ExtractionScope,
+        input_hashes: &BTreeMap<String, String>,
+    ) -> Result<Extracted, SyncError> {
+        let process = vlie_sync_core::tool::TimedProcessRunner::new(options);
+        let cleanup_options = options.cleanup_options();
+        let cleanup_process = vlie_sync_core::tool::TimedProcessRunner::new(&cleanup_options);
+        ProcessSyncBackend::new(&process, &cleanup_process).extract(
+            root,
+            options,
+            build_system,
+            scope,
+            input_hashes,
+        )
+    }
+
+    fn package_maven_modules(
+        &self,
+        root: &Path,
+        modules: &[String],
+        nested_rel: &str,
+        options: &SyncOptions,
+    ) -> Result<(), SyncError> {
+        let process = vlie_sync_core::tool::TimedProcessRunner::new(options);
+        ProcessSyncBackend::new(&process, &process)
+            .package_maven_modules(root, modules, nested_rel, options)
     }
 }
 

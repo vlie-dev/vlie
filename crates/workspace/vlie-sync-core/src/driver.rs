@@ -17,14 +17,13 @@ use vlie_project_model::wrapper::BuildSystem;
 
 use crate::capture_policy;
 use crate::flight::{BuildInFlight, BuildOutcome, InFlight};
-use crate::model_file::{self, load_project_config};
+use crate::model_file::load_project_config;
 use crate::nested;
 use crate::options::{SyncError, SyncOptions, SyncStart};
 use crate::raw_files;
-use crate::run::{
-    self, RunRecord, RunState, SyncLockGuard, SyncRequest, await_sync_lock, try_acquire_sync_lock,
-};
+use crate::run::{self, RunRecord, RunState, SyncRequest, await_sync_lock, try_acquire_sync_lock};
 use crate::selection::{build_tool_display, detect_build_system, selected_build_system};
+use crate::storage::{DiskSyncAttemptStore, SyncAttemptStore, SyncLease};
 use crate::template;
 use vlie_sync_inputs::freshness::{self, Freshness, StaleInput, model_freshness};
 use vlie_sync_inputs::hashes;
@@ -73,43 +72,6 @@ pub trait SyncBackend {
         let _ = (root, modules, nested_rel, options);
         Ok(())
     }
-}
-
-/// Run a single-build extraction directly under `.vlie/sync.lock` without
-/// nested build merging. Used by focused tool unit tests.
-///
-/// # Errors
-/// Returns [`SyncError`] if trust, locking, extraction, or publication fails.
-pub fn sync_alone(
-    root: &Path,
-    options: &SyncOptions,
-    extract: impl FnOnce() -> Result<Extracted, SyncError>,
-) -> Result<ProjectConfig, SyncError> {
-    ensure_workspace_trusted(
-        root,
-        options,
-        build_tool_display(
-            selected_build_system(root, options.build_system, None),
-            None,
-        ),
-    )?;
-    let _lock = await_sync_lock(root, options)?;
-    let kept = if options.resync {
-        model_file::discard_project_config(root)?
-    } else {
-        Vec::new()
-    };
-    let extracted = extract()?;
-    let mut model = extracted.config;
-    if !kept.is_empty() {
-        model.working_set = kept;
-    }
-    model.model_features = MODEL_FEATURES;
-    let model = model_file::write_synced(root, model)?;
-    if let Some(raw) = extracted.raw_output {
-        raw_files::remove_raw_files(&raw);
-    }
-    Ok(model)
 }
 
 /// Whether pre-answer model staleness checking may invoke a build sync
@@ -383,7 +345,15 @@ pub fn ensure_model_current_with(
         build_tool,
         first_sync,
     });
-    match run_sync(&sync_lock, root, options, build_system, published, backend) {
+    match run_sync(
+        &sync_lock,
+        root,
+        options,
+        build_system,
+        published,
+        backend,
+        &DiskSyncAttemptStore,
+    ) {
         Ok(new_config) if first_sync => Ok(ModelSyncOutcome::FirstSynced {
             modules: new_config.modules.len(),
         }),
@@ -448,11 +418,27 @@ pub fn sync_locked(
     fixed: Option<BuildSystem>,
     backend: &dyn SyncBackend,
 ) -> Result<ProjectConfig, SyncError> {
+    sync_locked_from(root, options, fixed, backend, &DiskSyncAttemptStore)
+}
+
+/// Perform a locked model extraction with the supplied snapshot and
+/// publication storage source. The build selection, configuration and
+/// extraction decisions are the same as in [`sync_locked`].
+///
+/// # Errors
+/// Returns the same errors as [`sync_locked`].
+pub fn sync_locked_from(
+    root: &Path,
+    options: &SyncOptions,
+    fixed: Option<BuildSystem>,
+    backend: &dyn SyncBackend,
+    store: &dyn SyncAttemptStore,
+) -> Result<ProjectConfig, SyncError> {
     options.check_cancelled()?;
     let select = |published: Option<&ProjectConfig>| {
         fixed.unwrap_or_else(|| selected_build_system(root, options.build_system, published))
     };
-    let build_system = select(load_project_config(root).ok().flatten().as_ref());
+    let build_system = select(store.load_model(root).ok().flatten().as_ref());
     if build_system == BuildSystem::Unknown && !options.resync {
         return Err(SyncError::NoBuild);
     }
@@ -460,34 +446,43 @@ pub fn sync_locked(
 
     // The last run as this sync found it on arrival: a run that ends between
     // here and the lock is one this sync waited for.
-    let seen = run::load_run(root);
-    let sync_lock = await_sync_lock(root, options)?;
+    let seen = store.read_record(root);
+    let sync_lock = store.lock(root, options)?;
     options.check_cancelled()?;
-    let published = load_project_config(root).ok().flatten();
+    let published = store.load_model(root).ok().flatten();
     let build_system = select(published.as_ref());
     let configured = options.configured(root)?;
     let request = SyncRequest::of(build_system, &configured);
     if let Some(outcome) =
-        run::ended_while_waiting(root, seen.as_ref(), &request, published.as_ref())
+        run::ended_while_waiting_from(root, seen.as_ref(), &request, published.as_ref(), store)
     {
         return outcome;
     }
-    run_sync(&sync_lock, root, options, build_system, published, backend)
+    run_sync(
+        sync_lock.as_ref(),
+        root,
+        options,
+        build_system,
+        published,
+        backend,
+        store,
+    )
 }
 
 fn run_sync(
-    sync_lock: &SyncLockGuard,
+    sync_lock: &dyn SyncLease,
     root: &Path,
     options: &SyncOptions,
     build_system: BuildSystem,
     published: Option<ProjectConfig>,
     backend: &dyn SyncBackend,
+    store: &dyn SyncAttemptStore,
 ) -> Result<ProjectConfig, SyncError> {
     options.check_cancelled()?;
     let mut names_inputs = published;
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     let kept_working_set = if options.resync {
-        model_file::discard_project_config(root)?
+        store.discard_model(root)?
     } else {
         Vec::new()
     };
@@ -501,7 +496,7 @@ fn run_sync(
         if matches!(uncaptured, Some(capture_policy::Uncaptured::Disabled)) {
             options.report_info(capture_policy::DISABLED_NOTE);
         }
-        let mut flight = InFlight::starting();
+        let mut flight = InFlight::with_store(store);
         let inputs = template::inputs(root, build_system, &options);
         let built = build_model(
             root,
@@ -577,18 +572,18 @@ enum Built {
 }
 
 fn publish(
-    _sync_lock: &SyncLockGuard,
+    _sync_lock: &dyn SyncLease,
     root: &Path,
     mut config: ProjectConfig,
-    flight: &InFlight,
+    flight: &InFlight<'_>,
 ) -> Result<Built, SyncError> {
-    let after = BuildFiles::read(root, Some(&config));
+    let after = BuildFiles::read_from(root, Some(&config), flight.store);
     if !flight.inputs_held(&after) {
         return Ok(Built::Stale(config));
     }
     config.build_files = Some(after.hashes);
     config.model_features = MODEL_FEATURES;
-    Ok(Built::Published(model_file::write_synced(root, config)?))
+    Ok(Built::Published(flight.store.publish_model(root, config)?))
 }
 
 fn build_model(
@@ -596,31 +591,34 @@ fn build_model(
     options: &SyncOptions,
     build_system: BuildSystem,
     names_inputs: Option<ProjectConfig>,
-    lock: Option<SyncLockGuard>,
-    flight: &mut InFlight,
+    lock: Option<Box<dyn SyncLease>>,
+    flight: &mut InFlight<'_>,
     backend: &dyn SyncBackend,
 ) -> Result<ProjectConfig, SyncError> {
     if build_system == BuildSystem::Unknown {
         return Err(SyncError::NoBuild);
     }
-    let inputs = BuildFiles::read(root, names_inputs.as_ref());
+    let inputs = BuildFiles::read_from(root, names_inputs.as_ref(), flight.store);
     let request = SyncRequest::of(build_system, options);
     let raw_output =
         (build_system == BuildSystem::Gradle).then(|| raw_files::raw_output_path(root));
     let recover = matches!(
-        (&raw_output, run::load_run(root)),
+        (&raw_output, flight.store.read_record(root)),
         (Some(raw_output), Some(last)) if !options.resync
-                && raw_output.is_file()
+                && flight.store.raw_model_present(raw_output)
                 && last.state != RunState::Published
                 && last.request == request
                 && last.ran_on(&inputs.hashes, inputs.unreadable)
     );
     if !recover && let Some(raw_output) = &raw_output {
-        raw_files::clear_raw_files(raw_output)?;
+        flight.store.clear_raw_model(raw_output)?;
     }
     let mut record = RunRecord::starting(request, inputs.hashes.clone());
     record.unreadable_inputs = inputs.unreadable;
-    run::write_run(root, &record).map_err(SyncError::RunUnrecorded)?;
+    flight
+        .store
+        .write_record(root, &record)
+        .map_err(SyncError::RunUnrecorded)?;
     flight.recovered |= recover;
     let is_nested = lock.is_some();
     let active_build = flight.builds.len();
@@ -666,7 +664,7 @@ pub fn build_nested_model(
     root: &Path,
     build_system: BuildSystem,
     options: &SyncOptions,
-    flight: &mut InFlight,
+    flight: &mut InFlight<'_>,
     backend: &dyn SyncBackend,
 ) -> Result<Option<ProjectConfig>, SyncError> {
     let build_tool = build_tool_display(build_system, None);
@@ -678,7 +676,7 @@ pub fn build_nested_model(
             BuildOutcome::Failed(error) => Err(SyncError::Repeated(error.clone())),
         };
     }
-    let lock = Some(await_sync_lock(root, options)?);
+    let lock = Some(flight.store.lock(root, options)?);
     ensure_workspace_trusted(root, options, build_tool)?;
     let index = flight.builds.len();
     let built = build_model(root, options, build_system, None, lock, flight, backend);

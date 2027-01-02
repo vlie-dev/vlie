@@ -12,7 +12,7 @@ use xxhash_rust::xxh3::Xxh3;
 use vlie_project_model::regular_file::{self, Opened};
 
 /// How much of a build input is held in memory at a time.
-pub const HASH_BUFFER_BYTES: usize = 8_192;
+const HASH_BUFFER_BYTES: usize = 8_192;
 
 /// A build input as one read finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +78,9 @@ pub fn hash_build_input(path: &Path) -> BuildInput {
 }
 
 /// Hash the bytes from a reader using a bounded streaming buffer.
+///
+/// # Errors
+/// Returns any read error other than a retryable interruption.
 pub fn digest(mut reader: impl Read) -> io::Result<String> {
     let mut buffer = [0u8; HASH_BUFFER_BYTES];
     let mut hasher = Xxh3::new();

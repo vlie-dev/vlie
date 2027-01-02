@@ -152,9 +152,16 @@ pub fn module_report(text: &str) -> ModuleReport {
             && (3..=4).contains(&l.matches(':').count())
     });
     let Some(root) = root else {
+        let list = dependency_list(text);
+        // An explicit empty list, a list header, or actual resolved entries
+        // establish that dependency:list ran. Arbitrary output does not.
+        let recognized = text.trim().is_empty()
+            || text.trim() == "none"
+            || lines.iter().any(|line| line.starts_with("The following"))
+            || !list.is_empty();
         return ModuleReport {
             tree: None,
-            list: Some(dependency_list(text)),
+            list: recognized.then_some(list),
         };
     };
     let end = lines[root..]

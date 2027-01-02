@@ -182,7 +182,7 @@ fn is_user_source_compile_failure(
 }
 
 pub fn collect_failed_generator_tasks(
-    output: &std::process::Output,
+    output: &vlie_core::ProcessOutput,
     task_owners: &FxHashMap<String, Vec<(String, String)>>,
     generator_deps: &FxHashMap<String, Vec<String>>,
     outcome: &mut GenerationOutcome,
