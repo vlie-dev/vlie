@@ -285,8 +285,8 @@ impl Session {
             .await;
     }
 
-    async fn save(&mut self, name: &str, text: &str) {
-        std::fs::write(self.path(name), text).unwrap();
+    /// Notify the server of a save after the disk already holds the text.
+    async fn saved(&mut self, name: &str) {
         let document = json!({"uri": self.uri(name)});
         self.wire
             .notify("textDocument/didSave", json!({"textDocument": document}))
@@ -375,10 +375,11 @@ async fn an_edit_lands_while_the_collection_waits_on_the_store() {
         let held = Held::hold(&before.store);
 
         // The saved text is new to the store, so the collection the save
-        // starts has values to write.
+        // starts has values to write. Write it once before the edit so
+        // a debounced collection cannot read a partially rewritten file.
         std::fs::write(session.path("A"), class_a(kotlin, 1)).unwrap();
         session.edit("A", &class_a(kotlin, 1)).await;
-        session.save("A", &class_a(kotlin, 1)).await;
+        session.saved("A").await;
         session.blocked("A").await;
 
         session.edit("A", &class_a(kotlin, 2)).await;
@@ -396,7 +397,8 @@ async fn an_edit_lands_while_the_collection_waits_on_the_store() {
         assert_eq!(lines.max(), Some(7), "{kotlin}: {folds}");
         assert!((before.writing)(), "{kotlin}: the store is held");
 
-        session.save("A", &class_a(kotlin, 2)).await;
+        std::fs::write(session.path("A"), class_a(kotlin, 2)).unwrap();
+        session.saved("A").await;
         drop(held);
         let after = session.settled("A").await;
         assert_eq!(after.uses, Some(2), "{kotlin}");
@@ -427,13 +429,13 @@ async fn a_text_saved_again_is_stored_after_another_texts_late_write() {
 
             std::fs::write(session.path("A"), &second).unwrap();
             session.edit("A", &second).await;
-            session.save("A", &second).await;
+            session.saved("A").await;
             session.blocked("A").await;
 
             std::fs::write(session.path("A"), &first).unwrap();
             session.edit("A", &first).await;
             if collects {
-                session.save("A", &first).await;
+                session.saved("A").await;
                 let jobs = session.jobs;
                 session.until("A", |look| look.jobs > jobs).await;
                 drop(held);

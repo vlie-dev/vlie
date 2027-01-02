@@ -666,9 +666,17 @@ grammars to the committed ASTs and accessor tables.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
-  tests/crates/vlie-parser-tests/tests/it/java_make.rs,
-  tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs]
+- tests: [tests/crates/vlie-ast-java-tests/tests/it/accessors.rs,
+  tests/crates/vlie-ast-java-tests/tests/it/casts.rs,
+  tests/crates/vlie-ast-java-tests/tests/it/java_make.rs,
+  tests/crates/vlie-ast-java-tests/tests/it/java_make/boundaries.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/accessors.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/casts.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/kotlin_make.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/kotlin_make/declarations.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/kotlin_make/expressions.rs,
+  tests/crates/vlie-ast-kotlin-tests/tests/it/kotlin_make/types.rs,
+  tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs]
 
 Every generated typed CST node for Java and Kotlin MUST cast from a
 `SyntaxNode` of its kind and expose its grammar fields as typed

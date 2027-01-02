@@ -82,7 +82,13 @@ fn needs_parentheses(expr: &KtExpr, context: ExpressionContext) -> bool {
             infix.is_some_and(|(own_left, _)| own_left < left)
                 || rightmost_operands(expr).any(|node| match node.kind() {
                     KT_AS_EXPR | KT_IS_EXPR => operator == LT,
+                    // A closing angle can complete a speculative type-argument
+                    // list starting at an earlier less-than comparison.
+                    KT_BINARY_EXPR => {
+                        operator == GT && direct_tokens(&node).any(|token| token.kind() == LT)
+                    }
                     KT_IF_EXPR | KT_SPREAD_EXPR => true,
+                    KT_ANNOTATED_EXPR => annotation_has_line_break(&node),
                     KT_JUMP_EXPR => {
                         node.children().any(|child| KtExpr::can_cast(child.kind()))
                             || (is_expr_start(operator)
@@ -111,6 +117,23 @@ fn needs_parentheses(expr: &KtExpr, context: ExpressionContext) -> bool {
                 )
         }
     }
+}
+
+// A newline between an annotation and its operand makes the parser read a
+// full expression, which can consume a following infix operator.
+fn annotation_has_line_break(node: &SyntaxNode) -> bool {
+    let Some(operand) = node
+        .last_child()
+        .filter(|child| KtExpr::can_cast(child.kind()))
+    else {
+        return false;
+    };
+    direct_tokens(node).any(|token| token.kind().is_trivia() && token.text().contains(['\n', '\r']))
+        || operand
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .take_while(|token| token.kind().is_trivia())
+            .any(|token| token.text().contains(['\n', '\r']))
 }
 
 fn expression_binding_power(expr: &KtExpr) -> Option<(u8, u8)> {

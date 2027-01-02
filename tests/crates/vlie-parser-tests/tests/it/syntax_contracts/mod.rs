@@ -3,9 +3,6 @@
 
 //! Shared parser, lexer and syntax-validation contracts.
 
-mod annotations;
-mod doc_markdown;
-mod doc_references;
 mod java_angles;
 mod java_lexer_dispatch;
 mod java_lookahead;

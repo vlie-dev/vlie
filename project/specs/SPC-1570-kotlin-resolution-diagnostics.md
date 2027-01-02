@@ -224,8 +224,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   from the `return` checks each explicit `x@`, the implicit label of
   each function literal and anonymous function, which is the name of the
   function it is an argument of, and the name of each declared function.
-  An explicit label hides the implicit one. A property accessor, a
-  constructor and an initializer block have no label. (REQ-5852)
+  Implicit labels stop at nested function-body boundaries, and a call or
+  infix receiver does not inherit the call's implicit label. An explicit
+  label hides the implicit one. A property accessor, a constructor and
+  an initializer block have no label. (REQ-5852)
 - Message:
   `"Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one."`
 - Emission: semantic analysis

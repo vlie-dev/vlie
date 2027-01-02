@@ -34,7 +34,7 @@ impl MethodDecl {
     /// declaration too, just as an annotation among its modifiers does
     /// (JLS 9.7.4), so [`modifier_annotations`] reads them with the ones in
     /// the method's modifier list.
-    pub fn annotations_after_type_params(&self) -> impl Iterator<Item = Annotation> + use<> {
+    fn annotations_after_type_params(&self) -> impl Iterator<Item = Annotation> + use<> {
         self.result_after_type_params().into_iter().flat_map(|ty| {
             ty.syntax()
                 .children()
@@ -66,7 +66,25 @@ impl MethodDecl {
 #[derive(Debug, Default)]
 pub struct AnnotatedDeclarations {
     heads: FxHashMap<SyntaxNode, Head>,
-    children_read: usize,
+    children_read: ReadCounter,
+}
+
+#[cfg(feature = "test-utils")]
+#[derive(Debug, Default)]
+struct ReadCounter(usize);
+
+#[cfg(not(feature = "test-utils"))]
+#[derive(Debug, Default)]
+struct ReadCounter;
+
+impl ReadCounter {
+    #[cfg(feature = "test-utils")]
+    fn record(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+
+    #[cfg(not(feature = "test-utils"))]
+    fn record(&mut self) {}
 }
 
 /// The annotations at the head of a node that holds annotations beside other
@@ -82,8 +100,9 @@ struct Head {
 
 impl AnnotatedDeclarations {
     /// Number of child nodes read while discovering annotation owners.
+    #[cfg(feature = "test-utils")]
     pub fn children_read(&self) -> usize {
-        self.children_read
+        self.children_read.0
     }
 
     /// The declaration `annotation` is written as a modifier of: the owner
@@ -135,9 +154,7 @@ impl AnnotatedDeclarations {
         self.heads.entry(parent).or_insert_with_key(|parent| {
             let end = parent
                 .children()
-                .inspect(|_| {
-                    *children_read = children_read.saturating_add(1);
-                })
+                .inspect(|_| children_read.record())
                 .find(|child| child.kind() != SyntaxKind::ANNOTATION)
                 .map_or(usize::MAX, |child| child.index());
             let method = parent

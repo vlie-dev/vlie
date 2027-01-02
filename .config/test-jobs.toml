@@ -10,7 +10,7 @@ packages = ["vlie-runtime-tests", "vlie-store-tests", "vlie-salsa-tests", "vlie-
 
 [[group]]
 name = "Parsers and syntax"
-packages = ["vlie-parser-tests", "vlie-syntax-kind-tests", "vlie-format-document-tests", "vlie-formatter-tests", "vlie-syntax-check-java-tests", "vlie-syntax-check-kotlin-tests"]
+packages = ["vlie-parser-tests", "vlie-syntax-kind-tests", "vlie-format-document-tests", "vlie-formatter-tests", "vlie-syntax-check-java-tests", "vlie-syntax-check-kotlin-tests", "vlie-ast-java-tests", "vlie-ast-kotlin-tests", "vlie-documentation-comment-tests"]
 
 [[group]]
 name = "Declarations and library indexes"

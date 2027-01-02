@@ -110,7 +110,11 @@ pub fn parenthesize_if_needed(expr: &Expr, context: ExpressionContext) -> Expr {
                 || matches!(first, Some(PLUS | MINUS | PLUS_PLUS | MINUS_MINUS))
         }
         ExpressionContext::Postfix => {
-            left <= PREFIX_BP || matches!(expr, Expr::NewArrayExpr(_) | Expr::SwitchExpr(_))
+            left <= PREFIX_BP
+                || matches!(
+                    expr,
+                    Expr::NewArrayExpr(_) | Expr::SwitchExpr(_) | Expr::PostfixExpr(_)
+                )
         }
         ExpressionContext::Delimited => false,
     };

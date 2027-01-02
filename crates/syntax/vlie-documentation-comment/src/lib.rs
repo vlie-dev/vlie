@@ -10,10 +10,48 @@
 //! The reader works on a comment token's own text, so it needs no second
 //! parse of the file: the declarations it documents come from the tree, and
 //! the references inside a comment are read by the Java grammar of types.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Structured comments retain node ranges and tag contents. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments.rs::traditional_comment_builds_tree_with_ranges` |
+//! | HTML attribute values retain their contained nodes. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments.rs::html_attribute_value_nodes_retained_while_suppressing_diagnostics` |
+//! | Malformed HTML and entities report their own syntax problem. | error path | REQ-5329, REQ-5333, REQ-5334, REQ-5335 | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::malformed_entities_and_html_report_their_own_problem` |
+//! | Malformed tag bodies report their own syntax problem. | error path | REQ-5330, REQ-5331, REQ-5332 | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::malformed_tag_bodies_report_their_own_problem` |
+//! | Comment delimiters and line endings preserve source ranges. | error path | — | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::block_comment_delimiters_and_line_endings_preserve_ranges` |
+//! | Malformed constructs retain erroneous nodes and suppress inner problems. | error path | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments/recovery.rs::discarded_constructs_yield_erroneous_nodes_with_ranges_and_no_inner_problems` |
+//! | Unicode escapes map back to original source offsets. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments/recovery.rs::unicode_escape_ranges_map_back_to_source_token` |
+//! | The standard tag table covers supported tag forms. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments/recovery.rs::standard_tag_table_covers_all_javac_25_tags` |
+//! | Markdown code and links retain their ranges. | pure data structure or algorithm | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments.rs::markdown_comment_builds_tree_with_code_spans_blocks_and_ranges` |
+//! | Markdown line classification distinguishes block markers. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_markdown.rs::a_line_is_classified_by_its_start` |
+//! | Invalid Markdown token runs are rejected. | error path | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments/recovery.rs::markdown_reader_rejects_invalid_token_runs` |
+//! | Markdown attachment joins lines across exactly one break. | pure data structure or algorithm | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/attachment.rs::markdown_runs_join_only_across_one_line_break` |
+//! | Declaration traversal excludes bodies that doclint does not read. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/attachment.rs::only_documentable_declarations_are_visited_in_source_order` |
+//! | Module reference failures report character offsets. | error path | — | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_references.rs::module_name_errors_report_character_offsets` |
+//! | Semantic items preserve tag kinds and ranges. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/items.rs::semantic_items_preserve_tag_kinds_and_source_offsets` |
+//! | Deprecation is determined by the leading documentation comment. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_deprecation.rs::the_doc_comment_before_the_first_token_deprecates` |
+//! | Markdown reference links exclude defined links and code spans. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/attachment.rs::markdown_reference_links_distinguish_definitions_and_inline_links` |
+//! | Nested references in inline tags and attribute values are retained. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/items.rs::nested_inline_and_html_attribute_references_are_read` |
+//! | Every node reports its full source span. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::node_range_accessor_returns_each_nodes_full_source_span` |
+//! | Generated comment fragments keep ranges within UTF-8 boundaries. | property over generated input | — | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::generated_comment_fragments_keep_ranges_on_character_boundaries` |
+//! | EOF diagnostics stay within Markdown tokens. | error path | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/attachment.rs::markdown_eof_problems_do_not_extend_past_token` |
+//! | Fences and spans respect Markdown container boundaries. | pure data structure or algorithm | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_markdown.rs::fences_and_unclosed_spans_respect_container_boundaries` |
+//! | Escaped parameter names preserve their exact original byte spans. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/items.rs::escaped_parameter_name_retains_exact_source_span` |
+//! | HTML attribute escapes retain following text. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments.rs::attribute_escape_retains_text_after_escape` |
+//! | Documentation tags retain their form and payload. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/tag_contracts.rs::tag_forms_and_unknown_tags_preserve_payloads` |
+//! | Reference modes reject invalid signatures. | error path | REQ-5342, REQ-5343 | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_references.rs::reference_modes_and_parameter_errors_preserve_diagnostics` |
+//! | Generated Markdown fragments keep ranges within the token. | property over generated input | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::generated_markdown_fragments_keep_errors_inside_the_token` |
+//! | Syntax problems retain their precise source positions. | error path | REQ-5331, REQ-5334, REQ-5337, REQ-5342, REQ-5344 | `tests/crates/vlie-documentation-comment-tests/tests/it/syntax_errors.rs::diagnostic_spans_match_the_failing_character` |
+//! | Reference qualifier and parameter combinations retain component ranges. | property over generated input | — | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_references.rs::parameter_and_qualifier_combinations_retain_component_ranges` |
+//! | Fences close only at the matching run and container. | property over generated input | REQ-6834 | `tests/crates/vlie-documentation-comment-tests/tests/it/doc_markdown.rs::matching_fence_lengths_and_quote_depths_protect_only_literal_code` |
+//! | Edited value tags with non-text children have no format. | error path | — | `tests/crates/vlie-documentation-comment-tests/tests/it/items.rs::edited_value_tag_with_nontext_content_has_no_format` |
+//! | Escaped documentation markers retain original ranges. | pure data structure or algorithm | — | `tests/crates/vlie-documentation-comment-tests/tests/it/tag_contracts.rs::escaped_at_signs_and_braces_are_text_with_original_ranges` |
 
 mod items;
-pub mod markdown;
-pub mod reference;
+mod markdown;
+mod reference;
+
 mod scan;
 mod scan_html;
 mod scan_tags;

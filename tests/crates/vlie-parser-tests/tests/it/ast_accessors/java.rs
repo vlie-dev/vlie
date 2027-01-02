@@ -5,8 +5,8 @@
 //!
 //! Source: crates/syntax/vlie-parse-queries/src/grammar/java.ungram
 
-use vlie_parse_queries::AstNode;
-use vlie_parse_queries::ast::java::*;
+use vlie_ast_java::*;
+use vlie_syntax::parser::AstNode;
 
 use super::{Node, all, one};
 

@@ -85,3 +85,99 @@ mod cases {
         }
     }
 }
+
+#[test]
+fn modifier_annotations_distinguish_declaration_and_type_positions() {
+    use vlie_ast_java::{
+        AnnotatedDeclarations, Annotation, MethodDecl, modifier_annotations, parse_java,
+    };
+    use vlie_syntax::parser::{AstNode, ParseMode};
+
+    let parsed = parse_java(
+        "class C { @A <@B T> @C @D T[] m() { return null; } }",
+        ParseMode::Full,
+    );
+    assert!(parsed.ok(), "{:?}", parsed.errors());
+    let tree = parsed.tree();
+    let method = tree
+        .syntax()
+        .descendants()
+        .find_map(MethodDecl::cast)
+        .unwrap();
+    let names = |annotations: Vec<Annotation>| {
+        annotations
+            .iter()
+            .map(|a| a.syntax().text().to_string().trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(modifier_annotations(method.syntax()).collect()),
+        ["@A", "@C", "@D"]
+    );
+    let mut owners = AnnotatedDeclarations::default();
+    for annotation in modifier_annotations(method.syntax()) {
+        assert_eq!(
+            owners.modified_by(&annotation).as_ref(),
+            Some(method.syntax())
+        );
+        assert_eq!(
+            owners.annotated_by(&annotation).as_ref(),
+            Some(method.syntax())
+        );
+    }
+    let type_parameter = tree
+        .syntax()
+        .descendants()
+        .filter_map(Annotation::cast)
+        .find(|a| a.syntax().text().to_string().trim() == "@B")
+        .unwrap();
+    assert!(owners.modified_by(&type_parameter).is_none());
+    assert_eq!(
+        owners.annotated_by(&type_parameter).unwrap().kind(),
+        vlie_syntax_kind::SyntaxKind::TYPE_PARAM
+    );
+}
+
+#[test]
+fn detached_annotations_and_type_bounds_do_not_modify_declarations() {
+    use vlie_ast_java::{
+        AnnotatedDeclarations, Annotation, make, modifier_annotations, parse_java,
+    };
+    use vlie_core::JavaVersion;
+    use vlie_syntax::parser::{AstNode, ParseMode};
+    use vlie_syntax_kind::SyntaxKind;
+    let name =
+        make::Identifier::new("A", JavaVersion::LATEST, make::NameContext::Ordinary).unwrap();
+    let detached = make::annotation(&name, &[], None);
+    let mut owners = AnnotatedDeclarations::default();
+    assert!(owners.modified_by(&detached).is_none());
+    assert!(owners.annotated_by(&detached).is_none());
+    let tree = parse_java(
+        "@A record R<@B T extends @C Number>(@D T value) {}",
+        ParseMode::Full,
+    )
+    .tree();
+    let decl = tree
+        .syntax()
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::RECORD_DECL)
+        .unwrap();
+    assert_eq!(modifier_annotations(&decl).count(), 1);
+    let annotations: Vec<_> = decl.descendants().filter_map(Annotation::cast).collect();
+    assert_eq!(annotations.len(), 4);
+    for (annotation, expected) in annotations.iter().zip([
+        Some(SyntaxKind::RECORD_DECL),
+        Some(SyntaxKind::TYPE_PARAM),
+        None,
+        Some(SyntaxKind::RECORD_COMPONENT),
+    ]) {
+        assert_eq!(
+            owners.annotated_by(annotation).map(|node| node.kind()),
+            expected
+        );
+        assert_eq!(
+            owners.modified_by(annotation).map(|node| node.kind()),
+            expected.filter(|kind| *kind == SyntaxKind::RECORD_DECL)
+        );
+    }
+}

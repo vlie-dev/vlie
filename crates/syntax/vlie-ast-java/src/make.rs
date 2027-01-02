@@ -649,8 +649,12 @@ pub struct Constructor<'a> {
 }
 
 /// Builds a constructor declaration.
-pub fn constructor(fields: &Constructor<'_>) -> ConstructorDecl {
-    ConstructorDecl {
+///
+/// # Errors
+/// Returns an error when the name is restricted in its Java release.
+pub fn constructor(fields: &Constructor<'_>) -> Result<ConstructorDecl, InvalidIdentifier> {
+    fields.name.check_type_name()?;
+    Ok(ConstructorDecl {
         syntax: build(CONSTRUCTOR_DECL, |out| {
             modifiers(out, fields.modifiers, true);
             if !fields.type_parameters.is_empty() {
@@ -678,7 +682,7 @@ pub fn constructor(fields: &Constructor<'_>) -> ConstructorDecl {
             out.space();
             out.child(fields.body);
         }),
-    }
+    })
 }
 
 /// Builds an annotation with a qualified name and optional element list.

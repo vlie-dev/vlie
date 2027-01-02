@@ -1564,9 +1564,10 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/typed_java_ast.rs,
-  tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
+  tests/crates/vlie-ast-java-tests/tests/it/typed_java_ast.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
 A single-module-import declaration MUST make visible, on demand, every

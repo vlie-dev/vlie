@@ -51,7 +51,7 @@ pub(super) struct Blocks {
 
 /// What a line is, read from its start (`DocCommentParser.LineKind`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum LineKind {
+enum LineKind {
     Blank,
     AtxHeader,
     SetextUnderline,
@@ -65,7 +65,7 @@ pub enum LineKind {
 
 /// What `line` is, tried in javac's order of the kinds, the first that
 /// matches the whole line winning.
-pub fn line_kind(line: &[char]) -> LineKind {
+fn line_kind(line: &[char]) -> LineKind {
     if line.iter().all(|c| c.is_whitespace()) {
         return LineKind::Blank;
     }
@@ -202,6 +202,8 @@ impl super::scan::Scanner<'_> {
         let fenced = self.blocks().leaf == Leaf::FencedCode;
         if self.ch == '`' || fenced {
             let saved_text_start = self.text_start;
+            // A failed span probe may cross container boundaries before rewinding.
+            let saved_blocks = (!fenced).then(|| self.blocks().clone());
             match self.skip_code() {
                 Some(end) => {
                     self.text_start = saved_text_start;
@@ -233,6 +235,7 @@ impl super::scan::Scanner<'_> {
                     self.last_non_white = -1;
                 }
                 None => {
+                    self.markdown = saved_blocks;
                     self.bp = start;
                     self.ch = self.at(self.bp);
                     self.newline = false;
@@ -263,13 +266,24 @@ impl super::scan::Scanner<'_> {
         let initial_block = self.blocks().block_id;
         while self.more() {
             if self.ch == '\n' || self.ch == '\r' {
+                let line_break = self.bp;
+                let before_line = fenced.then(|| self.blocks().clone());
                 self.next();
                 self.update_blocks();
                 if fenced {
                     let closes = self.blocks().leaf == Leaf::FencedCode
                         && self.ch == term
                         && self.count_run(term) >= count;
-                    if closes || self.blocks().block_id != initial_block {
+                    if self.blocks().block_id != initial_block {
+                        // The next line belongs to a different block. Read it
+                        // again in content(), with the preceding fence closed.
+                        self.markdown = before_line;
+                        self.blocks().leaf = Leaf::None;
+                        self.bp = line_break;
+                        self.ch = self.at(line_break);
+                        return Some(line_break);
+                    }
+                    if closes {
                         self.blocks().leaf = Leaf::None;
                         return Some(self.bp);
                     }
@@ -327,69 +341,13 @@ impl super::scan::Scanner<'_> {
     /// continues, closes or opens, and whether it is code
     /// (`DocCommentParser.Markdown.update`).
     fn update_blocks(&mut self) {
-        let previous = self.blocks().leaf;
-        let indent = self.read_indent(0);
-        let line = self.peek_line();
-        let rest = |at: usize| &line[at.min(line.len())..];
-        let mut peek = 0usize;
-        let mut index = 0usize;
+        let mut previous = self.blocks().leaf;
+        let mut indent = self.read_indent(0);
+        let mut index = 0;
         loop {
-            if index == self.blocks().containers.len() {
-                if previous == Leaf::FencedCode {
-                    return;
-                }
-                if indent >= self.blocks().code_indent() && previous != Leaf::Paragraph {
-                    let blocks = self.blocks();
-                    blocks.leaf = Leaf::IndentedCode;
-                    if previous != Leaf::IndentedCode {
-                        blocks.block_id += 1;
-                    }
-                    return;
-                }
-                match line_kind(rest(peek)) {
-                    LineKind::BulletedListItem | LineKind::OrderedListItem => {
-                        let mut count = indent;
-                        while self.more() && self.ch != ' ' && self.ch != '\t' {
-                            count += 1;
-                            self.next();
-                        }
-                        let item_indent = self.read_indent(count);
-                        let blocks = self.blocks();
-                        blocks.containers.push(Container::ListItem(item_indent));
-                        blocks.block_id += 1;
-                        index += 1;
-                        peek = item_indent.saturating_sub(indent);
-                    }
-                    LineKind::BlockQuote => {
-                        let blocks = self.blocks();
-                        blocks.containers.push(Container::Quote(indent + 1));
-                        blocks.block_id += 1;
-                        index += 1;
-                        peek += 1;
-                    }
-                    LineKind::Other => {
-                        self.blocks().leaf = Leaf::Paragraph;
-                        return;
-                    }
-                    LineKind::AtxHeader
-                    | LineKind::SetextUnderline
-                    | LineKind::ThematicBreak
-                    | LineKind::Blank => {
-                        let blocks = self.blocks();
-                        blocks.leaf = Leaf::None;
-                        blocks.block_id += 1;
-                        return;
-                    }
-                    LineKind::CodeFence => {
-                        let blocks = self.blocks();
-                        blocks.leaf = Leaf::FencedCode;
-                        blocks.block_id += 1;
-                        return;
-                    }
-                }
-            } else {
+            let kind = line_kind(&self.peek_line());
+            if index < self.blocks().containers.len() {
                 let container = self.blocks().containers[index];
-                let kind = line_kind(rest(peek));
                 let continues = match container {
                     Container::ListItem(item_indent) => {
                         indent >= item_indent || kind == LineKind::Blank
@@ -399,17 +357,93 @@ impl super::scan::Scanner<'_> {
                 if continues {
                     index += 1;
                     if matches!(container, Container::Quote(_)) {
-                        peek += 1;
+                        indent = self.read_quote(indent);
                     }
-                } else if kind == LineKind::Other && previous == Leaf::Paragraph {
-                    // A lazy continuation line keeps the paragraph.
+                    continue;
+                }
+                if kind == LineKind::Other && previous == Leaf::Paragraph {
                     return;
-                } else {
-                    let blocks = self.blocks();
-                    blocks.containers.truncate(index);
+                }
+                let blocks = self.blocks();
+                blocks.containers.truncate(index);
+                blocks.block_id += 1;
+                previous = Leaf::None;
+                continue;
+            }
+            if previous == Leaf::FencedCode {
+                return;
+            }
+            if indent >= self.blocks().code_indent() && previous != Leaf::Paragraph {
+                let blocks = self.blocks();
+                blocks.leaf = Leaf::IndentedCode;
+                if previous != Leaf::IndentedCode {
                     blocks.block_id += 1;
+                }
+                return;
+            }
+            match kind {
+                LineKind::BulletedListItem | LineKind::OrderedListItem => {
+                    while self.more() && !matches!(self.ch, ' ' | '\t') {
+                        indent += 1;
+                        self.next();
+                    }
+                    indent = self.read_indent(indent);
+                    let blocks = self.blocks();
+                    blocks.containers.push(Container::ListItem(indent));
+                    blocks.block_id += 1;
+                    index += 1;
+                }
+                LineKind::BlockQuote => {
+                    // Consume the marker and its optional separator before
+                    // classifying the content at its actual visual column.
+                    let content_indent = self.quote_content_indent(indent);
+                    indent = self.read_indent(content_indent);
+                    let blocks = self.blocks();
+                    blocks.containers.push(Container::Quote(content_indent));
+                    blocks.block_id += 1;
+                    index += 1;
+                }
+                LineKind::Other => {
+                    self.blocks().leaf = Leaf::Paragraph;
+                    return;
+                }
+                LineKind::AtxHeader
+                | LineKind::SetextUnderline
+                | LineKind::ThematicBreak
+                | LineKind::Blank => {
+                    let blocks = self.blocks();
+                    blocks.leaf = Leaf::None;
+                    blocks.block_id += 1;
+                    return;
+                }
+                LineKind::CodeFence => {
+                    let blocks = self.blocks();
+                    blocks.leaf = Leaf::FencedCode;
+                    blocks.block_id += 1;
+                    return;
                 }
             }
         }
+    }
+
+    fn quote_content_indent(&mut self, indent: usize) -> usize {
+        self.next();
+        let column = indent + 1;
+        match self.ch {
+            ' ' => {
+                self.next();
+                column + 1
+            }
+            '\t' => {
+                self.next();
+                column + 4 - column % 4
+            }
+            _ => column,
+        }
+    }
+
+    fn read_quote(&mut self, indent: usize) -> usize {
+        let content_indent = self.quote_content_indent(indent);
+        self.read_indent(content_indent)
     }
 }

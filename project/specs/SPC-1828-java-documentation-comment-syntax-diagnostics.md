@@ -146,16 +146,19 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   `problems`) with all ranges relative to the first `///` token's start,
   matching javac's `DocCommentParser` in `MARKDOWN` mode: `&` and `<`
   are literal text (no entities or HTML are parsed); `\` is literal text
-  with the following character escaped and the next read as text; and
-  literal code constructs are recorded as `DocNode::MarkdownCode` nodes
-  (`Span`, `FencedBlock`, or `IndentedBlock`) so tags inside them stay
-  literal. A code span runs from a run of backticks to a matching run of
-  the same length in the same block (an unclosed span is read as text
-  from its second character); a fenced code block runs to a closing
-  fence at least as long or to the end of its container; an indented
-  code block is a line indented four spaces past its container that does
-  not continue a paragraph. Block structure (list items, block quotes,
-  and line kinds) is read line by line from each line's start, matching
+  with the following character escaped and the next read as text.
+  Container markers advance the scanner in source characters, with tabs
+  tracked in visual columns. An unsuccessful code-span probe restores
+  its block state before ordinary text scanning resumes. Literal code
+  constructs are recorded as `DocNode::MarkdownCode` nodes (`Span`,
+  `FencedBlock`, or `IndentedBlock`) so tags inside them stay literal. A
+  code span runs from a run of backticks to a matching run of the same
+  length in the same block (an unclosed span is read as text from its
+  second character); a fenced code block runs to a closing fence at
+  least as long or to the end of its container; an indented code block
+  is a line indented four spaces past its container that does not
+  continue a paragraph. Block structure (list items, block quotes, and
+  line kinds) is read line by line from each line's start, matching
   `DocCommentParser.Markdown` without modeling lists as a whole. All
   theme `28` codes then analyze the parsed comment the same way as a
   `/** */` comment (REQ-6834).
@@ -173,29 +176,31 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   `closed` delimiter flag, braces/recovered range, optional reference,
   optional `{@snippet}` attributes and inline body with its
   `body_range`, and content), block tags (name, name range, content
-  range, structured payloads for `@param`, optional references,
-  `@serialField`, and `@spec`, and rich-text content), and Markdown code
-  spans and code blocks. References such as `List#add(int, Object)` are
-  parsed using the Java type grammar into `DocReference` values carrying
-  the split module, type, member, fragment, and parameter-type parts
-  (`DocParamType` with independent `type_range`, optional `name_range`,
-  and full `range`), all relative to the comment's first token start. A
-  Markdown comment's `markdown_links` holds the references of its
-  reference links. Reference tokens advance their character offsets as
-  they are read; type-parser byte positions resolve through an index of
-  character starts, avoiding repeated prefix scans. Problems are
-  reported only in constructs retained in javac's doc-comment tree: a
-  discarded construct (such as a rejected block or inline tag) becomes
-  an erroneous node (`DocNode::Erroneous` or `BlockTagKind::Erroneous`)
-  with its range and no children; an unterminated rich inline tag
-  (`{@return`, `{@summary`, `{@link`, `{@linkplain`, `{@index`) is
-  recovered as an `InlineTag` with `closed == false`, where `{@index`
-  keeps its search-term `DocNode::Text` node before the
-  `DocNode::Erroneous` node (matching javac's `newIndexTree`) and the
-  other four hold a single `DocNode::Erroneous` content child; and
-  problems inside discarded constructs or HTML attribute values are not
-  reported (while HTML attribute `value_nodes` still retain their parsed
-  entities and inline tags).
+  range, structured payloads for `@param` (including the original
+  identifier range independently of the angle brackets), optional
+  references, `@serialField`, and `@spec`, and rich-text content), and
+  Markdown code spans and code blocks. References such as
+  `List#add(int, Object)` are parsed using the Java type grammar into
+  `DocReference` values carrying the split module, type, member,
+  fragment, and parameter-type parts (`DocParamType` with independent
+  `type_range`, optional `name_range`, and full `range`), all relative
+  to the comment's first token start. A Markdown comment's
+  `markdown_links` holds the references of its reference links.
+  Reference tokens advance their character offsets as they are read;
+  type-parser byte positions resolve through an index of character
+  starts, avoiding repeated prefix scans. Problems are reported only in
+  constructs retained in javac's doc-comment tree: a discarded construct
+  (such as a rejected block or inline tag) becomes an erroneous node
+  (`DocNode::Erroneous` or `BlockTagKind::Erroneous`) with its range and
+  no children; an unterminated rich inline tag (`{@return`, `{@summary`,
+  `{@link`, `{@linkplain`, `{@index`) is recovered as an `InlineTag`
+  with `closed == false`, where `{@index` keeps its search-term
+  `DocNode::Text` node before the `DocNode::Erroneous` node (matching
+  javac's `newIndexTree`) and the other four hold a single
+  `DocNode::Erroneous` content child; and problems inside discarded
+  constructs or HTML attribute values are not reported (while HTML
+  attribute `value_nodes` still retain their parsed entities and inline
+  tags).
 - **Standard tag table:** `vlie_documentation_comment::STANDARD_TAGS`
   and `lookup_tag` expose a static table of all 27 standard javac 25
   block and inline tags (`TagSpec`), recording each tag's form (`Block`,
@@ -245,9 +250,16 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   pointer of the declaration the comment documents. The diagnostics,
   document links, hover and the reference index read this table.
 - **Span width:** Each syntax diagnostic (`J28001`–`J28018`) spans a
-  single character at the exact position where javac reports it.
+  single character at the exact position where javac reports it. A
+  problem at the end of a Markdown comment has an empty range at the end
+  of its final token.
 - **Out-of-scope key:** javac 25 never reports `dc.unterminated.string`,
   so it has no Vlie code.
+
+The `vlie-documentation-comment-tests` companion exercises the reader
+directly on in-memory comment text and syntax tokens. It checks
+structured node ranges, attachment, tag and reference views, and syntax
+problems through `parse` and `parse_markdown`.
 
 ## Behaviour
 

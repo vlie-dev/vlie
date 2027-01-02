@@ -11,6 +11,9 @@ description = "Salsa-free generated typed Java AST wrappers and builders."
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"

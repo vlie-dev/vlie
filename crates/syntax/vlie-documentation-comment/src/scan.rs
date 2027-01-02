@@ -210,7 +210,13 @@ impl Scanner<'_> {
             .get(i + 1)
             .copied()
             .filter(|end| *end > start)
-            .unwrap_or(start + 1);
+            .unwrap_or_else(|| {
+                if self.markdown.is_some() && i >= self.chars.len() {
+                    start
+                } else {
+                    start.saturating_add(1)
+                }
+            });
         TextRange::new(start.into(), end.into())
     }
 

@@ -467,7 +467,8 @@ impl Scanner<'_> {
                 if type_parameter {
                     self.next();
                 }
-                let (name, _, _) = self.identifier()?;
+                let (name, name_start, name_end) = self.identifier()?;
+                let name_range = self.range(name_start, name_end);
                 if type_parameter {
                     if self.ch != '>' {
                         return Err((DiagnosticKind::DocGtExpected, Some(self.bp)));
@@ -482,6 +483,7 @@ impl Scanner<'_> {
                         type_parameter,
                         param_name: SmolStr::new(name),
                         param_range,
+                        name_range,
                     },
                     content,
                 ))

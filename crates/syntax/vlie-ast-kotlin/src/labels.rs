@@ -110,15 +110,21 @@ fn argument_label(function: &SyntaxNode) -> Option<SmolStr> {
     loop {
         let parent = child.parent()?;
         match parent.kind() {
-            SyntaxKind::KT_CALL_EXPR if parent.first_child().as_ref() != Some(&child) => {
-                return callee_name(&parent);
+            SyntaxKind::KT_CALL_EXPR => {
+                return (parent.first_child().as_ref() != Some(&child))
+                    .then(|| callee_name(&parent))
+                    .flatten();
             }
-            SyntaxKind::KT_INFIX_EXPR => return identifier(&parent),
-            SyntaxKind::KT_BINARY_EXPR
-            | SyntaxKind::KT_PROPERTY_DECL
-            | SyntaxKind::KT_PARAM
-            | SyntaxKind::KT_FUN_DECL
-            | SyntaxKind::KT_CLASS_BODY => return None,
+            SyntaxKind::KT_INFIX_EXPR => {
+                return (parent.first_child().as_ref() != Some(&child))
+                    .then(|| identifier(&parent))
+                    .flatten();
+            }
+            SyntaxKind::KT_LAMBDA_EXPR => return None,
+            kind if ends_returns(kind) => return None,
+            SyntaxKind::KT_BINARY_EXPR | SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_PARAM => {
+                return None;
+            }
             _ => child = parent,
         }
     }

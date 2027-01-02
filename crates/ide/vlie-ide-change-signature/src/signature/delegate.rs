@@ -95,7 +95,8 @@ pub(super) fn build_java_delegating_overload<'db>(
             parameters: &orig_params,
             throws: &throws,
             body: &make::block(&[]),
-        });
+        })
+        .map_err(|_| Refusal::SyntaxError)?;
         let text = built.syntax().text().to_string();
         text.strip_suffix(" {}")
             .unwrap_or(&text)

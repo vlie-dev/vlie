@@ -98,3 +98,83 @@ fn operators_and_unnamed_functions_give_no_label() {
         assert_eq!(target(source), "Unresolved", "{source}");
     }
 }
+
+#[test]
+fn label_names_are_unquoted_and_missing_names_are_absent() {
+    use vlie_ast_kotlin::labels::defined_label;
+    use vlie_syntax::parser::{ParseMode, SyntaxNode, VlieLang};
+    let parsed = vlie_ast_kotlin::parse_kotlin(
+        "fun f() { `my label`@ { return@`my label` } }",
+        ParseMode::Full,
+    );
+    assert!(parsed.ok(), "{:?}", parsed.errors());
+    let tree = parsed.tree();
+    let labeled = tree
+        .syntax()
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_LABELED_EXPR)
+        .unwrap();
+    let label = labeled
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_LABEL)
+        .unwrap();
+    assert_eq!(defined_label(&labeled).as_deref(), Some("my label"));
+    assert_eq!(used_label(&label).as_deref(), Some("my label"));
+    let mut builder = rowan::GreenNodeBuilder::new();
+    builder.start_node(VlieLang::kind_to_raw(SyntaxKind::KT_LABEL));
+    builder.finish_node();
+    let missing = SyntaxNode::new_root(builder.finish());
+    assert_eq!(used_label(&missing), None);
+    assert_eq!(defined_label(&missing), None);
+    assert_eq!(return_target(&missing, "missing"), ReturnTarget::Unresolved);
+}
+
+#[test]
+fn implicit_labels_stop_at_function_and_receiver_boundaries() {
+    use vlie_syntax::parser::ParseMode;
+    let parsed =
+        vlie_ast_kotlin::parse_kotlin("fun f() { run { { return@run } } }", ParseMode::Full);
+    let tree = parsed.tree();
+    let lambdas: Vec<_> = tree
+        .syntax()
+        .descendants()
+        .filter(|n| n.kind() == SyntaxKind::KT_LAMBDA_EXPR)
+        .collect();
+    let jump = tree
+        .syntax()
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::KT_JUMP_EXPR)
+        .unwrap();
+    assert_eq!(
+        return_target(&jump, "run"),
+        ReturnTarget::Function(lambdas[0].clone())
+    );
+    assert_eq!(
+        target("fun f() { run { (fun() { { return@run } })() } }"),
+        "OuterFunction"
+    );
+    for source in [
+        "fun f() { run({ return@run }()) }",
+        "fun f() { { return@run } run 1 }",
+    ] {
+        assert_eq!(target(source), "Unresolved", "{source}");
+    }
+}
+
+#[test]
+fn returns_crossing_accessors_constructors_and_classes_are_outer() {
+    for source in [
+        "fun f() { class C { val p:Int get() { return@f 1 } } }",
+        "fun f() { class C { var p=0; set(v) { return@f } } }",
+        "fun f() { class C { constructor() { return@f } } }",
+        "fun f() { class C { val p = run { return@f } } }",
+    ] {
+        assert_eq!(target(source), "OuterFunction", "{source}");
+    }
+    for source in [
+        "fun f() { val p = label@ ({ return@label }) }",
+        "fun f() { val p = label@ @A { return@label } }",
+    ] {
+        assert_eq!(target(source), "KT_LAMBDA_EXPR", "{source}");
+    }
+}
