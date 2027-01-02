@@ -26,9 +26,9 @@ query pipeline that execute it live in `SPC-0330`.
 
 ## Boundary
 
-| Reads                                                                    | Produces                                                  | Feeds                                                              |
-| ------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------ |
-| One Java class's `cls` struct and its `lombok.config` chain (`SPC-0330`) | Synthetic members, `modify` changes, facts, and `report`s | `vlie_def::extensions::java_declarations`, and every Java consumer |
+| Reads                                                                    | Produces                                                  | Feeds                                                                     |
+| ------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| One Java class's `cls` struct and its `lombok.config` chain (`SPC-0330`) | Synthetic members, `modify` changes, facts, and `report`s | `vlie_extension_declarations::java_declarations`, and every Java consumer |
 
 The extension lives in `extensions/lombok/` and is compiled into the
 `vlie` binary via `vlie_extension_starlark::BUNDLED`. Its manifest

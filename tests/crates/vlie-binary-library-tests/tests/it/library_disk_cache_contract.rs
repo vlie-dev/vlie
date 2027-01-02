@@ -54,7 +54,7 @@ fn wire_snapshot() {
             DECL_INDEX_FORMAT_VERSION,
             xxhash_rust::xxh3::xxh3_64(&bytes)
         ),
-        (94, 59, 7_160_608_510_108_094_130)
+        (95, 59, 7_160_608_510_108_094_130)
     );
 }
 

@@ -1008,8 +1008,8 @@ source function of another file is no candidate.
   heuristic (REQ-2346, REQ-7911). By contrast, Kotlin's declared view
   (`collector/kotlin/decl.rs`) keeps `Modifiers::VARARG` on the
   unwrapped element type `T` (matching `Candidate::params`).
-- **Propagation and consumer invariants**:
-  `vlie-name-resolution::bytecode_member_arity`,
+- **Propagation and consumer invariants**: the member shapes of
+  `vlie-declaration-resolution`,
   `vlie-inference-bodies::member_parameters::declared_signature`, and
   `Candidate::of` all key off `Modifiers::VARARG`
   (`Candidate::varargs`). Every declaration origin and every consumer

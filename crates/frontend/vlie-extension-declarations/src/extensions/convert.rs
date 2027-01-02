@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Conversions from extension ABI outputs into [`vlie_item_tree::ItemTree`] items and
-//! member signature comparisons used when merging synthesized nested types.
+//! the member comparison used when merging synthesized nested types.
 
 use std::sync::Arc;
 
@@ -79,7 +79,9 @@ pub(super) fn type_ref(ty: &api::Type) -> Result<TypeRef, String> {
                 nullable: nullability(*nullable),
             }
         }
-        api::Type::Primitive(name) => primitive_of(name).map_or(TypeRef::Error, TypeRef::Primitive),
+        api::Type::Primitive(name) => TypeRef::Primitive(
+            primitive_of(name).ok_or_else(|| format!("`{name}` names no primitive type"))?,
+        ),
         api::Type::Array { element, nullable } => TypeRef::Array {
             nullable: nullability(*nullable),
             element: Box::new(type_ref(element)?),
@@ -104,27 +106,56 @@ pub(super) fn type_ref(ty: &api::Type) -> Result<TypeRef, String> {
     })
 }
 
-/// The declaration a plugin names as a member's cause: the field or record
-/// component `cause` names, or the class.
-pub(super) fn cause_id(class: &ClassItem, cause: Option<&SmolStr>) -> Result<FileAstId, String> {
-    let Some(cause) = cause else {
-        return Ok(class.ast_id);
+/// The declaration a plugin names as a cause.
+pub(super) struct Cause<'a> {
+    pub(super) at: FileAstId,
+    /// The record component named, which its record's declaration stands for.
+    pub(super) component: Option<u32>,
+    pub(super) annotations: &'a [Annotation],
+}
+
+/// The declaration `cause` names: a record component or a field of `class`,
+/// or the class itself when there is no name.
+pub(super) fn cause_of<'a>(
+    class: &'a ClassItem,
+    cause: Option<&SmolStr>,
+) -> Result<Cause<'a>, String> {
+    let Some(name) = cause else {
+        return Ok(Cause {
+            at: class.ast_id,
+            component: None,
+            annotations: &class.annotations,
+        });
     };
+    // A component comes first: its field has none of its annotations.
+    if let Some((index, component)) = class
+        .record_components
+        .iter()
+        .enumerate()
+        .find(|(_, c)| c.name.as_str() == name.as_str())
+    {
+        return Ok(Cause {
+            at: class.ast_id,
+            component: Some(index as u32),
+            annotations: &component.annotations,
+        });
+    }
     class
         .members
         .iter()
         .find_map(|m| match m {
-            MemberItem::Field(f) if f.name.as_str() == cause.as_str() => Some(f.ast_id),
+            MemberItem::Field(f) if f.name.as_str() == name.as_str() => Some(Cause {
+                at: f.ast_id,
+                component: None,
+                annotations: &f.annotations,
+            }),
             _ => None,
         })
-        .or_else(|| {
-            class
-                .record_components
-                .iter()
-                .any(|c| c.name.as_str() == cause.as_str())
-                .then_some(class.ast_id)
-        })
-        .ok_or_else(|| format!("cause `{cause}` names no field of the class"))
+        .ok_or_else(|| format!("cause `{name}` names no field of the class"))
+}
+
+fn cause_id(class: &ClassItem, cause: Option<&SmolStr>) -> Result<FileAstId, String> {
+    cause_of(class, cause).map(|cause| cause.at)
 }
 
 fn params(ps: &[api::ParamOut]) -> Result<Box<[ParamItem]>, String> {
@@ -373,106 +404,4 @@ fn constant(value: &api::FieldConstant) -> Constant {
         F::Double(v) => Constant::Double(*v),
         F::String(v) => Constant::String(v.clone().into()),
     }
-}
-
-/// A member's identifying signature, used to avoid duplicating members when
-/// merging synthesized members into an existing nested class.
-pub(super) enum MemberSignature<'a> {
-    Method(&'a str, &'a [ParamItem]),
-    Constructor(&'a [ParamItem]),
-    Field(&'a str),
-}
-
-impl MemberSignature<'_> {
-    /// Whether two member signatures represent the same declaration.
-    pub(super) fn matches(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Method(na, pa), Self::Method(nb, pb)) => na == nb && same_param_types(pa, pb),
-            (Self::Constructor(pa), Self::Constructor(pb)) => same_param_types(pa, pb),
-            (Self::Field(na), Self::Field(nb)) => na == nb,
-            _ => false,
-        }
-    }
-}
-
-/// The signature of `member`, for telling a member a nested class already has.
-pub(super) fn signature(member: &MemberItem) -> Option<MemberSignature<'_>> {
-    match member {
-        MemberItem::Method(m) => Some(MemberSignature::Method(m.name.as_str(), &m.params)),
-        MemberItem::Constructor(c) => Some(MemberSignature::Constructor(&c.params)),
-        MemberItem::Field(f) => Some(MemberSignature::Field(f.name.as_str())),
-        _ => None,
-    }
-}
-
-fn same_param_types(a: &[ParamItem], b: &[ParamItem]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(pa, pb)| same_type_ref(&pa.type_ref, &pb.type_ref))
-}
-
-/// Whether two written parameter types denote the same type shape, ignoring
-/// type-use annotations and nullability and allowing a qualifier suffix match
-/// (`String` vs `java.lang.String`).
-fn same_type_ref(a: &TypeRef, b: &TypeRef) -> bool {
-    let mut stack = vec![(a, b)];
-    while let Some((lhs, rhs)) = stack.pop() {
-        match (lhs.unannotated(), rhs.unannotated()) {
-            (TypeRef::Primitive(pa), TypeRef::Primitive(pb)) => {
-                if pa != pb {
-                    return false;
-                }
-            }
-            (TypeRef::Array { element: ea, .. }, TypeRef::Array { element: eb, .. }) => {
-                stack.push((ea.as_ref(), eb.as_ref()));
-            }
-            (
-                TypeRef::Named {
-                    qualifier: qa,
-                    name: na,
-                    type_args: ta,
-                    ..
-                },
-                TypeRef::Named {
-                    qualifier: qb,
-                    name: nb,
-                    type_args: tb,
-                    ..
-                },
-            ) => {
-                if na != nb || !(qa.ends_with(qb) || qb.ends_with(qa)) || ta.len() != tb.len() {
-                    return false;
-                }
-                stack.extend(ta.iter().zip(tb.iter()));
-            }
-            (TypeRef::Wildcard { bound: ba }, TypeRef::Wildcard { bound: bb }) => match (ba, bb) {
-                (None, None) => {}
-                (Some((ka, ta)), Some((kb, tb))) if ka == kb => {
-                    stack.push((ta.as_ref(), tb.as_ref()));
-                }
-                _ => return false,
-            },
-            (TypeRef::Intersection(ta), TypeRef::Intersection(tb)) => {
-                if ta.len() != tb.len() {
-                    return false;
-                }
-                stack.extend(ta.iter().zip(tb.iter()));
-            }
-            (TypeRef::DefinitelyNonNull(ia), TypeRef::DefinitelyNonNull(ib)) => {
-                stack.push((ia.as_ref(), ib.as_ref()));
-            }
-            (TypeRef::TypeVariable { name: na, .. }, TypeRef::TypeVariable { name: nb, .. }) => {
-                if na != nb {
-                    return false;
-                }
-            }
-            (l, r) => {
-                if l != r {
-                    return false;
-                }
-            }
-        }
-    }
-    true
 }

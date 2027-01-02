@@ -531,6 +531,18 @@ impl<'db> SemanticContext<'db> {
         })
     }
 
+    /// The visibility that hides the typealias `type_ref`, written at `node`,
+    /// names ([`Self::type_alias_loc_at`]) from there.
+    pub fn hidden_type_alias_visibility_at(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<vlie_item_tree::Visibility> {
+        self.in_declaration_scope(node, type_ref, |scope| {
+            vlie_declarations_kotlin::hidden_type_alias_visibility(self.db, scope, type_ref)
+        })
+    }
+
     /// What the name of the Kotlin type `type_ref`, written at `node`, denotes:
     /// a class, a typealias, more than one of them, or nothing. `None` when it
     /// names a type parameter or is no named type.

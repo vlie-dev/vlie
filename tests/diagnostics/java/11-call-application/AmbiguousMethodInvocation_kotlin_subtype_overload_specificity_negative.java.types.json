@@ -44,8 +44,6 @@
 [1,"34:48-49","x","kotlin.Int!"]
 ],
 "known_differences":[
-[0,"8:16-50","s",["f(;klib.Call.Factory;klib.EventSource.Factory)"],["f(;klib.Client;klib.EventSource.Factory)"],3781,"The retained selected executable signature differs from javac’s substituted executable type."],
-[0,"8:43-49","x",["klib.Call.Factory"],["klib.Client"],3776,"The retained contextual/compatibility targets differ at this written site, despite both sides observing a target; compare the conversion context rather than the independently attributed operand type."],
 [1,"18:5-21:6","e",["kotlin.Deprecated!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 [1,"22:5-15","e",["kotlin.jvm.JvmStatic!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 [1,"26:5-15","e",["kotlin.jvm.JvmStatic!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],

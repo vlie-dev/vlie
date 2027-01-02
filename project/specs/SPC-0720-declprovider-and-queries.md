@@ -291,32 +291,45 @@ raw class for candidate annotations before copying it, and normalizes
 enum constant bodies in their own member scope. The normalized component
 type supplies a record's implicit field, accessor and canonical
 constructor parameter. The raw ItemTree remains independent of the
-annotation declarations it names.
+annotation declarations it names. Import resolution for Java extension
+inputs uses the unaugmented source view through the declaration
+resolver, including nested member classifiers and supertypes. This view
+reads the raw source item tree so plugin applicability and merge
+signature erasure do not depend on extension output.
 
 `TypeRef::Annotated` carries type-use annotations into JVM projection
 for `@JvmWildcard` and `@JvmSuppressWildcards` policy evaluation; those
-annotations are consumed and stripped from the projected Java types. In
-parameter, setter, and contravariant positions, JVM projection emits
-declaration-site variance wildcards matching kotlinc: covariant (`out`)
-type parameters on built-in collections (`List`, `Set`, `Collection`,
-`Iterable`, `Iterator`, `ListIterator`, `Sequence`, `Map` value, and
-both `Map.Entry` key and value) and user-defined Kotlin declarations
-project to `? extends T` unless the argument is a primitive, array, or
-final class (enums, interfaces, open, abstract, sealed classes, and type
-parameters keep `? extends`), while contravariant (`in`) type parameters
-(such as `Comparable<T>` and user-defined `in` parameters) project to
-`? super T` even for final classes. Function types project parameter
-positions contravariantly and the return type covariantly. Return types,
-getters, fields, supertypes, type parameter bounds, and arguments nested
-inside invariant type parameters (such as `MutableList<List<T>>` and
-`Array<T>`) suppress wildcards by default. `@JvmWildcard` forces a
-wildcard on a variant type argument, and `@JvmSuppressWildcards` carries
-an explicit three-state policy (`Default`, `Suppress`, `Enable`) across
-files, classes, members, parameters, and annotated type arguments so an
-explicit `@JvmSuppressWildcards(false)` on an enclosing scope enables
-wildcards in nested return, getter, and field positions unless
-overridden by an inner `@JvmSuppressWildcards(true)`. Explicit Kotlin
-use-site variance remains part of the type.
+annotations are consumed and stripped from the projected Java types. The
+six wildcard policies match kotlinc's type mapping modes:
+
+- `Parameter` emits declaration-site variance unless the argument is
+  most precise: a final class (including modeled primitive and array
+  classes) whose variant arguments are themselves most precise for
+  covariance, or `Any` for contravariance. Inside invariant arguments it
+  uses `Return`.
+- `Return` suppresses declaration-site wildcards at the mapped type, but
+  a contravariant argument's contents use `Contravariant`.
+- `Contravariant` maps with the most-precise exclusions of `Parameter`
+  and retains its mode inside arguments.
+- `Supertype` suppresses declaration-site wildcards at the outermost
+  type and uses `Always` inside its arguments.
+- `Always` emits declaration-site wildcards including most-precise
+  arguments. Type-parameter bounds use this policy, as does a
+  `@JvmSuppressWildcards(false)` scope.
+- `Never` suppresses declaration-site wildcard generation throughout a
+  `@JvmSuppressWildcards` scope.
+
+The declared variance comes from the modeled Kotlin built-ins or the
+resolved source or library declaration. For an invariant parameter an
+explicit `out` or `in` projection supplies the wildcard. For a variant
+parameter the effective variance is the declared or written variance
+when they agree, and covariance when they conflict. The most-precise
+exclusion applies only when the effective variance is the declared
+variance. A star stays unbounded. `@JvmWildcard` forces the variant
+argument's wildcard without changing the enclosing policy for its
+contents. A suppression annotation on an argument overrides the scope's
+policy for that argument and its contents, including an explicit `false`
+overriding `true`.
 
 Only files marked `@file:JvmMultifileClass` share a source facade in the
 same package and compilation, and facade filenames starting with an
@@ -328,23 +341,26 @@ classes (not top-level `private` functions or properties) project to
 package-private JVM visibility. Parameters of resolved value classes,
 including nested, imported and library classes, project to their
 underlying JVM types in unboxed positions. A source representation
-resolves in its declaring file. A type parameter erases to its first
-bound or Object. A `kotlin.Result` parameter alone unboxes without
-triggering name mangling, so `resumeWith` keeps its name. A member
-returning `Result` or taking another value class uses the complete
-descriptor, including `Result`, for its suffix. The Kotlin ABI suffix
-uses the first five MD5 digest bytes of the Kotlin signature encoded in
-URL-safe Base64 without padding. Methods and property accessors use the
-signature before erasure, including the receiver, context parameters and
-any setter value. `@JvmOverloads` recomputes value-class ABI hashes per
-generated overload. An internal member's module suffix follows the
-value-class hash; an empty Kotlin module name produces no `$` suffix. An
-explicit `@JvmName` fixes the name without either suffix. `@Throws` and
-`@JvmSynthetic` apply to constructors and property accessors as well as
-functions. Companion `lateinit var` fields lift onto the enclosing class
-as static fields. `@JvmRecord` primary constructor components use the
-return/field wildcard policy and retain their component accessor names
-alongside data-class `componentN` names.
+resolves in its declaring file, with the use's type arguments
+substituted as the compiler does. Reaching the same wrapper declaration
+again keeps the repeated application boxed, even with finite arguments.
+A type parameter erases to its first bound or Object, and an array of
+one to an array of that. A `kotlin.Result` parameter alone unboxes
+without triggering name mangling, so `resumeWith` keeps its name. A
+member returning `Result` or taking another value class uses the
+complete descriptor, including `Result`, for its suffix. The Kotlin ABI
+suffix uses the first five MD5 digest bytes of the Kotlin signature
+encoded in URL-safe Base64 without padding. Methods and property
+accessors use the signature before erasure, including the receiver,
+context parameters and any setter value. `@JvmOverloads` recomputes
+value-class ABI hashes per generated overload. An internal member's
+module suffix follows the value-class hash; an empty Kotlin module name
+produces no `$` suffix. An explicit `@JvmName` fixes the name without
+either suffix. `@Throws` and `@JvmSynthetic` apply to constructors and
+property accessors as well as functions. Companion `lateinit var` fields
+lift onto the enclosing class as static fields. `@JvmRecord` primary
+constructor components use the return/field wildcard policy and retain
+their component accessor names alongside data-class `componentN` names.
 
 Type projection maps `suspend` function types to a trailing
 `kotlin.coroutines.Continuation<...>` parameter and a `java.lang.Object`
@@ -432,9 +448,10 @@ Notes on specific providers:
 | `jvm_type_decl(db, tid)`                                                                                                                     | Tracked query   | Resolves a Kotlin source `TypeId` through `jvm_projection`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `class_copies(db, tid)` / `class_copy_decl(db, tid, jar, path)`                                                                              | Tracked queries | Lists all classpath copies of a binary name and memoizes a `BytecodeTypeDecl` per archive copy                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `copies_differ(db, tid)`                                                                                                                     | Helper          | Reports whether a class differs across views: `class_copies(db, tid).len > 1`, `bytecode_refs_shadowed_by_workspace(db, tid)`, or `source_refs_depend_on_reader(db, tid)`                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                                                               | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared` vs. `Jvm`) and compilation `ClassView`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                                                               | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared`, `Jvm`, `Unaugmented`) and compilation `ClassView`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `unaugmented_type_decl(db, tid)`                                                                                                             | Tracked query   | Reads the raw source item tree and file header for the class before extension evaluation. Body-only edits reuse the answer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `declaring_language(db, key, tid)`                                                                                                           | Helper          | A class's language: its file's in source, else Kotlin when the copy `key` reads has `@kotlin.Metadata` (`is_kotlin_class`) and Java otherwise; `None` for an error type                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `declarations_in(db, key, file)`                                                                                                             | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `kotlin_declarations` for Kotlin)                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `declarations_in(db, key, file)`                                                                                                             | Helper          | Returns raw `item_tree` in `Unaugmented`, `jvm_projection` for Kotlin read in `Jvm`, and `source_declarations` otherwise (`java_declarations` or `kotlin_declarations`)                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                                                       | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `companion_type_id(db, tid)` / `companion_type_id_in(db, view, tid)`                                                                         | Helpers         | Reads `companion_object_name` and resolves the companion as a nested type in the pool or in a `ClassViewKey` (`REQ-3009`, `REQ-3010`)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `enclosing_class_type_id` / `enclosing_class_type_id_in` / `enclosing_instance_class` / `enclosing_instance_class_in`                        | Helpers         | Resolves the declaring or enclosing instance class of a member type in the pool or in a `ClassViewKey`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -802,9 +819,9 @@ instead of falling back to the pool.
   `expect` and `actual` declarations with normalized signatures and
   refinement ancestors; `ExpectActualDecl::fulfills` matches an `actual`
   against an `expect` by `(package, name, kind)`, enclosing owners,
-  refinement ancestry, and signature compatibility.
-  `expected_constructor_defaults` supplies primary constructor default
-  flags from the matching `expect` class for an `actual` class.
+  refinement ancestry, and signature compatibility. `expected_defaults`
+  supplies the default flags of an `actual` class's primary constructor
+  and of an `actual` function from the matching `expect` declaration.
 - **Compilation scope (`compilation_scope.rs`):** `CompilationScope`
   classifies a file into `Compilation(CompilationId)`,
   `BuildModule(SmolStr)`, or `Workspace` from the project model, and

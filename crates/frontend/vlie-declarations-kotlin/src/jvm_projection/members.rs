@@ -4,20 +4,49 @@
 //! Member-level JVM projection: methods, properties, fields, constructors,
 //! accessors, mangling, and `@JvmOverloads` / `@Throws` / `@JvmSynthetic`.
 
-use smol_str::{SmolStr, format_smolstr};
+use smol_str::format_smolstr;
 
 use crate::override_visibility::Overriding;
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{
-    Annotation, ClassItem, ClassKind, ConstructorItem, FieldItem, FileAstId, FunctionItem,
-    InitializerItem, MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType,
-    PropertyItem, TypeParam, TypeRef, Visibility,
+    Annotation, ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, InitializerItem,
+    MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam, TypeRef,
+    Visibility,
 };
-use vlie_item_tree::jvm_names::{self, Container, JvmNameKind};
+use vlie_item_tree::jvm_names::{self, Container};
 
-use super::types::{Position, is_object, named};
+use super::types::{Position, array, is_object, named};
 use super::wildcards::{MappingScope, WildcardPolicy};
 use super::{KotlinDecl, Members, Projector};
+
+/// What stands for the hash in the name of a value class's method that none
+/// of its parameters mangles.
+pub(super) const VALUE_METHOD: &str = "impl";
+
+/// What kotlinc mangles a method's name by.
+pub(super) struct Signature<'t, P> {
+    pub(super) params: P,
+    pub(super) result: Option<&'t TypeRef>,
+    pub(super) suspend: bool,
+    /// Whether the method is a static one of a value class.
+    pub(super) of_value: bool,
+}
+
+/// Where a member sits.
+#[derive(Copy, Clone)]
+pub(super) struct Site<'a> {
+    pub(super) container: Container,
+    /// The member's class, `None` for a top-level member.
+    pub(super) class: Option<&'a ClassItem>,
+    /// Whether the static fields of this companion are on the class around it.
+    pub(super) fields_on_outer: bool,
+}
+
+impl Site<'_> {
+    pub(super) fn in_interface(&self) -> bool {
+        self.class.is_some_and(|class| is_interface(class.kind))
+    }
+}
 
 impl Projector<'_> {
     /// The method a Kotlin function is in `container`, with an
@@ -25,14 +54,30 @@ impl Projector<'_> {
     pub(super) fn method(
         &mut self,
         f: &FunctionItem,
-        container: Container,
-        in_interface: bool,
+        site: Site<'_>,
         kotlin: &KotlinDecl,
         members: &mut Members,
     ) -> MemberItem {
-        if has_annotation(&f.annotations, "JvmSynthetic") {
+        let Site { container, .. } = site;
+        let in_interface = site.in_interface();
+        // A private function keeps its body out of an interface that can hold
+        // none.
+        let bodiless = in_interface && !self.default_methods;
+        if is_synthetic(&f.annotations)
+            || f.type_params.iter().any(|tp| tp.is_reified)
+            || (bodiless && f.visibility == Visibility::Private)
+        {
             return hidden(f.ast_id);
         }
+        // An `actual` function has the defaults its `expect` one writes.
+        let mut actualized = None;
+        if f.modifiers.contains(Modifiers::ACTUAL)
+            && has_annotation(&f.annotations, "JvmOverloads")
+            && let Some(defaults) = (self.expected)(f.ast_id)
+        {
+            give_defaults(&mut actualized.insert(f.clone()).params, &defaults);
+        }
+        let f = actualized.as_ref().unwrap_or(f);
         let base_jvm = jvm_names::function(f, container).into_iter().next();
         let mut projected = f.clone();
         if let Some(jvm) = &base_jvm {
@@ -49,9 +94,14 @@ impl Projector<'_> {
         };
         projected.visibility = jvm_visibility(visibility);
         if in_interface {
-            if !f.has_body {
+            if !f.has_body || bodiless {
                 projected.modifiers |= Modifiers::ABSTRACT;
+                projected.has_body = false;
+            } else if projected.visibility != Visibility::Private {
+                projected.modifiers |= Modifiers::DEFAULT;
             }
+        } else if f.modifiers.contains(Modifiers::STATIC) {
+            // What the compiler gives an enum, `values()`, is static alone.
         } else if !f.modifiers.contains(Modifiers::OPEN)
             && !f.modifiers.contains(Modifiers::ABSTRACT)
             && (!f.modifiers.contains(Modifiers::OVERRIDE)
@@ -60,8 +110,7 @@ impl Projector<'_> {
             projected.modifiers |= Modifiers::FINAL;
         }
         let saved_tp_len = self.type_params.len();
-        self.type_params
-            .extend(f.type_params.iter().map(|tp| tp.name.clone()));
+        self.type_params.extend(f.type_params.iter().cloned());
         projected.type_params = self.type_params(&f.type_params);
         projected.throws = self.throws_of(&f.annotations);
 
@@ -98,44 +147,65 @@ impl Projector<'_> {
             .as_ref()
             .filter(|_| container != Container::TopLevel);
 
+        let suspend = f.modifiers.contains(Modifiers::SUSPEND);
+        // A value class has no object to call a method on, so its own methods
+        // are static and take the value first. An override also stays a
+        // method of the boxed class, which is the one Java can name.
+        let value = self
+            .receiver_value(site)
+            .filter(|_| !f.modifiers.contains(Modifiers::OVERRIDE));
         let mut recorded_names = Vec::new();
         if let Some(mut jvm) = base_jvm.clone() {
             self.mangle(
                 &mut jvm,
-                written.iter().map(|p| &p.type_ref),
-                return_for_mangle,
+                Signature {
+                    params: written.iter(),
+                    result: return_for_mangle,
+                    suspend,
+                    of_value: value.is_some(),
+                },
                 module_suffix.as_deref(),
             );
             projected.name = Name::new(jvm.name.as_str());
             recorded_names.push(jvm);
         }
 
-        let method_policy = self.wildcards.apply(&f.annotations);
-        let return_policy = method_policy.for_return_or_field();
+        let written_policy = WildcardPolicy::written(&f.annotations).or(self.wildcards);
+        let method_policy = written_policy.unwrap_or(WildcardPolicy::Parameter);
+        let return_policy = written_policy.unwrap_or(WildcardPolicy::Return);
         let overloads = overload_params(written, &f.annotations);
         projected.params = self.params(written, method_policy);
         projected.receiver_type = None;
         projected.context_params = Box::default();
         projected.return_type = match &f.return_type {
-            Some(t) => Some(self.map_type(t, Position::Return, return_policy)),
+            Some(t) => Some(self.result(t, Position::Return, return_policy, || {
+                f.modifiers.contains(Modifiers::OVERRIDE)
+                    && (self.boxed)(&kotlin.loc, &Overriding::of_function(f))
+            })),
             None if f.has_expression_body => None,
             None => Some(TypeRef::Primitive(PrimitiveType::Void)),
         };
         // A `suspend` function takes a trailing continuation of its result
         // and returns `Object`, the result or the suspension marker, as
         // micronaut's `KotlinInterceptedMethodImpl` calls one from Java.
-        let suspend = f.modifiers.contains(Modifiers::SUSPEND);
         if suspend {
-            projected.params = self.suspend_params(&projected.params, f, return_policy);
+            projected.params = self.suspend_params(&projected.params, f, method_policy);
             projected.return_type = Some(named(&["java", "lang"], "Object", Box::new([])));
         }
         for params in overloads {
             let mut copy = projected.clone();
+            // An overload calls the function it is made of, which a subclass
+            // overrides instead.
+            copy.modifiers |= Modifiers::FINAL;
             if let Some(mut jvm) = base_jvm.clone() {
                 self.mangle(
                     &mut jvm,
-                    params.iter().map(|p| &p.type_ref),
-                    return_for_mangle,
+                    Signature {
+                        params: params.iter(),
+                        result: return_for_mangle,
+                        suspend,
+                        of_value: value.is_some(),
+                    },
                     module_suffix.as_deref(),
                 );
                 copy.name = Name::new(jvm.name.as_str());
@@ -145,9 +215,15 @@ impl Projector<'_> {
             }
             copy.params = self.params(&params, method_policy);
             if suspend {
-                copy.params = self.suspend_params(&copy.params, f, return_policy);
+                copy.params = self.suspend_params(&copy.params, f, method_policy);
+            }
+            if let Some(value) = &value {
+                take_value(&mut copy, value);
             }
             members.append(MemberItem::Method(copy), kotlin.clone());
+        }
+        if let Some(value) = &value {
+            take_value(&mut projected, value);
         }
         if !recorded_names.is_empty() {
             let entry = self.names.entry(f.ast_id).or_default();
@@ -171,21 +247,18 @@ impl Projector<'_> {
         &self,
         params: &[ParamItem],
         f: &FunctionItem,
-        return_policy: WildcardPolicy,
+        policy: WildcardPolicy,
     ) -> Box<[ParamItem]> {
-        let scope = self.mapping_scope();
-        let args = match &f.return_type {
-            Some(t) => self.types.continuation_args(t, return_policy, &scope),
-            None if f.has_expression_body => Box::new([TypeRef::Wildcard { bound: None }]),
-            None => self.types.continuation_args(
-                &named(&["kotlin"], "Unit", Box::new([])),
-                return_policy,
-                &scope,
-            ),
+        let result = match &f.return_type {
+            Some(t) => t.clone(),
+            None if f.has_expression_body => TypeRef::Wildcard { bound: None },
+            None => named(&["kotlin"], "Unit", Box::new([])),
         };
         let continuation = ParamItem {
             name: Name::new("$completion"),
-            type_ref: named(&["kotlin", "coroutines"], "Continuation", args),
+            type_ref: self
+                .types
+                .continuation(&result, policy, &self.mapping_scope()),
             has_default: false,
             annotations: Box::new([]),
             modifiers: Modifiers::EMPTY,
@@ -193,347 +266,85 @@ impl Projector<'_> {
         params.iter().cloned().chain([continuation]).collect()
     }
 
-    /// Resolve an overriding property's inherited member and setter
-    /// visibilities (ADR-0696). Returns `None` when `p` is not an override.
-    pub(super) fn resolve_property_visibility(
-        &self,
-        p: &PropertyItem,
-        loc: &ItemLoc,
-    ) -> Option<PropertyItem> {
-        if !p.modifiers.contains(Modifiers::OVERRIDE) {
-            return None;
-        }
-        let pair = (self.inherited)(loc, &Overriding::of_property(p));
-        Some(PropertyItem {
-            visibility: if p.modifiers.contains(Modifiers::INHERITED_VISIBILITY) {
-                pair.member
-            } else {
-                p.visibility
-            },
-            setter_visibility: p.setter_visibility.or(pair.setter),
-            ..p.clone()
-        })
-    }
-
-    /// The slot member a Kotlin property is in `container`: its getter, or
-    /// its field when Java reads the field, with its setter and its
-    /// backing field appended. A companion's static field lives on the
-    /// outer class, so its slot hides.
-    pub(super) fn property(
-        &mut self,
-        p: &PropertyItem,
-        container: Container,
-        in_interface: bool,
-        kotlin: &KotlinDecl,
-        members: &mut Members,
-    ) -> MemberItem {
-        // An override that writes no visibility has its overridden
-        // property's, which its accessors take (ADR-0696).
-        let inherited;
-        let p = match self.resolve_property_visibility(p, &kotlin.loc) {
-            Some(resolved) => {
-                inherited = resolved;
-                &inherited
-            }
-            None => p,
-        };
-        let field_synthetic = jvm_names::property_field_has(p, "JvmSynthetic");
-        let mut names = self.property_names(p, container);
-        names.retain(|jvm| match jvm.kind {
-            JvmNameKind::Field => !field_synthetic,
-            JvmNameKind::Getter => !jvm_names::property_accessor_has(p, false, "JvmSynthetic"),
-            JvmNameKind::Setter => !jvm_names::property_accessor_has(p, true, "JvmSynthetic"),
-            _ => true,
-        });
-        let mut slot = None;
-        let mut field_named = false;
-        for jvm in &names {
-            let member = match jvm.kind {
-                JvmNameKind::Field => {
-                    field_named = true;
-                    if container == Container::Companion && jvm.is_static {
-                        continue;
-                    }
-                    self.field(p, jvm.name.clone(), jvm.is_static)
-                }
-                JvmNameKind::Getter => MemberItem::Method(self.getter(
-                    p,
-                    jvm.name.clone(),
-                    jvm.is_static && container != Container::Companion,
-                )),
-                JvmNameKind::Setter => MemberItem::Method(self.setter(
-                    p,
-                    jvm.name.clone(),
-                    jvm.is_static && container != Container::Companion,
-                )),
-                _ => continue,
-            };
-            // An interface's accessor is abstract unless the property
-            // writes its body, and never final.
-            let member = match member {
-                MemberItem::Method(mut accessor) if in_interface => {
-                    let written = p
-                        .accessors
-                        .iter()
-                        .any(|a| a.setter == (jvm.kind == JvmNameKind::Setter) && a.has_body);
-                    accessor.modifiers = if written {
-                        Modifiers::DEFAULT
-                    } else {
-                        Modifiers::ABSTRACT
-                    };
-                    MemberItem::Method(accessor)
-                }
-                other => other,
-            };
-            if slot.is_none() {
-                slot = Some(member);
-            } else {
-                members.append(member, kotlin.clone());
-            }
-        }
-        if !names.is_empty() {
-            let entry = self.names.entry(p.ast_id).or_default();
-            for jvm in names {
-                if !entry
-                    .iter()
-                    .any(|seen| seen.kind == jvm.kind && seen.name == jvm.name)
-                {
-                    entry.push(jvm);
-                }
-            }
-        }
-        // The private field holding the value, which javac reports as
-        // inaccessible when Java names the property.
-        let backing = !field_synthetic
-            && !field_named
-            && !in_interface
-            && container != Container::Companion
-            && p.receiver_type.is_none()
-            && !p.has_delegate
-            && !p.modifiers.contains(Modifiers::ABSTRACT)
-            && (p.has_initializer || !p.has_getter);
-        if backing {
-            let static_field = matches!(container, Container::TopLevel | Container::Object);
-            let mut field = self.field(p, p.name.as_str().into(), static_field);
-            if let MemberItem::Field(f) = &mut field {
-                f.visibility = Visibility::Private;
-            }
-            if slot.is_none() {
-                slot = Some(field);
-            } else {
-                members.append(field, kotlin.clone());
-            }
-        }
-        slot.unwrap_or_else(|| hidden(p.ast_id))
-    }
-
-    pub(super) fn field(&mut self, p: &PropertyItem, name: SmolStr, is_static: bool) -> MemberItem {
-        let mut modifiers = Modifiers::EMPTY;
-        if is_static || p.modifiers.contains(Modifiers::CONST) {
-            modifiers |= Modifiers::STATIC;
-        }
-        if !p.is_var {
-            modifiers |= Modifiers::FINAL;
-        }
-        if p.modifiers.contains(Modifiers::CONST) {
-            modifiers |= Modifiers::CONST;
-        }
-        let field_policy = self.wildcards.apply(&p.annotations).for_return_or_field();
-        MemberItem::Field(FieldItem {
-            ast_id: p.ast_id,
-            name: Name::new(name),
-            visibility: jvm_visibility(p.visibility),
-            modifiers,
-            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
-                self.map_type(t, Position::Top, field_policy)
-            }),
-            annotations: p.annotations.clone(),
-            has_initializer: p.has_initializer,
-        })
-    }
-
     /// Kotlin hashes the unerased signature before appending the module
     /// suffix. An explicit JVM name replaces both transformations.
-    fn mangle<'a>(
+    pub(super) fn mangle<'t>(
         &self,
         jvm: &mut jvm_names::JvmName,
-        params: impl Iterator<Item = &'a TypeRef>,
-        result: Option<&TypeRef>,
+        signature: Signature<'t, impl Iterator<Item = &'t ParamItem>>,
         module: Option<&str>,
     ) {
         if jvm.pinned {
             return;
         }
         let scope = self.mapping_scope();
-        let hash = self.types.value_classes.suffix(&scope, params, result);
-        jvm_names::mangle(jvm, hash.as_deref(), module);
+        let hash = self.types.classifiers.suffix(
+            &scope,
+            signature.params,
+            signature.result,
+            signature.suspend,
+        );
+        let hash = hash
+            .as_deref()
+            .or(signature.of_value.then_some(VALUE_METHOD));
+        jvm_names::mangle(jvm, hash, module);
     }
 
-    pub(super) fn property_names(
-        &mut self,
-        p: &PropertyItem,
-        container: Container,
-    ) -> Vec<jvm_names::JvmName> {
-        let saved_tp_len = self.type_params.len();
-        self.type_params
-            .extend(p.type_params.iter().map(|tp| tp.name.clone()));
-        let mut names = jvm_names::property(p, container);
-        for jvm in &mut names {
-            let (visibility, setter) = match jvm.kind {
-                JvmNameKind::Getter => (p.visibility, false),
-                JvmNameKind::Setter => (p.setter_visibility.unwrap_or(p.visibility), true),
-                _ => continue,
-            };
-            let params = p
-                .context_params
+    /// The parameter for the value that a method of the value class `site`
+    /// takes, `None` in any other class.
+    pub(super) fn receiver_value(&self, site: Site<'_>) -> Option<ParamItem> {
+        let class = site
+            .class
+            .filter(|class| class.modifiers.is_value_class())?;
+        let mut ty = self.class_type(&self.class_scope);
+        if let TypeRef::Named { type_args, .. } = &mut ty {
+            *type_args = class
+                .type_params
                 .iter()
-                .map(|p| &p.type_ref)
-                .chain(&p.receiver_type)
-                .chain(p.type_ref.as_ref().filter(|_| setter));
-            self.mangle(
-                jvm,
-                params,
-                p.type_ref
-                    .as_ref()
-                    .filter(|_| !setter && container != Container::TopLevel),
-                jvm_names::internal_module_suffix(
-                    self.module.as_deref(),
-                    container,
-                    visibility,
-                    jvm_names::property_accessor_has(p, setter, "PublishedApi"),
-                ),
-            );
+                .map(|tp| named(&[], tp.name.as_str(), Box::default()))
+                .collect();
         }
-        self.type_params.truncate(saved_tp_len);
-        names
-    }
-
-    fn accessor_params(&self, p: &PropertyItem) -> Vec<ParamItem> {
-        let policy = self.wildcards.apply(&p.annotations);
-        let mut params = p.context_params.to_vec();
-        for param in &mut params {
-            let param_policy = policy.apply(&param.annotations);
-            param.type_ref = self.map_type(&param.type_ref, Position::Top, param_policy);
-        }
-        if let Some(receiver) = &p.receiver_type {
-            params.push(ParamItem {
-                name: Name::new(format_smolstr!("$this${}", p.name)),
-                type_ref: self.map_type(receiver, Position::Top, policy),
-                has_default: false,
-                annotations: Box::default(),
-                modifiers: Modifiers::EMPTY,
-            });
-        }
-        params
-    }
-
-    pub(super) fn getter(
-        &mut self,
-        p: &PropertyItem,
-        name: SmolStr,
-        is_static: bool,
-    ) -> FunctionItem {
-        let saved_tp_len = self.type_params.len();
-        self.type_params
-            .extend(p.type_params.iter().map(|tp| tp.name.clone()));
-        let return_policy = self.wildcards.apply(&p.annotations).for_return_or_field();
-        let item = FunctionItem {
-            ast_id: p.ast_id,
-            name: Name::new(name),
-            visibility: jvm_visibility(p.visibility),
-            modifiers: accessor_modifiers(p, is_static),
-            type_params: self.type_params(&p.type_params),
-            params: self.accessor_params(p).into_boxed_slice(),
-            // A property whose type Kotlin infers has a getter shaped as an
-            // expression-bodied function: no written result, which readers
-            // infer from the property's body and never take as `void`.
-            return_type: p
-                .type_ref
-                .as_ref()
-                .map(|t| self.map_type(t, Position::Top, return_policy)),
-            receiver_type: None,
-            context_params: Box::new([]),
-            annotations: p.annotations.clone(),
-            has_body: false,
-            has_expression_body: p.type_ref.is_none(),
-            has_default_value: false,
-            throws: self.accessor_throws(p, false),
-        };
-        self.type_params.truncate(saved_tp_len);
-        item
-    }
-
-    pub(super) fn setter(
-        &mut self,
-        p: &PropertyItem,
-        name: SmolStr,
-        is_static: bool,
-    ) -> FunctionItem {
-        let saved_tp_len = self.type_params.len();
-        self.type_params
-            .extend(p.type_params.iter().map(|tp| tp.name.clone()));
-        let param_policy = self.wildcards.apply(&p.annotations);
-        let param = ParamItem {
-            name: Name::new("value"),
-            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
-                self.map_type(t, Position::Top, param_policy)
-            }),
+        Some(ParamItem {
+            name: Name::new("arg0"),
+            type_ref: self.map_type(&ty, Position::Top, WildcardPolicy::Parameter),
             has_default: false,
-            annotations: Box::new([]),
+            annotations: Box::default(),
             modifiers: Modifiers::EMPTY,
-        };
-        let item = FunctionItem {
-            ast_id: p.ast_id,
-            name: Name::new(name),
-            visibility: jvm_visibility(p.setter_visibility.unwrap_or(p.visibility)),
-            modifiers: accessor_modifiers(p, is_static),
-            type_params: self.type_params(&p.type_params),
-            params: self.accessor_params(p).into_iter().chain([param]).collect(),
-            return_type: Some(TypeRef::Primitive(PrimitiveType::Void)),
-            receiver_type: None,
-            context_params: Box::new([]),
-            annotations: p.annotations.clone(),
-            has_body: false,
-            has_expression_body: false,
-            has_default_value: false,
-            throws: self.accessor_throws(p, true),
-        };
-        self.type_params.truncate(saved_tp_len);
-        item
+        })
     }
 
-    /// The element an annotation class's property `p` is: an abstract
-    /// method of its name, with a default where the constructor parameter
-    /// declaring it has one, or where a property the class body declares
-    /// writes an initializer or a delegate.
-    pub(super) fn annotation_element(
-        &mut self,
-        p: &PropertyItem,
+    /// The JVM visibility of a constructor of `class` with the parameters
+    /// `params`. One that takes a value class is private beside a synthetic
+    /// one, for a constructor has no name to mangle; so are all of a sealed
+    /// class, of an enum and of a value class, whose own takes no value.
+    pub(super) fn constructor_visibility(
+        &self,
         class: &ClassItem,
-    ) -> FunctionItem {
-        let parameter = class
-            .members
-            .iter()
-            .filter_map(|m| match m {
-                MemberItem::Constructor(c) => Some(c),
-                _ => None,
-            })
-            .flat_map(|c| c.params.iter())
-            .find(|param| param.name == p.name);
-        let has_default = match parameter {
-            Some(parameter) => parameter.has_default,
-            None => p.has_initializer || p.has_delegate,
+        constructor: &ConstructorItem,
+        params: &[ParamItem],
+    ) -> Visibility {
+        let takes_value = || {
+            self.types
+                .classifiers
+                .suffix(&self.mapping_scope(), params.iter(), None, false)
+                .is_some()
         };
-        let mut element = self.getter(p, SmolStr::new(p.name.as_str()), false);
-        element.modifiers = Modifiers::ABSTRACT;
-        element.has_default_value = has_default;
-        element
+        if class.modifiers.contains(Modifiers::SEALED)
+            || class.modifiers.is_value_class()
+            || class.kind == ClassKind::Enum
+            || takes_value()
+        {
+            Visibility::Private
+        } else {
+            jvm_visibility(constructor.visibility)
+        }
     }
 
     /// The names in scope where the projector maps a type now.
-    fn mapping_scope(&self) -> MappingScope<'_> {
+    pub(super) fn mapping_scope(&self) -> MappingScope<'_> {
         MappingScope {
             class_scope: &self.class_scope,
+            in_header: self.in_header,
             type_params: &self.type_params,
         }
     }
@@ -547,24 +358,41 @@ impl Projector<'_> {
         self.types.map(t, position, policy, &self.mapping_scope())
     }
 
-    pub(super) fn params(
-        &mut self,
-        params: &[ParamItem],
+    /// The result type `t` of a method at `position`. A primitive is its
+    /// wrapper in an override that `returns_object`. An unboxed value class
+    /// stays unboxed there, as its name already tells the methods apart.
+    pub(super) fn result(
+        &self,
+        t: &TypeRef,
+        position: Position,
         policy: WildcardPolicy,
-    ) -> Box<[ParamItem]> {
+        returns_object: impl FnOnce() -> bool,
+    ) -> TypeRef {
+        let plain = self.map_type(t, position, policy);
+        if !matches!(plain, TypeRef::Primitive(_)) {
+            return plain;
+        }
+        let boxed = self.map_type(t, Position::Reference, policy);
+        // `void` and a value class have a class of their own here.
+        let is_wrapper = matches!(&boxed, TypeRef::Named { qualifier, .. }
+            if qualifier.first().is_some_and(|package| package.as_str() == "java"));
+        if is_wrapper && returns_object() {
+            boxed
+        } else {
+            plain
+        }
+    }
+
+    pub(super) fn params(&self, params: &[ParamItem], policy: WildcardPolicy) -> Box<[ParamItem]> {
         params
             .iter()
             .map(|p| {
                 let mut p = p.clone();
-                let param_policy = policy.apply(&p.annotations);
-                let mapped = self.map_type(&p.type_ref, Position::Top, param_policy);
+                let mapped = self.map_type(&p.type_ref, Position::Top, policy);
                 // A Kotlin `vararg xs: Int` writes the element type, and the
                 // JVM parameter is the array `int...`, as Java declares one.
                 p.type_ref = if p.modifiers.contains(Modifiers::VARARG) {
-                    TypeRef::Array {
-                        nullable: vlie_type_model::Nullability::Unknown,
-                        element: Box::new(mapped),
-                    }
+                    array(mapped)
                 } else {
                     mapped
                 };
@@ -574,7 +402,7 @@ impl Projector<'_> {
             .collect()
     }
 
-    pub(super) fn type_params(&mut self, params: &[TypeParam]) -> Box<[TypeParam]> {
+    pub(super) fn type_params(&self, params: &[TypeParam]) -> Box<[TypeParam]> {
         params
             .iter()
             .map(|tp| {
@@ -582,7 +410,7 @@ impl Projector<'_> {
                 tp.bounds = tp
                     .bounds
                     .iter()
-                    .map(|b| self.map_type(b, Position::Reference, WildcardPolicy::Suppress))
+                    .map(|b| self.map_type(b, Position::Reference, WildcardPolicy::Always))
                     .filter(|b| !is_object(b))
                     .collect();
                 tp
@@ -611,23 +439,7 @@ impl Projector<'_> {
         self.throws_from_iter(annotations.iter().filter(|a| a.simple_name_is("Throws")))
     }
 
-    fn accessor_throws(&self, p: &PropertyItem, setter: bool) -> Box<[TypeRef]> {
-        let target = if setter { "set" } else { "get" };
-        let property_anns = p
-            .annotations
-            .iter()
-            .filter(|a| a.simple_name_is("Throws") && a.targets(target));
-        let accessor_anns = p
-            .accessors
-            .iter()
-            .find(|a| a.setter == setter)
-            .into_iter()
-            .flat_map(|a| a.annotations.iter())
-            .filter(|a| a.simple_name_is("Throws"));
-        self.throws_from_iter(property_anns.chain(accessor_anns))
-    }
-
-    fn throws_from_iter<'a>(
+    pub(super) fn throws_from_iter<'a>(
         &self,
         annotations: impl Iterator<Item = &'a Annotation>,
     ) -> Box<[TypeRef]> {
@@ -642,7 +454,7 @@ impl Projector<'_> {
                     qualifier_args: Box::default(),
                     nullable: Nullability::NotNull,
                 };
-                Some(self.map_type(&raw, Position::Reference, WildcardPolicy::Suppress))
+                Some(self.map_type(&raw, Position::Reference, WildcardPolicy::Return))
             })
             .collect()
     }
@@ -651,8 +463,8 @@ impl Projector<'_> {
     /// `loc` projected as `members` so far, when every parameter of its
     /// primary constructor has a default (`JvmDefaultConstructorLowering`): an
     /// ordinary class that is not inner, sealed or a value class, whose
-    /// primary constructor is neither private nor `@JvmSynthetic` and which
-    /// has no parameterless constructor yet, declared or from `@JvmOverloads`.
+    /// primary constructor is neither private nor synthetic and which has no
+    /// parameterless constructor yet, declared or from `@JvmOverloads`.
     pub(super) fn default_constructor(
         &self,
         class: &ClassItem,
@@ -674,7 +486,7 @@ impl Projector<'_> {
             .any(|m| matches!(m, MemberItem::Constructor(c) if c.params.is_empty()));
         if parameterless
             || primary.visibility == Visibility::Private
-            || has_annotation(&primary.annotations, "JvmSynthetic")
+            || is_synthetic(&primary.annotations)
             || !primary.params.iter().all(ParamItem::has_default)
         {
             return None;
@@ -724,17 +536,30 @@ pub(super) fn overload_params(
     lists
 }
 
-/// The private parameterless constructor a sealed class that declares none
-/// has on the JVM, which Java would otherwise read as the public default one.
-pub(super) fn implicit_sealed_constructor(
+/// The private parameterless constructor of `class`, the class at `loc`
+/// projected as `members`, where Java would otherwise read the public default
+/// one: an object and a sealed class that declares none have it, and a class
+/// with synthetic constructors alone has none Java can call.
+pub(super) fn private_constructor(
     class: &ClassItem,
     loc: &ItemLoc,
+    members: &Members,
 ) -> Option<(ConstructorItem, KotlinDecl)> {
-    let declares = class
-        .members
+    let is_constructor = |member: &MemberItem| matches!(member, MemberItem::Constructor(_));
+    let has_own = match class.kind {
+        ClassKind::Object | ClassKind::CompanionObject => false,
+        ClassKind::Class => {
+            !class.modifiers.contains(Modifiers::SEALED)
+                && !class.members.iter().any(is_constructor)
+        }
+        _ => true,
+    };
+    let projected = members
+        .slots
         .iter()
-        .any(|m| matches!(m, MemberItem::Constructor(_)));
-    if class.kind != ClassKind::Class || !class.modifiers.contains(Modifiers::SEALED) || declares {
+        .chain(members.appended.iter().map(|(member, _)| member))
+        .any(is_constructor);
+    if has_own || projected {
         return None;
     }
     let constructor = ConstructorItem {
@@ -760,30 +585,21 @@ pub(super) fn with_primary_defaults(class: &ClassItem, defaults: &[bool]) -> Cla
     for member in &mut class.members {
         if let MemberItem::Constructor(c) = member
             && c.modifiers.contains(Modifiers::PRIMARY)
-            && c.params.len() == defaults.len()
         {
-            for (param, &has_default) in c.params.iter_mut().zip(defaults) {
-                param.has_default |= has_default;
-            }
+            give_defaults(&mut c.params, defaults);
         }
     }
     class
 }
 
-fn accessor_modifiers(p: &PropertyItem, is_static: bool) -> Modifiers {
-    let mut modifiers = Modifiers::FINAL;
-    if p.modifiers.contains(Modifiers::OPEN)
-        || (p.modifiers.contains(Modifiers::OVERRIDE) && !p.modifiers.contains(Modifiers::FINAL))
-    {
-        modifiers = Modifiers::EMPTY;
+/// Gives each of `params` that `defaults` marks a default. Declarations with
+/// other numbers of parameters don't match.
+fn give_defaults(params: &mut [ParamItem], defaults: &[bool]) {
+    if params.len() == defaults.len() {
+        for (param, &has_default) in params.iter_mut().zip(defaults) {
+            param.has_default |= has_default;
+        }
     }
-    if p.modifiers.contains(Modifiers::ABSTRACT) {
-        modifiers = Modifiers::ABSTRACT;
-    }
-    if is_static {
-        modifiers |= Modifiers::STATIC;
-    }
-    modifiers
 }
 
 /// A Kotlin visibility as the JVM writes it: `internal` is public.
@@ -791,5 +607,56 @@ pub(super) fn jvm_visibility(visibility: Visibility) -> Visibility {
     match visibility {
         Visibility::Internal => Visibility::Public,
         other => other,
+    }
+}
+
+/// `modifiers` of a method that isn't final.
+pub(super) fn without_final(modifiers: Modifiers) -> Modifiers {
+    Modifiers(modifiers.0 & !Modifiers::FINAL.0)
+}
+
+/// Whether the JVM's class of `kind` is an interface, whose fields are public.
+pub(super) fn is_interface(kind: ClassKind) -> bool {
+    matches!(kind, ClassKind::Interface | ClassKind::AnnotationDecl)
+}
+
+/// Whether what has `annotations` is synthetic, which hides it from Java:
+/// `@JvmSynthetic` asks for it, and `DeprecationLevel.HIDDEN` keeps a
+/// declaration for compiled callers alone.
+pub(super) fn is_synthetic(annotations: &[Annotation]) -> bool {
+    has_annotation(annotations, "JvmSynthetic") || annotations.iter().any(is_hidden_deprecation)
+}
+
+/// Whether `annotation` is `@Deprecated` with the level `HIDDEN`, its third
+/// parameter.
+pub(super) fn is_hidden_deprecation(annotation: &Annotation) -> bool {
+    annotation.simple_name_is("Deprecated")
+        && annotation.arguments.iter().enumerate().any(|(index, arg)| {
+            arg.name
+                .as_ref()
+                .map_or(index == 2, |name| name.as_str() == "level")
+                && arg
+                    .enum_constant
+                    .as_ref()
+                    .is_some_and(|level| level.as_str() == "HIDDEN")
+        })
+}
+
+/// Makes `method` the static one of a value class, which takes `value` first.
+pub(super) fn take_value(method: &mut FunctionItem, value: &ParamItem) {
+    method.modifiers = without_final(method.modifiers) | Modifiers::STATIC | Modifiers::FINAL;
+    method.params = std::iter::once(value.clone())
+        .chain(std::mem::take(&mut method.params))
+        .collect();
+}
+
+/// A parameter of the type `ty`, for a signature that is only hashed.
+pub(super) fn unnamed(ty: &TypeRef) -> ParamItem {
+    ParamItem {
+        name: Name::new("value"),
+        type_ref: ty.clone(),
+        has_default: false,
+        annotations: Box::default(),
+        modifiers: Modifiers::EMPTY,
     }
 }

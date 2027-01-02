@@ -16,6 +16,7 @@ default = []
 test-utils = []
 
 [dependencies]
+inventory = "0.3"
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-runtime = { path = "../../base/vlie-runtime" }

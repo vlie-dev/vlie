@@ -14,11 +14,11 @@ packages = ["vlie-parser-tests", "vlie-syntax-kind-tests", "vlie-format-document
 
 [[group]]
 name = "Declarations and library indexes"
-packages = ["vlie-declaration-tests", "vlie-binary-library-tests"]
+packages = ["vlie-declaration-tests", "vlie-declarations-kotlin-tests", "vlie-extension-declarations-tests", "vlie-binary-library-tests"]
 
 [[group]]
 name = "HIR and name resolution"
-packages = ["vlie-hir-tests", "vlie-name-resolution-tests"]
+packages = ["vlie-hir-tests", "vlie-constant-evaluation-tests", "vlie-declaration-resolution-tests", "vlie-name-resolution-tests", "vlie-name-completion-tests"]
 
 [[group]]
 name = "Analysis and control flow"

@@ -16,9 +16,6 @@
 mod java;
 mod kotlin;
 
-#[cfg(feature = "test-utils")]
-pub use kotlin::{STRING_CONCAT_PART_STEPS, STRING_CONCAT_UNITS_COPIED};
-
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -27,7 +24,7 @@ use vlie_constant_evaluation::java_conversions::{
 };
 use vlie_hir_queries::{BindingId, BodyWithSourceMap, ExprId, FunctionLoc, function_body};
 use vlie_item_tree::{MemberItem, TypeRef};
-use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
+use vlie_salsa::{Db, DeclOrigin, Language, SourceFile, TypeId, WellKnownType};
 use vlie_type_model::PrimitiveType;
 use vlie_type_model::constant::Constant;
 
@@ -35,6 +32,50 @@ use crate::import_map::{FileImportMap, file_import_map};
 use crate::resolve::ResolutionFacts;
 
 use self::java::{ConstantFacts, Evaluator};
+
+/// A statically written type, or a class's implicit dispatch receiver.
+#[derive(Clone, Copy)]
+pub enum WrittenContextType<'a, 'db> {
+    /// A type with its own declaration's import and classifier scope.
+    Written {
+        /// The written type, including type arguments and nullability.
+        type_ref: &'a TypeRef,
+        /// The declaring file's imports.
+        imports: &'a FileImportMap<'db>,
+        /// The class whose lexical scope binds the written type.
+        owner: Option<TypeId<'db>>,
+    },
+    /// The non-null class instance with its declared type parameters.
+    Dispatch(TypeId<'db>),
+}
+
+/// Full declared-type compatibility, provided by the type-relations owner.
+/// This port avoids making constant evaluation depend on body inference.
+pub struct WrittenTypeRelations {
+    /// Whether the source is a subtype of the target, if both resolve.
+    pub is_subtype: for<'db> fn(
+        &'db dyn Db,
+        vlie_declaration_index::ClassViewKey<'db>,
+        WrittenContextType<'_, 'db>,
+        WrittenContextType<'_, 'db>,
+    ) -> Option<bool>,
+}
+
+inventory::collect!(WrittenTypeRelations);
+
+fn written_type_subtype<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    source: WrittenContextType<'_, 'db>,
+    target: WrittenContextType<'_, 'db>,
+) -> Option<bool> {
+    static RELATIONS: std::sync::OnceLock<Option<&'static WrittenTypeRelations>> =
+        std::sync::OnceLock::new();
+    let relations = RELATIONS
+        .get_or_init(|| inventory::iter::<WrittenTypeRelations>.into_iter().next())
+        .as_ref()?;
+    (relations.is_subtype)(db, view, source, target)
+}
 
 /// The constant value of each constant expression of one Java body.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -399,14 +440,13 @@ fn source_field_constant<'db>(
             if !is_final {
                 return None;
             }
-            let fim = file_import_map(db, sf);
-            let declared = const_type(db, &fim, &field.type_ref)?;
+            let func = FunctionLoc::of_member(db, file, loc, member_index);
+            let declared = field_type(db, sf, func, &field.type_ref)?;
             // A plugin's field has no initializer of its own: its declaration
             // stands at its cause's, whose initializer isn't its value.
             if let Some(added) = added {
                 return assign(added.constant.clone()?, declared);
             }
-            let func = FunctionLoc::of_member(db, file, loc, member_index);
             let init = function_body(db, func).body.body_expr?;
             assign(constant_value(db, func, init)?, declared)
         }
@@ -437,8 +477,6 @@ fn source_field_constant<'db>(
             if !is_final {
                 return None;
             }
-            let fim = file_import_map(db, sf);
-            let declared = const_type(db, &fim, &field.type_ref)?;
             let parent = function_body(db, declaring_func);
             let (class, fields) = match owner.origin(db) {
                 DeclOrigin::Anonymous { .. } => (
@@ -477,6 +515,7 @@ fn source_field_constant<'db>(
                     member: vlie_hir_queries::InnerMember::Field(field_idx as u32),
                 },
             );
+            let declared = field_type(db, sf, func, &field.type_ref)?;
             let init = function_body(db, func).body.body_expr?;
             assign(constant_value(db, func, init)?, declared)
         }
@@ -484,7 +523,27 @@ fn source_field_constant<'db>(
     }
 }
 
-fn const_type<'db>(db: &'db dyn Db, fim: &FileImportMap<'db>, ty: &TypeRef) -> Option<ConstType> {
+/// The type of the Java field whose initializer is `func`, where a class its
+/// own class declares or inherits goes before one of the file.
+fn field_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    func: FunctionLoc<'db>,
+    ty: &TypeRef,
+) -> Option<ConstType> {
+    let fim = file_import_map(db, file);
+    const_type(db, ty, |ty| {
+        crate::hierarchy::class_in_expression(db, &fim, func, None, ty)
+    })
+}
+
+/// The type a constant of the written type `ty` has, whose class `named`
+/// finds.
+fn const_type<'db>(
+    db: &'db dyn Db,
+    ty: &TypeRef,
+    named: impl FnOnce(&TypeRef) -> Option<TypeId<'db>>,
+) -> Option<ConstType> {
     use vlie_item_tree::PrimitiveType as D;
     match ty.unannotated() {
         TypeRef::Primitive(p) => Some(ConstType::Primitive(match p {
@@ -498,11 +557,9 @@ fn const_type<'db>(db: &'db dyn Db, fim: &FileImportMap<'db>, ty: &TypeRef) -> O
             D::Double => PrimitiveType::Double,
             D::Void => return None,
         })),
-        TypeRef::Named { .. } => {
-            let tid = crate::resolve_type_ref_to_id(db, fim, ty)?;
-            tid.is(db, WellKnownType::JavaLangString)
-                .then_some(ConstType::String)
-        }
+        TypeRef::Named { .. } => named(ty)?
+            .is(db, WellKnownType::JavaLangString)
+            .then_some(ConstType::String),
         _ => None,
     }
 }

@@ -14,9 +14,12 @@ use super::member_closure::members_over_type_closure_impl;
 use super::shared;
 use super::visibility::{
     import_target_to_resolved, is_java_static_importable, is_method_member,
-    is_resolved_name_visible, is_static_imported_member,
+    is_resolved_name_visible,
 };
 use super::{is_kotlin_callable_available_at, kotlin_scopes};
+
+/// What one simple name can denote.
+type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
 
 /// What a lookup through a file's imports asks of them.
 #[derive(Clone, Copy)]
@@ -62,14 +65,19 @@ pub fn resolve_callable_type_name<'db>(
 
 /// Steps 5-7: explicit imports, same-package declarations, then `on_demand`
 /// (star and implicit imports) and `module_on_demand`.
+///
+/// In Java a variable or method and a type of one name are found apart (JLS
+/// 6.4.1, 6.5.2), so neither hides the other in a later step: the answer is the
+/// values of the first step that has any and then the types of the first that
+/// has any, which is the order an ambiguous name is read in (JLS 6.4.2).
 pub fn resolve_name_via_import_map<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
     from_file: FileId,
     name: &str,
     asks: ImportLookup,
-    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
+    keep: &dyn Fn(Names<'db>) -> Names<'db>,
+) -> Names<'db> {
     let ImportLookup {
         ns,
         enforce_visibility,
@@ -77,12 +85,13 @@ pub fn resolve_name_via_import_map<'db>(
         use_site,
     } = asks;
     let from_package = shared::package_to_string(&map.package);
+    let mut single = Names::new();
     if let Some(targets) = map.explicit.get(name) {
         let kotlin_api = map
             .language
             .is_kotlin()
             .then(|| vlie_salsa::kotlin_api_version(db, from_file));
-        let results: SmallVec<[ResolvedName<'db>; 1]> = targets
+        let results: Names<'db> = targets
             .iter()
             .filter(|target| {
                 if let (Some(api), ImportTarget::TypeAlias(alias)) = (kotlin_api, target)
@@ -102,13 +111,13 @@ pub fn resolve_name_via_import_map<'db>(
                     && is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
             })
             .collect();
-        let results = keep(shared::filter_ns(results, ns));
-        if !results.is_empty() {
-            return results;
-        }
+        single = keep(shared::filter_ns(results, ns));
     }
 
     if map.language.is_kotlin() {
+        if !single.is_empty() {
+            return single;
+        }
         return kotlin_scopes::KotlinScopes {
             db,
             map,
@@ -122,470 +131,271 @@ pub fn resolve_name_via_import_map<'db>(
         .resolve(name, keep);
     }
 
-    let index = vlie_declaration_index::ScopedTypeIndex::new(db, from_file);
-    let results = keep(java_package_types(
-        db,
-        from_file,
-        &from_package,
-        &from_package,
-        name,
-        ns,
-        enforce_visibility,
-        false,
-        &index,
-    ));
-    if !results.is_empty() {
-        return results;
+    let (types, mut found): (Names<'db>, Names<'db>) = single.into_iter().partition(is_type);
+    let file = JavaFile::new(db, from_file, &from_package);
+    if ns != Namespace::Type && found.is_empty() {
+        found = file.star_values(map, name, enforce_visibility, keep);
     }
+    if ns != Namespace::Value {
+        found.extend(if types.is_empty() {
+            file.type_in_scope(map, name, enforce_visibility, keep)
+        } else {
+            types
+        });
+    }
+    found
+}
 
-    resolve_name_on_demand(
-        db,
-        map,
-        from_file,
-        &from_package,
-        name,
-        ns,
-        enforce_visibility,
-        &index,
-        keep,
-    )
+fn is_type(name: &ResolvedName<'_>) -> bool {
+    matches!(name, ResolvedName::Type(_))
 }
 
 /// What the simple name `name` denotes in the Java file of `map` where no
-/// inner scope declares it: its single imports, then the types of its
-/// package, then all candidates of every on-demand import, then all candidates
-/// of every module import (JLS 6.4.1, 7.5).
+/// inner scope declares it: the values its single or else its static on-demand
+/// imports bring in, and then the types of its single imports, its package, its
+/// on-demand imports or its module imports, the first of them that has any
+/// (JLS 6.4.1, 7.5).
 ///
-/// Unlike lookup, which stops at the first matching import or suppresses
-/// ambiguous on-demand types, this returns every distinct candidate in the
-/// winning tier so an import rewrite can detect ambiguity changes.
+/// Unlike lookup, which finds no type where on-demand imports give two, this
+/// returns every distinct candidate of the winning tier, so an import rewrite
+/// can detect ambiguity changes.
 pub fn java_file_scope<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
     name: &str,
     ns: Namespace,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
+) -> Names<'db> {
     let from = map.file;
     let from_package = shared::package_to_string(&map.package);
     let visible =
         |r: &ResolvedName<'db>| is_resolved_name_visible(db, r, from, &from_package, true);
-    if let Some(targets) = map.explicit.get(name) {
-        let results = shared::filter_ns(
-            targets
-                .iter()
-                .filter_map(|target| import_target_to_resolved(db, from, target))
-                .filter(|r| visible(r))
-                .collect(),
-            ns,
-        );
-        if !results.is_empty() {
-            return results;
+    let single: Names<'db> = map
+        .explicit
+        .get(name)
+        .into_iter()
+        .flatten()
+        .filter_map(|target| import_target_to_resolved(db, from, target))
+        .filter(visible)
+        .collect();
+    let (mut types, mut found): (Names<'db>, Names<'db>) =
+        shared::filter_ns(single, ns).into_iter().partition(is_type);
+    let file = JavaFile::new(db, from, &from_package);
+    if ns != Namespace::Type && found.is_empty() {
+        found = file.star_values(map, name, true, &|members| members);
+    }
+    if ns != Namespace::Value && types.is_empty() {
+        types = file.package_types_named(name, true);
+        if types.is_empty() {
+            types = [&map.on_demand, &map.module_on_demand]
+                .into_iter()
+                .map(|stars| file.star_types(stars, name, true))
+                .find(|types| !types.is_empty())
+                .unwrap_or_default()
+                .into_iter()
+                .map(ResolvedName::Type)
+                .collect();
         }
     }
-    let index = vlie_declaration_index::ScopedTypeIndex::new(db, from);
-    let package_types = java_package_types(
-        db,
-        from,
-        &from_package,
-        &from_package,
-        name,
-        ns,
-        true,
-        false,
-        &index,
-    );
-    if !package_types.is_empty() {
-        return package_types;
-    }
-    let mut found: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
-    for star in &map.on_demand {
-        for candidate in
-            star_import_candidates(db, star, from, &from_package, name, ns, true, true, &index)
-        {
-            if !found.contains(&candidate) {
-                found.push(candidate);
-            }
-        }
-    }
-    if found.is_empty() && ns != Namespace::Value {
-        for star in &map.module_on_demand {
-            for candidate in
-                star_import_candidates(db, star, from, &from_package, name, ns, true, true, &index)
-            {
-                if !found.contains(&candidate) {
-                    found.push(candidate);
-                }
-            }
-        }
-    }
+    found.extend(types);
     found
 }
 
-/// Whether `class` is visible to a Java import or same-package lookup.
-///
-/// On-demand and module imports (`on_demand = true`) enforce JLS 7.5.2 / 7.5.4
-/// / 6.6.2 importability (via [`crate::type_imports::is_java_importable_type`]),
-/// rejecting cross-package `protected` member types while accepting JVM-public
-/// Kotlin `internal` source classes. Same-package lookups use file visibility.
-fn java_type_eligible<'db>(
+/// The Java file that looks a name up in its package and its on-demand
+/// imports.
+struct JavaFile<'a, 'db> {
     db: &'db dyn Db,
-    from_file: FileId,
-    from_package: &str,
-    class: TypeId<'db>,
-    enforce_visibility: bool,
-    on_demand: bool,
-) -> bool {
-    if !enforce_visibility {
-        return true;
-    }
-    if on_demand {
-        let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
-        crate::type_imports::is_java_importable_type(db, view, class, from_package)
-    } else {
-        is_resolved_name_visible(
+    file: FileId,
+    package: &'a str,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    index: vlie_declaration_index::ScopedTypeIndex<'db>,
+}
+
+impl<'a, 'db> JavaFile<'a, 'db> {
+    fn new(db: &'db dyn Db, file: FileId, package: &'a str) -> Self {
+        Self {
             db,
-            &ResolvedName::Type(class),
-            from_file,
-            from_package,
-            true,
-        )
-    }
-}
-
-/// Top-level types named `name` in `package` visible to `from_file`: workspace
-/// source declarations first, then classpath declarations.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal helper threading package lookup context"
-)]
-fn java_package_types<'db>(
-    db: &'db dyn Db,
-    from_file: FileId,
-    from_package: &str,
-    package: &str,
-    name: &str,
-    ns: Namespace,
-    enforce_visibility: bool,
-    on_demand: bool,
-    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    if ns == Namespace::Value {
-        return SmallVec::new();
-    }
-    let hits = index.lookup(package, name);
-    let results: SmallVec<[ResolvedName<'db>; 1]> = hits
-        .iter()
-        .copied()
-        .filter(|&t| {
-            java_type_eligible(
-                db,
-                from_file,
-                from_package,
-                t,
-                enforce_visibility,
-                on_demand,
-            )
-        })
-        .map(ResolvedName::Type)
-        .collect();
-    if !results.is_empty() {
-        return results;
-    }
-    vlie_declaration_index::classpath_type_id_from(db, from_file, package, name)
-        .filter(|&t| {
-            java_type_eligible(
-                db,
-                from_file,
-                from_package,
-                t,
-                enforce_visibility,
-                on_demand,
-            )
-        })
-        .map(ResolvedName::Type)
-        .into_iter()
-        .collect()
-}
-
-/// Candidates contributed by a single Java on-demand or module star import.
-///
-/// When `collect_all_types` is `true`, ambiguous inherited static member types
-/// are all returned so callers can detect ambiguity; when `false`, only a
-/// unique static member type is returned.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal helper shared by resolve_name_on_demand and java_file_scope"
-)]
-fn star_import_candidates<'db>(
-    db: &'db dyn Db,
-    star: &StarImport<'db>,
-    from_file: FileId,
-    from_package: &str,
-    name: &str,
-    ns: Namespace,
-    enforce_visibility: bool,
-    collect_all_types: bool,
-    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    match &star.source {
-        StarImportSource::Package(_) if ns == Namespace::Value => SmallVec::new(),
-        StarImportSource::Package(pkg) => {
-            let pkg_str = shared::join_package(pkg);
-            java_package_types(
-                db,
-                from_file,
-                from_package,
-                &pkg_str,
-                name,
-                ns,
-                enforce_visibility,
-                true,
-                index,
-            )
+            file,
+            package,
+            view: vlie_declaration_index::ClassViewKey::of_file(db, file),
+            index: vlie_declaration_index::ScopedTypeIndex::new(db, file),
         }
-        StarImportSource::Type(type_id) => {
-            // JLS 7.5.2: a Java non-static type-import-on-demand imports
-            // accessible declared member types only.
-            if ns == Namespace::Value {
-                return SmallVec::new();
-            }
-            let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
-            vlie_declaration_index::declared_nested_type_id_in(db, view, *type_id, name)
-                .filter(|&t| {
-                    java_type_eligible(db, from_file, from_package, t, enforce_visibility, true)
-                })
-                .map(ResolvedName::Type)
-                .into_iter()
-                .collect()
+    }
+
+    /// The top-level types `name` of `package` that `usable` accepts: those
+    /// of workspace source, or else the one of the classpath.
+    fn package_types(
+        &self,
+        package: &str,
+        name: &str,
+        usable: &dyn Fn(TypeId<'db>) -> bool,
+    ) -> SmallVec<[TypeId<'db>; 1]> {
+        let source: SmallVec<[TypeId<'db>; 1]> = self
+            .index
+            .lookup(package, name)
+            .iter()
+            .copied()
+            .filter(|&class| usable(class))
+            .collect();
+        if !source.is_empty() {
+            return source;
         }
-        StarImportSource::Static(type_id) => {
-            // JLS 7.5.4: a static-import-on-demand imports all accessible
-            // declared and inherited static members, including static member
-            // types.
-            let mut results: SmallVec<[ResolvedName<'db>; 1]> = if ns != Namespace::Type {
-                let mut members = members_over_type_closure_impl(
-                    db,
-                    *type_id,
-                    name,
-                    from_file,
-                    enforce_visibility,
-                );
-                members.retain(|r| is_java_static_importable(db, from_file, from_package, r));
-                members
-            } else {
-                SmallVec::new()
-            };
-            if ns != Namespace::Value {
-                let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
-                let nested: SmallVec<[TypeId<'db>; 1]> = if let Some(own) =
-                    vlie_declaration_index::declared_nested_type_id_in(db, view, *type_id, name)
-                {
-                    smallvec![own]
-                } else {
-                    crate::inherited_nested_types_in(db, view, *type_id, name)
-                        .into_iter()
-                        .map(|(class, _)| class)
-                        .collect()
-                };
-                let eligible: SmallVec<[ResolvedName<'db>; 1]> = nested
+        vlie_declaration_index::classpath_type_id_from(self.db, self.file, package, name)
+            .filter(|&class| usable(class))
+            .into_iter()
+            .collect()
+    }
+
+    /// Whether an on-demand import of this file brings `class` in, which the
+    /// whole package has to be able to use (JLS 7.5.2, 7.5.4, 6.6.2).
+    fn imports(&self, class: TypeId<'db>) -> bool {
+        crate::type_imports::is_java_importable_type(self.db, self.view, class, self.package)
+    }
+
+    /// The types `name` that the on-demand imports `stars` name, once each,
+    /// without `importable_only` those that the file can't use too.
+    fn star_types(
+        &self,
+        stars: &[StarImport<'db>],
+        name: &str,
+        importable_only: bool,
+    ) -> SmallVec<[TypeId<'db>; 1]> {
+        let usable = |class: TypeId<'db>| !importable_only || self.imports(class);
+        let mut found: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
+        for star in stars {
+            let types: SmallVec<[TypeId<'db>; 1]> = match &star.source {
+                StarImportSource::Package(package) => {
+                    self.package_types(&shared::join_package(package), name, &usable)
+                }
+                // A type-import-on-demand brings in the member types its type
+                // declares (JLS 7.5.2).
+                StarImportSource::Type(owner) => {
+                    vlie_declaration_index::declared_nested_type_id_in(
+                        self.db, self.view, *owner, name,
+                    )
                     .into_iter()
-                    .filter(|&t| {
-                        is_static_imported_member(db, from_file, &ResolvedName::Type(t))
-                            && java_type_eligible(
-                                db,
-                                from_file,
-                                from_package,
-                                t,
-                                enforce_visibility,
-                                true,
-                            )
-                    })
-                    .map(ResolvedName::Type)
-                    .collect();
-                if collect_all_types || eligible.len() == 1 {
-                    results.extend(eligible);
+                    .collect()
+                }
+                // A static one brings in the inherited ones too (JLS 7.5.4).
+                StarImportSource::Static(owner) => {
+                    crate::import_map::static_types_of(self.db, self.view, *owner, name)
+                }
+                StarImportSource::Alias(_) => SmallVec::new(),
+            };
+            for class in types {
+                if usable(class) && !found.contains(&class) {
+                    found.push(class);
                 }
             }
-            shared::filter_ns(results, ns)
         }
+        found
     }
-}
 
-/// The Java `on_demand` tiers of `resolve_name_via_import_map`: star imports,
-/// implicit imports, and module imports, scanned in a single pass with inline
-/// JLS 6.4.1 / 7.5.2 / 7.5.5 ambiguity tracking.
-///
-/// Applies `keep` per star import so candidates rejected by the caller (for
-/// example, a static field rejected by Java callee lookup) do not prevent a
-/// later star import from supplying a matching candidate.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
-fn resolve_name_on_demand<'db>(
-    db: &'db dyn Db,
-    map: &FileImportMap<'db>,
-    from_file: FileId,
-    from_package: &str,
-    name: &str,
-    ns: Namespace,
-    enforce_visibility: bool,
-    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
-    keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    if ns == Namespace::Value {
-        let mut static_methods: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
-        for star in &map.on_demand {
-            if !matches!(star.source, StarImportSource::Static(_)) {
-                continue;
+    /// The fields and methods `name` that `star` brings in: the accessible
+    /// static ones its type declares or inherits (JLS 7.5.4).
+    fn star_members(
+        &self,
+        star: &StarImport<'db>,
+        name: &str,
+        enforce_visibility: bool,
+    ) -> Names<'db> {
+        let StarImportSource::Static(owner) = star.source else {
+            return SmallVec::new();
+        };
+        let mut members =
+            members_over_type_closure_impl(self.db, owner, name, self.file, enforce_visibility);
+        members
+            .retain(|member| is_java_static_importable(self.db, self.file, self.package, member));
+        members
+    }
+
+    /// The one type `name` that the on-demand imports of `map` bring in.
+    /// `None` where they bring in two, which makes a use of the name ambiguous
+    /// (JLS 6.5.5.1). A module import is asked last, because every other one
+    /// shadows it (JLS 6.4.1). With `hidden`, a type the file can't use is the
+    /// answer where no import gives one it can.
+    fn on_demand_type(
+        &self,
+        map: &FileImportMap<'db>,
+        name: &str,
+        hidden: bool,
+    ) -> Option<TypeId<'db>> {
+        let mut unusable = None;
+        for stars in [&map.on_demand, &map.module_on_demand] {
+            let types = self.star_types(stars, name, !hidden);
+            let mut usable = types
+                .iter()
+                .filter(|&&class| !hidden || self.imports(class));
+            match (usable.next(), usable.next()) {
+                (Some(&class), None) => return Some(class),
+                (Some(_), Some(_)) => return None,
+                (None, _) => unusable = unusable.or(types.first().copied()),
             }
-            let results = keep(star_import_candidates(
-                db,
-                star,
-                from_file,
-                from_package,
-                name,
-                ns,
+        }
+        unusable
+    }
+
+    /// The types `name` of the file's own package.
+    fn package_types_named(&self, name: &str, enforce_visibility: bool) -> Names<'db> {
+        self.package_types(self.package, name, &|class| {
+            is_resolved_name_visible(
+                self.db,
+                &ResolvedName::Type(class),
+                self.file,
+                self.package,
                 enforce_visibility,
-                false,
-                index,
-            ));
-            if results.is_empty() {
-                continue;
-            }
-            if results.iter().all(|r| is_method_member(db, from_file, r)) {
-                static_methods.extend(results);
-            } else {
-                return results;
-            }
-        }
-        return static_methods;
+            )
+        })
+        .into_iter()
+        .map(ResolvedName::Type)
+        .collect()
     }
 
-    let mut static_methods: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
-    let mut first_value: Option<(usize, SmallVec<[ResolvedName<'db>; 1]>)> = None;
-    let mut first_type: Option<(usize, TypeId<'db>)> = None;
-    let mut importable_types: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
-    let mut ambiguous_type = false;
-    let view =
-        (!enforce_visibility).then(|| vlie_declaration_index::ClassViewKey::of_file(db, from_file));
+    /// The types `name` that the file's package declares, or else the one its
+    /// on-demand imports bring in, as far as `keep` takes them.
+    fn type_in_scope(
+        &self,
+        map: &FileImportMap<'db>,
+        name: &str,
+        enforce_visibility: bool,
+        keep: &dyn Fn(Names<'db>) -> Names<'db>,
+    ) -> Names<'db> {
+        let own = keep(self.package_types_named(name, enforce_visibility));
+        if !own.is_empty() {
+            return own;
+        }
+        self.on_demand_type(map, name, !enforce_visibility)
+            .map(|class| keep(smallvec![ResolvedName::Type(class)]))
+            .unwrap_or_default()
+    }
 
-    for (idx, star) in map.on_demand.iter().enumerate() {
-        let candidates = star_import_candidates(
-            db,
-            star,
-            from_file,
-            from_package,
-            name,
-            ns,
-            enforce_visibility,
-            true,
-            index,
-        );
-        if candidates.is_empty() {
-            continue;
-        }
-        let mut values: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
-        for candidate in candidates {
-            match candidate {
-                ResolvedName::Type(tid) => {
-                    if first_type.is_none() {
-                        first_type = Some((idx, tid));
-                    }
-                    let importable = match view {
-                        None => true,
-                        Some(v) => {
-                            crate::type_imports::is_java_importable_type(db, v, tid, from_package)
-                        }
-                    };
-                    if importable && !importable_types.contains(&tid) {
-                        importable_types.push(tid);
-                        if importable_types.len() > 1 {
-                            ambiguous_type = true;
-                        }
-                    }
-                }
-                other => values.push(other),
-            }
-        }
-        if !values.is_empty() {
-            let kept = keep(values);
-            if !kept.is_empty() {
-                if matches!(star.source, StarImportSource::Static(_))
-                    && kept.iter().all(|r| is_method_member(db, from_file, r))
-                {
-                    static_methods.extend(kept);
-                } else if first_value.is_none() {
-                    first_value = Some((idx, kept));
+    /// The fields and then the methods `name` that the static on-demand
+    /// imports of `map` bring in. Two fields make a use of the name ambiguous,
+    /// and the methods of every import overload each other (JLS 15.12.1).
+    ///
+    /// `keep` sees what each import gives apart, so a caller can reject a field
+    /// and still be offered a later import's method.
+    fn star_values(
+        &self,
+        map: &FileImportMap<'db>,
+        name: &str,
+        enforce_visibility: bool,
+        keep: &dyn Fn(Names<'db>) -> Names<'db>,
+    ) -> Names<'db> {
+        let mut fields = Names::new();
+        let mut methods = Names::new();
+        for star in &map.on_demand {
+            for member in keep(self.star_members(star, name, enforce_visibility)) {
+                let found = if is_method_member(self.db, self.file, &member) {
+                    &mut methods
+                } else {
+                    &mut fields
+                };
+                if !found.contains(&member) {
+                    found.push(member);
                 }
             }
         }
+        fields.extend(methods);
+        fields
     }
-
-    let winning_type = (!ambiguous_type)
-        .then_some(first_type)
-        .flatten()
-        .and_then(|(idx, tid)| {
-            let kept = keep(smallvec![ResolvedName::Type(tid)]);
-            (!kept.is_empty()).then_some((idx, kept))
-        });
-
-    match (first_value, winning_type) {
-        (Some((v_idx, mut vals)), Some((t_idx, types))) => {
-            if v_idx == t_idx {
-                vals.extend(types);
-                return vals;
-            }
-            return if t_idx < v_idx { types } else { vals };
-        }
-        (Some((_, vals)), None) => return vals,
-        (None, Some((_, types))) => return types,
-        (None, None) => {}
-    }
-
-    if !static_methods.is_empty() {
-        return static_methods;
-    }
-
-    // JLS 7.5.5: a type a module import brings in, searched last because
-    // every other import shadows it.
-    if !importable_types.is_empty() {
-        return SmallVec::new();
-    }
-
-    let mut module_first: Option<TypeId<'db>> = None;
-    let mut module_importable: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
-    for star in &map.module_on_demand {
-        for candidate in star_import_candidates(
-            db,
-            star,
-            from_file,
-            from_package,
-            name,
-            ns,
-            enforce_visibility,
-            true,
-            index,
-        ) {
-            let ResolvedName::Type(tid) = candidate else {
-                continue;
-            };
-            if module_first.is_none() {
-                module_first = Some(tid);
-            }
-            let importable = match view {
-                None => true,
-                Some(v) => crate::type_imports::is_java_importable_type(db, v, tid, from_package),
-            };
-            if importable && !module_importable.contains(&tid) {
-                module_importable.push(tid);
-                if module_importable.len() > 1 {
-                    return SmallVec::new();
-                }
-            }
-        }
-    }
-    module_first
-        .map(|tid| keep(smallvec![ResolvedName::Type(tid)]))
-        .unwrap_or_default()
 }

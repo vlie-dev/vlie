@@ -282,4 +282,5 @@ on_demand:
   test (Member(#1))
 
 ## VisibleNames (Type)
+  A (Type)
   AnnotatedMethodRef (Type)

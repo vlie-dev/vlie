@@ -29,6 +29,7 @@ vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-constant-evaluation = { path = "../../frontend/vlie-constant-evaluation" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"

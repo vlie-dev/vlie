@@ -27,6 +27,7 @@ use smol_str::{SmolStr, format_smolstr};
 
 use crate::kotlin_proto::{Ctx, DecodedClass, Flavor, NameTable, ProtoError, Reader};
 use vlie_binary_declarations::class_stub::{ClassStub, KotlinClassInfo, KotlinClassKind};
+use vlie_binary_declarations::kotlin_model::KotlinType;
 
 /// `\0` — marks UTF-8 encoding mode (Kotlin 2.x)
 const UTF8_MODE_MARKER: char = '\u{0000}';
@@ -481,8 +482,23 @@ fn kotlin_class_kind(flags: u32) -> KotlinClassKind {
     }
 }
 
+/// A value class's wrapped property and its type, which the class's metadata
+/// repeats only for a property that isn't public.
+fn wrapped_property(decoded: &mut DecodedClass) -> Option<(SmolStr, KotlinType)> {
+    let name = decoded.value_class_property.take()?;
+    let ty = decoded.value_class_type.take().or_else(|| {
+        let property = decoded
+            .properties
+            .iter()
+            .find(|p| p.name == name && p.receiver.is_none() && p.context_parameters.is_empty())?;
+        Some(property.return_type.clone())
+    })?;
+    Some((name, ty))
+}
+
 /// The class-level facts of a decoded `ProtoBuf.Class`, shared by the
-/// class-file, built-ins and klib readers.
+/// class-file, built-ins and klib readers. Its members are still in `decoded`
+/// then, for a value class's wrapped type is one's.
 pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClassInfo {
     let flags = decoded.flags;
     let bit = |n: u32| (flags >> n) & 1 != 0;
@@ -496,10 +512,7 @@ pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClass
         nested_classes: std::mem::take(&mut decoded.nested_classes),
         enum_entries: std::mem::take(&mut decoded.enum_entries),
         sealed_subclasses: std::mem::take(&mut decoded.sealed_subclasses),
-        value_class: decoded
-            .value_class_property
-            .take()
-            .zip(decoded.value_class_type.take()),
+        value_class: wrapped_property(decoded),
         annotations: std::mem::take(&mut decoded.annotations),
         hidden_api_since: decoded.hidden_api_since,
         type_aliases: std::mem::take(&mut decoded.type_aliases),
@@ -536,14 +549,14 @@ pub fn enrich_class_stub_with_kotlin_metadata_with_discarded(
     let payload = decoded.unwrap_or(Payload::Nothing);
     let (mut info, functions, properties, constructors, is_package) = match payload {
         Payload::Class(mut decoded) => {
-            let functions = std::mem::take(&mut decoded.functions);
-            let properties = std::mem::take(&mut decoded.properties);
-            let constructors = std::mem::take(&mut decoded.constructors);
             let info = KotlinClassInfo {
                 container,
                 metadata_undecoded: false,
                 ..class_info_from_decoded(&mut decoded)
             };
+            let functions = std::mem::take(&mut decoded.functions);
+            let properties = std::mem::take(&mut decoded.properties);
+            let constructors = std::mem::take(&mut decoded.constructors);
             (info, functions, properties, constructors, false)
         }
         Payload::Package(package) => {

@@ -231,11 +231,13 @@ Every code in this theme has `Error` severity and is non-configurable.
   qualifier, reporting at most once per reference. Semantic analysis
   (`KotlinInaccessibleTypeCheck`) checks the types a declaration writes
   using their named shapes under type-use annotations, including a
-  qualified type within a function type. An `internal` typealias of a
-  module this one can't read is hidden as a class is. A private
-  top-level type is visible in its own file, in every compilation that
-  reads the file. Inaccessible annotated types use the final identifier
-  of the written qualified head, even inside local classes.
+  qualified type within a function type, and checks written annotation
+  classifiers. The visibility of a typealias applies to the alias
+  itself, including one of a function type or annotation class, in both
+  source and compiled declarations. A private top-level type is visible
+  in its own file, in every compilation that reads the file.
+  Inaccessible annotated types use the final identifier of the written
+  qualified head, even inside local classes.
   `AnnotatedTypeVisibilityInLocalClass.kt` exercises these cases.
 - **Message**:
   `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring file."`
@@ -370,6 +372,10 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K04004` | `via-star-import`                                                     | `fires`      | The via star import type reference resolves to an inaccessible declaration.                                                                      |
 | `K04004` | `internal-across-modules`                                             | `fires`      | The internal across modules type reference resolves to an inaccessible declaration.                                                              |
 | `K04004` | `internal-members-across-modules`                                     | `fires`      | The internal members across modules type reference resolves to an inaccessible declaration.                                                      |
+| `K04004` | `accessible-typealias`                                                | `near-miss`  | Accessible local, enclosing and imported aliases retain their own visibility.                                                                    |
+| `K04004` | `binary-typealias`                                                    | `binary`     | Inaccessible metadata typealiases report on their written names.                                                                                 |
+| `K04004` | `private-typealias`                                                   | `fires`      | Private aliases report in written types, annotation names and expression references.                                                             |
+| `K04004` | `suppressed-in-declaration`                                           | `suppressed` | The declaring scope's suppression applies to inaccessible alias references.                                                                      |
 | `K04004` | `private-in-own-file`                                                 | `near-miss`  | A private top-level type resolves inside its declaring file.                                                                                     |
 | `K04004` | `public-binary-type`                                                  | `binary`     | A public class-file type resolves through a qualified name.                                                                                      |
 | `K04004` | `unknown-type`                                                        | `unknown`    | The type cannot resolve; only the underlying missing name or type is reported.                                                                   |

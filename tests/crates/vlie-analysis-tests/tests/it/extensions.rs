@@ -156,3 +156,69 @@ fn unsupported_kotlin_outputs_report_extension_failure() {
         );
     }
 }
+
+/// REQ-1487: a report a record component caused is shown at the component's
+/// name, or at the annotation of the component it names, and never at an
+/// annotation of the record in the same place of its list.
+#[test]
+fn a_report_at_a_record_component_is_shown_at_the_component() {
+    let text = "@q.Gen @q.Two record R(int x, @q.A @q.B String y) {}";
+    for (arguments, shown) in [
+        ("cause = \"x\"", "x"),
+        ("cause = \"y\"", "y"),
+        ("cause = \"y\", annotation = \"q.A\"", "@q.A"),
+        ("cause = \"y\", annotation = \"q.B\"", "@q.B"),
+        ("annotation = \"q.Two\"", "@q.Two"),
+    ] {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(text);
+        let body = format!("    return [report(\"here\", error = False, {arguments})]");
+        let mut host = StarlarkHost::default();
+        host.load_source(&source("gen", "q.Gen", &body)).unwrap();
+        db.db_mut()
+            .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
+        db.seal_workspace();
+        let found: Vec<&str> = semantic_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::ExtensionWarning)
+            .map(|d| text[usize::from(d.range.start())..usize::from(d.range.end())].trim())
+            .collect();
+        assert_eq!(found, [shown], "report({arguments})");
+    }
+}
+
+/// REQ-1509 applies to constructors of wholly generated classes too.
+#[test]
+fn generated_nested_class_checks_constructor_assignments() {
+    for (assigns, expected) in [("[]", 1), ("[\"value\"]", 0)] {
+        let mut db = TestDb::new();
+        let text = "@q.Gen class C {}";
+        let (file, _) = db.add_java(text);
+        let body = format!(
+            "    return [nested_class(\"N\", [field(\"value\", primitive_type(\"int\"), final = True), constructor(assigns = {assigns}, origin = \"q.Gen\")])]"
+        );
+        let mut host = StarlarkHost::default();
+        host.load_source(&source("generated", "q.Gen", &body))
+            .unwrap();
+        db.db_mut()
+            .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
+        db.seal_workspace();
+        let diagnostics = vlie_analysis::composition::all_diagnostics(db.db(), file);
+        assert!(
+            !diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::ExtensionFailed),
+            "{diagnostics:?}"
+        );
+        let unassigned: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::VariableMightNotBeInitialized)
+            .collect();
+        assert_eq!(unassigned.len(), expected, "{assigns}: {diagnostics:?}");
+        for diagnostic in unassigned {
+            let at = usize::from(diagnostic.range.start())..usize::from(diagnostic.range.end());
+            assert_eq!(&text[at], "@q.Gen");
+            assert!(diagnostic.message().contains("value"));
+        }
+    }
+}

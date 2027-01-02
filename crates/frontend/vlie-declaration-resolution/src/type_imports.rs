@@ -13,14 +13,15 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use smallvec::SmallVec;
+use smallvec::{SmallVec, smallvec};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_declaration_index::{ClassViewKey, ScopedTypeIndex};
-use vlie_item_tree::{FileHeader, ImportItem, Name, PackageName, TypeRef};
+use vlie_declaration_index::{ClassViewKey, ScopedTypeIndex, TypeScope};
+use vlie_declarations_kotlin::{ClassifierLookup, ClassifierScope};
+use vlie_item_tree::{FileHeader, ImportItem, Name, PackageName, TypeRef, Visibility};
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
-use crate::import_map::{self, FileImportMap};
+use crate::import_map::{self, FileImportMap, ImportedClass};
 use crate::types::{ImportTarget, StarImport, StarImportSource};
 
 /// The imports of a file as it writes them.
@@ -28,6 +29,7 @@ pub struct HeaderScope {
     source: SourceFile,
     language: Language,
     header: Arc<FileHeader>,
+    unaugmented: bool,
 }
 
 impl HeaderScope {
@@ -38,6 +40,7 @@ impl HeaderScope {
             source,
             language: source.language(db),
             header: vlie_item_tree::queries::file_header(db, source),
+            unaugmented: false,
         })
     }
 
@@ -48,7 +51,26 @@ impl HeaderScope {
     /// The view a header reads other classes in. It is always the declared
     /// one: a JVM projection resolves its own supertypes through headers.
     pub(crate) fn view<'db>(&self, db: &'db dyn Db) -> ClassViewKey<'db> {
-        ClassViewKey::of_file(db, self.file()).declared()
+        let view = ClassViewKey::of_file(db, self.file()).declared();
+        if self.unaugmented {
+            view.unaugmented()
+        } else {
+            view
+        }
+    }
+
+    pub(crate) fn unaugmented(mut self) -> Self {
+        self.unaugmented = true;
+        self
+    }
+
+    fn index<'db>(&self, db: &'db dyn Db) -> ScopedTypeIndex<'db> {
+        let index = ScopedTypeIndex::new(db, self.file());
+        if self.unaugmented {
+            index.unaugmented()
+        } else {
+            index
+        }
     }
 
     pub(crate) fn is_kotlin(&self) -> bool {
@@ -63,15 +85,12 @@ pub enum TypeImports<'a, 'db> {
     Header(&'a HeaderScope),
 }
 
-/// The on-demand imports of a file, by the order a name searches them in.
-#[derive(Copy, Clone, PartialEq, Eq)]
+/// The on-demand imports of a Java file, by the order a name searches them in.
+#[derive(Copy, Clone)]
 enum Tier {
-    /// Those the file writes.
-    Written,
-    /// Those the language adds. In Java no on-demand import shadows another
-    /// (JLS 6.4.1), so this and [`Self::Written`] answer together. In Kotlin
-    /// each import outranks the ones after it.
-    Implicit,
+    /// Those the file writes and the implicit one of `java.lang`, of which
+    /// none shadows another (JLS 6.4.1).
+    OnDemand,
     /// The packages of module imports, which a type-import-on-demand
     /// shadows.
     Module,
@@ -112,56 +131,64 @@ impl<'a, 'db> TypeImports<'a, 'db> {
         .unwrap_or_default()
     }
 
-    /// The type a Java single import binds to `name`, the first that names one.
-    fn single_import(self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
+    /// The types the single imports of a Java file bind to `name`, once each.
+    fn single_imports(self, db: &'db dyn Db, name: &str) -> SmallVec<[TypeId<'db>; 1]> {
+        let mut found: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
+        let mut add = |class: TypeId<'db>| {
+            if !found.contains(&class) {
+                found.push(class);
+            }
+        };
         let scope = match self {
             Self::Map(map) => {
-                return map
-                    .explicit
-                    .get(name)?
-                    .iter()
-                    .find_map(|target| match target {
-                        ImportTarget::Type(class) => Some(*class),
-                        _ => None,
-                    });
+                for target in map.explicit.get(name).into_iter().flatten() {
+                    if let ImportTarget::Type(class) = target {
+                        add(*class);
+                    }
+                }
+                return found;
             }
             Self::Header(scope) => scope,
         };
-        let index = ScopedTypeIndex::new(db, scope.file());
-        scope.header.imports.iter().find_map(|import| match import {
-            ImportItem::Named { path, alias } => {
-                if alias.as_ref().or(path.last())?.as_str() != name {
-                    return None;
+        let index = scope.index(db);
+        for import in &scope.header.imports {
+            match import {
+                ImportItem::Named { path, .. } => {
+                    if path.last().is_some_and(|last| last.as_str() == name)
+                        && let Some(named) =
+                            import_map::imported_class(db, path, &index, false).class()
+                        && named.binds()
+                    {
+                        add(named.class);
+                    }
                 }
-                import_map::resolve_java_import_owner(db, path, &index, scope.file())
-                    .map(|(class, _)| class)
-            }
-            // A member type is a static member too (JLS 7.5.3).
-            ImportItem::StaticNamed {
-                path,
-                member,
-                alias,
-            } => {
-                if alias.as_ref().unwrap_or(member).as_str() != name {
-                    return None;
+                // A member type is a static member too (JLS 7.5.3).
+                ImportItem::StaticNamed { path, member, .. } => {
+                    if member.as_str() == name
+                        && let Some(owner) =
+                            import_map::imported_class(db, path, &index, true).class()
+                        && owner.is_usable()
+                    {
+                        let package = self.package();
+                        let view = self.view(db);
+                        import_map::static_member_types(db, view, owner.class, name, &package)
+                            .into_iter()
+                            .for_each(&mut add);
+                    }
                 }
-                let (owner, _) = import_map::static_star_owner(db, scope.language, path, &index)?;
-                crate::resolve_nested_type_in(db, self.view(db), owner, member.as_str()).type_id()
+                ImportItem::Star { .. }
+                | ImportItem::StaticStar { .. }
+                | ImportItem::Module { .. } => {}
             }
-            ImportItem::Star { .. } | ImportItem::StaticStar { .. } | ImportItem::Module { .. } => {
-                None
-            }
-        })
+        }
+        found
     }
 
     fn on_demand(self, db: &'db dyn Db, tier: Tier) -> Cow<'a, [StarImport<'db>]> {
         let scope = match self {
             Self::Map(map) => {
-                let split = map.first_implicit.min(map.on_demand.len());
-                let (written, implicit) = map.on_demand.split_at(split);
                 return Cow::Borrowed(match tier {
-                    Tier::Written => written,
-                    Tier::Implicit => implicit,
+                    Tier::OnDemand => &map.on_demand,
                     Tier::Module => &map.module_on_demand,
                 });
             }
@@ -170,27 +197,30 @@ impl<'a, 'db> TypeImports<'a, 'db> {
         let imports = scope.header.imports.iter();
         let mut found = Vec::new();
         match tier {
-            Tier::Written => {
-                let index = ScopedTypeIndex::new(db, scope.file());
-                found.extend(imports.filter_map(|import| match import {
-                    ImportItem::Star { path } => {
-                        import_map::star_path(db, scope.language, path, &index).import(path)
+            Tier::OnDemand => {
+                let index = scope.index(db);
+                found.extend(imports.filter_map(|import| {
+                    match import {
+                        ImportItem::Star { path } => {
+                            import_map::star_path(db, path, &index).import(path)
+                        }
+                        ImportItem::StaticStar { path } => {
+                            import_map::imported_class(db, path, &index, true)
+                                .class()
+                                .filter(ImportedClass::is_usable)
+                                .map(|owner| StarImport {
+                                    source: StarImportSource::Static(owner.class),
+                                })
+                        }
+                        _ => None,
                     }
-                    ImportItem::StaticStar { path } => {
-                        import_map::static_star_owner(db, scope.language, path, &index).map(
-                            |(owner, _)| StarImport {
-                                source: StarImportSource::Static(owner),
-                            },
-                        )
-                    }
-                    _ => None,
                 }));
+                import_map::append_implicit_imports(
+                    scope.language,
+                    vlie_salsa::target_platform_of(db, scope.file()),
+                    &mut found,
+                );
             }
-            Tier::Implicit => import_map::append_implicit_imports(
-                scope.language,
-                vlie_salsa::target_platform_of(db, scope.file()),
-                &mut found,
-            ),
             Tier::Module => {
                 for import in imports {
                     if let ImportItem::Module { name, .. } = import {
@@ -198,7 +228,7 @@ impl<'a, 'db> TypeImports<'a, 'db> {
                         import_map::push_module_packages(db, scope.file(), &module, &mut found);
                     }
                 }
-                if scope.language == Language::Java && is_compact_file(db, scope.source) {
+                if is_compact_file(db, scope.source) {
                     import_map::push_module_packages(db, scope.file(), "java.base", &mut found);
                 }
             }
@@ -239,88 +269,19 @@ pub(crate) fn class_named_in_file<'db>(
     imports: TypeImports<'_, 'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    class_named_in_file_bounded(db, imports, type_ref, 0)
-}
-
-/// The class `type_ref` names through `imports`, resolving any Kotlin
-/// typealias parameter arguments through `resolve_arg` so enclosing class
-/// scopes are preserved across alias expansion.
-pub(crate) fn class_named_in_file_with_args<'db>(
-    db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
-    type_ref: &TypeRef,
-    depth: usize,
-    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
-) -> Option<TypeId<'db>> {
-    class_named_in_file_inner(db, imports, type_ref, depth, resolve_arg)
-}
-
-fn class_named_in_file_bounded<'db>(
-    db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
-    type_ref: &TypeRef,
-    depth: usize,
-) -> Option<TypeId<'db>> {
-    class_named_in_file_inner(db, imports, type_ref, depth, &|arg, next_depth| {
-        class_named_in_file_bounded(db, imports, arg, next_depth)
-    })
-}
-
-fn class_named_in_file_inner<'db>(
-    db: &'db dyn Db,
-    imports: TypeImports<'_, 'db>,
-    type_ref: &TypeRef,
-    depth: usize,
-    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
-) -> Option<TypeId<'db>> {
-    if depth > vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH {
-        return None;
-    }
     let file = imports.file();
-    if let Some(TypeRef::Named { name, .. }) = type_ref.function_class() {
-        return vlie_declaration_index::kotlin_builtin_type_id_from(db, file, name.as_str());
+    if imports.language().is_kotlin() {
+        let written = TypeScope::in_classes(db, file, &[]);
+        return kotlin_class_named(db, imports, written, type_ref);
     }
-    let type_ref = type_ref.unannotated();
     let TypeRef::Named {
-        qualifier,
-        name,
-        type_args,
-        ..
-    } = type_ref
+        qualifier, name, ..
+    } = type_ref.unannotated()
     else {
         return None;
     };
     if name.as_str().is_empty() {
         return None;
-    }
-    if imports.language().is_kotlin() {
-        let custom_imports = match imports {
-            TypeImports::Map(map) => map.custom_imports.as_deref(),
-            TypeImports::Header(_) => None,
-        };
-        let scope = vlie_declarations_kotlin::ClassifierScope {
-            file,
-            enclosing: &[],
-            type_params: &[],
-            header: None,
-            type_parameters: vlie_declaration_index::TypeParameterScope::for_file(db, file),
-        };
-        return match vlie_declarations_kotlin::resolve_kotlin_classifier_with_imports(
-            db,
-            scope,
-            custom_imports,
-            qualifier,
-            name,
-        ) {
-            vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. } => Some(type_id),
-            vlie_declarations_kotlin::ClassifierLookup::Alias(loc) => {
-                resolved_alias_loc_class(db, imports, loc, type_args, depth + 1, resolve_arg)
-            }
-            vlie_declarations_kotlin::ClassifierLookup::Ambiguous
-            | vlie_declarations_kotlin::ClassifierLookup::Unresolved
-            | vlie_declarations_kotlin::ClassifierLookup::LexicalTypeParam { .. }
-            | vlie_declarations_kotlin::ClassifierLookup::EnclosingTypeParam { .. } => None,
-        };
     }
     let Some((head, rest)) = qualifier.split_first() else {
         return simple_class(db, imports, name.as_str());
@@ -328,14 +289,95 @@ fn class_named_in_file_inner<'db>(
     // A type in scope obscures a package of its name (JLS 6.4.2), so the
     // first segment is a package only when it names no type, and a member the
     // type lacks names nothing.
-    let head = TypeRef::named([], head.clone());
-    if let Some(start) = class_named_in_file_inner(db, imports, &head, depth + 1, resolve_arg) {
+    if let Some(start) = simple_class(db, imports, head.as_str()) {
         let view = imports.view(db);
         return rest.iter().chain([name]).try_fold(start, |owner, segment| {
             crate::resolve_nested_type_in(db, view, owner, segment.as_str()).type_id()
         });
     }
-    class_at_path(db, file, qualifier, name)
+    class_at_path(db, imports.view(db), file, qualifier, name)
+}
+
+/// The class the Kotlin type `ty` names where `written` places it, a typealias
+/// standing for its class.
+pub(crate) fn kotlin_class_named<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    written: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeId<'db>> {
+    fn resolve<'db>(
+        db: &'db dyn Db,
+        imports: TypeImports<'_, 'db>,
+        written: TypeScope<'_, 'db>,
+        ty: &TypeRef,
+        depth: usize,
+    ) -> Option<TypeId<'db>> {
+        kotlin_class_named_with_args(db, imports, written, ty, depth, &|arg, next_depth| {
+            resolve(db, imports, written, arg, next_depth)
+        })
+    }
+    resolve(db, imports, written, ty, 0)
+}
+
+/// [`kotlin_class_named`] at `depth` typealiases, with `resolve_arg` to
+/// resolve the type argument that a typealias such as `typealias Id<X> = X`
+/// stands for. A caller that searches scopes of its own first passes the
+/// lookup that does.
+pub(crate) fn kotlin_class_named_with_args<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    written: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+    depth: usize,
+    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    if depth > vlie_declarations_kotlin::MAX_ALIAS_EXPANSION_DEPTH {
+        return None;
+    }
+    if let Some(TypeRef::Named { name, .. }) = ty.function_class() {
+        return vlie_declaration_index::kotlin_builtin_type_id_from(
+            db,
+            written.file,
+            name.as_str(),
+        );
+    }
+    let TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
+    } = ty.unannotated()
+    else {
+        return None;
+    };
+    let custom_imports = match imports {
+        TypeImports::Map(map) => map.custom_imports.as_deref(),
+        TypeImports::Header(_) => None,
+    };
+    let scope = ClassifierScope {
+        file: written.file,
+        enclosing: written.enclosing,
+        type_params: &[],
+        header: written.header,
+        type_parameters: written.type_parameters,
+    };
+    match vlie_declarations_kotlin::resolve_kotlin_classifier_with_imports(
+        db,
+        scope,
+        custom_imports,
+        qualifier,
+        name,
+    ) {
+        ClassifierLookup::Class { type_id, .. } => Some(type_id),
+        ClassifierLookup::Alias(loc) => {
+            resolved_alias_loc_class(db, imports, loc, type_args, depth + 1, resolve_arg)
+        }
+        ClassifierLookup::Ambiguous
+        | ClassifierLookup::Unresolved
+        | ClassifierLookup::LexicalTypeParam { .. }
+        | ClassifierLookup::EnclosingTypeParam { .. } => None,
+    }
 }
 
 /// Resolve the nominal class [`TypeId`] denoted by the expanded Kotlin
@@ -395,7 +437,6 @@ fn resolved_expanded_type_class<'db>(
         vlie_declarations_kotlin::ExpandedAliasType::EnclosingTypeParam { .. }
         | vlie_declarations_kotlin::ExpandedAliasType::Array { .. }
         | vlie_declarations_kotlin::ExpandedAliasType::Primitive(_)
-        | vlie_declarations_kotlin::ExpandedAliasType::Intersection(_)
         | vlie_declarations_kotlin::ExpandedAliasType::Error(_) => None,
     }
 }
@@ -413,13 +454,20 @@ pub fn aliased_class<'db>(db: &'db dyn Db, file: FileId, aliased: &TypeRef) -> O
     else {
         return None;
     };
-    class_at_path(db, file, qualifier, name)
+    class_at_path(
+        db,
+        ClassViewKey::of_file(db, file).declared(),
+        file,
+        qualifier,
+        name,
+    )
 }
 
 /// The class of the fully qualified name `qualifier.name`: a package, a
 /// top-level type of it, then a chain of member types.
 fn class_at_path<'db>(
     db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     file: FileId,
     qualifier: &[Name],
     name: &Name,
@@ -429,7 +477,7 @@ fn class_at_path<'db>(
     vlie_declaration_index::resolve_type_id_from(db, file, &package, name.as_str())
         .or_else(|| {
             let path: Vec<Name> = qualifier.iter().chain([name]).cloned().collect();
-            import_map::resolve_nested_type_path(db, &path, file).map(|(class, _)| class)
+            import_map::resolve_nested_type_path(db, view.declared(), &path, file)
         })
         // Without the standard library its core types are modeled.
         .or_else(|| {
@@ -438,143 +486,132 @@ fn class_at_path<'db>(
         })
 }
 
-/// The class the Java simple name `name` names through `imports`: a single
-/// import, then the file's package, then the on-demand imports.
+/// The class the Java simple name `name` names through `imports`. Two
+/// different ones leave the name unresolved, and the use reports `J06003`.
 fn simple_class<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    let file = imports.file();
-    if let Some(class) = imports.single_import(db, name) {
-        return Some(class);
-    }
-    if let Some(class) =
-        vlie_declaration_index::resolve_type_id_from(db, file, &imports.package(), name)
-    {
-        return Some(class);
-    }
-    // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
-    // when every type it makes visible under the name is the same one; two
-    // different ones leave the name unresolved, and the use reports `J06003`.
-    match on_demand_in(db, imports, name).as_slice() {
+    match visible_types(db, imports, name).as_slice() {
         [only] => Some(*only),
         _ => None,
     }
 }
 
-/// Every type the on-demand tier makes visible under the simple name
-/// `name_str`: the accessible top-level types of each imported package, the
-/// implicit `java.lang` among them, and the member types of each
-/// static-import-on-demand owner, once each, in import order.
+/// Every type the imports of the Java file `file_import_map` maps make
+/// visible under the simple name `name_str`, once each.
 ///
-/// Java collects the whole tier, because two different types here make a
-/// use of the name ambiguous (JLS 7.5.2); Kotlin keeps the first, because its
-/// default imports are ordered by priority.
+/// Those its single imports bind shadow a type of its package, which shadows
+/// the accessible ones its on-demand imports bring in, the implicit
+/// `java.lang` among them, and those shadow the ones of its module imports
+/// (JLS 6.4.1). Two different types make a use of the name ambiguous.
 pub fn on_demand_types<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     name_str: &str,
 ) -> SmallVec<[TypeId<'db>; 1]> {
-    on_demand_in(db, TypeImports::Map(file_import_map), name_str)
+    visible_types(db, TypeImports::Map(file_import_map), name_str)
 }
 
-fn on_demand_in<'db>(
+fn visible_types<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     name: &str,
 ) -> SmallVec<[TypeId<'db>; 1]> {
-    let java = imports.language() == Language::Java;
-    let mut found = SmallVec::new();
-    for tier in [Tier::Written, Tier::Implicit, Tier::Module] {
-        // A module import never shadows a type-import-on-demand (JLS 6.4.1).
-        if !found.is_empty() && (tier == Tier::Module || !java) {
-            break;
-        }
-        search_tier(db, imports, tier, name, &mut found);
+    let single = imports.single_imports(db, name);
+    if !single.is_empty() {
+        return single;
+    }
+    let package = imports.package();
+    if let Some(class) =
+        vlie_declaration_index::resolve_type_id_from(db, imports.file(), &package, name)
+    {
+        return smallvec![class];
+    }
+    let found = search_tier(db, imports, Tier::OnDemand, name);
+    if found.is_empty() {
+        return search_tier(db, imports, Tier::Module, name);
     }
     found
 }
 
-/// Add the types the on-demand imports of `tier` bring in under `name` to
-/// `found`, once each; in Kotlin only the first.
+/// The types the on-demand imports of `tier` bring in under `name`, once
+/// each.
 fn search_tier<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     tier: Tier,
     name: &str,
-    found: &mut SmallVec<[TypeId<'db>; 1]>,
-) {
+) -> SmallVec<[TypeId<'db>; 1]> {
+    let mut found: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
     let stars = imports.on_demand(db, tier);
-    if stars.is_empty() {
-        return;
-    }
     let file = imports.file();
     let view = imports.view(db);
-    let java = imports.language() == Language::Java;
     let package = imports.package();
     for star in stars.iter() {
-        let class = match &star.source {
+        let classes: SmallVec<[TypeId<'db>; 1]> = match &star.source {
             StarImportSource::Package(package) => vlie_declaration_index::resolve_type_id_from(
                 db,
                 file,
                 &dotted_package(package),
                 name,
-            ),
+            )
+            .into_iter()
+            .collect(),
             // `import Owner.*` brings in the member types `Owner` declares
             // (JLS 7.5.2), and `import static Owner.*` every static member
             // `Owner` declares or inherits, member types among them (JLS
             // 7.5.4).
             StarImportSource::Type(owner) => {
                 vlie_declaration_index::declared_nested_type_id_in(db, view, *owner, name)
+                    .into_iter()
+                    .collect()
             }
             StarImportSource::Static(owner) => {
-                crate::resolve_nested_type_in(db, view, *owner, name).type_id()
+                import_map::static_member_types(db, view, *owner, name, &package)
             }
+            StarImportSource::Alias(_) => SmallVec::new(),
         };
         // JLS 7.5.2: an on-demand import introduces only the accessible
         // types. A package-private type of another package (the JDK-internal
         // `java.io.FileSystem`) must not shadow the one a later import
         // supplies (`java.nio.file.FileSystem`).
-        //
-        // Kotlin is excluded: `class_visibility_from_flags` (vlie-binary-declarations)
-        // reads Kotlin's module-scoped `internal` as package-private in a
-        // class file, so the check would reject a visible `internal` class.
-        let Some(class) =
-            class.filter(|&class| !java || is_java_importable_type(db, view, class, &package))
-        else {
-            continue;
-        };
-        if !found.contains(&class) {
-            found.push(class);
-        }
-        if !java {
-            return;
+        for class in classes {
+            if !found.contains(&class) && is_java_importable_type(db, view, class, &package) {
+                found.push(class);
+            }
         }
     }
+    found
 }
 
 /// Whether a Java on-demand or module import in `package` brings in `class`
 /// (JLS 7.5.2, 7.5.4, 7.5.5, 6.6.1, 6.6.2).
-///
-/// An `internal` Kotlin source class is `public` in its class file, and
-/// reading that off the declared view keeps this lookup off the file's JVM
-/// projection, whose own supertypes resolve through it. Class-file types keep
-/// `view` (retaining `SourceView::Jvm`) so Java callers see JVM visibility
-/// (`Public` for compiled Kotlin `internal`, `PackagePrivate` for compiled
-/// Kotlin top-level `private`).
 pub fn is_java_importable_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
     package: &str,
 ) -> bool {
-    if matches!(class.origin(db), vlie_salsa::DeclOrigin::Bytecode) {
-        return vlie_declaration_index::is_importable_from_in(db, view, class, package);
+    let visibility = java_type_visibility(db, view, class);
+    crate::resolve::java_import_reaches(db, class, visibility, package)
+}
+
+/// The visibility Java code sees `class` with.
+///
+/// It is what the class's own declaration says, so this lookup stays off a
+/// Kotlin file's JVM projection, whose own supertypes resolve through it. An
+/// `internal` class of Kotlin stays [`Visibility::Internal`], which its class
+/// file gives as `public`, and kotlinc gives a `private` top-level one
+/// package access.
+pub(crate) fn java_type_visibility<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Visibility {
+    match vlie_declaration_index::type_decl_in(db, view.declared(), class).visibility(db) {
+        Visibility::Private if class.fqn(db).class_path.len() == 1 => Visibility::PackagePrivate,
+        visibility => visibility,
     }
-    let view = view.declared();
-    let internal_source = matches!(class.origin(db), vlie_salsa::DeclOrigin::Source(_))
-        && vlie_declaration_index::type_decl_in(db, view, class).visibility(db)
-            == vlie_item_tree::Visibility::Internal;
-    internal_source || vlie_declaration_index::is_importable_from_in(db, view, class, package)
 }

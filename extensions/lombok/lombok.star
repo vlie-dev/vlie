@@ -1107,6 +1107,8 @@ def _flag_usage(cls, cfg, out):
     _flag_annotations(cfg, cls.annotations, out)
     for f in cls.fields:
         _flag_annotations(cfg, f.annotations, out, cause = f.name)
+    for c in cls.record_components:
+        _flag_annotations(cfg, c.annotations, out, cause = c.name)
     for m in cls.methods + cls.constructors:
         _flag_annotations(cfg, m.annotations, out, slot = m.slot)
     # A use in a body or on a parameter, which the class's bodies hold.

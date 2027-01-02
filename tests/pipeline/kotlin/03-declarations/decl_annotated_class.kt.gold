@@ -2,7 +2,8 @@
 @Serializable class Foo(val x: Int)
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K04004    KInaccessibleType                    'Serializable' has internal access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  1:2..1:14     "Serializable"
 
 ## Lexer
 AT                           1  "@"

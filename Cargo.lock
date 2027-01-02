@@ -4833,6 +4833,7 @@ dependencies = [
  "vlie-analysis-hir-context",
  "vlie-analysis-semantic-context",
  "vlie-analysis-symbols",
+ "vlie-constant-evaluation",
  "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-declarations-kotlin",
@@ -5499,6 +5500,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-constant-evaluation-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-constant-evaluation",
+ "vlie-hir-queries",
+ "vlie-salsa",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-core"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -5604,6 +5616,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-declaration-resolution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smol_str",
+ "tempfile",
+ "text-size",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-binary-archives",
+ "vlie-binary-declarations",
+ "vlie-class-file",
+ "vlie-constant-evaluation",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-resolution",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-extension-abi",
+ "vlie-extension-declarations",
+ "vlie-fixtures",
+ "vlie-hir-queries",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-metadata-kotlin",
+ "vlie-name-completion",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-source-index",
+ "vlie-statement-flow",
+ "vlie-store",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-workspace-type-index",
+ "xxhash-rust",
+ "zip",
+]
+
+[[package]]
 name = "vlie-declaration-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -5622,9 +5688,7 @@ dependencies = [
  "vlie-declaration-types",
  "vlie-declaration-visibility",
  "vlie-declarations-kotlin",
- "vlie-extension-abi",
  "vlie-extension-declarations",
- "vlie-fixtures",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-metadata-kotlin",
@@ -5692,6 +5756,60 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-declarations-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smol_str",
+ "tempfile",
+ "text-size",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-binary-archives",
+ "vlie-binary-declarations",
+ "vlie-class-file",
+ "vlie-constant-evaluation",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-resolution",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-extension-abi",
+ "vlie-extension-declarations",
+ "vlie-fixtures",
+ "vlie-hir-queries",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-metadata-kotlin",
+ "vlie-name-completion",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-source-index",
+ "vlie-statement-flow",
+ "vlie-store",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-workspace-type-index",
+ "xxhash-rust",
+ "zip",
 ]
 
 [[package]]
@@ -5778,6 +5896,60 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-extension-declarations-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smol_str",
+ "tempfile",
+ "text-size",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-binary-archives",
+ "vlie-binary-declarations",
+ "vlie-class-file",
+ "vlie-constant-evaluation",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-resolution",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-extension-abi",
+ "vlie-extension-declarations",
+ "vlie-fixtures",
+ "vlie-hir-queries",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-metadata-kotlin",
+ "vlie-name-completion",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-source-index",
+ "vlie-statement-flow",
+ "vlie-store",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-workspace-type-index",
+ "xxhash-rust",
+ "zip",
 ]
 
 [[package]]
@@ -8490,14 +8662,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-name-completion-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "parking_lot 0.13.0",
+ "rkyv",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smol_str",
+ "tempfile",
+ "text-size",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-binary-archives",
+ "vlie-binary-declarations",
+ "vlie-class-file",
+ "vlie-constant-evaluation",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-resolution",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-extension-abi",
+ "vlie-extension-declarations",
+ "vlie-fixtures",
+ "vlie-hir-queries",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-metadata-kotlin",
+ "vlie-name-completion",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-source-index",
+ "vlie-statement-flow",
+ "vlie-store",
+ "vlie-syntax-kind",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-workspace-type-index",
+ "xxhash-rust",
+ "zip",
+]
+
+[[package]]
 name = "vlie-name-resolution"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "inventory",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
  "smallvec",
  "smol_str",
+ "vlie-binary-declarations",
  "vlie-constant-evaluation",
  "vlie-core",
  "vlie-declaration-index",
@@ -8557,6 +8785,7 @@ dependencies = [
  "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
+ "vlie-type-relations",
  "xxhash-rust",
  "zip",
 ]
@@ -9627,6 +9856,7 @@ dependencies = [
 name = "vlie-type-relations"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "inventory",
  "rustc-hash 2.1.4",
  "salsa",
  "smallvec",

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public declaration indexing, visibility, type projection, Kotlin facade, and declaration provider tests."
+description = "Public item tree, declaration indexing, visibility, type projection, and declaration provider tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
@@ -32,12 +32,10 @@ vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-ind
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility", features = ["test-utils"] }
 vlie-workspace-type-index = { path = "../../../crates/frontend/vlie-workspace-type-index" }
-vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations", features = ["test-utils"] }
-vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
-vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin", features = ["test-utils"] }
+vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
-vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }

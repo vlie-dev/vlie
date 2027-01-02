@@ -723,9 +723,11 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // A reattributed call can reach the class after taking a factory.
     ctx.in_progress.call_resolutions.remove(expr_id);
     let name = ctx.selected_name_range(expr_id);
-    vlie_inference_member_attribution::member_access_and_type_resolution::report_inaccessible_type(
-        ctx, tid, name,
-    );
+    if !vlie_inference_member_attribution::alias_access::report_hidden_alias(ctx, expr_id, tid) {
+        vlie_inference_member_attribution::member_access_and_type_resolution::report_inaccessible_type(
+            ctx, tid, name,
+        );
+    }
     let decl = ctx.type_decl(tid);
     let local = vlie_hir_queries::local_class_item(ctx.db, tid);
     let kind = local

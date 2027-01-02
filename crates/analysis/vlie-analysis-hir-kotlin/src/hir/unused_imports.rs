@@ -21,9 +21,7 @@ use vlie_hir_queries::{
     ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body,
 };
 use vlie_inference_bodies::inference;
-use vlie_name_resolution::{
-    ConventionName, ImportTarget, is_component_name, operator_functions, operator_tokens,
-};
+use vlie_name_resolution::{ConventionName, ImportTarget, is_component_name, operator_tokens};
 use vlie_parse_queries::positioning::significant_range;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
 use vlie_salsa::TypeId;
@@ -502,7 +500,7 @@ impl<'db> Bodies<'db> {
             {
                 for token in operator_tokens(&node) {
                     self.undecided.extend(
-                        operator_functions(token.kind())
+                        ConventionName::called_by(&token)
                             .iter()
                             .map(|name| SmolStr::new_static(name.as_str())),
                     );

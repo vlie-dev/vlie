@@ -22,10 +22,10 @@ use vlie_item_tree::item_tree::{ImportItem, Name};
 use vlie_item_tree::queries::file_header;
 
 use super::visibility::{
-    AccessSite, declared_class_path, declared_classifier_visible, inherited_class_path,
-    member_classifier_qualified, member_nested_class_visible, visible_package_class,
+    Accepts, AccessSite, declared_class_path, declared_class_visible, declared_classifier_visible,
+    package_classifier, qualifier_class,
 };
-use super::{TypeAliasLoc, dotted, expanded_alias_decl, package_type_alias};
+use super::{TypeAliasLoc, dotted, expanded_alias_decl};
 
 /// Where a Kotlin classifier name is resolved: a file, the classes around the
 /// name innermost first, and the lexical type parameters of the declaration
@@ -158,40 +158,31 @@ impl<'db> QualifiedLookup<'db> {
 ///
 /// For a qualified name (`qualifier` non-empty), looks for the leading segment
 /// in the same scopes, where no type parameter answers. Each class it denotes
-/// in one scope is followed through the remaining segments: visible member
-/// classes (`nested_type_in`) and, on the last segment, visible member classes
-/// or declared member aliases (`declared_type_alias`). A scope where no class
-/// has the whole path leaves it to the next one, and one where several have it
-/// is ambiguous. A typealias qualifies no nested classifier. If no scope has
-/// the path, resolves it from the root package.
+/// in one scope is followed through the remaining segments: visible classes and,
+/// on the last segment, typealiases, each of which the class before it declares
+/// itself. A scope where no class has the whole path leaves it to the next one,
+/// and one where several have it is ambiguous. A typealias qualifies no nested
+/// classifier. If no scope has the path, resolves it as a fully qualified name,
+/// the longest package first.
+///
+/// A declaration that is deprecated at the hidden level, or newer than the
+/// Kotlin API version of the file, answers only where no scope has another.
 pub fn lookup_kotlin_classifier<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, false).lookup
-}
-
-/// [`lookup_kotlin_classifier`] falling back to inaccessible declarations
-/// (`private`, `internal`, `protected`) when no accessible classifier matches.
-///
-/// Used by ordinary resolution so visibility checks (`K04002` / `K04004`) can
-/// diagnose inaccessible references and honor `@Suppress("INVISIBLE_REFERENCE")`
-/// rather than misreporting them as unresolved (`K06001` / `K06004`).
-pub fn lookup_kotlin_classifier_including_inaccessible<'db>(
-    db: &'db dyn Db,
-    scope: ClassifierScope<'_, 'db>,
-    qualifier: &[Name],
-    name: &Name,
-) -> ClassifierLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, true).lookup
+    best_ranked(&Accepts::ACCESSIBLE_RANKS, |accepts| {
+        lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, accepts)
+    })
+    .lookup
 }
 
 /// What ordinary type resolution binds a written name to: the accessible
 /// classifier ([`lookup_kotlin_classifier`]), or, when there is none, one the
-/// scope has no access to
-/// ([`lookup_kotlin_classifier_including_inaccessible`]).
+/// scope has no access to, so a visibility check can report the access and not
+/// an unresolved name.
 pub fn resolve_kotlin_classifier<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
@@ -206,9 +197,7 @@ pub fn resolve_kotlin_classifier<'db>(
 ///
 /// When `custom_imports` is `None`, keeps the Salsa-tracked `file_classifier`
 /// fast path against `scope.file`'s live imports. When `Some(imports)`, runs
-/// the same file-scope walk over `imports`, preserving `retain_available`,
-/// `renames`, `AccessSite`, qualified fallback, and accessible-before-inaccessible
-/// precedence.
+/// the same walk over `imports`, with the same precedence.
 pub fn resolve_kotlin_classifier_with_imports<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
@@ -216,24 +205,38 @@ pub fn resolve_kotlin_classifier_with_imports<'db>(
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
-    let accessible =
-        lookup_kotlin_classifier_inner(db, scope, custom_imports, qualifier, name, false).lookup;
-    if accessible.is_resolved() {
-        return accessible;
-    }
-    lookup_kotlin_classifier_inner(db, scope, custom_imports, qualifier, name, true).lookup
+    best_ranked(&Accepts::ALL_RANKS, |accepts| {
+        lookup_kotlin_classifier_inner(db, scope, custom_imports, qualifier, name, accepts)
+    })
+    .lookup
 }
 
-/// [`lookup_kotlin_classifier`], additionally returning the resolved class
+/// [`resolve_kotlin_classifier`], additionally returning the resolved class
 /// identities along the winning qualifier path so alias expansion attaches
-/// `qualifier_args` to the exact classes selected by lookup.
+/// `qualifier_args` to the exact classes selected by lookup. A typealias
+/// answers without access too: its use reports the access and the type it
+/// stands for stays known.
 pub(super) fn lookup_kotlin_classifier_with_path<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
     qualifier: &[Name],
     name: &Name,
 ) -> QualifiedLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, false)
+    best_ranked(&Accepts::ALL_RANKS, |accepts| {
+        lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, accepts)
+    })
+}
+
+/// The answer of the first of `ranks` that resolves the name.
+fn best_ranked<'db>(
+    ranks: &[Accepts],
+    lookup: impl Fn(Accepts) -> QualifiedLookup<'db>,
+) -> QualifiedLookup<'db> {
+    ranks
+        .iter()
+        .map(|&accepts| lookup(accepts))
+        .find(|found| found.lookup.is_resolved())
+        .unwrap_or_else(|| QualifiedLookup::simple(ClassifierLookup::Unresolved))
 }
 
 fn lookup_kotlin_classifier_inner<'db>(
@@ -242,7 +245,7 @@ fn lookup_kotlin_classifier_inner<'db>(
     custom_imports: Option<&[ImportItem]>,
     qualifier: &[Name],
     name: &Name,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> QualifiedLookup<'db> {
     let Some(source) = db.lookup_file(scope.file) else {
         return QualifiedLookup::simple(ClassifierLookup::Unresolved);
@@ -257,36 +260,113 @@ fn lookup_kotlin_classifier_inner<'db>(
             scope,
             custom_imports,
             name.as_str(),
-            include_inaccessible,
+            accepts,
         ));
     }
-    lookup_qualified(
-        db,
-        source,
-        scope,
-        custom_imports,
-        qualifier,
-        name,
-        include_inaccessible,
-    )
+    lookup_qualified(db, source, scope, custom_imports, qualifier, name, accepts)
 }
 
 /// Resolve a simple name in `scope.enclosing` alone (without lexical type
-/// parameters or file scopes).
+/// parameters or file scopes). A hidden declaration answers only where the file
+/// scopes have no other.
 pub(super) fn lookup_enclosing_simple<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
-    name: &str,
+    name: &Name,
 ) -> ClassifierLookup<'db> {
-    lookup_enclosing_simple_inner(db, scope, name, false)
+    let found = lookup_enclosing_simple_inner(
+        db,
+        scope,
+        scope.enclosing,
+        name.as_str(),
+        Accepts::ACCESSIBLE,
+    );
+    if !found.is_resolved() {
+        return found;
+    }
+    let available = lookup_enclosing_simple_inner(
+        db,
+        scope,
+        scope.enclosing,
+        name.as_str(),
+        Accepts::AVAILABLE,
+    );
+    if available.is_resolved() {
+        return available;
+    }
+    if lookup_kotlin_classifier(db, scope, &[], name) == found {
+        found
+    } else {
+        ClassifierLookup::Unresolved
+    }
+}
+
+/// A scope-tower step searches one class with the access rights of the
+/// actual lexical use, which can be nested further inside another class.
+pub(super) fn lookup_enclosing_at<'db>(
+    db: &'db dyn Db,
+    scope: ClassifierScope<'_, 'db>,
+    access: &[TypeId<'db>],
+    name: &Name,
+    available_only: bool,
+    enforce_visibility: bool,
+) -> ClassifierLookup<'db> {
+    let found = lookup_enclosing_simple_inner(db, scope, access, name.as_str(), Accepts::AVAILABLE);
+    if found.is_resolved() {
+        return found;
+    }
+    let ranks = match (available_only, enforce_visibility) {
+        (true, true) => return ClassifierLookup::Unresolved,
+        (true, false) => &[Accepts::INACCESSIBLE][..],
+        (false, true) => &[Accepts::ACCESSIBLE][..],
+        (false, false) => &Accepts::ALL_RANKS[..],
+    };
+    let found = ranks
+        .iter()
+        .map(|&accepts| lookup_enclosing_simple_inner(db, scope, access, name.as_str(), accepts))
+        .find(|found| found.is_resolved())
+        .unwrap_or(ClassifierLookup::Unresolved);
+    // A lower-ranked candidate can answer only if the real lexical use
+    // has no better one. File scopes decide this ranking but cannot
+    // supply the answer of the enclosing-only step.
+    let lexical = ClassifierScope {
+        enclosing: access,
+        ..scope
+    };
+    let best = if enforce_visibility {
+        lookup_kotlin_classifier(db, lexical, &[], name)
+    } else {
+        resolve_kotlin_classifier(db, lexical, &[], name)
+    };
+    if found == best {
+        found
+    } else {
+        ClassifierLookup::Unresolved
+    }
 }
 
 fn lookup_enclosing_simple_inner<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
+    access: &[TypeId<'db>],
     name: &str,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> ClassifierLookup<'db> {
+    visit_enclosing_scopes(db, scope, access, name, accepts, Some)
+        .unwrap_or(ClassifierLookup::Unresolved)
+}
+
+/// The first answer `visit` gives for what the scopes of `scope.enclosing`
+/// have under `name`, innermost first: those of a class, of its companion
+/// object and of each of its superclasses are separate scopes.
+fn visit_enclosing_scopes<'db, T>(
+    db: &'db dyn Db,
+    scope: ClassifierScope<'_, 'db>,
+    access: &[TypeId<'db>],
+    name: &str,
+    accepts: Accepts,
+    mut visit: impl FnMut(ClassifierLookup<'db>) -> Option<T>,
+) -> Option<T> {
     let ClassifierScope {
         file,
         enclosing,
@@ -295,7 +375,7 @@ fn lookup_enclosing_simple_inner<'db>(
         ..
     } = scope;
     if enclosing.is_empty() || name.is_empty() {
-        return ClassifierLookup::Unresolved;
+        return None;
     }
     let view = ClassViewKey::of_file(db, file);
     // Outer class type parameters are visible only inside `inner` classes.
@@ -307,38 +387,42 @@ fn lookup_enclosing_simple_inner<'db>(
                 .type_params(db)
                 .iter()
                 .position(|p| p.name.as_str() == name)
-        {
-            return ClassifierLookup::EnclosingTypeParam {
+            && let Some(answer) = visit(ClassifierLookup::EnclosingTypeParam {
                 owner: class,
                 index: index as u16,
-            };
+            })
+        {
+            return Some(answer);
         }
         let own_site = AccessSite {
             from: file,
-            enclosing,
+            enclosing: access,
             in_subclass: false,
-            include_inaccessible,
+            accepts,
         };
         // 2. Class's own declared nested classes and member aliases.
         if let Some(found) =
             declared_classifier_visible(db, view, own_site, class, name, Some(class))
+            && let Some(answer) = visit(found)
         {
-            return found;
+            return Some(answer);
         }
         // 3. Class's own companion object's visible declared classifiers.
         if let Some(companion) = companion_classifier_scope(db, view, class, header)
             && let Some(found) =
                 declared_classifier_visible(db, view, own_site, companion, name, Some(companion))
+            && let Some(answer) = visit(found)
         {
-            return found;
+            return Some(answer);
         }
         // 4. Superclass chain's accessible declared classifiers (nearest
         //    superclass first; interfaces pass no classifiers on in Kotlin).
-        if let Some(found) = inherited_classifier(db, view, own_site, class, name) {
-            return found;
+        let inherited = visit_inherited_scopes(db, view, own_site, class, name, &mut visit);
+        if inherited.is_some() {
+            return inherited;
         }
     }
-    ClassifierLookup::Unresolved
+    None
 }
 
 /// The accessible classifier the given class inherits along its superclass
@@ -355,18 +439,25 @@ pub fn lookup_kotlin_inherited_classifier<'db>(
         from: scope.file,
         enclosing: scope.enclosing,
         in_subclass: true,
-        include_inaccessible: false,
+        accepts: Accepts::AVAILABLE,
     };
-    inherited_classifier(db, view, site, class, name)
+    visit_inherited_scopes(db, view, site, class, name, &mut Some).or_else(|| {
+        let accepts = Accepts::ACCESSIBLE;
+        let site = AccessSite { accepts, ..site };
+        visit_inherited_scopes(db, view, site, class, name, &mut Some)
+    })
 }
 
-fn inherited_classifier<'db>(
+/// The first answer `visit` gives for what a superclass of `class` declares
+/// under `name`, nearest first.
+fn visit_inherited_scopes<'db, T>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     site: AccessSite<'_, 'db>,
     class: TypeId<'db>,
     name: &str,
-) -> Option<ClassifierLookup<'db>> {
+    visit: &mut impl FnMut(ClassifierLookup<'db>) -> Option<T>,
+) -> Option<T> {
     let site = AccessSite {
         in_subclass: true,
         ..site
@@ -379,8 +470,9 @@ fn inherited_classifier<'db>(
     {
         if let Some(found) =
             declared_classifier_visible(db, view, site, superclass, name, Some(class))
+            && let Some(answer) = visit(found)
         {
-            return Some(found);
+            return Some(answer);
         }
         at = superclass;
     }
@@ -393,7 +485,7 @@ fn lookup_simple<'db>(
     scope: ClassifierScope<'_, 'db>,
     custom_imports: Option<&[ImportItem]>,
     name: &str,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> ClassifierLookup<'db> {
     if let Some(index) = scope
         .type_params
@@ -404,23 +496,18 @@ fn lookup_simple<'db>(
             index: index as u16,
         };
     }
-    let in_enclosing = lookup_enclosing_simple_inner(db, scope, name, include_inaccessible);
+    let in_enclosing = lookup_enclosing_simple_inner(db, scope, scope.enclosing, name, accepts);
     if in_enclosing.is_resolved() {
         return in_enclosing;
     }
     match custom_imports {
         None => {
             let name = vlie_salsa::Name::new(db, SmolStr::new(name));
-            file_classifier(db, source, name, include_inaccessible)
+            file_classifier(db, source, name, accepts)
         }
-        Some(imports) => visit_file_scopes(
-            db,
-            source,
-            imports,
-            name,
-            include_inaccessible,
-            |candidates| Some(only_candidate(candidates)),
-        )
+        Some(imports) => visit_file_scopes(db, source, imports, name, accepts, |candidates| {
+            Some(only_candidate(candidates))
+        })
         .unwrap_or(ClassifierLookup::Unresolved),
     }
 }
@@ -432,7 +519,7 @@ fn lookup_qualified<'db>(
     custom_imports: Option<&[ImportItem]>,
     qualifier: &[Name],
     name: &Name,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> QualifiedLookup<'db> {
     let view = ClassViewKey::of_file(db, scope.file);
     let Some((head, rest)) = qualifier.split_first() else {
@@ -442,14 +529,14 @@ fn lookup_qualified<'db>(
             scope,
             custom_imports,
             name.as_str(),
-            include_inaccessible,
+            accepts,
         ));
     };
     let site = AccessSite {
         from: scope.file,
         enclosing: scope.enclosing,
         in_subclass: false,
-        include_inaccessible,
+        accepts,
     };
     // Each scope answers for the whole name: a class of the head's name that
     // has no such member leaves it to the next scope.
@@ -457,9 +544,16 @@ fn lookup_qualified<'db>(
         type_parameters: scope.type_parameters.for_qualifier(),
         ..scope
     };
-    let in_enclosing =
-        lookup_enclosing_simple_inner(db, head_scope, head.as_str(), include_inaccessible);
-    if let Some(found) = member_path(db, view, site, in_enclosing, rest, name.as_str()) {
+    let head_accepts = accepts.for_qualifier();
+    let in_enclosing = visit_enclosing_scopes(
+        db,
+        head_scope,
+        head_scope.enclosing,
+        head.as_str(),
+        head_accepts,
+        |candidate| member_path(db, view, site, candidate, rest, name.as_str()),
+    );
+    if let Some(found) = in_enclosing {
         return found;
     }
     // The tracked answer spares the walk over the scopes where they have no
@@ -467,7 +561,7 @@ fn lookup_qualified<'db>(
     let should_walk_file_scopes = match custom_imports {
         None => {
             let interned = vlie_salsa::Name::new(db, SmolStr::new(head.as_str()));
-            file_classifier(db, source, interned, include_inaccessible).is_resolved()
+            file_classifier(db, source, interned, head_accepts).is_resolved()
         }
         Some(_) => true,
     };
@@ -484,7 +578,7 @@ fn lookup_qualified<'db>(
             source,
             imports,
             head.as_str(),
-            include_inaccessible,
+            head_accepts,
             |candidates| {
                 let mut hits: SmallVec<[QualifiedLookup<'db>; 1]> = SmallVec::new();
                 for &candidate in candidates {
@@ -533,11 +627,11 @@ fn member_path<'db>(
     chain.push((0, start));
     let mut owner = start;
     for (offset, segment) in rest.iter().enumerate() {
-        owner = member_nested_class_visible(db, view, site, owner, segment.as_str())?;
+        owner = declared_class_visible(db, view, site, owner, segment.as_str())?;
         chain.push((offset + 1, owner));
     }
     Some(QualifiedLookup {
-        lookup: member_classifier_qualified(db, view, site, owner, name)?,
+        lookup: declared_classifier_visible(db, view, site, owner, name, None)?,
         qualifier_classes: chain,
         head_via_enclosing: via_enclosing,
     })
@@ -556,50 +650,29 @@ fn lookup_fully_qualified<'db>(
         site.from,
         &dotted(qualifier),
         name.as_str(),
-        site.include_inaccessible,
+        site.accepts,
     ) {
         return QualifiedLookup::simple(found);
     }
 
-    for split in 0..qualifier.len() {
-        let top_pkg = dotted(&qualifier[..split]);
-        let top_name = qualifier[split].as_str();
-        let Some(top) = visible_package_class(
-            db,
-            view,
-            site.from,
-            &top_pkg,
-            top_name,
-            site.include_inaccessible,
-        )
-        .or_else(|| {
-            vlie_declaration_index::kotlin_builtin_type_id_from(db, site.from, top_name)
-                .filter(|class| class.fqn(db).package == top_pkg)
-        }) else {
+    for (split, (head, rest)) in (0..qualifier.len())
+        .rev()
+        .filter_map(|split| Some((split, qualifier[split..].split_first()?)))
+    {
+        let package = dotted(&qualifier[..split]);
+        let Some(top) = qualifier_class(db, view, site.from, &package, head.as_str(), site.accepts)
+        else {
             continue;
         };
-        let mut chain: SmallVec<[(usize, TypeId<'db>); 2]> = SmallVec::new();
-        chain.push((split, top));
-        let mut owner = Some(top);
-        for (offset, segment) in qualifier[split + 1..].iter().enumerate() {
-            let Some(cur) = owner else {
-                break;
-            };
-            let next = member_nested_class_visible(db, view, site, cur, segment.as_str());
-            if let Some(next_id) = next {
-                chain.push((split + 1 + offset, next_id));
+        let head = ClassifierLookup::Class {
+            type_id: top,
+            via_enclosing: None,
+        };
+        if let Some(mut found) = member_path(db, view, site, head, rest, name.as_str()) {
+            for (segment, _) in &mut found.qualifier_classes {
+                *segment += split;
             }
-            owner = next;
-        }
-        let Some(owner) = owner else {
-            continue;
-        };
-        if let Some(found) = member_classifier_qualified(db, view, site, owner, name.as_str()) {
-            return QualifiedLookup {
-                lookup: found,
-                qualifier_classes: chain,
-                head_via_enclosing: None,
-            };
+            return found;
         }
     }
     QualifiedLookup::simple(ClassifierLookup::Unresolved)
@@ -613,7 +686,7 @@ fn file_classifier<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     name: vlie_salsa::Name<'db>,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> ClassifierLookup<'db> {
     let header = file_header(db, file);
     visit_file_scopes(
@@ -621,7 +694,7 @@ fn file_classifier<'db>(
         file,
         &header.imports,
         name.text(db).as_str(),
-        include_inaccessible,
+        accepts,
         |candidates| Some(only_candidate(candidates)),
     )
     .unwrap_or(ClassifierLookup::Unresolved)
@@ -633,15 +706,15 @@ fn file_classifier<'db>(
 /// the star imports, the default star imports in platform priority order, and
 /// the modeled Kotlin builtins.
 ///
-/// An import that renames a declaration takes it out of every other scope.
-/// Of several classifiers in one scope, some give way to the others
-/// ([`retain_available`]).
+/// An import that renames a declaration takes it out of every other scope, and a
+/// typealias gives way to the annotation class it repeats
+/// ([`drop_repeated_annotations`]).
 fn visit_file_scopes<'db, T>(
     db: &'db dyn Db,
     file: SourceFile,
     imports: &[ImportItem],
     name: &str,
-    include_inaccessible: bool,
+    accepts: Accepts,
     mut visit: impl FnMut(&[ClassifierLookup<'db>]) -> Option<T>,
 ) -> Option<T> {
     let from = file.file_id(db);
@@ -650,7 +723,7 @@ fn visit_file_scopes<'db, T>(
     let renamed_from = |package: &str| renames(imports, package, name);
     let in_package = |package: &str| {
         (!renamed_from(package))
-            .then(|| package_classifier(db, view, from, package, name, include_inaccessible))
+            .then(|| package_classifier(db, view, from, package, name, accepts))
             .flatten()
     };
 
@@ -666,18 +739,11 @@ fn visit_file_scopes<'db, T>(
         if alias.as_ref().unwrap_or(declared).as_str() == name {
             record_candidate(
                 &mut explicit,
-                resolve_imported_classifier(
-                    db,
-                    view,
-                    from,
-                    prefix,
-                    declared.as_str(),
-                    include_inaccessible,
-                ),
+                imported_classifier(db, view, from, prefix, declared.as_str(), accepts),
             );
         }
     }
-    retain_available(db, from, name, &mut explicit);
+    drop_repeated_annotations(db, name, &mut explicit);
     if !explicit.is_empty()
         && let Some(found) = visit(&explicit)
     {
@@ -713,7 +779,7 @@ fn visit_file_scopes<'db, T>(
     }
 
     // 4. User star imports.
-    let starred = star_import_candidates(db, file, imports, name, include_inaccessible);
+    let starred = star_import_candidates(db, file, imports, name, accepts);
     if !starred.is_empty()
         && let Some(found) = visit(&starred)
     {
@@ -741,7 +807,7 @@ fn star_import_candidates<'db>(
     file: SourceFile,
     imports: &[ImportItem],
     name: &str,
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> SmallVec<[ClassifierLookup<'db>; 2]> {
     let from = file.file_id(db);
     let view = ClassViewKey::of_file(db, from);
@@ -753,11 +819,11 @@ fn star_import_candidates<'db>(
         if !renames(imports, &dotted(path), name) {
             record_candidate(
                 &mut starred,
-                resolve_star_import_classifier(db, view, from, path, name, include_inaccessible),
+                imported_classifier(db, view, from, path, name, accepts),
             );
         }
     }
-    retain_available(db, from, name, &mut starred);
+    drop_repeated_annotations(db, name, &mut starred);
     starred
 }
 
@@ -791,20 +857,19 @@ pub fn star_imported_classifier<'db>(
         return ClassifierLookup::Unresolved;
     };
     let header = file_header(db, source);
-    let candidates = |include_inaccessible| {
-        only_candidate(&star_import_candidates(
-            db,
-            source,
-            &header.imports,
-            name,
-            include_inaccessible,
-        ))
-    };
-    let accessible = candidates(false);
-    if accessible.is_resolved() {
-        return accessible;
-    }
-    candidates(true)
+    Accepts::ALL_RANKS
+        .into_iter()
+        .map(|accepts| {
+            only_candidate(&star_import_candidates(
+                db,
+                source,
+                &header.imports,
+                name,
+                accepts,
+            ))
+        })
+        .find(|found| found.is_resolved())
+        .unwrap_or(ClassifierLookup::Unresolved)
 }
 
 /// The class that `name` stands for as a value where the scopes of the Kotlin
@@ -838,17 +903,12 @@ pub fn value_of_ambiguous_classifier<'db>(
             })
             .collect::<SmallVec<[TypeId<'db>; 2]>>()
     };
-    let nearest = |include_inaccessible| {
-        visit_file_scopes(
-            db,
-            source,
-            &header.imports,
-            name,
-            include_inaccessible,
-            |candidates| Some(values_of(candidates)),
-        )
+    let nearest = |accepts| {
+        visit_file_scopes(db, source, &header.imports, name, accepts, |candidates| {
+            Some(values_of(candidates))
+        })
     };
-    match nearest(false).or_else(|| nearest(true))?.as_slice() {
+    match Accepts::ALL_RANKS.into_iter().find_map(nearest)?.as_slice() {
         [only] => Some(*only),
         _ => None,
     }
@@ -859,7 +919,7 @@ fn cyclic_file_classifier<'db>(
     _id: salsa::Id,
     _file: SourceFile,
     _name: vlie_salsa::Name<'db>,
-    _include_inaccessible: bool,
+    _accepts: Accepts,
 ) -> ClassifierLookup<'db> {
     ClassifierLookup::Unresolved
 }
@@ -881,141 +941,51 @@ fn record_candidate<'db>(
 /// beside its class (`FirPlatformClassMapper.classTypealiasesThatDontCauseAmbiguity`).
 const REPEATED_ANNOTATIONS: [&str; 3] = ["SharedImmutable", "ThreadLocal", "Throws"];
 
-/// Drop the candidates of one scope that give way to another one: a typealias
-/// that repeats an annotation class beside it ([`REPEATED_ANNOTATIONS`]), and
-/// what the Kotlin API version of `from` hides, unless it hides them all.
-fn retain_available<'db>(
+/// Drop each typealias of one scope that repeats an annotation class beside it
+/// ([`REPEATED_ANNOTATIONS`]).
+fn drop_repeated_annotations<'db>(
     db: &'db dyn Db,
-    from: FileId,
     name: &str,
     candidates: &mut SmallVec<[ClassifierLookup<'db>; 2]>,
 ) {
-    if candidates.len() < 2 {
+    if candidates.len() < 2 || !REPEATED_ANNOTATIONS.contains(&name) {
         return;
     }
     let of_library = |class: TypeId<'db>| {
         let package = class.fqn(db).package;
         package == "kotlin" || package.starts_with("kotlin.")
     };
-    if REPEATED_ANNOTATIONS.contains(&name)
-        && candidates
-            .iter()
-            .any(|candidate| candidate.as_class().is_some_and(of_library))
+    if candidates
+        .iter()
+        .any(|candidate| candidate.as_class().is_some_and(of_library))
     {
         candidates.retain(|candidate| {
             !matches!(candidate, ClassifierLookup::Alias(TypeAliasLoc::Library { facade, .. })
                 if of_library(*facade))
         });
     }
-    let available: SmallVec<[ClassifierLookup<'db>; 2]> = candidates
-        .iter()
-        .copied()
-        .filter(|&candidate| match candidate {
-            ClassifierLookup::Class { type_id, .. } => {
-                !vlie_declaration_index::decl_provider::class_gives_way(db, from, type_id)
-            }
-            ClassifierLookup::Alias(alias) => !super::type_alias_gives_way(db, from, alias),
-            _ => true,
-        })
-        .collect();
-    if !available.is_empty() {
-        *candidates = available;
-    }
 }
 
-/// The class or typealias `name` that `package` declares, a modeled Kotlin
-/// builtin included when no library supplies it.
-fn package_classifier<'db>(
+/// The classifier `name` that an import of `owner`, a package or a class, brings
+/// in. A class gives only those it declares itself.
+fn imported_classifier<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
-    package: &str,
+    owner: &[Name],
     name: &str,
-    include_inaccessible: bool,
-) -> Option<ClassifierLookup<'db>> {
-    let class = |type_id| ClassifierLookup::Class {
-        type_id,
-        via_enclosing: None,
+    accepts: Accepts,
+) -> ClassifierLookup<'db> {
+    let site = AccessSite {
+        from,
+        enclosing: &[],
+        in_subclass: false,
+        accepts,
     };
-    visible_package_class(db, view, from, package, name, include_inaccessible)
-        .map(class)
-        .or_else(|| package_type_alias(db, from, package, name).map(ClassifierLookup::Alias))
+    package_classifier(db, view, from, &dotted(owner), name, accepts)
         .or_else(|| {
-            vlie_declaration_index::kotlin_builtin_type_id_from(db, from, name)
-                .filter(|builtin| builtin.fqn(db).package == package)
-                .map(class)
+            let class = declared_class_path(db, view, from, owner, accepts)?;
+            declared_classifier_visible(db, view, site, class, name, None)
         })
-}
-
-fn resolve_imported_classifier<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    prefix: &[Name],
-    declared: &str,
-    include_inaccessible: bool,
-) -> ClassifierLookup<'db> {
-    if let Some(found) = package_classifier(
-        db,
-        view,
-        from,
-        &dotted(prefix),
-        declared,
-        include_inaccessible,
-    ) {
-        return found;
-    }
-    let site = AccessSite {
-        from,
-        enclosing: &[],
-        in_subclass: false,
-        include_inaccessible,
-    };
-    // Fast path: declared class path reads no supertypes.
-    if let Some(owner) = declared_class_path(db, view, from, prefix, include_inaccessible) {
-        if let Some(found) = declared_classifier_visible(db, view, site, owner, declared, None) {
-            return found;
-        }
-        if let Some(inherited) = member_nested_class_visible(db, view, site, owner, declared) {
-            return ClassifierLookup::Class {
-                type_id: inherited,
-                via_enclosing: None,
-            };
-        }
-    }
-    // Fallback for imports traversing an inherited nested class segment.
-    if let Some(owner) = inherited_class_path(db, view, from, prefix, include_inaccessible)
-        && let Some(found) = member_classifier_qualified(db, view, site, owner, declared)
-    {
-        return found;
-    }
-    ClassifierLookup::Unresolved
-}
-
-fn resolve_star_import_classifier<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    path: &[Name],
-    name: &str,
-    include_inaccessible: bool,
-) -> ClassifierLookup<'db> {
-    if let Some(found) =
-        package_classifier(db, view, from, &dotted(path), name, include_inaccessible)
-    {
-        return found;
-    }
-    let site = AccessSite {
-        from,
-        enclosing: &[],
-        in_subclass: false,
-        include_inaccessible,
-    };
-    // `import p.Outer.*` brings in classifiers `Outer` declares.
-    if let Some(owner) = declared_class_path(db, view, from, path, include_inaccessible)
-        && let Some(found) = declared_classifier_visible(db, view, site, owner, name, None)
-    {
-        return found;
-    }
-    ClassifierLookup::Unresolved
+        .unwrap_or(ClassifierLookup::Unresolved)
 }

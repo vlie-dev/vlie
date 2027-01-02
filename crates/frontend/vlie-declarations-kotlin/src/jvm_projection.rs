@@ -17,8 +17,7 @@
 
 mod class;
 mod members;
-#[cfg(feature = "test-utils")]
-pub use class::{companion_appended_scans, reset_companion_appended_scans};
+mod properties;
 mod types;
 mod value_classes;
 mod wildcards;
@@ -27,17 +26,19 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use vlie_core::KotlinVersion;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::override_visibility::{Overriding, VisibilityPair};
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::item_tree::{FileAstId, Item, ItemTree, MemberItem, Name};
+use vlie_item_tree::item_tree::{FileAstId, Item, ItemTree, MemberItem, Name, TypeParam};
 use vlie_item_tree::jvm_names;
 
 use self::types::TypeMapper;
 pub(crate) use self::types::{
     default_import, kotlin_primitive, primitive_array, primitive_wrapper,
 };
+use self::value_classes::Classifiers;
 use self::wildcards::WildcardPolicy;
 
 pub use vlie_declaration_index::KotlinDecl;
@@ -105,18 +106,45 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
     let inherited = |class: &ItemLoc, overriding: &Overriding<'_>| {
         crate::override_visibility::inherited_visibility(db, file_id, tree, class, overriding)
     };
-    let expected = |class: FileAstId| {
-        vlie_item_tree::expect_actual::expected_constructor_defaults(db, file_id, class)
+    let boxed = |class: &ItemLoc, overriding: &Overriding<'_>| {
+        crate::override_visibility::overrides_another_result(db, file_id, tree, class, overriding)
     };
+    let expected =
+        |decl: FileAstId| vlie_item_tree::expect_actual::expected_defaults(db, file_id, decl);
     let options = vlie_salsa::kotlinc_options_of(db, file_id);
     let module = options.as_ref().and_then(|o| o.module_name.as_deref());
+    // `-jvm-default` has kept an interface's function bodies in the interface
+    // since Kotlin 2.2 unless it says otherwise.
+    let default_methods = match options.as_ref().and_then(|o| o.jvm_default.as_deref()) {
+        Some(mode) => mode != "disable",
+        None => vlie_salsa::resolve_target_versions(db, file_id).kotlin >= KotlinVersion::V2_2,
+    };
     project(
         tree,
         facade.as_deref(),
-        &inherited,
-        &expected,
-        module,
-        value_classes::ValueClasses::new(db, file, tree),
+        Projector {
+            module: module
+                .filter(|m| !m.is_empty())
+                .map(jvm_names::normalize_module_name),
+            inherited: &inherited,
+            boxed: &boxed,
+            expected: &expected,
+            default_methods,
+            types: TypeMapper {
+                classifiers: Classifiers::new(db, file, tree),
+            },
+            package: tree
+                .package
+                .as_ref()
+                .map(|p| p.segments().to_vec())
+                .unwrap_or_default(),
+            appended: Vec::new(),
+            names: FxHashMap::default(),
+            wildcards: None,
+            class_scope: Vec::new(),
+            in_header: false,
+            type_params: Vec::new(),
+        },
     )
 }
 
@@ -124,40 +152,16 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
 /// of the class at the location given.
 type InheritedVisibility<'a> = &'a dyn Fn(&ItemLoc, &Overriding<'_>) -> VisibilityPair;
 
-/// Which primary constructor parameters of the `actual` class given its
-/// `expect` class gives a default.
+/// Whether the override given returns an object in place of a primitive.
+type BoxedResult<'a> = &'a dyn Fn(&ItemLoc, &Overriding<'_>) -> bool;
+
+/// Which parameters of the `actual` function, or of the primary constructor of
+/// the `actual` class, given its `expect` declaration gives a default.
 type ExpectedDefaults<'a> = &'a dyn Fn(FileAstId) -> Option<Vec<bool>>;
 
 /// The projection of `tree`, a Kotlin file's item tree, whose facade class
-/// is named `facade` when it has one, reading an override that writes no
-/// visibility through `inherited`.
-fn project(
-    tree: &ItemTree,
-    facade: Option<&str>,
-    inherited: InheritedVisibility<'_>,
-    expected: ExpectedDefaults<'_>,
-    module: Option<&str>,
-    values: value_classes::ValueClasses<'_>,
-) -> JvmProjection {
-    let file_wildcards = WildcardPolicy::Default.apply(&tree.file_annotations);
-    let mut projector = Projector {
-        module: module
-            .filter(|m| !m.is_empty())
-            .map(jvm_names::normalize_module_name),
-        inherited,
-        expected,
-        types: TypeMapper::new(tree, values),
-        package: tree
-            .package
-            .as_ref()
-            .map(|p| p.segments().to_vec())
-            .unwrap_or_default(),
-        appended: Vec::new(),
-        names: FxHashMap::default(),
-        wildcards: file_wildcards,
-        class_scope: Vec::new(),
-        type_params: Vec::new(),
-    };
+/// is named `facade` when it has one, through `projector`.
+fn project(tree: &ItemTree, facade: Option<&str>, mut projector: Projector<'_>) -> JvmProjection {
     let mut items: Vec<Item> = tree
         .items
         .iter()
@@ -166,7 +170,7 @@ fn project(
             Item::Class(class) => {
                 let loc = ItemLoc::top_level(index as u32);
                 let path = class.name.iter().cloned().collect::<Vec<_>>();
-                Item::Class(Arc::new(projector.class(class, &loc, &path)))
+                Item::Class(Arc::new(projector.class(class, None, &loc, &path).0))
             }
             other => other.clone(),
         })
@@ -196,14 +200,21 @@ fn project(
 struct Projector<'a> {
     module: Option<SmolStr>,
     names: FxHashMap<FileAstId, Vec<jvm_names::JvmName>>,
+    /// The visibility of an override that writes none.
     inherited: InheritedVisibility<'a>,
+    boxed: BoxedResult<'a>,
     expected: ExpectedDefaults<'a>,
+    /// Whether an interface holds the bodies of its functions.
+    default_methods: bool,
     types: TypeMapper<'a>,
     package: Vec<Name>,
     appended: Vec<AppendedMember>,
-    wildcards: WildcardPolicy,
+    /// What `@JvmSuppressWildcards` on a class around the member says.
+    wildcards: Option<WildcardPolicy>,
     class_scope: Vec<Name>,
-    type_params: Vec<Name>,
+    in_header: bool,
+    /// The type parameters in scope, innermost last.
+    type_params: Vec<TypeParam>,
 }
 
 /// The members a class projection builds: its slots, then what it appends,

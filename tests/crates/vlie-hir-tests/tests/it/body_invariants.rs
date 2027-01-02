@@ -83,6 +83,7 @@ fn validate_body_checks_nested_ids_and_side_tables() {
         body: e0,
         label: None,
         signature: Some(Box::new(FunctionSignature {
+            is_operator: false,
             receiver_type: None,
             context_params: Box::new([(dangling_context_pat, context_type.clone())]),
             type_params: Box::new([]),

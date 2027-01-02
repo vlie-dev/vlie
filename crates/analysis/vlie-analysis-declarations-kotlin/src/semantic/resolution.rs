@@ -297,11 +297,13 @@ impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let mut types = node.children().filter(|child| is_type_node(child.kind()));
+        let Some(first) = types.next() else {
+            return;
+        };
         let type_params = in_scope_type_param_names(node);
-        for child in node.children() {
-            if is_type_node(child.kind()) {
-                self.check_type(&child, cx, &type_params, out);
-            }
+        for child in std::iter::once(first).chain(types) {
+            self.check_type(&child, cx, &type_params, out);
         }
     }
 }
@@ -525,7 +527,7 @@ impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         if node.kind() == SyntaxKind::KT_ANNOTATION_ENTRY {
             out.extend(
-                annotation_name(node).and_then(|written| ambiguous_name(cx, node, &written)),
+                annotation_name(node).and_then(|(written, _)| ambiguous_name(cx, node, &written)),
             );
             return;
         }
@@ -543,9 +545,9 @@ impl SemanticVisitor for KotlinAmbiguousClassifierVisitor {
     }
 }
 
-/// The name that the `KT_ANNOTATION_ENTRY` `entry` writes.
-fn annotation_name(entry: &SyntaxNode) -> Option<TypeRef> {
-    let mut segments: Vec<Name> = entry
+/// The written classifier and its last name token in an annotation entry.
+pub(super) fn annotation_name(entry: &SyntaxNode) -> Option<(TypeRef, SyntaxToken)> {
+    let mut tokens: Vec<_> = entry
         .children()
         .filter(|child| child.kind() == SyntaxKind::KT_NAME_REF)
         .filter_map(|child| {
@@ -554,10 +556,14 @@ fn annotation_name(entry: &SyntaxNode) -> Option<TypeRef> {
                 .filter_map(|element| element.into_token())
                 .find(|token| token.kind() == SyntaxKind::IDENT)
         })
+        .collect();
+    let at = tokens.pop()?;
+    let name = Name::new(vlie_parse_queries::identifier_name(at.text()));
+    let qualifier: Vec<_> = tokens
+        .iter()
         .map(|token| Name::new(vlie_parse_queries::identifier_name(token.text())))
         .collect();
-    let name = segments.pop()?;
-    Some(TypeRef::named(segments, name))
+    Some((TypeRef::named(qualifier, name), at))
 }
 
 /// Whether the name of `alias` at `node` is a part of the cycle `alias` is on:

@@ -1623,6 +1623,9 @@ fn check_walked_body(ctx: &mut InferenceContext<'_>) {
     // marker hides (K06004), which needs the receivers of the function
     // literals and the completed call and path resolutions.
     vlie_inference_diagnostics::check_dsl_scopes(ctx);
+    // Post-pass: a Kotlin typealias named without access (K04004), which needs
+    // the completed path, member and reference resolutions.
+    vlie_inference_member_attribution::alias_access::check_hidden_aliases(ctx);
     // Post-pass: the expressions that read omitted function or property
     // types, which K10001 reports at when the read reaches a cycle.
     vlie_inference_diagnostics::record_implicit_return_calls(ctx);

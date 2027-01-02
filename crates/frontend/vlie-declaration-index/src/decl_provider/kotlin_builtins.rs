@@ -535,7 +535,7 @@ impl DeclProvider for KotlinBuiltinDecl {
         self.builtin
             .interfaces
             .iter()
-            .map(|(name, _)| written_builtin(name))
+            .map(|(name, arguments)| self.written_application(name, arguments))
             .collect()
     }
     fn supertype_type_args<'db>(

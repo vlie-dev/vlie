@@ -74,6 +74,9 @@ impl<'db> Jumps<'db> {
 pub struct RegionState<'db> {
     targets: Vec<ExprId<'db>>,
     jumps: Jumps<'db>,
+    /// The target of each reachable break, one that a cleanup discards
+    /// included.
+    break_targets: FxHashSet<ExprId<'db>>,
     /// The unreachable statements this judgment reports.
     pub unreachable: Vec<StmtId<'db>>,
     /// Statement entries reached in this region.
@@ -200,8 +203,15 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
         }
     }
 
-    /// Whether a reachable break has this structural target.
+    /// Whether a reachable break has this structural target (JLS 6.3.2.3). A
+    /// `finally` that can't complete keeps the break from leaving the target
+    /// and takes nothing from this.
     pub fn breaks_to(&self, expr: ExprId<'db>) -> bool {
+        self.state.break_targets.contains(&expr)
+    }
+
+    /// Whether a reachable break exits this target (JLS 14.22).
+    fn is_exited(&self, expr: ExprId<'db>) -> bool {
         self.state.jumps.broken.contains(&expr)
     }
 
@@ -300,6 +310,12 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
                 // Error recovery can let an illegal abrupt exit from a
                 // switch expression reach a label in the enclosing statement.
                 let enclosing = &self.state.targets;
+                self.state.break_targets.extend(
+                    branch
+                        .break_targets
+                        .into_iter()
+                        .filter(|target| enclosing.contains(target)),
+                );
                 self.state.jumps.broken.extend(
                     branch
                         .jumps
@@ -336,7 +352,7 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
             }
             Read::AfterLabel(expr) => {
                 self.state.targets.pop();
-                *result = result.or(Liveness::from(self.breaks_to(expr)));
+                *result = result.or(Liveness::from(self.is_exited(expr)));
             }
             // Mirrors javac `Flow.AliveAnalyzer.visitIf`: both an explicit
             // `else` branch and an absent `else` start a fresh `Alive` path
@@ -366,7 +382,7 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
                 } else {
                     Liveness::Dead
                 };
-                *result = by_condition.or(Liveness::from(self.breaks_to(loop_expr)));
+                *result = by_condition.or(Liveness::from(self.is_exited(loop_expr)));
             }
             Read::AfterTryPart(progress) => self.after_try_part(progress, pending, result),
             Read::AfterFinally {
@@ -471,7 +487,10 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
             .owner(expr)
             .filter(|target| self.state.targets.contains(target));
         match kind {
-            FlowJumpKind::Break => self.state.jumps.broken.extend(target),
+            FlowJumpKind::Break => {
+                self.state.jumps.broken.extend(target);
+                self.state.break_targets.extend(target);
+            }
             FlowJumpKind::Continue => self.state.jumps.continued.extend(target),
             // A malformed `yield` with no switch still ends its path.
             FlowJumpKind::Yield => self.state.jumps.yielded = true,
@@ -837,7 +856,7 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
             pending.push(Read::Expr(next.body, Liveness::Alive));
         } else {
             self.state.targets.pop();
-            *result = if progress.after == Liveness::Alive || self.breaks_to(progress.switch) {
+            *result = if progress.after == Liveness::Alive || self.is_exited(progress.switch) {
                 Liveness::Alive
             } else if progress.has_default
                 || progress.enhanced

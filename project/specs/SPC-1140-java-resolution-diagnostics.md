@@ -197,10 +197,12 @@ two distinct types by the on-demand tier of the Java type chain
 by two inherited member types (JLS 8.5). Because the implicit
 `import java.lang.*;` belongs to the on-demand tier, `import q.*;` with
 a public `q.String` makes `String` ambiguous, and
-`import java.util.*; import java.awt.*;` makes `List` ambiguous. Import
-declarations themselves never fire `J06003`, because clashing on-demand
+`import java.util.*; import java.awt.*;` makes `List` ambiguous. An
+on-demand import never fires `J06003` itself, because clashing on-demand
 imports are legal until the name is used, and a single-type import,
 same-package top-level type, or enclosing member type shadows the clash.
+A named import whose path selects a member type that two supertypes of
+its owner declare fires `J06003` at the import (JLS 8.5).
 
 For a qualified type such as `C.M`, lookup follows the resolved type
 prefix one segment at a time. A declared member type hides inherited

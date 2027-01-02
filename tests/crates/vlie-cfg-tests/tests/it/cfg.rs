@@ -2537,6 +2537,39 @@ fun nullable(): Int { maybe() }
     }
 }
 
+/// A type parameter hides the builtin of its name, so a function that results
+/// in one needs a `return`, and so does a function expression in it.
+#[test]
+fn kotlin_type_parameter_named_unit_is_no_unit_result() {
+    let source = r#"
+fun <Unit> parameter(): Unit {}
+fun <Nothing> never(): Nothing {}
+fun <Unit> nonNull(): Unit & Any {}
+fun <Unit> expression() { val f = fun(): Unit {} }
+fun local() { fun <Unit> inner(): Unit {} }
+fun localOther() { fun <T> inner(): Unit {} }
+fun nested() { fun <Unit> middle() { fun inner(): Unit {} } }
+fun nestedQualified() { fun <Unit> middle() { fun inner(): kotlin.Unit {} } }
+fun <T> other(): Unit {}
+fun <Unit> qualified(): kotlin.Unit {}
+"#;
+    for (name, missing) in [
+        ("parameter", true),
+        ("never", true),
+        ("nonNull", true),
+        ("expression", true),
+        ("local", true),
+        ("localOther", false),
+        ("nested", true),
+        ("nestedQualified", false),
+        ("other", false),
+        ("qualified", false),
+    ] {
+        let codes = kotlin_flow_codes(source, name);
+        assert_eq!(codes.contains(&"K20001"), missing, "{name}: {codes:?}");
+    }
+}
+
 #[test]
 fn nested_try_catch_finally_does_not_bypass_inner_finally() {
     // JLS 14.20.2: an exception thrown inside an inner `catch` must run the

@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"09d6eb15fab2fb44",
+"files":["OuterClassifierShadowsFileAliasIsClean.kt"],
+"records":[
+["12:35-42","e","sample.Outer.Clash!"],
+["12:35-42","s","f(;;sample.Outer.Clash!)"],
+["12:35-42","x","sample.Outer.Clash!"]
+]
+}

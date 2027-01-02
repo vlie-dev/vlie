@@ -1,0 +1,60 @@
+## Source
+//! tests: K06004 scopes-of-a-class-out-of-reach
+//! tests: K07004 scopes-of-a-class-out-of-reach
+//! verdict: kotlinc 2.5.0 reject h=64359d8fb238260c UNRESOLVED_REFERENCE@15:13 UNRESOLVED_REFERENCE@16:15 INVISIBLE_REFERENCE@28:13 INVISIBLE_REFERENCE@29:13 UNRESOLVED_REFERENCE@33:20 UNRESOLVED_REFERENCE@34:19 INACCESSIBLE_OUTER_CLASS_RECEIVER@41:17 INACCESSIBLE_OUTER_CLASS_RECEIVER@42:19
+// A class has no scope of an interface, of a private member of a superclass
+// or of an enum class it extends by a function.
+package reach
+
+interface Limited {
+    companion object {
+        val limit = 1
+        fun bound() {}
+    }
+}
+class Both : Limited {
+    val a = limit //~ K06004
+    fun b() = bound() //~ K06004
+}
+
+open class Base {
+    companion object {
+        val limit = 1
+        private val token = 1
+    }
+    private val secret = 1
+}
+class Derived : Base() {
+    val a = limit
+    val b = token //~ K04002
+    val c = secret //~ K04002
+}
+
+enum class Color
+fun Color.list() = values() //~ K06004
+fun Color.all() = entries //~ K06004
+fun Color.qualified() = Color.values()
+
+class Outer {
+    val size = 1
+    fun make() {}
+    class Nested {
+        val a = size //~ K07004
+        fun b() = make() //~ K07004
+    }
+    inner class Inner {
+        val a = size
+        fun b() = make()
+    }
+}
+
+## Diagnostics
+  (count: 8)
+K06004    KUnresolvedReference                 Unresolved reference 'limit'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  15:13..15:18  "limit"
+K06004    KUnresolvedReference                 Unresolved reference 'bound'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  16:15..16:22  "bound()"
+K04002    KInvisibleReference                  Cannot access 'token': it is private in 'Companion'. Widen its visibility, or move the access into scope.  28:13..28:18  "token"
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'Base'. Widen its visibility, or move the access into scope.  29:13..29:19  "secret"
+K06004    KUnresolvedReference                 Unresolved reference 'values'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  33:20..33:28  "values()"
+K06004    KUnresolvedReference                 Unresolved reference 'entries'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  34:19..34:26  "entries"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  41:17..41:21  "size"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  42:19..42:23  "make"

@@ -13,10 +13,8 @@ use vlie_salsa::{Db, FileId, TypeId};
 use vlie_declaration_index::decl_provider::expand_alias_in;
 use vlie_declaration_index::decl_queries::{ClassViewKey, declared_nested_type_id_in};
 use vlie_declaration_index::declaration_resolver::{TypeScope, class_named};
-use vlie_declaration_index::kotlin_builtin_type_id_from;
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::FileTypes;
-use vlie_item_tree::ImportItem;
 use vlie_item_tree::item_tree::{
     ClassItem, Item, ItemTree, MemberItem, Name, Nullability, TypeRef,
 };
@@ -89,9 +87,7 @@ pub fn expand_kotlin_type(
     if !matches!(target, TypeRef::Named { nullable, .. } if *nullable != Nullability::Nullable) {
         return ExpandedType::Other;
     }
-    let Some(class) = class_named(db, scope, target)
-        .or_else(|| unlisted_builtin(db, file, item_tree(db, source), target))
-    else {
+    let Some(class) = class_named(db, scope, target) else {
         return ExpandedType::Other;
     };
     let fqn = class.fqn(db);
@@ -100,35 +96,6 @@ pub fn expand_kotlin_type(
         ("kotlin", [simple]) if simple.as_str() == "Nothing" => ExpandedType::Nothing,
         _ => ExpandedType::Other,
     }
-}
-
-/// The builtin `ty` names where no library declares the standard library's
-/// classes: a simple name no import binds to something else, or one under
-/// `kotlin`.
-fn unlisted_builtin<'db>(
-    db: &'db dyn Db,
-    file: FileId,
-    tree: &ItemTree,
-    ty: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = ty
-    else {
-        return None;
-    };
-    let imported = tree.imports.iter().any(|import| {
-        matches!(import, ImportItem::Named { path, alias }
-            if alias.as_ref().or(path.last()) == Some(name))
-    });
-    let under_kotlin = match &qualifier[..] {
-        [] => !imported,
-        [package] => package.as_str() == "kotlin",
-        _ => false,
-    };
-    under_kotlin
-        .then(|| kotlin_builtin_type_id_from(db, file, name.as_str()))
-        .flatten()
 }
 
 /// The classes `class_path` names in `file`, innermost first, as far as they

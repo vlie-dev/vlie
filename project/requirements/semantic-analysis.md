@@ -622,9 +622,10 @@ MUST be controlled by a setting that is off by default.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
 
@@ -1520,7 +1521,7 @@ from that source.
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
-  tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
+  tests/crates/vlie-extension-declarations-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
@@ -1847,12 +1848,12 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
   tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1976,6 +1977,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   [tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/exports_leaks/type_syntax.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/constant_kotlin_resolution.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   crates/syntax/vlie-syntax/src/parser/tree_sink.rs,
   tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
@@ -1986,6 +1988,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
   tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/expansion_limits.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/jvm_value_class_wrappers.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,

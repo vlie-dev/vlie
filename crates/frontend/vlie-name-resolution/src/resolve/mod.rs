@@ -22,10 +22,10 @@ pub mod enclosing;
 mod facts;
 mod lookup;
 
-use enclosing::members_of_enclosing;
 pub use enclosing::{
     CaptureSite, CapturedLocal, capture_scope, capture_site, captured_local, class_layers,
 };
+use enclosing::{MembersAsked, members_of_enclosing};
 pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
 use file_imports::{ImportLookup, resolve_name_via_import_map};
 use member_closure::members_over_type_closure_impl;
@@ -53,10 +53,11 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) 
 ///    JLS 6.3.2 conditional pattern scopes evaluated via `facts`.
 /// 2. Local and anonymous class layers and captured locals (in Kotlin,
 ///    captured locals of enclosing bodies rank ahead of class layers).
-/// 3. Kotlin implicit receivers (extension receiver, then dispatch receiver,
-///    honoring `@DslMarker` hiding).
-/// 4. Enclosing class members and nested types (plus Kotlin companions and
-///    nested typealiases), innermost first.
+/// 3. The members of the Kotlin extension receiver.
+/// 4. Enclosing class members and nested types, innermost first. A Kotlin
+///    class adds its nested typealiases and its own and its superclasses'
+///    companions, and hides the instance members of the classes around one
+///    that isn't `inner`.
 /// 5. Explicit file imports.
 /// 6. Same-package declarations (plus Kotlin file-local top-levels and
 ///    default named imports).
@@ -760,15 +761,18 @@ pub fn has_api_hidden_unqualified_reference<'db>(
                     return true;
                 }
             }
-            StarImportSource::Type(class) | StarImportSource::Static(class) => {
+            StarImportSource::Type(class)
+            | StarImportSource::Alias(class)
+            | StarImportSource::Static(class) => {
                 if members_over_type_closure_impl(db, *class, name, from, true)
                     .iter()
                     .any(is_hidden_resolved)
                 {
                     return true;
                 }
-                if let Some(alias) =
-                    vlie_declarations_kotlin::declared_type_alias(db, view, *class, name)
+                if !matches!(star.source, StarImportSource::Alias(_))
+                    && let Some(alias) =
+                        vlie_declarations_kotlin::declared_type_alias(db, view, *class, name)
                     && !vlie_declarations_kotlin::type_alias_api_availability(db, from, alias)
                         .available_at(api, use_site)
                 {
@@ -820,26 +824,8 @@ pub fn extension_properties_of_dispatch_for_use<'db>(
     found
 }
 
-/// Resolve extension properties in the lexical scopes of a body.
-pub fn resolve_extension_property_in_body<'db>(
-    db: &'db dyn Db,
-    site: &UseSite<'_, 'db>,
-    name: &str,
-    facts: &dyn ResolutionFacts<'db>,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    resolve_extension_property_in_body_for_use(
-        db,
-        site,
-        name,
-        vlie_declaration_index::KotlinApiUseSite::Read,
-        facts,
-        accepts,
-    )
-}
-
-/// Like [`resolve_extension_property_in_body`], checking Kotlin API
-/// availability for `use_site`.
+/// Resolve `name` to the extension properties `accepts` takes in the lexical
+/// scopes of a body, those the Kotlin API version has for `use_site`.
 pub fn resolve_extension_property_in_body_for_use<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
@@ -1075,11 +1061,21 @@ pub fn resolve_name_in_class<'db>(
             c
         }
     };
-    let members = members_of_enclosing(db, from_file, enclosing, name, ns, true, false, &|c| {
-        keep(shared::filter_ns(c, ns))
-    });
-    if !members.is_empty() {
-        return members;
+    let members = members_of_enclosing(
+        db,
+        enclosing,
+        &MembersAsked {
+            from_file,
+            from_package: &shared::package_to_string(&file_import_map.package),
+            name,
+            ns,
+            enforce_visibility: true,
+            calls: false,
+            keep: &|c| keep(shared::filter_ns(c, ns)),
+        },
+    );
+    if !members.reached.is_empty() {
+        return members.reached;
     }
     let asks = ImportLookup {
         ns,
@@ -1087,7 +1083,12 @@ pub fn resolve_name_in_class<'db>(
         default_imports: true,
         use_site: vlie_declaration_index::KotlinApiUseSite::Read,
     };
-    resolve_name_via_import_map(db, file_import_map, from_file, name, asks, &keep)
+    let file_level = resolve_name_via_import_map(db, file_import_map, from_file, name, asks, &keep);
+    if file_level.is_empty() {
+        members.unheld
+    } else {
+        file_level
+    }
 }
 
 fn extend_package(pkg: &PackageName, seg: &SmolStr) -> PackageName {

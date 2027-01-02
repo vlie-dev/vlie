@@ -129,12 +129,16 @@ there, the type inference MUST report K04003 InvisibleSetter.
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_value.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_public_binary_type.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_via_qualified_chain.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_accessible_typealias.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_type_bare_reference.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_type_recovery_continues.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_library_typealias.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_typealias.kt,
   tests/crates/vlie-tests/tests/it/multiplatform.rs]
 
 When a bare or qualified Kotlin type reference resolves to a source or
 class-file type whose own access modifier forbids use at the reference
 site, the analyzer MUST report K04004 InaccessibleType. Inference checks
-expression references, and semantic analysis checks declaration type
-positions.
+expression references, and semantic analysis checks written declaration
+types and annotation classifiers. A typealias is checked using its own
+visibility, including when its expansion is a function type.

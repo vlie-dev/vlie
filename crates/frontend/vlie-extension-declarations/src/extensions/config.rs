@@ -21,7 +21,7 @@ use super::host::{enabled_extensions, loaded_extension};
 /// value is compared, so an edit to one file reruns only the files whose
 /// list it changes.
 #[salsa::tracked(returns(ref))]
-pub fn extension_config(db: &dyn Db, file: SourceFile) -> Box<[(SmolStr, api::ConfigFile)]> {
+pub(super) fn extension_config(db: &dyn Db, file: SourceFile) -> Box<[(SmolStr, api::ConfigFile)]> {
     let Some(input) = db.extension_config_files() else {
         return Box::default();
     };
@@ -134,7 +134,7 @@ fn flatten_imports(
 }
 
 /// Whether the directory `dir` is `root` or lies under it.
-pub fn is_within(dir: &str, root: &str) -> bool {
+fn is_within(dir: &str, root: &str) -> bool {
     if root.is_empty() {
         return true;
     }
@@ -210,7 +210,11 @@ pub fn extension_stripped_elements(db: &dyn Db, file: SourceFile) -> Box<[(SmolS
 
 /// What a plugin's view of the classes in `tree`, a workspace file's, needs
 /// from the file, its configuration files included.
-pub fn file_context<'a>(db: &'a dyn Db, file: SourceFile, tree: &'a ItemTree) -> FileContext<'a> {
+pub(super) fn file_context<'a>(
+    db: &'a dyn Db,
+    file: SourceFile,
+    tree: &'a ItemTree,
+) -> FileContext<'a> {
     let view = ClassViewKey::of_file(db, file.file_id(db));
     FileContext::of_tree(db, view, file.language(db), tree)
 }

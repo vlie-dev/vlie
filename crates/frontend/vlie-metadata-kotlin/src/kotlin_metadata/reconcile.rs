@@ -859,6 +859,7 @@ pub(crate) fn append_enum_entries(
         visibility: vlie_binary_declarations::class_stub::Visibility::Public,
         modality: Modality::Final,
         nullability: MemberNullability::NonNull,
+        kotlin_only: true,
         kotlin_info: Some(KotlinMemberInfo::Property(Box::new(property))),
         ..MemberStub::default()
     });
@@ -1081,6 +1082,7 @@ fn add_property(
         nullability: type_nullability(&prop.return_type),
         // A property is deprecated when the accessor it reads through is.
         deprecation,
+        kotlin_only: true,
         kotlin_info: Some(KotlinMemberInfo::Property(Box::new(prop))),
         ..MemberStub::default()
     };

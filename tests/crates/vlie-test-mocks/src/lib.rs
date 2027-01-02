@@ -185,7 +185,8 @@ impl PersistedReader for MemoryPersistedReader {
 pub struct MockExtensionHost {
     extensions: Vec<ExtensionInfo>,
     outputs: Mutex<FxHashMap<(String, String), Result<PluginOutput, CallError>>>,
-    calls: Mutex<Vec<(String, String)>>,
+    calls: Mutex<Vec<(String, ClassDecl)>>,
+    during_call: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl MockExtensionHost {
@@ -193,9 +194,14 @@ impl MockExtensionHost {
     pub fn new(extensions: Vec<ExtensionInfo>) -> Self {
         Self {
             extensions,
-            outputs: Mutex::new(FxHashMap::default()),
-            calls: Mutex::new(Vec::new()),
+            ..Self::default()
         }
+    }
+
+    /// Runs `action` inside each call, where a test cancels the caller as
+    /// another thread would while a plugin runs.
+    pub fn during_call(&self, action: impl Fn() + Send + 'static) {
+        *self.during_call.lock() = Some(Box::new(action));
     }
 
     /// Scripts the outcome returned when `id` evaluates `class_name`.
@@ -212,7 +218,21 @@ impl MockExtensionHost {
 
     /// `(extension_id, class_name)` pairs passed to [`ExtensionHost::evaluate`].
     pub fn recorded_calls(&self) -> Vec<(String, String)> {
-        self.calls.lock().clone()
+        self.calls
+            .lock()
+            .iter()
+            .map(|(id, class)| (id.clone(), class.name.to_string()))
+            .collect()
+    }
+
+    /// The class `id` was last asked to evaluate under the name `class_name`.
+    pub fn class_read_by(&self, id: &str, class_name: &str) -> Option<ClassDecl> {
+        self.calls
+            .lock()
+            .iter()
+            .rev()
+            .find(|(called, class)| called == id && class.name == class_name)
+            .map(|(_, class)| class.clone())
     }
 }
 
@@ -231,7 +251,13 @@ impl ExtensionHost for MockExtensionHost {
             return Err(CallError::Cancelled);
         }
         let key = (id.to_owned(), class.name.to_string());
-        self.calls.lock().push(key.clone());
+        self.calls.lock().push((id.to_owned(), class.clone()));
+        if let Some(action) = &*self.during_call.lock() {
+            action();
+        }
+        if cancelled() {
+            return Err(CallError::Cancelled);
+        }
         self.outputs
             .lock()
             .get(&key)

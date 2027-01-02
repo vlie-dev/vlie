@@ -211,18 +211,27 @@ pub fn call_class_qualifier<'db>(
 }
 
 /// The companion objects whose members the body of a class of type `class`
-/// has: its own, then those of its superclasses.
+/// has: its own, then those of its superclasses. The companion of an interface
+/// it implements gives it none, and neither does a private one of a superclass.
 pub fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type<'db>> {
     let supertypes =
         vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
-    std::iter::once(&class)
-        .chain(supertypes.iter())
-        .filter_map(|ty| match ty.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => {
-                vlie_declaration_index::companion_type_id_in(ctx.db, ctx.view, *base)
-            }
-            _ => None,
-        })
+    let superclasses = supertypes.iter().filter(|ty| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => !ctx.type_decl(*base).kind(ctx.db).is_interface_like(),
+        _ => false,
+    });
+    let companion_of = |ty: &Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            vlie_declaration_index::companion_type_id_in(ctx.db, ctx.view, *base)
+        }
+        _ => None,
+    };
+    let inherited = superclasses.filter_map(companion_of).filter(|&companion| {
+        ctx.type_decl(companion).visibility(ctx.db) != vlie_item_tree::Visibility::Private
+    });
+    companion_of(&class)
+        .into_iter()
+        .chain(inherited)
         .map(|companion| vlie_inference_context::utils::identity_class_type(ctx, companion))
         .collect()
 }

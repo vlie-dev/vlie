@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use vlie_salsa::TestDb;
 
 use vlie_item_tree::expect_actual::{
-    ExpectActualKind, expected_constructor_defaults, workspace_expect_actual_index,
+    ExpectActualKind, expected_defaults, workspace_expect_actual_index,
 };
 use vlie_item_tree::{Item, queries::item_tree};
 use vlie_salsa::CompilationId;
@@ -187,7 +187,7 @@ fn expected_constructor_defaults_follow_refining_expect_class() {
         panic!("expected class");
     };
     assert_eq!(
-        expected_constructor_defaults(db.db(), jvm, actual_class.ast_id),
+        expected_defaults(db.db(), jvm, actual_class.ast_id),
         Some(vec![false, true, true])
     );
 }

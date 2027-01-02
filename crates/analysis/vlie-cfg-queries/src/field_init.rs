@@ -16,7 +16,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
-use vlie_item_tree::{Item, MemberItem, queries::item_tree};
+use vlie_item_tree::{Item, MemberItem};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{FinalViolation, SwitchCoverage, definite_assignment, final_write_violations};
@@ -28,20 +28,21 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
     let Some(lowering) = JavaFieldInitLowering::new(db, file) else {
         return Vec::new();
     };
-    let tree = item_tree(db, file);
     let declarations = vlie_extension_declarations::extensions::java_declarations(db, file);
-    let mut classes: Vec<(vlie_declaration_types::ItemLoc, &vlie_item_tree::ClassItem)> = tree
-        .items
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| match item {
-            Item::Class(class) => Some((
-                vlie_declaration_types::ItemLoc::top_level(index as u32),
-                &**class,
-            )),
-            _ => None,
-        })
-        .collect();
+    let mut classes: Vec<(vlie_declaration_types::ItemLoc, &vlie_item_tree::ClassItem)> =
+        declarations
+            .tree
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                Item::Class(class) => Some((
+                    vlie_declaration_types::ItemLoc::top_level(index as u32),
+                    &**class,
+                )),
+                _ => None,
+            })
+            .collect();
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut seen: FxHashSet<(&'static str, rowan::TextRange)> = FxHashSet::default();
     while let Some((item_loc, class)) = classes.pop() {
@@ -63,7 +64,10 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
                 .members
                 .iter()
                 .enumerate()
-                .filter(|(_, m)| matches!(m, MemberItem::Constructor(_)))
+                .filter(|(i, m)| {
+                    matches!(m, MemberItem::Constructor(_))
+                        && declarations.synthetic(&item_loc, *i as u32).is_none()
+                })
                 .map(|(i, _)| FieldInit::Constructor(i as u32)),
         );
         kinds.extend(

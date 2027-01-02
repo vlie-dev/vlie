@@ -346,10 +346,10 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
         .fq_name
         .take()
         .ok_or(ProtoError::Missing("class name"))?;
+    let info = crate::kotlin_metadata::class_info_from_decoded(&mut decoded);
     let functions = std::mem::take(&mut decoded.functions);
     let properties = std::mem::take(&mut decoded.properties);
     let constructors = std::mem::take(&mut decoded.constructors);
-    let info = crate::kotlin_metadata::class_info_from_decoded(&mut decoded);
     let kind = match info.kind {
         KotlinClassKind::Interface => ClassKind::Interface,
         KotlinClassKind::EnumClass => ClassKind::Enum,
@@ -533,6 +533,7 @@ fn add_fragment_property(
             ..MemberSignature::default()
         },
         nullability: crate::kotlin_metadata::type_nullability(&prop.return_type),
+        kotlin_only: true,
         kotlin_info: Some(KotlinMemberInfo::Property(Box::new(prop))),
         ..MemberStub::default()
     });

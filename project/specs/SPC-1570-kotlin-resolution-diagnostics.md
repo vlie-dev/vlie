@@ -825,7 +825,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   extension found in scope is a candidate only when its receiver accepts
   the actual one. The nearest scope that has one decides, and the most
   specific receiver wins there. When none is, the result is unknown and
-  nothing is reported. `member_arity` reads source item trees and class
+  nothing is reported. The arity comes from source item trees and class
   files, and a library property's accessor is no candidate. `K06015`
   decides ambiguity among source members only: with a class-file member
   among the candidates the result is unknown and nothing is reported.
@@ -998,6 +998,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06004` | `alias-written-by-closure`                                   | fires       | An unstable copy guarded by a type test has no smart cast that would resolve the requested property.                                                      |
 | `K06004` | `false-implication`                                          | fires       | The negated Boolean implication does not establish the type needed for the referenced member.                                                             |
 | `K06004` | `unstable-qualified-alias`                                   | fires       | A type guard through a captured alias cannot narrow the property read needed to resolve a member.                                                         |
+| `K06004` | `scopes-of-a-class`                                          | `near-miss` | An accessible declaration in the class or a farther scope binds the name.                                                                                 |
+| `K06004` | `scopes-of-a-class-out-of-reach`                             | `fires`     | An interface companion or an extension receiver's enum class supplies no unqualified static member.                                                       |
 | `K06004` | `value`                                                      | `fires`     | A name in value position has no binding.                                                                                                                  |
 | `K06004` | `compare-to`                                                 | `fires`     | The compare to operator convention has no matching callable.                                                                                              |
 | `K06004` | `div`                                                        | `fires`     | The div operator convention has no matching callable.                                                                                                     |

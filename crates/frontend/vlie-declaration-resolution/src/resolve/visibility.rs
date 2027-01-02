@@ -42,11 +42,7 @@ pub fn is_static_imported_member<'db>(
             })
         }
         ResolvedName::Type(tid) => {
-            let decl = vlie_declaration_index::type_decl_from(db, from, tid);
-            !decl.kind(db).is_class_like()
-                || decl
-                    .modifiers(db)
-                    .contains(vlie_item_tree::Modifiers::STATIC)
+            !vlie_declaration_index::type_decl_from(db, from, tid).is_inner_class(db)
         }
         _ => true,
     }
@@ -105,25 +101,6 @@ pub fn java_import_reaches(
         }
         Visibility::Public | Visibility::Internal => true,
     }
-}
-
-/// Whether `candidate` is an enum constant. Enum entries are static members of
-/// their enum class and are not accessible through an extension receiver.
-pub fn is_enum_constant_member<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    candidate: &ResolvedName<'db>,
-) -> bool {
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = *candidate
-    else {
-        return false;
-    };
-    vlie_declaration_index::type_decl_from(db, from, owner)
-        .member(db, member_index)
-        .is_some_and(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::EnumConstant))
 }
 
 /// Whether `candidate` is a method member, so Java's single-static and
@@ -225,8 +202,9 @@ fn top_level_fn_visibility(
 /// A source declaration follows [`is_visible`]. A classpath declaration
 /// follows the same rule as `javac` reads it from its class file (REQ-9771):
 /// `private` is never visible to source, `package-private` only to the same
-/// package name, and `internal` only to friend archives. Anything else (an
-/// anonymous or error type) has no access to enforce.
+/// package name, and `internal` to friend archives and to Java, since kotlinc
+/// writes it as public. Anything else (an anonymous or error type) has no
+/// access to enforce.
 pub fn visible_by_origin<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
@@ -247,11 +225,15 @@ pub fn visible_by_origin<'db>(
         DeclOrigin::Bytecode => match visibility {
             Visibility::Private => false,
             Visibility::PackagePrivate => package.as_str() == from_package,
-            Visibility::Internal => vlie_declaration_index::is_friend_archive(
-                db,
-                vlie_declaration_index::ClassViewKey::of_file(db, from_file),
-                owner,
-            ),
+            Visibility::Internal => {
+                db.lookup_file(from_file)
+                    .is_some_and(|source| source.language(db) == vlie_salsa::Language::Java)
+                    || vlie_declaration_index::is_friend_archive(
+                        db,
+                        vlie_declaration_index::ClassViewKey::of_file(db, from_file),
+                        owner,
+                    )
+            }
             Visibility::Public | Visibility::Protected => true,
         },
         _ => true,
@@ -273,7 +255,7 @@ pub fn type_is_visible<'db>(
 /// Whether the member with `member_index` on `owner` is visible from
 /// `from_file`/`from_package`. A member the owner does not declare has nothing
 /// to enforce.
-pub fn member_is_visible<'db>(
+fn member_is_visible<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     member_index: u32,
@@ -308,12 +290,5 @@ pub fn import_target_to_resolved<'db>(
             member_index: *member_index,
         }),
         ImportTarget::Unresolved => None,
-    }
-}
-
-pub(super) fn decl_source_file<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> Option<FileId> {
-    match type_id.origin(db) {
-        DeclOrigin::Source(file) => Some(file),
-        _ => None,
     }
 }

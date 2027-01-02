@@ -23,16 +23,14 @@ use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{ClassKind, FileAstId, Item, ItemTree, MemberItem, TypeRef};
 
 mod apply;
-/// Extension configuration and written names.
-pub mod config;
+mod config;
 mod convert;
+mod erasure;
 mod host;
-#[cfg(feature = "test-utils")]
-pub use host::{prefilter_counters, reset_prefilter_counters};
 
 pub use config::{
-    WrittenNames, extension_config, extension_helpers, extension_local_types,
-    extension_sneaky_throws_annotations, extension_stripped_elements,
+    WrittenNames, extension_helpers, extension_local_types, extension_sneaky_throws_annotations,
+    extension_stripped_elements,
 };
 
 use apply::{Extended, extend_class};
@@ -151,8 +149,11 @@ pub struct ExtensionFact {
 pub struct ExtensionReport {
     /// The declaration it is reported at: a member's, or the class's.
     pub at: FileAstId,
-    /// The index, among that declaration's annotations, of the one it is
-    /// reported at, or `None` for the declaration itself (ADR-0688).
+    /// The index of the record component it is reported at, which has no
+    /// declaration of its own, when `at` is its record's.
+    pub component: Option<u32>,
+    /// The index, among that declaration's or component's annotations, of the
+    /// one it is reported at, or `None` for the declaration itself (ADR-0688).
     pub annotation: Option<u32>,
     /// The extension that produced the diagnostic.
     pub extension: SmolStr,

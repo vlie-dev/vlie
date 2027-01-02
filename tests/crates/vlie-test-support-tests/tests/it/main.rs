@@ -6,6 +6,7 @@
 
 use vlie_test_support as _;
 
+mod allocations;
 mod config_home;
 mod gradle_store;
 mod programs;

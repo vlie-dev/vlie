@@ -549,12 +549,17 @@ pub struct AnonymousClassInfo {
 }
 
 impl AnonymousClassInfo {
-    /// Whether this is the class body of a Java enum constant, which extends
-    /// the constant's own enum (JLS 8.9.1).
+    /// Whether this is the class body of an enum constant, which extends the
+    /// constant's own enum (JLS 8.9.1), or of a Kotlin enum entry, which does
+    /// too.
     pub fn is_enum_constant_body(&self) -> bool {
-        self.declaration_site
-            .as_ref()
-            .is_some_and(|site| site.kind == vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT)
+        self.declaration_site.as_ref().is_some_and(|site| {
+            matches!(
+                site.kind,
+                vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT
+                    | vlie_syntax_kind::SyntaxKind::KT_ENUM_ENTRY
+            )
+        })
     }
 }
 

@@ -8,15 +8,79 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use vlie_declaration_index::decl_queries::{
-    ClassViewKey, ScopedTypeIndex, companion_type_id_in, declared_nested_type_id_in,
-    enclosing_class_type_id, type_decl_in,
+    ClassViewKey, ScopedTypeIndex, companion_type_id_in, declared_nested_type_id_in, type_decl_in,
 };
-use vlie_declaration_index::declaration_resolver::{nested_type_in, supertypes_in};
+use vlie_declaration_index::declaration_resolver::supertypes_in;
 use vlie_item_tree::item_tree::{Name, Visibility};
 use vlie_item_tree::queries::file_header;
 
 use super::lookup::ClassifierLookup;
 use super::{TypeAliasLoc, declared_type_alias, dotted};
+
+/// Which declarations of a name a lookup takes. kotlinc's
+/// `FirTypeCandidateCollector` ranks those a use can access, and the Kotlin API
+/// version of its file has, over those it can't access, and these over the
+/// hidden ones: an outer scope answers where the nearer ones have only a worse
+/// candidate.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub(super) struct Accepts {
+    /// Those the use has no access to.
+    inaccessible: bool,
+    /// Those deprecated at the hidden level, or newer than the API version.
+    hidden: bool,
+}
+
+impl Accepts {
+    /// The accessible declarations that aren't hidden.
+    pub(super) const AVAILABLE: Self = Self {
+        inaccessible: false,
+        hidden: false,
+    };
+    /// Every accessible declaration.
+    pub(super) const ACCESSIBLE: Self = Self {
+        inaccessible: false,
+        hidden: true,
+    };
+    /// Every declaration that isn't hidden.
+    pub(super) const INACCESSIBLE: Self = Self {
+        inaccessible: true,
+        hidden: false,
+    };
+    /// Every declaration.
+    pub(super) const ANY: Self = Self {
+        inaccessible: true,
+        hidden: true,
+    };
+    /// The passes of a lookup for an accessible declaration, best first.
+    pub(super) const ACCESSIBLE_RANKS: [Self; 2] = [Self::AVAILABLE, Self::ACCESSIBLE];
+    /// The passes of a lookup for any declaration, best first.
+    pub(super) const ALL_RANKS: [Self; 3] = [Self::AVAILABLE, Self::INACCESSIBLE, Self::ANY];
+
+    /// What the classes before a dot have to be for this lookup. kotlinc asks
+    /// the last name alone whether it is hidden.
+    pub(super) fn for_qualifier(self) -> Self {
+        Self {
+            hidden: true,
+            ..self
+        }
+    }
+
+    /// Whether this lookup takes declarations the use has no access to.
+    pub(super) fn takes_inaccessible(self) -> bool {
+        self.inaccessible
+    }
+
+    fn takes<'db>(self, db: &'db dyn Db, from: FileId, candidate: ClassifierLookup<'db>) -> bool {
+        self.hidden
+            || match candidate {
+                ClassifierLookup::Class { type_id, .. } => {
+                    !vlie_declaration_index::decl_provider::class_gives_way(db, from, type_id)
+                }
+                ClassifierLookup::Alias(alias) => !super::type_alias_gives_way(db, from, alias),
+                _ => true,
+            }
+    }
+}
 
 /// Access-check context for a member classifier lookup.
 #[derive(Copy, Clone)]
@@ -24,23 +88,47 @@ pub(super) struct AccessSite<'a, 'db> {
     pub(super) from: FileId,
     pub(super) enclosing: &'a [TypeId<'db>],
     pub(super) in_subclass: bool,
-    pub(super) include_inaccessible: bool,
+    pub(super) accepts: Accepts,
 }
 
-/// Top-level class `(package, name)` for `from`.
-///
-/// Always prefers `from`'s own declarations first, then accessible
-/// declarations. When `include_inaccessible` is `true`, falls back to an
-/// inaccessible declaration when no accessible one matches so visibility
-/// diagnostics (`K04004`) can report inaccessible types instead of unresolved
-/// references.
-pub(super) fn visible_package_class<'db>(
+/// The class or typealias `name` that `package` declares, a modeled Kotlin
+/// builtin included when no library supplies it.
+pub(super) fn package_classifier<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     package: &str,
     name: &str,
-    include_inaccessible: bool,
+    accepts: Accepts,
+) -> Option<ClassifierLookup<'db>> {
+    let class = |type_id| ClassifierLookup::Class {
+        type_id,
+        via_enclosing: None,
+    };
+    package_class(db, view, from, package, name, accepts)
+        .map(class)
+        .or_else(|| {
+            super::package_alias(db, view, from, package, name, accepts)
+                .map(ClassifierLookup::Alias)
+        })
+        .or_else(|| {
+            vlie_declaration_index::kotlin_builtin_type_id_from(db, from, name)
+                .filter(|builtin| builtin.fqn(db).package == package)
+                .map(class)
+        })
+        .filter(|&found| accepts.takes(db, from, found))
+}
+
+/// Top-level class `(package, name)` for `from`: its own declaration first,
+/// then an accessible one, then any other one where `accepts` takes it, so
+/// K04004 reports an inaccessible type and not an unresolved reference.
+fn package_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: FileId,
+    package: &str,
+    name: &str,
+    accepts: Accepts,
 ) -> Option<TypeId<'db>> {
     let candidates = ScopedTypeIndex::new(db, from).lookup(package, name);
     if let Some(&own) = candidates.iter().find(|&&tid| {
@@ -57,14 +145,17 @@ pub(super) fn visible_package_class<'db>(
     {
         return Some(visible);
     }
-    if include_inaccessible && let Some(&any_source) = candidates.first() {
+    if accepts.inaccessible
+        && let Some(&any_source) = candidates.first()
+    {
         return Some(any_source);
     }
     vlie_declaration_index::classpath_type_id_from(db, from, package, name).filter(|&tid| {
-        include_inaccessible || top_level_class_visible(db, view, from, package, tid)
+        accepts.inaccessible || top_level_class_visible(db, view, from, package, tid)
     })
 }
 
+/// Whether `from` can access `tid`, a class of another file.
 fn top_level_class_visible<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -72,11 +163,6 @@ fn top_level_class_visible<'db>(
     package: &str,
     tid: TypeId<'db>,
 ) -> bool {
-    if let DeclOrigin::Source(file) = tid.origin(db)
-        && vlie_salsa::same_declaring_file(db, from, file)
-    {
-        return true;
-    }
     match type_decl_in(db, view, tid).visibility(db) {
         Visibility::Public | Visibility::Protected => true,
         Visibility::Private => false,
@@ -85,41 +171,22 @@ fn top_level_class_visible<'db>(
     }
 }
 
-/// Member classifier `name` reached through a qualified receiver class `owner`:
-/// nested class (declared or inherited) first, then a typealias declared by
-/// `owner` itself (inherited aliases are not reachable via `Sub.Alias`).
-pub(super) fn member_classifier_qualified<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    site: AccessSite<'_, 'db>,
-    owner: TypeId<'db>,
-    name: &str,
-) -> Option<ClassifierLookup<'db>> {
-    if let Some(nested) = member_nested_class_visible(db, view, site, owner, name) {
-        return Some(ClassifierLookup::Class {
-            type_id: nested,
-            via_enclosing: None,
-        });
-    }
-    let alias = declared_type_alias(db, view, owner, name)?;
-    let vis = alias_visibility(db, view, alias);
-    member_visible_from(db, view, site, owner, vis).then_some(ClassifierLookup::Alias(alias))
-}
-
-pub(super) fn member_nested_class_visible<'db>(
+/// The class `name` that `owner` itself declares, as a qualifier at `site`
+/// reads it. A subclass doesn't pass the classifiers it inherits on through its
+/// name: kotlinc finds `Sub.Nested` by the class ID alone.
+pub(super) fn declared_class_visible<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     site: AccessSite<'_, 'db>,
     owner: TypeId<'db>,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    let nested = nested_type_in(db, view, owner, name)?;
-    let declaring_owner = enclosing_class_type_id(db, nested).unwrap_or(owner);
+    let nested = declared_nested_type_id_in(db, view, owner, name)?;
     let vis = type_decl_in(db, view, nested).visibility(db);
-    member_visible_from(db, view, site, declaring_owner, vis).then_some(nested)
+    member_visible_from(db, view, site, owner, vis).then_some(nested)
 }
 
-/// Classifier `name` declared directly on `owner` and visible from `site`.
+/// Classifier `name` declared directly on `owner` that `site` takes.
 pub(super) fn declared_classifier_visible<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -128,18 +195,21 @@ pub(super) fn declared_classifier_visible<'db>(
     name: &str,
     via_enclosing: Option<TypeId<'db>>,
 ) -> Option<ClassifierLookup<'db>> {
-    if let Some(nested) = declared_nested_type_id_in(db, view, owner, name) {
-        let vis = type_decl_in(db, view, nested).visibility(db);
-        if member_visible_from(db, view, site, owner, vis) {
-            return Some(ClassifierLookup::Class {
-                type_id: nested,
-                via_enclosing,
-            });
-        }
+    let takes = |found: &ClassifierLookup<'db>| site.accepts.takes(db, site.from, *found);
+    let nested = declared_class_visible(db, view, site, owner, name)
+        .map(|type_id| ClassifierLookup::Class {
+            type_id,
+            via_enclosing,
+        })
+        .filter(takes);
+    if nested.is_some() {
+        return nested;
     }
     let alias = declared_type_alias(db, view, owner, name)?;
     let vis = alias_visibility(db, view, alias);
-    member_visible_from(db, view, site, owner, vis).then_some(ClassifierLookup::Alias(alias))
+    member_visible_from(db, view, site, owner, vis)
+        .then_some(ClassifierLookup::Alias(alias))
+        .filter(takes)
 }
 
 fn member_visible_from<'db>(
@@ -149,7 +219,7 @@ fn member_visible_from<'db>(
     owner: TypeId<'db>,
     vis: Visibility,
 ) -> bool {
-    if site.include_inaccessible {
+    if site.accepts.inaccessible {
         return true;
     }
     let owner_canon = vlie_declaration_index::canonical_in_view(db, view, owner);
@@ -260,6 +330,21 @@ fn alias_visibility<'db>(
     }
 }
 
+/// Whether a file of `view` can access `alias`, which the library facade
+/// `facade` holds.
+pub(super) fn library_alias_visible<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    facade: TypeId<'db>,
+    alias: TypeAliasLoc<'db>,
+) -> bool {
+    match alias_visibility(db, view, alias) {
+        Visibility::Private => false,
+        Visibility::Internal => vlie_declaration_index::is_friend_archive(db, view, facade),
+        _ => true,
+    }
+}
+
 fn file_package(db: &dyn Db, file: FileId) -> Option<SmolStr> {
     let source = db.lookup_file(file)?;
     let header = file_header(db, source);
@@ -272,63 +357,44 @@ fn file_package(db: &dyn Db, file: FileId) -> Option<SmolStr> {
     )
 }
 
-/// Class `path` names from its package down, using only declared nested
-/// classes (reads no supertypes).
+/// The class `path` names from its package down, each class declared in the one
+/// before it. The longest package goes first, as in kotlinc. An import there
+/// tries no package shorter than the longest that exists, but whether one
+/// exists is known here for the whole workspace and not for one compilation, so
+/// a shorter one still answers.
 pub(super) fn declared_class_path<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     path: &[Name],
-    include_inaccessible: bool,
+    accepts: Accepts,
 ) -> Option<TypeId<'db>> {
+    let accepts = accepts.for_qualifier();
     let site = AccessSite {
         from,
         enclosing: &[],
         in_subclass: false,
-        include_inaccessible,
+        accepts,
     };
-    (0..path.len()).find_map(|split| {
-        let top = visible_package_class(
-            db,
-            view,
-            from,
-            &dotted(&path[..split]),
-            path[split].as_str(),
-            include_inaccessible,
-        )?;
-        path[split + 1..].iter().try_fold(top, |owner, segment| {
-            let nested = declared_nested_type_id_in(db, view, owner, segment.as_str())?;
-            let vis = type_decl_in(db, view, nested).visibility(db);
-            member_visible_from(db, view, site, owner, vis).then_some(nested)
+    (0..path.len()).rev().find_map(|split| {
+        let (top, nested) = path[split..].split_first()?;
+        let package = dotted(&path[..split]);
+        let top = package_class(db, view, from, &package, top.as_str(), accepts)?;
+        nested.iter().try_fold(top, |owner, segment| {
+            declared_class_visible(db, view, site, owner, segment.as_str())
         })
     })
 }
 
-/// Class `path` names from its package down, allowing inherited nested classes.
-pub(super) fn inherited_class_path<'db>(
+/// The class of `package` that a qualified name starts with, a modeled Kotlin
+/// builtin included when no library supplies it.
+pub(super) fn qualifier_class<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
-    path: &[Name],
-    include_inaccessible: bool,
+    package: &str,
+    name: &str,
+    accepts: Accepts,
 ) -> Option<TypeId<'db>> {
-    let site = AccessSite {
-        from,
-        enclosing: &[],
-        in_subclass: false,
-        include_inaccessible,
-    };
-    (0..path.len()).find_map(|split| {
-        let top = visible_package_class(
-            db,
-            view,
-            from,
-            &dotted(&path[..split]),
-            path[split].as_str(),
-            include_inaccessible,
-        )?;
-        path[split + 1..].iter().try_fold(top, |owner, segment| {
-            member_nested_class_visible(db, view, site, owner, segment.as_str())
-        })
-    })
+    package_classifier(db, view, from, package, name, accepts.for_qualifier())?.as_class()
 }

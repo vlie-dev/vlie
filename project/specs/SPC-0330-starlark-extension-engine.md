@@ -302,8 +302,8 @@ its value changes, so unchanged definitions retain their Salsa memos. A
 manifest or entry change updates the loaded host before the request
 reads it (`REQ-0664`).
 
-`vlie_def::extensions::enabled_extensions(db, file)` determines which
-loaded plugins run on a `SourceFile` (`REQ-1446`):
+`vlie_extension_declarations::enabled_extensions(db, file)` determines
+which loaded plugins run on a `SourceFile` (`REQ-1446`):
 
 1. Non-Java files always get an empty list (`REQ-1447`).
 2. If `.vlie.toml`'s `[extensions].disable` lists the extension `id`, it
@@ -1090,8 +1090,7 @@ PLUGIN = plugin(
   when the plugin loads) making a Java class a candidate.
   `ClassDecl::is_extension_candidate` checks annotations on the class
   itself, its fields, properties, record components, methods, and
-  constructors.
-  `vlie_extension_declarations::extensions::config::WrittenNames`
+  constructors. `vlie_extension_declarations::extensions::WrittenNames`
   resolves plugin candidate annotations, local-class `helpers`
   annotations, and `report_uses` local types and annotations by the
   file's declarations and imports alone, ensuring candidate selection
@@ -1140,7 +1139,7 @@ source file declares it (`REQ-1447`, `REQ-1485`):
 | `enclosing`         | Enclosing class simple names, outermost first; empty for a top-level class                                                                                                                                                                                                      |
 | `package`           | Dotted package name, or `""`                                                                                                                                                                                                                                                    |
 | `imports`           | List of `struct(path, static, star)`                                                                                                                                                                                                                                            |
-| `superclass`        | Written superclass type struct, or `None`                                                                                                                                                                                                                                       |
+| `superclass`        | Written superclass type struct, or `None`; of a Kotlin class, the class among its supertypes wherever it is written                                                                                                                                                             |
 | `interfaces`        | List of written superinterface type structs                                                                                                                                                                                                                                     |
 | `config`            | List of `struct(dir, text, imports = [struct(path, text)])`, nearest directory first                                                                                                                                                                                            |
 
@@ -1150,12 +1149,12 @@ non-integer indices; declaration analysis checks whether a slot names a
 member of the supplied class.
 
 An annotation struct holds `name` (as written), `qualified_name`
-(resolved from the file's declarations and imports, or `None`), and
-`values` (a dict keyed by element name, `"value"` for positional
-arguments). Captured element values map to `bool`, `str` (string literal
-or enum constant simple name), class type structs (`Foo.class`), lists
-(`{...}`), nested annotation structs (`@Deprecated`), or `None` for
-other expressions.
+(resolved from the file's declarations and imports, static and module
+imports included, or `None`), and `values` (a dict keyed by element
+name, `"value"` for positional arguments). Captured element values map
+to `bool`, `str` (string literal or enum constant simple name), class
+type structs (`Foo.class`), lists (`{...}`), nested annotation structs
+(`@Deprecated`), or `None` for other expressions.
 
 An array type supplied by a plugin can omit `nullable` to use
 `"unknown"`. A type struct is tagged by `kind`: `"class"` (`name`,
@@ -1175,27 +1174,27 @@ The prelude (`crates/ext/vlie-extension-starlark/src/prelude.star`)
 provides constructors for members, types, and facts across API versions
 `1.0` through `2.0`:
 
-| Constructor                                                                                                                                                                                                 | API     | Purpose and validation                                                                                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `class_type(name, args = [], nullable = "unknown")`, `type_var(name)`, `primitive_type(name)`, `array_type(element, nullable = "unknown")`, `wildcard_type(bound = None, type = None)`                      | 1.0–1.1 | Type constructors (`wildcard_type` added in 1.1)                                                                                                                                                    |
-| `param(name, type, annotations = [])`, `type_param(name, bounds = [])`, `annotation(name, values = {})`                                                                                                     | 1.0–1.2 | Parameter, type-parameter, and annotation constructors                                                                                                                                              |
-| `method(name, returns, params = [], access = "public", static = False, type_params = [], cause = None, final = False, abstract = False, annotations = [])`                                                  | 1.0–1.2 | Synthetic bodyless method; fails if `abstract` is combined with `final` or `static` (`REQ-1492`)                                                                                                    |
-| `constructor(params = [], access = "public", cause = None, annotations = [], assigns = None, origin = None)`                                                                                                | 1.0–1.3 | Synthetic constructor; API 1.3 `assigns` lists assigned class fields and `origin` names the cause annotation for `J21001`/`J21002` reporting (`REQ-1509`)                                           |
-| `field(name, type, access = "private", static = False, final = False, cause = None, annotations = [], constant = None)`                                                                                     | 1.0–1.4 | Synthetic field; API 1.4 `constant` sets a JLS 4.12.4 constant value on a `static final` primitive or `java.lang.String` field (`REQ-5869`)                                                         |
-| `nested_class(name, members = [], access = "public", static = True, type_params = [], cause = None, superclass = None, kind = "class", final = False, abstract = False, annotations = [], interfaces = [])` | 1.0–1.2 | Adds a nested `"class"`, `"interface"`, or `"enum"`, or merges non-clashing members into an existing nested class of that name; only `"class"` accepts `superclass`/`abstract`/`final` (`REQ-1492`) |
-| `enum_constant(name, cause = None)`                                                                                                                                                                         | 1.2     | Enum constant inside a nested `"enum"`; fails anywhere else (`REQ-1492`)                                                                                                                            |
-| `modify(slot = None, access = None, static = None, final = None, type = None, annotations = [], modality = None)`                                                                                           | 1.1–2.0 | Modifies a class or source member at a slot, preserving slot and FileAstId. Type applies to field slots only; modality is an optional 2.0 argument.                                                 |
-| `function_type(params, ret, receiver = None, suspend = False, kind = "function", nullable = "unknown")`                                                                                                     | 2.0     | Function type with optional receiver, suspension, family and nullability.                                                                                                                           |
-| `property(name, type, access = "public", modality = "final", modifiers = [], annotations = [], mutable = False, receiver = None)`                                                                           | 2.0     | Synthetic Kotlin property. Name is an unquoted Kotlin identifier with Unicode XID characters and no hard keyword; modifiers must be recognized declaration modifier strings.                        |
-| `add_supertype(type)`                                                                                                                                                                                       | 2.0     | Adds a non-null class or function supertype.                                                                                                                                                        |
-| `synthesize_companion(members = [])`                                                                                                                                                                        | 2.0     | Adds a companion with the supplied members.                                                                                                                                                         |
-| `synthesize_object(name, members = [])`                                                                                                                                                                     | 2.0     | Adds a nested object with an unquoted Kotlin identifier and members.                                                                                                                                |
-| `synthesize_top_level(declaration)`                                                                                                                                                                         | 2.0     | Adds a file-level declaration; constructors and enum constants are rejected.                                                                                                                        |
-| `sneaky_throws(slot, types = [])`                                                                                                                                                                           | 1.1     | Exempts the method/constructor body at `slot` from `J23001` for `types` (or all checked exceptions when empty) (`REQ-1472`)                                                                         |
-| `extension_methods(types, suppress_base_methods = True)`                                                                                                                                                    | 1.1–1.2 | Exposes public static methods of `types` as instance methods on their first parameter in the class's bodies, before or after base methods (`REQ-1473`, `REQ-1499`)                                  |
-| `delegate(field, types = [], excludes = [])`                                                                                                                                                                | 1.1     | Grants the class public instance methods of `types` (or `field`'s type), excluding `Object` and `excludes`, for both calls and `J13008` (`REQ-1474`, `REQ-1495`)                                    |
-| `report(message, cause = None, error = True, slot = None, annotation = None)`                                                                                                                               | 1.1–1.2 | Emits `J33059 ExtensionError` or `J33060 ExtensionWarning` at the cause, member `slot`, class, or matching `annotation` (`REQ-1490`)                                                                |
-| `report_uses(name, message, error = True)`                                                                                                                                                                  | 1.2     | Emits `J33059` or `J33060` at each local variable whose written type means `name` and each annotation meaning `name` on locals, local classes, or parameters (`REQ-1490`)                           |
+| Constructor                                                                                                                                                                                                 | API     | Purpose and validation                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `class_type(name, args = [], nullable = "unknown")`, `type_var(name)`, `primitive_type(name)`, `array_type(element, nullable = "unknown")`, `wildcard_type(bound = None, type = None)`                      | 1.0–1.1 | Type constructors (`wildcard_type` added in 1.1)                                                                                                                                                                                                                 |
+| `param(name, type, annotations = [])`, `type_param(name, bounds = [])`, `annotation(name, values = {})`                                                                                                     | 1.0–1.2 | Parameter, type-parameter, and annotation constructors                                                                                                                                                                                                           |
+| `method(name, returns, params = [], access = "public", static = False, type_params = [], cause = None, final = False, abstract = False, annotations = [])`                                                  | 1.0–1.2 | Synthetic bodyless method; fails if `abstract` is combined with `final` or `static` (`REQ-1492`)                                                                                                                                                                 |
+| `constructor(params = [], access = "public", cause = None, annotations = [], assigns = None, origin = None)`                                                                                                | 1.0–1.3 | Synthetic constructor; API 1.3 `assigns` lists assigned class fields and `origin` names the cause annotation for `J21001`/`J21002` reporting (`REQ-1509`)                                                                                                        |
+| `field(name, type, access = "private", static = False, final = False, cause = None, annotations = [], constant = None)`                                                                                     | 1.0–1.4 | Synthetic field; API 1.4 `constant` sets a JLS 4.12.4 constant value on a `static final` primitive or `java.lang.String` field (`REQ-5869`)                                                                                                                      |
+| `nested_class(name, members = [], access = "public", static = True, type_params = [], cause = None, superclass = None, kind = "class", final = False, abstract = False, annotations = [], interfaces = [])` | 1.0–1.2 | Adds a nested `"class"`, `"interface"`, or `"enum"`, or merges into an existing nested class of that name and kind, nested classes recursively, the members whose erased signature it lacks; only `"class"` accepts `superclass`/`abstract`/`final` (`REQ-1492`) |
+| `enum_constant(name, cause = None)`                                                                                                                                                                         | 1.2     | Enum constant inside a nested `"enum"`; fails anywhere else (`REQ-1492`)                                                                                                                                                                                         |
+| `modify(slot = None, access = None, static = None, final = None, type = None, annotations = [], modality = None)`                                                                                           | 1.1–2.0 | Modifies a class or source member at a slot, preserving slot and FileAstId. Type applies to field slots only; modality is an optional 2.0 argument.                                                                                                              |
+| `function_type(params, ret, receiver = None, suspend = False, kind = "function", nullable = "unknown")`                                                                                                     | 2.0     | Function type with optional receiver, suspension, family and nullability.                                                                                                                                                                                        |
+| `property(name, type, access = "public", modality = "final", modifiers = [], annotations = [], mutable = False, receiver = None)`                                                                           | 2.0     | Synthetic Kotlin property. Name is an unquoted Kotlin identifier with Unicode XID characters and no hard keyword; modifiers must be recognized declaration modifier strings.                                                                                     |
+| `add_supertype(type)`                                                                                                                                                                                       | 2.0     | Adds a non-null class or function supertype.                                                                                                                                                                                                                     |
+| `synthesize_companion(members = [])`                                                                                                                                                                        | 2.0     | Adds a companion with the supplied members.                                                                                                                                                                                                                      |
+| `synthesize_object(name, members = [])`                                                                                                                                                                     | 2.0     | Adds a nested object with an unquoted Kotlin identifier and members.                                                                                                                                                                                             |
+| `synthesize_top_level(declaration)`                                                                                                                                                                         | 2.0     | Adds a file-level declaration; constructors and enum constants are rejected.                                                                                                                                                                                     |
+| `sneaky_throws(slot, types = [])`                                                                                                                                                                           | 1.1     | Exempts the method/constructor body at `slot` from `J23001` for `types` (or all checked exceptions when empty) (`REQ-1472`)                                                                                                                                      |
+| `extension_methods(types, suppress_base_methods = True)`                                                                                                                                                    | 1.1–1.2 | Exposes public static methods of `types` as instance methods on their first parameter in the class's bodies, before or after base methods (`REQ-1473`, `REQ-1499`)                                                                                               |
+| `delegate(field, types = [], excludes = [])`                                                                                                                                                                | 1.1     | Grants the class public instance methods of `types` (or `field`'s type), excluding `Object` and `excludes`, for both calls and `J13008` (`REQ-1474`, `REQ-1495`)                                                                                                 |
+| `report(message, cause = None, error = True, slot = None, annotation = None)`                                                                                                                               | 1.1–1.2 | Emits `J33059 ExtensionError` or `J33060 ExtensionWarning` at the cause, member `slot`, class, or matching `annotation` (`REQ-1490`)                                                                                                                             |
+| `report_uses(name, message, error = True)`                                                                                                                                                                  | 1.2     | Emits `J33059` or `J33060` at each local variable whose written type means `name` and each annotation meaning `name` on locals, local classes, or parameters (`REQ-1490`)                                                                                        |
 
 Key invariants and validation rules on plugin outputs:
 
@@ -1316,15 +1315,26 @@ the tracked queries that feed every downstream Java stage:
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),
   `ExtensionFailure`, `ExtensionFact`, and `ExtensionReport`.
-  `source_declarations(db, file)` routes Java files through
-  `java_declarations` and Kotlin files through `kotlin_declarations`.
-  Plugins augment `ItemTree` and never mutate the CST (`REQ-1403`),
-  because the CST is the lossless record of source bytes — rewriting it
-  breaks round-trip fidelity, incremental reparse, and the anchoring of
-  diagnostics and edits, and synthetic members have no source bytes of
-  their own. The trade-off is that navigation and hover must attribute
-  synthetic members to their originating source declaration
-  (`cause: FileAstId`).
+  Constructor assignments and origins are validated recursively before
+  application. Nested constructors may assign fields of their merged
+  source class or of the nested class in the same output; their
+  provenance still names the source declaration that caused the output.
+  Nested member clashes use Java's declaration-scoped erasure of method
+  and enclosing class parameters. Class parameter bounds read the header
+  scope and member classifiers in a nearer body shadow outer parameters.
+  The merge reads classifiers from the accumulating output as well as
+  the raw hierarchy, including qualified generated classes. Annotation
+  imports resolve against the unaugmented declaration view, so static
+  imports identify inherited member types by their declaring class
+  without reading extension output. `source_declarations(db, file)`
+  routes Java files through `java_declarations` and Kotlin files through
+  `kotlin_declarations`. Plugins augment `ItemTree` and never mutate the
+  CST (`REQ-1403`), because the CST is the lossless record of source
+  bytes — rewriting it breaks round-trip fidelity, incremental reparse,
+  and the anchoring of diagnostics and edits, and synthetic members have
+  no source bytes of their own. The trade-off is that navigation and
+  hover must attribute synthetic members to their originating source
+  declaration (`cause: FileAstId`).
 - `extension_config(db, file)`: computes each Java file's nearest-first
   list of matching configuration files up to the project root,
   flattening `imports` depth-first; compared by value so editing a
@@ -1410,7 +1420,7 @@ only the current generation and revision (`SPC-0266`).
 `plugin(...)` accepts an optional `sneaky_throws_annotations` list of
 qualified Java annotation names (for example `lombok.SneakyThrows` in
 `extensions/lombok/lombok.star`).
-`vlie_def::extensions::extension_sneaky_throws_annotations(db, file)`
+`vlie_extension_declarations::extension_sneaky_throws_annotations(db, file)`
 exposes these names to `vlie-inference-bodies`'s `J23001` walk so
 annotated methods and constructors of local and anonymous classes are
 exempted from checked-exception diagnostics.

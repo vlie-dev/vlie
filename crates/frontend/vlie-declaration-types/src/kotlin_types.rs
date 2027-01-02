@@ -60,6 +60,24 @@ fn argument(arg: &KotlinTypeProjection) -> TypeRef {
     }
 }
 
+/// The type a star projection leaves at a part of a function type. Nothing can
+/// be passed for a parameter, and the result can be anything, as kotlinc reads
+/// `Function1<*, *>`.
+pub fn starred_function_part(is_result: bool) -> TypeRef {
+    let (name, nullable) = if is_result {
+        ("Any", Nullability::Nullable)
+    } else {
+        ("Nothing", Nullability::NotNull)
+    };
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin")]),
+        name: Name::new(name),
+        type_args: Box::default(),
+        qualifier_args: Box::default(),
+        nullable,
+    }
+}
+
 fn context_param_count(ty: &KotlinType) -> usize {
     ty.annotations
         .iter()
@@ -185,7 +203,15 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         }
     }
     if ty.is_function_type() {
-        let values: Vec<_> = ty.function_arguments().into_iter().map(argument).collect();
+        let written = ty.function_arguments();
+        let values: Vec<_> = written
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| match arg {
+                KotlinTypeProjection::Type { ty, .. } => declared(ty),
+                KotlinTypeProjection::Star => starred_function_part(index + 1 == written.len()),
+            })
+            .collect();
         let Some(decoded) = decode_function_type_parts(ty, values) else {
             return TypeRef::Error;
         };

@@ -1,0 +1,23 @@
+[package]
+name = "vlie-constant-evaluation-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Java and Kotlin constant conversion, literal, and intrinsic evaluation tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-constant-evaluation = { path = "../../../crates/frontend/vlie-constant-evaluation" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

@@ -338,15 +338,23 @@ persistent stub caches by toolchain identity with bounded eviction.
 - revised: 2026-12-27
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/body_hierarchy.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/supertypes.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/implicit_supertypes.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/classpath_supertypes.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/override_visibility.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/internal_names.rs,
-  tests/crates/vlie-name-resolution-tests/tests/it/value_class_abi.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/value_class_abi.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/override_visibility.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/jvm_recomputation.rs,
+  tests/crates/vlie-declarations-kotlin-tests/tests/it/internal_names.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/supertypes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/members_reuse.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/import_reuse.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/import_map_api.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/implicit_supertypes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy_source_supertypes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy_reuse.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy_nested_types.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy_mapped_classes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/hierarchy.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/classpath_supertypes.rs,
+  tests/crates/vlie-declaration-resolution-tests/tests/it/body_hierarchy.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict

@@ -127,7 +127,8 @@ name a single-type import already binds clashes the same way, and so
 does a single-type import after such a static import; both report at the
 later import, while two single-static imports of one name never clash
 (whether fields, methods, or member types) because each use resolves
-among them (JLS §7.5.3, §6.4.1). javac ref:
+among them (JLS §7.5.3, §6.4.1). Where the import also clashes with a
+type of the file (`J03007`), javac reports this fault alone. javac ref:
 `compiler.err.already.defined.single.import`,
 `compiler.err.already.defined.static.single.import`. Message:
 `"The simple name '{0}' is already imported from another type. Remove one import, or fully qualify one of the uses."`,
@@ -135,14 +136,16 @@ where `{0}` is the simple name.
 
 ### J03005 ImportRequiresCanonical
 
-When the plain `package.Type` split fails, `resolve_nested_import`
-splits the path into package, shortest top-level type prefix, and nested
-segments through `vlie_resolve::resolve_nested_type_in`, which walks the
-enclosing type and its transitive supertypes. A segment reached through
-a subtype that inherits rather than declares it yields
-`NestedLookup::Inherited`, whose declaring supertype roots the canonical
-name (`REQ-4254`). It fires whenever the type found is not declared
-directly in the qualifying type—for both source and classpath types, so
+When the plain `package.Type` split fails, `imported_class` splits the
+path into package, shortest top-level type prefix, and nested segments
+through `resolve_nested_type_in`, which walks the enclosing type and its
+transitive supertypes. A member type that the named subclass can't
+inherit is inaccessible (`J04006`), and one that two supertypes declare
+is ambiguous (`J06003`). A segment reached through a subtype that
+inherits rather than declares it yields `NestedLookup::Inherited`, whose
+declaring supertype roots the canonical name (`REQ-4254`). It fires
+whenever the type found is not declared directly in the qualifying
+type—for both source and classpath types, so
 `import java.util.HashMap.Entry;` reports `java.util.Map.Entry`. javac
 ref: `compiler.err.import.requires.canonical`. Message:
 `"Imports must use the canonical name. Import this type by its canonical fully-qualified name, '{0}'."`,
@@ -189,10 +192,10 @@ where `{0}` is the owner.
 
 ### J03007 ImportClashesWithTypeInFile
 
-A single-type import whose simple name matches a top-level type declared
-in the same file, and that names a different type, fires at the import
-(`REQ-4256`, JLS §7.5.1). javac ref:
-`compiler.err.already.defined.this.unit`. Message:
+A single-type import, or a single-static import of a member type, whose
+simple name matches a top-level type declared in the same file, and that
+names a different type, fires at the import (`REQ-4256`, JLS §7.5.1).
+javac ref: `compiler.err.already.defined.this.unit`. Message:
 `"This file declares its own type '{0}', so a different '{0}' cannot be imported. Remove the import, or rename one of the types."`,
 where `{0}` is the simple name.
 

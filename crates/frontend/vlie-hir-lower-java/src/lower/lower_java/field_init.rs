@@ -104,6 +104,8 @@ pub struct FieldInitOverrides<'a> {
     pub made_final: &'a FxHashSet<SmolStr>,
     /// Fields a plugin initializes outside construction.
     pub skipped_initializers: &'a FxHashSet<SmolStr>,
+    /// Blank instance fields of a generated class and their cause sites.
+    pub synthetic_fields: &'a [(SmolStr, SyntaxNode)],
 }
 
 /// Declares the blank `final` field `name` of the declarator or record
@@ -176,7 +178,7 @@ fn declare_field<'db>(
 /// processor writes.
 pub fn lower_field_init<'db>(
     ctx: &mut LoweringCtx<'db>,
-    class_body: &SyntaxNode,
+    class_body: Option<&SyntaxNode>,
     kind: FieldInit,
     ctor: Option<&SyntaxNode>,
     plugin: Option<&PluginConstructorBody<'_>>,
@@ -203,7 +205,7 @@ pub fn lower_field_init<'db>(
     // A record's fields are its components', blank and `final` (JLS 8.10.3).
     // Only a constructor the source declares can leave one unassigned.
     let components: Vec<SyntaxNode> = class_body
-        .parent()
+        .and_then(SyntaxNode::parent)
         .filter(|_| ctor.is_some())
         .and_then(RecordDecl::cast)
         .map(|record| record.components().collect())
@@ -222,7 +224,10 @@ pub fn lower_field_init<'db>(
             fields.push(declare_field(ctx, component, name, &mut stmts));
         }
     }
-    for field in fields_of(class_body, is_static) {
+    for field in class_body
+        .into_iter()
+        .flat_map(|body| fields_of(body, is_static))
+    {
         let written_final = has_modifier(&field, SyntaxKind::FINAL_KW);
         for decl in field
             .children()
@@ -241,13 +246,18 @@ pub fn lower_field_init<'db>(
         }
     }
 
+    for (name, site) in overrides.synthetic_fields {
+        fields.push(declare_field(ctx, site, name.clone(), &mut stmts));
+    }
+
     // The initializer blocks of this kind, which a constructor that calls
     // `this(...)` doesn't run.
     let initializers: Vec<TextRange> = if delegates {
         Vec::new()
     } else {
         class_body
-            .children()
+            .into_iter()
+            .flat_map(SyntaxNode::children)
             .filter(|m| {
                 m.kind() == SyntaxKind::INITIALIZER_BLOCK
                     && has_token(m, SyntaxKind::STATIC_KW) == is_static
@@ -281,7 +291,7 @@ pub fn lower_field_init<'db>(
             effect.push(ctx.alloc_stmt(Stmt::Expr(assign), None));
         }
     } else {
-        for member in class_body.children() {
+        for member in class_body.into_iter().flat_map(SyntaxNode::children) {
             match member.kind() {
                 SyntaxKind::FIELD_DECL
                     if has_modifier(&member, SyntaxKind::STATIC_KW) == is_static =>

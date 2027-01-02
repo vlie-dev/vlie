@@ -52,3 +52,31 @@ class Outer(private val state: String) {
         "removing the constructor parameter must recompute K07004 on all three outer-property references"
     );
 }
+
+#[test]
+fn an_extension_requires_an_available_receiver_to_hide_an_outer_member() {
+    let text = "fun String.clear() {}\n\
+         class Outer {\n\
+             fun clear() {}\n\
+             fun reset() {}\n\
+             class Nested {\n\
+                 fun unavailable() { clear() }\n\
+                 fun String.available() { clear() }\n\
+                 fun Int.reset() {}\n\
+                 fun unavailableReset() { reset() }\n\
+                 fun Int.availableReset() { reset() }\n\
+             }\n\
+         }";
+    let (db, source) = TestDb::single_kotlin(text);
+    let diagnostics = vlie_analysis::hir_diagnostics(db.db(), source);
+    let mut found: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
+        .map(|d| u32::from(d.range.start()))
+        .collect();
+    found.sort_unstable();
+    let expected = ["fun unavailable() { ", "fun unavailableReset() { "].map(|prefix| {
+        u32::try_from(text.find(prefix).expect("call site") + prefix.len()).expect("source offset")
+    });
+    assert_eq!(found, expected);
+}

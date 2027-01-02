@@ -359,6 +359,8 @@ impl ForEachOp {
 /// lambda literal can't have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionSignature<'db> {
+    /// Whether the local declaration explicitly declares an operator.
+    pub is_operator: bool,
     pub receiver_type: Option<TypeRef>,
     /// Typed context parameters, separate from positional parameters.
     pub context_params: Box<[(PatId<'db>, TypeRef)]>,

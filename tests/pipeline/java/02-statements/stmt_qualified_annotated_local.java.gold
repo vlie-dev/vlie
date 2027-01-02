@@ -284,4 +284,6 @@ on_demand:
   test (Member(#2))
 
 ## VisibleNames (Type)
+  NonNull (Type)
+  Outer (Type)
   QualifiedAnnotatedLocal (Type)

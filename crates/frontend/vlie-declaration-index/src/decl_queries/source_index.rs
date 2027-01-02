@@ -22,6 +22,7 @@ pub struct ScopedTypeIndex<'db> {
     db: &'db dyn Db,
     from: FileId,
     index: Arc<TypeIndex<'db>>,
+    view: ClassViewKey<'db>,
 }
 
 impl<'db> ScopedTypeIndex<'db> {
@@ -31,7 +32,19 @@ impl<'db> ScopedTypeIndex<'db> {
             db,
             from,
             index: workspace_type_index(db),
+            view: ClassViewKey::of_file(db, from).declared(),
         }
+    }
+
+    /// The same file's index for reads before extensions are applied.
+    pub fn unaugmented(mut self) -> Self {
+        self.view = self.view.unaugmented();
+        self
+    }
+
+    /// The declaration view used when resolving member types.
+    pub fn view(&self) -> ClassViewKey<'db> {
+        self.view
     }
 
     /// The file this view serves.
@@ -45,8 +58,7 @@ impl<'db> ScopedTypeIndex<'db> {
     pub fn lookup(&self, package: &str, name: &str) -> SmallVec<[TypeId<'db>; 1]> {
         let visible = visible_types(self.db, self.from, self.index.lookup(package, name));
         if let Some(&first) = visible.first() {
-            let view = ClassViewKey::of_file(self.db, self.from);
-            let canonical = crate::canonical_in_view(self.db, view, first);
+            let canonical = crate::canonical_in_view(self.db, self.view, first);
             if canonical != first {
                 return SmallVec::from_buf([canonical]);
             }

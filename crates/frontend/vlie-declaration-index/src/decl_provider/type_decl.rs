@@ -10,10 +10,8 @@ use smol_str::SmolStr;
 use vlie_core::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
-use crate::declaration_resolver::{DirectSupertypes, TypeScope, class_named};
-use vlie_item_tree::item_tree::{
-    FileHeader, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, Nullability, TypeRef,
-};
+use crate::declaration_resolver::DirectSupertypes;
+use vlie_item_tree::item_tree::{FileHeader, Item, ItemTree, MemberItem, Name};
 
 use super::bytecode::BytecodeTypeDecl;
 use super::kotlin_builtins::KotlinBuiltinDecl;
@@ -26,7 +24,6 @@ use super::{
     BuildMembersToken, DeclKind, DeclProvider, ErrorDecl, ItemLoc, MemberDecl, MemberDeclKind,
     SYNTHETIC_ENUM_ENTRIES_INDEX, TypeParamDecl,
 };
-use vlie_declaration_types::bytecode_mapping::named_type_ref;
 
 /// Cached sibling-type-parameter bound indices, indexed by parameter position.
 type BoundVarsTable = Box<[Arc<[u16]>]>;
@@ -92,107 +89,7 @@ impl TypeDeclKind {
     }
 }
 
-/// Stamps [`Nullability::Nullable`] onto the top-level type reference,
-/// unwrapping `DefinitelyNonNull` when a nullable use overrides a non-null bound.
-fn make_nullable(mut ty: TypeRef) -> TypeRef {
-    match ty.unannotated_mut() {
-        TypeRef::Named { nullable, .. }
-        | TypeRef::TypeVariable { nullable, .. }
-        | TypeRef::Function { nullable, .. }
-        | TypeRef::Array { nullable, .. } => {
-            *nullable = Nullability::Nullable;
-            ty
-        }
-        TypeRef::DefinitelyNonNull(inner) => {
-            let inner = std::mem::replace(inner.as_mut(), TypeRef::Error);
-            make_nullable(inner)
-        }
-        _ => ty,
-    }
-}
-
 impl TypeDecl {
-    /// The unboxed type of a Kotlin value class in the declared view.
-    pub fn value_class_representation(&self, db: &dyn Db) -> Option<TypeRef> {
-        match &self.kind {
-            TypeDeclKind::Source(decl) if decl.class.modifiers.contains(Modifiers::VALUE) => {
-                let MemberItem::Constructor(ctor) = decl.class.members.first()? else {
-                    return None;
-                };
-                let [param] = ctor.params.as_ref() else {
-                    return None;
-                };
-                let mut ty = param.type_ref.unannotated();
-                let mut is_nullable = false;
-                let mut parameters = decl.class.type_params.len();
-                while let TypeRef::Named {
-                    name,
-                    qualifier,
-                    type_args,
-                    nullable,
-                    ..
-                } = ty
-                {
-                    is_nullable |= *nullable == Nullability::Nullable;
-                    let effective = if is_nullable {
-                        Nullability::Nullable
-                    } else {
-                        *nullable
-                    };
-                    if qualifier.is_empty()
-                        && let Some(parameter) =
-                            decl.class.type_params.iter().find(|p| p.name == *name)
-                    {
-                        parameters = parameters.checked_sub(1)?;
-                        if let Some(bound) = parameter.bounds.first() {
-                            ty = bound.unannotated();
-                            continue;
-                        }
-                        return Some(named_type_ref(
-                            "java.lang.Object",
-                            Box::default(),
-                            effective,
-                        ));
-                    }
-                    // Resolve in the declaring scope, including imports that the
-                    // caller cannot see. Preserve a named import on incomplete classpaths.
-                    let resolved = class_named(
-                        db,
-                        TypeScope::in_classes(db, decl.file, &decl.enclosing_type_ids(db)),
-                        ty,
-                    )
-                    .map(|id| id.fqn(db).display())
-                    .or_else(|| {
-                        decl.header.imports.iter().find_map(|i| {
-                            let ImportItem::Named { path, alias } = i else {
-                                return None;
-                            };
-                            (qualifier.is_empty() && alias.as_ref().or(path.last()) == Some(name))
-                                .then(|| {
-                                    path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")
-                                })
-                        })
-                    });
-                    if let Some(path) = resolved {
-                        return Some(named_type_ref(&path, type_args.clone(), effective));
-                    }
-                    break;
-                }
-                let result = ty.clone();
-                Some(if is_nullable {
-                    make_nullable(result)
-                } else {
-                    result
-                })
-            }
-            TypeDeclKind::Bytecode(decl) => {
-                let (_, ty) = decl.stub.kotlin_info.as_ref()?.value_class.as_ref()?;
-                Some(vlie_declaration_types::kotlin_metadata_type_ref(ty))
-            }
-            _ => None,
-        }
-    }
-
     /// Whether this is a Kotlin value class, from source or a class file.
     pub fn is_kotlin_value_class(&self) -> bool {
         match &self.kind {

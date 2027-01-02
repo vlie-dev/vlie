@@ -162,11 +162,13 @@ directly (`REQ-3006`).
 ## Behaviour
 
 Data classes expose `componentN` and `copy` for their constructor
-properties. Enums expose `values`, `valueOf` and `entries`, and supply
-themselves as the type argument to their implicit `Enum` superclass
-(`kotlin.Enum` in Kotlin declared views, `java.lang.Enum` in Java and
-JVM-projected views). These declarations use the source class or
-corresponding constructor property for navigation.
+properties. A `componentN` has the visibility of its property, and
+`copy` is public unless `@ConsistentCopyVisibility` gives it the
+constructor's. Enums expose `values`, `valueOf` and `entries`, and
+supply themselves as the type argument to their implicit `Enum`
+superclass (`kotlin.Enum` in Kotlin declared views, `java.lang.Enum` in
+Java and JVM-projected views). These declarations use the source class
+or corresponding constructor property for navigation.
 
 Kotlin declarations preserve primary constructor properties, explicit
 accessors, initializer blocks and type-alias modifiers. The declaration
@@ -283,12 +285,13 @@ Key `jvm_projection` invariants:
   Java. The module name retains Unicode letters, ASCII digits and
   underscores, replacing other characters with underscores. Top-level
   members, fields, `@PublishedApi` members and explicit `@JvmName` names
-  have no internal suffix. A setter uses its effective visibility,
-  including visibility inherited from the overridden setter. Functions
-  inherit visibility from the matching parameter signature. The module
-  suffix follows any value-class hash. A missing module name is
-  represented by `None` in `JvmProjection`, and the member keeps its
-  unsuffixed name. Compiler-option changes invalidate the projection.
+  have no internal suffix. A setter uses its effective visibility: its
+  own, or the one its property writes, or the widest of the overridden
+  setters, or the one the property inherits. Functions inherit
+  visibility from the matching parameter signature. The module suffix
+  follows any value-class hash. A missing module name is represented by
+  `None` in `JvmProjection`, and the member keeps its unsuffixed name.
+  Compiler-option changes invalidate the projection.
 - **Slot preservation**: Kotlin classes keep their `ItemLoc` and
   existing members keep their slot indices. When a Kotlin member has no
   JVM member at its own slot (such as a companion `@JvmField` lifted to
@@ -298,20 +301,29 @@ Key `jvm_projection` invariants:
   Kotlinc-generated extras (setters, static copies, overloads,
   `INSTANCE`/companion fields, and file facades) are appended after the
   class's Kotlin members, carrying the originating Kotlin `FileAstId`.
-  `vlie_def::declared_member` maps any JVM-view member index back to its
-  declared-view `DeclaredMember` for navigation, references, hover, and
-  rename.
+  `vlie_declaration_index::declared_member` maps any JVM-view member
+  index back to its declared-view `DeclaredMember` for navigation,
+  references, hover, and rename.
 - **`MethodTypeParams` indexing**: `DeclOrigin::MethodTypeParams` always
-  indexes the Kotlin `ItemTree` (via `vlie_def::method_type_param_owner`
-  / `declared_member_loc`), even for appended or facade methods produced
+  indexes the Kotlin `ItemTree` (via
+  `vlie_declaration_index::method_type_param_owner` /
+  `declared_member_loc`), even for appended or facade methods produced
   by `jvm_projection`.
-- **Single-file `TypeMapper` shadowing**: Unqualified names such as
-  `Int` or `List` map via Kotlin default imports unless shadowed by a
-  class or `typealias` declared in the same file or by an explicit
-  import. Because `jvm_projection` operates per file, a same-package
-  class in another file sharing a Kotlin built-in's name can be misread
-  as the built-in. Types left to inference remain unwritten in the
-  projection and are mapped by
+- **`TypeMapper` classifier resolution**: JVM projection resolves
+  written classifiers in the Kotlin declaration scope, including type
+  parameters, enclosing classes and companions, same-package
+  declarations in other files, explicit and star imports, and the
+  default imports. A qualified built-in name is not shadowed by a type
+  parameter of the same spelling as its first segment. Supertype and
+  class-bound types read the header scope, without the class's own body
+  classifiers. The mapper expands typealiases in their declaring scope
+  and follows source and library value-class representations without
+  projecting other files. Value-class type arguments are substituted
+  only when their terminal representation requires them, with bounded
+  type-tree materialization and cycle detection by declaring class. A
+  repeated wrapper application stays boxed, matching the compiler even
+  for finite nested arguments. Types left to inference remain unwritten
+  in the projection and are mapped by
   `vlie_inference_bodies::java_view::kotlin_type_for_java`.
 - **Omitted property types**: A property that writes no type gives its
   field, getter result and setter parameter the type of its initializer,
@@ -344,10 +356,10 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   read raw class declarations and call the host via `vlie-extension-abi`
   (`SPC-0330`).
 - **Declaration augmentation:**
-  `vlie_def::extensions::java_declarations(db, file)` applies enabled
-  plugins' outputs on each Java class's `ItemTree` (never mutating the
-  CST; `REQ-8492`), appends synthetic members after source members to
-  preserve source slot indices, supports source
+  `vlie_extension_declarations::java_declarations(db, file)` applies
+  enabled plugins' outputs on each Java class's `ItemTree` (never
+  mutating the CST; `REQ-8492`), appends synthetic members after source
+  members to preserve source slot indices, supports source
   modifier/field-type/annotation updates, and records `SyntheticMember`
   (origin, cause `FileAstId` for go-to-definition,
   `PluginConstructorInit` for definite-assignment checking, and
@@ -386,7 +398,10 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   companions) and whose parameter types all resolve to
   `kotlinx.serialization.KSerializer`. The synthetic declarations use
   the annotated class's source location and preserve all written member
-  slots. The JVM projection reads the same view.
+  slots. A class that also has
+  `kotlinx.serialization.KeepGeneratedSerializer` receives a
+  `generatedSerializer` function of the same form. The JVM projection
+  reads the same view.
 
 ### Persistence and caching
 

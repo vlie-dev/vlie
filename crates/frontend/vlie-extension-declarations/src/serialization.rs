@@ -24,7 +24,14 @@ use vlie_item_tree::queries::item_tree;
 
 const SERIALIZABLE: &str = "kotlinx.serialization.Serializable";
 const META_SERIALIZABLE: &str = "kotlinx.serialization.MetaSerializable";
+const KEEP_GENERATED: &str = "kotlinx.serialization.KeepGeneratedSerializer";
 const SERIALIZER: &str = "kotlinx.serialization.KSerializer";
+
+/// The function that gives a class's serializer.
+const SERIALIZER_GETTER: &str = "serializer";
+/// The function that gives the serializer the plugin generates for a class
+/// with a custom one, which `@KeepGeneratedSerializer` asks for.
+const GENERATED_GETTER: &str = "generatedSerializer";
 
 /// Kotlin's declaration view, including members implied by serialization.
 #[salsa::tracked(returns(ref))]
@@ -84,43 +91,50 @@ pub(crate) fn kotlin_declarations(db: &dyn Db, file: SourceFile) -> Arc<ItemTree
                 nested_precomputed,
             ));
         }
-        if generate && !companion_serializable && !already_declares_serializer(&context, class) {
-            targets.push((loc, path));
+        if generate && !companion_serializable {
+            let keep = class.kind != ClassKind::CompanionObject
+                && class.annotations.iter().any(|annotation| {
+                    annotation_name(&context, annotation).as_deref() == Some(KEEP_GENERATED)
+                });
+            let getters: Vec<_> = [(SERIALIZER_GETTER, true), (GENERATED_GETTER, keep)]
+                .into_iter()
+                .filter(|&(getter, wanted)| wanted && !already_declares(&context, class, getter))
+                .map(|(getter, _)| getter)
+                .collect();
+            if !getters.is_empty() {
+                targets.push((loc, path, getters));
+            }
         }
     }
     // Only copy the paths of classes which receive generated declarations.
     let mut tree = base.clone();
-    for (loc, path) in targets {
+    for (loc, path, getters) in targets {
         let Some(class) = class_at_mut(Arc::make_mut(&mut tree), &loc) else {
             continue;
         };
-        append_serializer(class, &path);
+        for getter in getters {
+            append_getter(class, &path, getter);
+        }
     }
     tree
 }
 
 fn has_any_annotated_class(items: &[Item]) -> bool {
-    let mut pending = Vec::new();
-    for item in items {
-        let Item::Class(class) = item else { continue };
-        if !class.annotations.is_empty() {
-            return true;
-        }
-        for member in &class.members {
-            if let MemberItem::Nested(nested) = member {
-                pending.push(nested.as_ref());
-            }
-        }
-    }
+    let mut pending: Vec<&ClassItem> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Class(class) => Some(class.as_ref()),
+            _ => None,
+        })
+        .collect();
     while let Some(class) = pending.pop() {
         if !class.annotations.is_empty() {
             return true;
         }
-        for member in &class.members {
-            if let MemberItem::Nested(nested) = member {
-                pending.push(nested.as_ref());
-            }
-        }
+        pending.extend(class.members.iter().filter_map(|member| match member {
+            MemberItem::Nested(nested) => Some(nested.as_ref()),
+            _ => None,
+        }));
     }
     false
 }
@@ -152,16 +166,17 @@ fn is_kserializer_param(context: &FileContext<'_>, type_ref: &TypeRef) -> bool {
     context.qualify(&written).as_deref() == Some(SERIALIZER)
 }
 
-fn has_serializer_method(
+fn has_getter(
     context: &FileContext<'_>,
     class: &ClassItem,
+    getter: &str,
     expected_arity: usize,
 ) -> bool {
     class.members.iter().any(|member| {
         let MemberItem::Method(method) = member else {
             return false;
         };
-        method.name.as_str() == "serializer"
+        method.name.as_str() == getter
             && method.receiver_type.is_none()
             && method.context_params.is_empty()
             && method.params.len() == expected_arity
@@ -172,9 +187,9 @@ fn has_serializer_method(
     })
 }
 
-fn already_declares_serializer(context: &FileContext<'_>, class: &ClassItem) -> bool {
+fn already_declares(context: &FileContext<'_>, class: &ClassItem, getter: &str) -> bool {
     if matches!(class.kind, ClassKind::Object | ClassKind::CompanionObject) {
-        has_serializer_method(context, class, 0)
+        has_getter(context, class, getter, 0)
     } else {
         let expected_arity = class.type_params.len();
         class
@@ -186,7 +201,7 @@ fn already_declares_serializer(context: &FileContext<'_>, class: &ClassItem) -> 
                 }
                 _ => None,
             })
-            .is_some_and(|companion| has_serializer_method(context, companion, expected_arity))
+            .is_some_and(|companion| has_getter(context, companion, getter, expected_arity))
     }
 }
 
@@ -330,7 +345,7 @@ fn serializer_type(arg: TypeRef) -> TypeRef {
     named(&path, Box::new([arg]))
 }
 
-fn append_serializer(class: &mut ClassItem, path: &[Name]) {
+fn append_getter(class: &mut ClassItem, path: &[Name], getter: &str) {
     let mut type_params = class.type_params.clone();
     for param in &mut type_params {
         // The compiler's serializer getter declares fresh, unbounded parameters.
@@ -355,7 +370,7 @@ fn append_serializer(class: &mut ClassItem, path: &[Name]) {
         .collect();
     let method = MemberItem::Method(FunctionItem {
         ast_id: class.ast_id,
-        name: Name::new("serializer"),
+        name: Name::new(getter),
         visibility: Visibility::Public,
         modifiers: Modifiers::SYNTHETIC | Modifiers::FINAL,
         type_params,

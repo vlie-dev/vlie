@@ -14,6 +14,7 @@
 
 use std::cmp::Ordering;
 
+use vlie_constant_evaluation::kotlin_intrinsics::is_kotlin_whitespace_unit;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BinaryOp, DefKind, Expr, ExprId, HirNode, Literal, LiteralKind, UnaryOp};
 use vlie_name_resolution::ConventionName;
@@ -336,7 +337,7 @@ impl HirVisitor for TrimMarginVisitor {
         let Some(prefix) = sole_argument(args).and_then(|arg| string_value(cx, arg)) else {
             return;
         };
-        if prefix.chars().all(is_kotlin_whitespace) {
+        if prefix.encode_utf16().all(is_kotlin_whitespace_unit) {
             report(DiagnosticKind::KTrimMarginBlankPrefix, cx, at, out);
         }
     }
@@ -356,17 +357,6 @@ fn resolves_to_kotlin_text<'db>(cx: &HirContext<'_, 'db>, id: ExprId<'db>) -> bo
         return false;
     };
     member.owner.fqn(cx.db()).package.as_str() == "kotlin.text"
-}
-
-/// Kotlin's `Char.isWhitespace`: a Java whitespace character or a space
-/// separator, so U+00A0 and U+001C are blank and U+0085 is not.
-fn is_kotlin_whitespace(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | '\u{1C}'..='\u{1F}'
-            | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}'
-            | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    )
 }
 
 /// The characters of a string literal that holds no `$` template part.

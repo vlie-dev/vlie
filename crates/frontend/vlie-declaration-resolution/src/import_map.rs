@@ -25,19 +25,21 @@ use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 use crate::types::{ImportTarget, StarImport, StarImportSource};
 
 pub use self::java::uncompletable_prefix;
-pub(crate) use self::java::{resolve_java_import_owner, resolve_nested_type_path};
-pub use self::kotlin::declaring_file_name;
-pub use self::kotlin::{members_through_class, resolve_kotlin_named_import};
-
-#[cfg(feature = "test-utils")]
-pub use self::java::OWNER_SCAN_STEPS;
+pub(crate) use self::java::{
+    ImportedClass, ImportedName, imported_class, resolve_nested_type_path, static_member_types,
+    static_types_of,
+};
+pub use self::kotlin::{declaring_file_name, members_through_class};
 
 use self::java::{
-    declares_top_level_type, inaccessible_import, is_own_top_level_type, java_static_members,
-    prefix_names_type, push_requires_canonical, report_uncompletable_owner, resolve_import_path,
-    resolve_static_member,
+    HiddenClass, ambiguous_segment, declares_top_level_type, is_own_top_level_type,
+    java_static_members, prefix_names_type, push_requires_canonical, report_uncompletable_owner,
+    resolve_import_path, resolve_static_member,
 };
-use self::kotlin::{is_object_decl, names_another_classifier, operator_renamed_on_import};
+use self::kotlin::{
+    class_at, names_another_classifier, operator_renamed_on_import, resolve_kotlin_named_import,
+    star_import,
+};
 
 /// Per-file import resolution result (Layer 1 of name resolution).
 ///
@@ -143,6 +145,7 @@ pub fn resolution_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]
 /// one import declaration, so the import map counts it once per import
 /// (REQ-3916).
 const JAVA_IMPORT_CODES: &[DiagnosticKind] = &[
+    DiagnosticKind::AmbiguousReference,
     DiagnosticKind::CannotAccessClassFile,
     DiagnosticKind::ClassFileUnreadable,
     DiagnosticKind::DuplicateSingleTypeImport,
@@ -172,7 +175,7 @@ const KOTLIN_IMPORT_CODES: &[DiagnosticKind] = &[
 /// The import at `position` of a file's item tree, where a diagnostic about
 /// it reports. Its span is read from the file's parse only when one does.
 #[derive(Copy, Clone)]
-pub struct ImportAt<'a, 'db> {
+pub(crate) struct ImportAt<'a, 'db> {
     /// `None` for a hypothetical import list, which has no syntax to point at
     /// and whose diagnostics nobody reads.
     spans: Option<&'a vlie_item_tree::LazyImportSpans<'db>>,
@@ -180,11 +183,6 @@ pub struct ImportAt<'a, 'db> {
 }
 
 impl<'a, 'db> ImportAt<'a, 'db> {
-    /// A position in the file's imports, with optional syntax spans.
-    pub fn new(spans: Option<&'a vlie_item_tree::LazyImportSpans<'db>>, position: usize) -> Self {
-        Self { spans, position }
-    }
-
     /// The whole import declaration.
     ///
     /// A hypothetical import list (`spans == None`) has no source syntax and
@@ -283,7 +281,7 @@ fn build_import_map<'db>(
         && vlie_salsa::check_enabled(db, file_id, DiagnosticKind::KOperatorRenamedOnImport);
 
     for (position, import) in imports.iter().enumerate() {
-        let at = ImportAt::new(spans, position);
+        let at = ImportAt { spans, position };
         match import {
             ImportItem::Named { path, alias } => {
                 let key = alias
@@ -295,13 +293,8 @@ fn build_import_map<'db>(
                             .unwrap_or_default()
                     });
                 if is_kotlin(language) {
-                    if operator_renames {
-                        vlie_runtime::counters::record_check(
-                            DiagnosticKind::KOperatorRenamedOnImport,
-                        );
-                        diagnostics.extend(operator_renamed_on_import(path, alias.as_ref(), at));
-                    }
-                    resolve_kotlin_named_import(
+                    let before = explicit.get(&key).map_or(0, SmallVec::len);
+                    let class = resolve_kotlin_named_import(
                         db,
                         path,
                         &key,
@@ -310,111 +303,67 @@ fn build_import_map<'db>(
                         &mut explicit,
                         &mut diagnostics,
                     );
+                    if operator_renames {
+                        vlie_runtime::counters::record_check(
+                            DiagnosticKind::KOperatorRenamedOnImport,
+                        );
+                        let bound = explicit.get(&key).map_or(&[][..], |bound| &bound[before..]);
+                        diagnostics.extend(alias.as_ref().and_then(|alias| {
+                            operator_renamed_on_import(db, file_id, alias, class, bound, at)
+                        }));
+                    }
                     continue;
                 }
-                let mut target =
-                    resolve_import_path(db, path, at, &index, file_id, &mut diagnostics);
-                if let ImportTarget::Type(imported) = target
-                    && let Some(hidden) = inaccessible_import(db, file, path, imported, false, at)
-                {
-                    diagnostics.push(hidden.diagnostic);
-                    if !hidden.binds {
-                        target = ImportTarget::Unresolved;
-                    }
-                }
-                // JLS 7.5.1: a type the file declares at top level can't be
-                // shadowed by a single-type import of another of its name.
-                if let ImportTarget::Type(new_id) = target
-                    && declares_top_level_type(tree, &key)
-                    && !is_own_top_level_type(db, tree, new_id, &key)
-                {
-                    diagnostics.push(Diagnostic::with_args(
-                        DiagnosticKind::ImportClashesWithTypeInFile,
-                        at.span(),
-                        [key.clone()],
-                    ));
-                }
+                let target = resolve_import_path(db, path, at, &index, file_id, &mut diagnostics);
                 let slot = explicit.entry(key.clone()).or_default();
-                if let ImportTarget::Type(new_id) = target {
+                if let ImportTarget::Type(class) = target {
                     resolved_java_singles.push(position);
-                    let clash = slot.iter().any(|existing| {
-                        matches!(existing, ImportTarget::Type(ex_id) if *ex_id != new_id)
+                    let earlier = slot.iter().filter_map(|bound| match bound {
+                        ImportTarget::Type(class) => Some(*class),
+                        _ => None,
                     });
-                    if clash {
-                        diagnostics.push(Diagnostic::with_args(
-                            DiagnosticKind::DuplicateSingleTypeImport,
-                            at.span(),
-                            [key.clone()],
-                        ));
-                    }
-                    single_type_imports
-                        .entry(key.clone())
-                        .or_default()
-                        .push(new_id);
+                    diagnostics.extend(import_clash(db, tree, &key, class, earlier, at));
+                    single_type_imports.entry(key).or_default().push(class);
                 }
                 slot.push(target);
+            }
+            ImportItem::Star { path } if is_kotlin(language) => {
+                on_demand.extend(star_import(db, path, at, &index, &mut diagnostics));
             }
             ImportItem::Star { path } => {
                 // `import p.*;` on a class javac can't complete imports
                 // nothing, which it reports once without a follow-on J03001.
-                if language == Language::Java
-                    && report_uncompletable_owner(
-                        db,
-                        path,
-                        path.len(),
-                        at,
-                        &index,
-                        file_id,
-                        &mut diagnostics,
-                    )
-                {
+                if report_uncompletable_owner(
+                    db,
+                    path,
+                    path.len(),
+                    at,
+                    &index,
+                    file_id,
+                    &mut diagnostics,
+                ) {
                     continue;
                 }
-                let named = star_path(db, language, path, &index);
-                let hidden = match named {
-                    StarPath::Type {
-                        owner,
-                        noncanonical: false,
-                    } if language == Language::Java => {
-                        inaccessible_import(db, file, path, owner, false, at)
-                            .map(|hidden| (owner, hidden.diagnostic))
-                    }
-                    _ => None,
-                };
-                if let Some((owner, hidden)) = hidden {
-                    // J03002: javac finds no package of the name of a
-                    // top-level class it can't use. Neither error leaves
-                    // anything to import from.
-                    diagnostics.push(if owner.fqn(db).class_path.len() == 1 {
-                        Diagnostic::with_args(
-                            DiagnosticKind::PackageDoesNotExist,
-                            at.span(),
-                            [SmolStr::new(dotted(path))],
-                        )
-                    } else {
-                        hidden
-                    });
-                    continue;
-                }
-                match named {
-                    // K03004: a singleton's members must be imported
-                    // individually.
-                    StarPath::Singleton => {
-                        let name = path
-                            .last()
-                            .map(|n| SmolStr::new(n.as_str()))
-                            .unwrap_or_default();
-                        diagnostics.push(Diagnostic::with_args(
-                            DiagnosticKind::KCannotAllUnderImportFromSingleton,
-                            at.span(),
-                            [name],
-                        ));
-                    }
+                let named = star_path(db, path, &index);
+                match &named {
                     StarPath::Type {
                         owner,
                         noncanonical: true,
-                    } => push_requires_canonical(db, owner, at, &mut diagnostics),
-                    StarPath::Missing if language == Language::Java && !path.is_empty() => {
+                    } => push_requires_canonical(db, *owner, at, &mut diagnostics),
+                    // J03002: javac finds no package of the name of a
+                    // top-level class it can't use.
+                    StarPath::Hidden(class) if class.reads_as_package => {
+                        diagnostics.push(Diagnostic::with_args(
+                            DiagnosticKind::PackageDoesNotExist,
+                            at.span(),
+                            [SmolStr::new(dotted(path))],
+                        ));
+                    }
+                    StarPath::Hidden(class) => diagnostics.push(class.diagnostic(at)),
+                    StarPath::Ambiguous(segment) => {
+                        diagnostics.push(ambiguous_segment(*segment, at));
+                    }
+                    StarPath::Missing => {
                         // J03001: a type javac finds no member type of the
                         // last name in (`cant.resolve.location`). J03002:
                         // neither a real package nor a resolvable type.
@@ -429,40 +378,28 @@ fn build_import_map<'db>(
                             [SmolStr::new(dotted(path))],
                         ));
                     }
-                    StarPath::Package | StarPath::Type { .. } | StarPath::Missing => {}
+                    StarPath::Package | StarPath::Type { .. } => {}
                 }
                 on_demand.extend(named.import(path));
             }
-            ImportItem::StaticNamed {
-                path,
-                member,
-                alias,
-            } => {
-                let key = alias
-                    .as_ref()
-                    .map(|a| SmolStr::new(a.as_str()))
-                    .unwrap_or_else(|| SmolStr::new(member.as_str()));
+            ImportItem::StaticNamed { path, member, .. } => {
+                let key = SmolStr::new(member.as_str());
                 let targets =
                     resolve_static_member(db, file, path, member, at, &index, &mut diagnostics);
-                // JLS 7.5.1: a member type this import brings in clashes with
-                // a different type a single-type import binds to the name.
-                // Two single-static imports of one name never clash, whether
-                // they import fields, methods or member types: both stay in
-                // scope, and only a use of the name can be ambiguous (J06003),
-                // which is why every target is kept.
-                let clash = targets.iter().any(|target| {
-                    matches!(target, ImportTarget::Type(new_id)
-                        if single_type_imports
-                            .get(&key)
-                            .is_some_and(|bound| bound.iter().any(|id| id != new_id)))
+                // A member type this import brings in clashes with a
+                // different type a single-type import binds to the name. Two
+                // single-static imports of one name never clash, whether they
+                // import fields, methods or member types: both stay in scope,
+                // and only a use of the name can be ambiguous (J06003), which
+                // is why every target is kept.
+                let bound = single_type_imports.get(&key).map_or(&[][..], |bound| bound);
+                let clash = targets.iter().find_map(|target| match target {
+                    ImportTarget::Type(class) => {
+                        import_clash(db, tree, &key, *class, bound.iter().copied(), at)
+                    }
+                    _ => None,
                 });
-                if clash {
-                    diagnostics.push(Diagnostic::with_args(
-                        DiagnosticKind::DuplicateSingleTypeImport,
-                        at.span(),
-                        [key.clone()],
-                    ));
-                }
+                diagnostics.extend(clash);
                 let slot = explicit.entry(key).or_default();
                 if targets.is_empty() {
                     slot.push(ImportTarget::Unresolved);
@@ -474,49 +411,48 @@ fn build_import_map<'db>(
             ImportItem::StaticStar { path } => {
                 // `import static p.*;` on a class javac can't complete
                 // imports nothing, which it reports once.
-                if language == Language::Java
-                    && report_uncompletable_owner(
-                        db,
-                        path,
-                        path.len(),
-                        at,
-                        &index,
-                        file_id,
-                        &mut diagnostics,
-                    )
-                {
+                if report_uncompletable_owner(
+                    db,
+                    path,
+                    path.len(),
+                    at,
+                    &index,
+                    file_id,
+                    &mut diagnostics,
+                ) {
                     continue;
                 }
-                let resolved = static_star_owner(db, language, path, &index);
-                if let Some((type_id, noncanonical)) = resolved {
-                    if noncanonical && language == Language::Java {
-                        push_requires_canonical(db, type_id, at, &mut diagnostics);
-                    } else if language == Language::Java
-                        && let Some(hidden) = inaccessible_import(db, file, path, type_id, true, at)
-                    {
-                        diagnostics.push(hidden.diagnostic);
-                        continue;
+                match imported_class(db, path, &index, true) {
+                    ImportedName::Class(owner) => {
+                        if let Some(hidden) = owner.hidden {
+                            diagnostics.push(hidden.diagnostic(at));
+                            continue;
+                        }
+                        if owner.noncanonical {
+                            push_requires_canonical(db, owner.class, at, &mut diagnostics);
+                        }
+                        on_demand.push(StarImport {
+                            source: StarImportSource::Static(owner.class),
+                        });
                     }
-                    on_demand.push(StarImport {
-                        source: StarImportSource::Static(type_id),
-                    });
-                } else if language == Language::Java {
-                    // J03006: `import static p.*` whose owner is not a type. If
-                    // that owner path is a package, the static import is illegal;
-                    // if it is nothing at all, it is a plain unresolved import.
-                    let owner = dotted(path);
-                    if !owner.is_empty()
-                        && vlie_declaration_index::package_exists(db, language, &owner)
-                    {
-                        diagnostics.push(Diagnostic::with_args(
-                            DiagnosticKind::StaticImportNotFromClassOrInterface,
-                            at.span(),
-                            [SmolStr::new(&owner)],
-                        ));
+                    ImportedName::Ambiguous(segment) => {
+                        diagnostics.push(ambiguous_segment(segment, at));
+                    }
+                    // J03006: the owner of a static import is a package and
+                    // no type. One that is nothing at all stays silent,
+                    // because it is often a class of a library the workspace
+                    // doesn't hold.
+                    ImportedName::Missing => {
+                        let owner = dotted(path);
+                        if vlie_declaration_index::package_exists(db, language, &owner) {
+                            diagnostics.push(Diagnostic::with_args(
+                                DiagnosticKind::StaticImportNotFromClassOrInterface,
+                                at.span(),
+                                [SmolStr::new(&owner)],
+                            ));
+                        }
                     }
                 }
-                // No diagnostic for unresolved static star imports — they are
-                // often from classpath types not yet in the workspace index.
             }
             ImportItem::Module { name, .. } => {
                 // `import module M;` (JEP 511) brings in every package M
@@ -568,6 +504,29 @@ fn build_import_map<'db>(
     }
 }
 
+/// The clash of the Java import at `at`, which binds `class` to `name`, as
+/// javac's `Check.checkUniqueImport` finds it: J03003 with a different type
+/// that an earlier import binds to the name, one of `earlier`, or else J03007
+/// with a different type of the name that the file declares at top level (JLS
+/// 7.5.1).
+fn import_clash<'db>(
+    db: &'db dyn Db,
+    tree: &vlie_item_tree::ItemTree,
+    name: &SmolStr,
+    class: TypeId<'db>,
+    mut earlier: impl Iterator<Item = TypeId<'db>>,
+    at: ImportAt<'_, '_>,
+) -> Option<Diagnostic> {
+    let kind = if earlier.any(|bound| bound != class) {
+        DiagnosticKind::DuplicateSingleTypeImport
+    } else if declares_top_level_type(tree, name) && !is_own_top_level_type(db, tree, class, name) {
+        DiagnosticKind::ImportClashesWithTypeInFile
+    } else {
+        return None;
+    };
+    Some(Diagnostic::with_args(kind, at.span(), [name.clone()]))
+}
+
 /// Whether `tree` is a compact compilation unit, whose class is implicit
 /// (JLS 7.3).
 pub(crate) fn is_compact_unit(tree: &vlie_item_tree::ItemTree) -> bool {
@@ -580,34 +539,33 @@ pub(crate) fn is_compact_unit(tree: &vlie_item_tree::ItemTree) -> bool {
     })
 }
 
-/// What the path of an on-demand import names.
-#[derive(Copy, Clone)]
-pub enum StarPath<'db> {
+/// What the path of a Java on-demand import names.
+pub(crate) enum StarPath<'db> {
     /// A package, whose top-level types it brings in.
     Package,
-    /// A Kotlin object, from which it can bring in nothing.
-    Singleton,
-    /// A type, whose member types it brings in (JLS 7.5.2), and in Kotlin a
-    /// Java class's static members too. `noncanonical` when the path reaches
-    /// it through a type that only inherits it.
+    /// A type, whose member types it brings in (JLS 7.5.2). `noncanonical`
+    /// when the path reaches it through a type that only inherits it.
     Type {
         owner: TypeId<'db>,
         noncanonical: bool,
     },
+    /// A class the file can't use, so it brings in nothing.
+    Hidden(HiddenClass),
+    /// Two member types, selected by the name at this index of the path.
+    Ambiguous(usize),
     /// Nothing known, which stands for a package without declarations.
     Missing,
 }
 
 impl<'db> StarPath<'db> {
     /// The on-demand import of `path`, which names `self`.
-    pub fn import(self, path: &[Name]) -> Option<StarImport<'db>> {
+    pub(crate) fn import(self, path: &[Name]) -> Option<StarImport<'db>> {
         let source = match self {
-            Self::Singleton => return None,
+            Self::Hidden(_) | Self::Ambiguous(_) => return None,
             Self::Type { owner, .. } => StarImportSource::Type(owner),
+            // A name of no segments is no package, and not the unnamed one.
+            Self::Package | Self::Missing if path.is_empty() => return None,
             Self::Package | Self::Missing => {
-                if path.is_empty() {
-                    return None;
-                }
                 StarImportSource::Package(PackageName(path.iter().cloned().collect()))
             }
         };
@@ -615,53 +573,44 @@ impl<'db> StarPath<'db> {
     }
 }
 
-/// What the on-demand import of `path` names in the file `index` reads for.
-/// A package comes before a type of the same dotted name, except that a
-/// Kotlin object is refused first. An empty path (`import .*;`) names nothing.
-pub fn star_path<'db>(
+/// What the on-demand import of `path` names in the Java file `index` reads
+/// for. A package comes before a type of the same dotted name.
+pub(crate) fn star_path<'db>(
     db: &'db dyn Db,
-    language: Language,
     path: &[Name],
     index: &vlie_declaration_index::ScopedTypeIndex<'db>,
 ) -> StarPath<'db> {
-    if path.is_empty() {
-        return StarPath::Missing;
-    }
-    let kotlin = is_kotlin(language);
-    if kotlin
-        && let Some(owner) = resolve_type_path(db, path, index)
-        && is_object_decl(db, index.from(), owner)
-    {
-        return StarPath::Singleton;
-    }
-    let package = dotted(path);
-    if vlie_declaration_index::package_exists(db, language, &package) {
+    if vlie_declaration_index::package_exists(db, Language::Java, &dotted(path)) {
         return StarPath::Package;
     }
-    static_star_owner(db, language, path, index).map_or(
-        StarPath::Missing,
-        |(owner, noncanonical)| StarPath::Type {
-            owner,
-            noncanonical: noncanonical && !kotlin,
+    match imported_class(db, path, index, false) {
+        ImportedName::Class(ImportedClass {
+            hidden: Some(hidden),
+            ..
+        }) => StarPath::Hidden(hidden),
+        ImportedName::Class(owner) => StarPath::Type {
+            owner: owner.class,
+            noncanonical: owner.noncanonical,
         },
-    )
+        ImportedName::Ambiguous(segment) => StarPath::Ambiguous(segment),
+        ImportedName::Missing => StarPath::Missing,
+    }
 }
 
-/// The type `path` names in an on-demand import of its members, a nested one
-/// included (`import static a.b.Outer.Inner.*`), with whether the path
-/// reaches it through a type that only inherits it.
-pub(crate) fn static_star_owner<'db>(
+/// The type `path` names in an import of its members, a nested one included
+/// (`import static a.b.Outer.Inner.*`).
+fn member_import_owner<'db>(
     db: &'db dyn Db,
     language: Language,
     path: &[Name],
     index: &vlie_declaration_index::ScopedTypeIndex<'db>,
-) -> Option<(TypeId<'db>, bool)> {
+) -> Option<TypeId<'db>> {
     if is_kotlin(language) {
-        resolve_type_path(db, path, index)
-            .map(|owner| (owner, false))
-            .or_else(|| resolve_nested_type_path(db, path, index.from()))
+        class_at(db, path, index).map(|named| named.class)
     } else {
-        resolve_java_import_owner(db, path, index, index.from())
+        imported_class(db, path, index, true)
+            .class()
+            .map(|owner| owner.class)
     }
 }
 
@@ -728,7 +677,7 @@ pub fn static_imports<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<StaticImpor
             ImportItem::Star { path } if is_kotlin(language) => (&path[..], None),
             _ => return None,
         };
-        let (class, _) = static_star_owner(db, language, path, &index)?;
+        let class = member_import_owner(db, language, path, &index)?;
         Some(StaticImport {
             class,
             names: names.map(|(member, alias)| (member.clone(), alias.unwrap_or(member).clone())),

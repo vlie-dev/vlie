@@ -515,28 +515,4 @@ fn effective_declarations<'db>(
     (visible, set.complete)
 }
 
-/// The interfaces the class `owner` delegates to an expression.
-pub fn delegated_interfaces<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    owner: TypeId<'db>,
-) -> Vec<TypeId<'db>> {
-    let item = match owner.origin(db) {
-        DeclOrigin::Source(_) => source_class(db, view.declared(), owner),
-        DeclOrigin::Local { .. } => vlie_hir_queries::local_class_item(db, owner),
-        _ => None,
-    };
-    item.map_or_else(Vec::new, |item| {
-        item.delegates
-            .iter()
-            .filter_map(|delegate| {
-                vlie_name_resolution::resolve_type_ref_in_class_in(
-                    db,
-                    view.declared(),
-                    owner,
-                    delegate,
-                )
-            })
-            .collect()
-    })
-}
+pub use vlie_name_resolution::hierarchy::delegated_interfaces;

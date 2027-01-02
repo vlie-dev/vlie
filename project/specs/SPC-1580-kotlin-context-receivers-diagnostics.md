@@ -151,12 +151,12 @@ Every descriptor in this theme has severity `Error` and carries
   `Expr::Call` with no receiver): a call with
   `vlie_resolve::resolve_name_in_body`, and a name read or written with
   `vlie_resolve::resolve_kotlin_variable_in_body`, which takes no
-  function (`SPC-0600`). It flags a name that resolves to instance
-  methods or properties alone (neither `static`, `const`, nor
-  `companion`), own or inherited, of a class around the innermost
-  enclosing class that isn't `inner`. That class can be a class, an
-  interface, an enum class or an object, and `inner` classes can stand
-  inside it. The range is the name. (REQ-5904)
+  function (`SPC-0600`). It flags a name when the only reachable
+  declaration would need an instance method or property (neither
+  `static`, `const`, nor `companion`), own or inherited, of a class
+  around the innermost enclosing class that isn't `inner`. That class
+  can be a class, an interface, an enum class or an object, and `inner`
+  classes can stand inside it. The range is the name. (REQ-5904)
 - For a name read or written, functions count nowhere in this check:
   neither as what the body can reach nor as what makes a class its
   holder. A call counts members of any kind.
@@ -164,9 +164,11 @@ Every descriptor in this theme has severity `Error` and carries
   a parameter, a member of the class or its supertypes, a member of an
   implicit receiver as in `with(outer) { name }`, a companion object's
   member of any enclosing class, or a declaration of the file's package
-  or imports. It is also skipped when the outer class is an object,
-  inside a companion object, when a nearer supertype cannot resolve in
-  an incomplete workspace, when an implicit receiver isn't a class type,
+  or imports. An extension found by name in a file scope supplies a
+  callable binding only if inference selects it with an available
+  receiver. It is also skipped when the outer class is an object, inside
+  a companion object, when a nearer supertype cannot resolve in an
+  incomplete workspace, when an implicit receiver isn't a class type,
   and in a lambda passed to a call that resolves to nothing. The check
   shares the inference result, unresolved lambda scopes and enclosing
   receivers across uses in one body. `ImplicitReceivers::at` adds the
@@ -275,6 +277,7 @@ The receiver rules have the following fixture coverage (`REQ-9433`).
 | `K07004` | `outer-property-from-nested`                  | fires     | A nested initializer reads an enclosing instance property.                                                            |
 | `K07004` | `property-beside-functions`                   | fires     | Functions of the same name cannot satisfy a bare property read.                                                       |
 | `K07004` | `syntax-recovery`                             | recovery  | Receiver checks still report after incomplete syntax elsewhere in the file.                                           |
+| `K07004` | `scopes-of-a-class-out-of-reach`              | fires     | A non-inner nested class lacks an outer instance for a property or method.                                            |
 | `K07004` | `unresolved-name`                             | unknown   | A bare name that resolves to no declaration cannot establish an inaccessible outer member.                            |
 | `K07004` | `unresolved-nearer-supertype`                 | fires     | An unresolved written supertype in a complete workspace contributes no binding.                                       |
 | `K07005` | -                                             | gate      | The receiver rule does not depend on a language level.                                                                |

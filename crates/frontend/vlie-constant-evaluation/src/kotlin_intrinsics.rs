@@ -2,28 +2,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Built-in Kotlin constant-evaluation intrinsics for strings, characters,
-//! signed numbers, and equality/comparison calls.
+//! numbers, and equality/comparison calls.
 
 use std::cmp::Ordering;
 
 use vlie_salsa::JvmString;
 use vlie_type_model::PrimitiveType;
-use vlie_type_model::constant::Constant;
+use vlie_type_model::constant::{BinaryOperator, Constant};
 
-/// Whether a UTF-16 code unit is whitespace under JVM
-/// `Character.isWhitespace(char)`, which Kotlin's `Char.isWhitespace()`
-/// delegates to on the JVM. Every such code point lies in the BMP, so raw
-/// UTF-16 code units classify identically without UTF-8 conversion.
+/// Whether a UTF-16 code unit is whitespace under Kotlin's
+/// `Char.isWhitespace()`: on the JVM, whatever `Character.isWhitespace(char)`
+/// or `Character.isSpaceChar(char)` accepts, so the no-break spaces too.
+/// Every such code point lies in the BMP, so raw UTF-16 code units classify
+/// identically without UTF-8 conversion.
 pub fn is_kotlin_whitespace_unit(unit: u16) -> bool {
     matches!(
         unit,
         0x0009..=0x000D
             | 0x001C..=0x0020
+            | 0x00A0
             | 0x1680
-            | 0x2000..=0x2006
-            | 0x2008..=0x200A
+            | 0x2000..=0x200A
             | 0x2028
             | 0x2029
+            | 0x202F
             | 0x205F
             | 0x3000
     )
@@ -71,34 +73,33 @@ fn join_lines_units(lines: &[&[u16]]) -> JvmString {
     JvmString::from_units(&out)
 }
 
+/// `String.uppercase()` or `String.lowercase()`. A lone surrogate maps to
+/// itself and ends a word, so the text on each side of it maps on its own: a
+/// capital sigma before one is a final sigma, as Java reads it.
 fn map_string_case(text: &JvmString, upper: bool) -> Constant {
-    if let Some(s) = text.as_str() {
-        let mapped = if upper {
+    let map = |s: &str| {
+        if upper {
             s.to_uppercase()
         } else {
             s.to_lowercase()
-        };
-        return Constant::String(mapped.into());
+        }
+    };
+    if let Some(s) = text.as_str() {
+        return Constant::String(map(s).into());
     }
     let mut out = Vec::new();
+    let mut run = String::new();
     for decoded in char::decode_utf16(text.to_units()) {
         match decoded {
-            Ok(c) => {
-                if upper {
-                    for mapped in c.to_uppercase() {
-                        let mut buf = [0u16; 2];
-                        out.extend_from_slice(mapped.encode_utf16(&mut buf));
-                    }
-                } else {
-                    for mapped in c.to_lowercase() {
-                        let mut buf = [0u16; 2];
-                        out.extend_from_slice(mapped.encode_utf16(&mut buf));
-                    }
-                }
+            Ok(c) => run.push(c),
+            Err(lone) => {
+                out.extend(map(&run).encode_utf16());
+                run.clear();
+                out.push(lone.unpaired_surrogate());
             }
-            Err(lone) => out.push(lone.unpaired_surrogate()),
         }
     }
+    out.extend(map(&run).encode_utf16());
     Constant::String(JvmString::from_units(&out).into())
 }
 
@@ -195,7 +196,7 @@ pub fn string_intrinsic_unary(canonical_name: &str, receiver: &Constant) -> Opti
     }
 }
 
-/// Evaluates signed `inc()` / `dec()` intrinsics gated by
+/// Evaluates the `inc()` / `dec()` intrinsics gated by
 /// `LanguageFeature.IntrinsicConstEvaluation`.
 pub fn inc_dec(name: &str, receiver: &Constant) -> Option<Constant> {
     match (name, receiver) {
@@ -213,6 +214,12 @@ pub fn inc_dec(name: &str, receiver: &Constant) -> Option<Constant> {
         ("dec", Constant::Float(v)) => Some(Constant::Float(v - 1.0)),
         ("inc", Constant::Double(v)) => Some(Constant::Double(v + 1.0)),
         ("dec", Constant::Double(v)) => Some(Constant::Double(v - 1.0)),
+        ("inc", Constant::Unsigned(v)) => Some(Constant::Unsigned(
+            v.ty().from_bits(v.magnitude().wrapping_add(1)),
+        )),
+        ("dec", Constant::Unsigned(v)) => Some(Constant::Unsigned(
+            v.ty().from_bits(v.magnitude().wrapping_sub(1)),
+        )),
         _ => None,
     }
 }
@@ -353,127 +360,98 @@ pub fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Constant> 
     }
 }
 
-/// Evaluates `receiver.equals(argument)` for non-unsigned built-in values
+/// Evaluates `receiver.equals(argument)` for built-in values
 /// (`LanguageFeature.IntrinsicConstEvaluation`).
-pub fn kotlin_equals(receiver: &Constant, argument: &Constant) -> Option<Constant> {
-    if matches!(receiver, Constant::Unsigned(_)) {
-        return None;
-    }
-    Some(Constant::Boolean(receiver == argument))
+pub fn kotlin_equals(receiver: &Constant, argument: &Constant) -> Constant {
+    Constant::Boolean(receiver == argument)
 }
 
-/// Evaluates `kotlin.floorDiv` on signed integers (`Byte`, `Short`, `Int`,
-/// `Long`), returning `None` on division by zero.
-pub fn floor_div(receiver: &Constant, argument: &Constant) -> Option<Constant> {
-    let as_int = |c: &Constant| match c {
-        Constant::Byte(v) => Some(i32::from(*v)),
-        Constant::Short(v) => Some(i32::from(*v)),
-        Constant::Int(v) => Some(*v),
-        _ => None,
-    };
-    let as_long = |c: &Constant| match c {
+/// The value of a `Byte`, `Short`, `Int` or `Long` constant.
+fn signed_integer(value: &Constant) -> Option<i64> {
+    match value {
         Constant::Byte(v) => Some(i64::from(*v)),
         Constant::Short(v) => Some(i64::from(*v)),
         Constant::Int(v) => Some(i64::from(*v)),
         Constant::Long(v) => Some(*v),
         _ => None,
-    };
-    if matches!(receiver, Constant::Long(_)) || matches!(argument, Constant::Long(_)) {
-        let (a, b) = (as_long(receiver)?, as_long(argument)?);
-        if b == 0 {
-            return None;
-        }
-        let q = a.wrapping_div(b);
-        let r = a.wrapping_rem(b);
-        let res = if (a ^ b) < 0 && r != 0 {
-            q.wrapping_sub(1)
-        } else {
-            q
-        };
-        return Some(Constant::Long(res));
     }
-    let (a, b) = (as_int(receiver)?, as_int(argument)?);
+}
+
+/// Evaluates `kotlin.floorDiv` on two signed or two unsigned integers,
+/// returning `None` on division by zero.
+pub fn floor_div(receiver: &Constant, argument: &Constant) -> Option<Constant> {
+    if let Constant::Unsigned(dividend) = receiver {
+        return dividend.fold_binary(BinaryOperator::Div, argument);
+    }
+    let (a, b) = (signed_integer(receiver)?, signed_integer(argument)?);
     if b == 0 {
         return None;
     }
-    let q = a.wrapping_div(b);
-    let r = a.wrapping_rem(b);
-    let res = if (a ^ b) < 0 && r != 0 {
-        q.wrapping_sub(1)
+    let quotient = a.wrapping_div(b);
+    let floor = if (a ^ b) < 0 && a.wrapping_rem(b) != 0 {
+        quotient - 1
     } else {
-        q
+        quotient
     };
-    Some(Constant::Int(res))
+    let long = matches!(receiver, Constant::Long(_)) || matches!(argument, Constant::Long(_));
+    Some(if long {
+        Constant::Long(floor)
+    } else {
+        // `Int.MIN_VALUE.floorDiv(-1)` wraps.
+        Constant::Int(floor as i32)
+    })
 }
 
-/// Evaluates `kotlin.mod` on signed integers and floating-point values,
+/// `kotlin.mod` on `Double`, which has the sign of `b`. For two `Float`
+/// values the remainder is exact, and rounding their one sum to `Double` and
+/// then to `Float` gives what rounding it once does.
+fn floor_rem(a: f64, b: f64) -> f64 {
+    let rem = a % b;
+    if rem != 0.0 && (rem < 0.0) != (b < 0.0) {
+        rem + b
+    } else {
+        rem
+    }
+}
+
+/// Evaluates `kotlin.mod` on integers and floating-point values,
 /// returning `None` on integer division by zero.
 pub fn kotlin_mod(receiver: &Constant, argument: &Constant) -> Option<Constant> {
-    let as_long = |c: &Constant| match c {
-        Constant::Byte(v) => Some(i64::from(*v)),
-        Constant::Short(v) => Some(i64::from(*v)),
-        Constant::Int(v) => Some(i64::from(*v)),
-        Constant::Long(v) => Some(*v),
-        _ => None,
-    };
-    if let (Some(a), Some(b)) = (as_long(receiver), as_long(argument)) {
-        if b == 0 {
-            return None;
-        }
-        let r = a.wrapping_rem(b);
-        let res = if r != 0 && (a ^ b) < 0 {
-            r.wrapping_add(b)
-        } else {
-            r
-        };
-        return match argument {
-            Constant::Byte(_) => Some(Constant::Byte(res as i8)),
-            Constant::Short(_) => Some(Constant::Short(res as i16)),
-            Constant::Int(_) => Some(Constant::Int(res as i32)),
-            Constant::Long(_) => Some(Constant::Long(res)),
-            _ => None,
-        };
-    }
     match (receiver, argument) {
-        (Constant::Float(a), Constant::Float(b)) => {
-            let r = a % b;
-            let res = if r != 0.0 && (r < 0.0) != (*b < 0.0) {
-                r + b
-            } else {
-                r
-            };
-            Some(Constant::Float(res))
-        }
-        (Constant::Double(a), Constant::Double(b)) => {
-            let r = a % b;
-            let res = if r != 0.0 && (r < 0.0) != (*b < 0.0) {
-                r + b
-            } else {
-                r
-            };
-            Some(Constant::Double(res))
-        }
+        (Constant::Float(a), Constant::Float(b)) => Some(Constant::Float(floor_rem(
+            f64::from(*a),
+            f64::from(*b),
+        ) as f32)),
+        (Constant::Double(a), Constant::Double(b)) => Some(Constant::Double(floor_rem(*a, *b))),
         (Constant::Float(a), Constant::Double(b)) => {
-            let a = f64::from(*a);
-            let r = a % b;
-            let res = if r != 0.0 && (r < 0.0) != (*b < 0.0) {
-                r + b
-            } else {
-                r
-            };
-            Some(Constant::Double(res))
+            Some(Constant::Double(floor_rem(f64::from(*a), *b)))
         }
         (Constant::Double(a), Constant::Float(b)) => {
-            let b = f64::from(*b);
-            let r = a % b;
-            let res = if r != 0.0 && (r < 0.0) != (b < 0.0) {
-                r + b
-            } else {
-                r
-            };
-            Some(Constant::Double(res))
+            Some(Constant::Double(floor_rem(*a, f64::from(*b))))
         }
-        _ => None,
+        (Constant::Unsigned(a), Constant::Unsigned(b)) => {
+            let rem = a.magnitude().checked_rem(b.magnitude())?;
+            Some(Constant::Unsigned(b.ty().from_bits(rem)))
+        }
+        _ => {
+            let (a, b) = (signed_integer(receiver)?, signed_integer(argument)?);
+            if b == 0 {
+                return None;
+            }
+            let rem = a.wrapping_rem(b);
+            let rem = if rem != 0 && (a ^ b) < 0 {
+                rem + b
+            } else {
+                rem
+            };
+            // The result has the type of the divisor, whose range holds it.
+            match argument {
+                Constant::Byte(_) => Some(Constant::Byte(rem as i8)),
+                Constant::Short(_) => Some(Constant::Short(rem as i16)),
+                Constant::Int(_) => Some(Constant::Int(rem as i32)),
+                _ => Some(Constant::Long(rem)),
+            }
+        }
     }
 }
 

@@ -175,6 +175,65 @@ fn sample_class_decl(name: &str) -> ClassDecl {
     }
 }
 
+/// Shared contract for [`ExtensionHost`]: a call whose caller cancels after
+/// it began polls the probe again and ends with [`CallError::Cancelled`].
+fn assert_cancellation_is_polled_during_a_call(
+    host: &dyn ExtensionHost,
+    id: &str,
+    decl: &ClassDecl,
+) {
+    let polls = std::cell::Cell::new(0);
+    let after_the_first = || polls.replace(polls.get() + 1) > 0;
+    assert_eq!(
+        host.evaluate(id, decl, &after_the_first),
+        Err(CallError::Cancelled)
+    );
+    assert!(polls.get() > 1);
+}
+
+#[test]
+fn a_call_polls_cancellation_in_the_mock_and_the_starlark_host() {
+    let mut decl = sample_class_decl("Demo");
+    decl.annotations.push(vlie_extension_abi::AnnotationDecl {
+        name: "q.Loop".into(),
+        qualified_name: Some("q.Loop".into()),
+        values: Vec::new(),
+    });
+
+    let mock = MockExtensionHost::new(Vec::new());
+    mock.script("loop", "Demo", Ok(PluginOutput::default()));
+    assert_cancellation_is_polled_during_a_call(&mock, "loop", &decl);
+    assert_eq!(mock.class_read_by("loop", "Demo").as_ref(), Some(&decl));
+    assert_eq!(mock.class_read_by("loop", "Other"), None);
+
+    let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    mock.during_call({
+        let called = Arc::clone(&called);
+        move || called.store(true, std::sync::atomic::Ordering::Relaxed)
+    });
+    let seen = || called.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(
+        mock.evaluate("loop", &decl, &seen),
+        Err(CallError::Cancelled)
+    );
+
+    let source = vlie_extension_starlark::ExtensionSource {
+        origin: vlie_extension_starlark::ExtensionOrigin::Bundled,
+        manifest: Arc::from(
+            "[extension]\nid = \"loop\"\nversion = \"0.1.0\"\napi = \">=1.0, <2.0\"\n\
+             kinds = [\"plugin\"]\n\n[plugin]\nentry = \"loop.star\"\n\n[enable]\nalways = true\n",
+        ),
+        entry: Arc::from(
+            "def _members(cls):\n    x = [0 for i in range(80000) if False]\n    return []\n\n\
+             PLUGIN = plugin(annotations = [\"q.Loop\"], members = _members)\n",
+        ),
+    };
+    let mut starlark = vlie_extension_starlark::StarlarkHost::default();
+    starlark.load_source(&source).unwrap();
+    assert!(starlark.evaluate("loop", &decl, &|| false).is_ok());
+    assert_cancellation_is_polled_during_a_call(&starlark, "loop", &decl);
+}
+
 /// Shared contract for [`ExtensionHost`]: evaluating a loaded extension
 /// succeeds, cancelling stops evaluation with [`CallError::Cancelled`], and
 /// asking for an unloaded id returns [`PluginFailure::NotLoaded`].

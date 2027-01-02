@@ -112,7 +112,7 @@ pub struct StarImport<'db> {
     pub source: StarImportSource<'db>,
 }
 
-/// Discriminates the two kinds of star import sources.
+/// What a star import brings its names in from.
 #[derive(Clone, PartialEq, Eq, salsa::SalsaValue)]
 pub enum StarImportSource<'db> {
     /// `import foo.bar.*` — scan all types in the named package.
@@ -121,6 +121,10 @@ pub enum StarImportSource<'db> {
     /// declares (JLS 7.5.2), and in Kotlin the static members of a Java
     /// class too.
     Type(TypeId<'db>),
+    /// `import foo.Alias.*`, where a Kotlin typealias stands for the class:
+    /// scan what [`StarImportSource::Type`] does except the classes, which
+    /// kotlinc finds by the class's own name alone.
+    Alias(TypeId<'db>),
     /// `import static foo.bar.Baz.*` — scan the static members the named
     /// type declares or inherits, member types among them (JLS 7.5.4).
     Static(TypeId<'db>),

@@ -14,10 +14,8 @@ test-tools = ["jdk", "kotlinc"]
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
+inventory = "0.3"
 vlie-declaration-resolution = { path = "../vlie-declaration-resolution" }
 vlie-constant-evaluation = { path = "../vlie-constant-evaluation" }
 vlie-statement-flow = { path = "../vlie-statement-flow" }
@@ -27,6 +25,7 @@ vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-declaration-index = { path = "../vlie-declaration-index" }
 vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
 vlie-item-tree = { path = "../vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
 vlie-extension-declarations = { path = "../vlie-extension-declarations" }

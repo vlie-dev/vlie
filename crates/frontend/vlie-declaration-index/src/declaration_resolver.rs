@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The port through which this crate reads what `vlie-name-resolution` answers: the
-//! class a written type names, a class's supertypes and its member types.
+//! class a written type names and a class's supertypes.
 //!
 //! Each answer follows the declaring file's imports, which only
 //! `vlie-name-resolution` resolves. The JVM projection, typealias expansion and the
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
-use crate::decl_queries::{ClassViewKey, NestedLookup, declared_nested_type_id_in};
+use crate::decl_queries::ClassViewKey;
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{ItemTree, TypeRef};
 
@@ -200,19 +200,46 @@ impl<'db> DirectSupertypes<'db> {
     }
 }
 
-/// The answers of `vlie-name-resolution`, which it submits with
+/// A simple name in one Java class's body, before falling through to an
+/// enclosing class or the compilation unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JavaScopeHead<'db> {
+    /// A declared or inherited member classifier.
+    Class(TypeId<'db>),
+    /// A type parameter by index in this class.
+    Parameter(usize),
+    /// Several inherited classifiers bind the name.
+    Ambiguous,
+}
+
+/// Java body scope lookup with the evolving declarations of a merge.
+pub type UnaugmentedJavaScopeHead = for<'db> fn(
+    &'db dyn Db,
+    ClassViewKey<'db>,
+    TypeId<'db>,
+    Option<TypeId<'db>>,
+    &[vlie_item_tree::TypeParam],
+    &str,
+) -> Option<JavaScopeHead<'db>>;
+
+/// The answers of `vlie-declaration-resolution`, which it submits with
 /// `inventory::submit!`.
 pub struct DeclarationResolver {
     /// The class `ty` names where it is written, `None` for a type variable
     /// and for a name nothing or more than one class binds.
     pub class_named:
         for<'db> fn(&'db dyn Db, scope: TypeScope<'_, 'db>, ty: &TypeRef) -> Option<TypeId<'db>>,
+    /// Resolves the name in source before plugins augment any declarations.
+    pub unaugmented_class_named:
+        for<'db> fn(&'db dyn Db, TypeScope<'_, 'db>, &TypeRef) -> Option<TypeId<'db>>,
+    /// Member class lookup before extension evaluation.
+    pub unaugmented_nested_class_named:
+        for<'db> fn(&'db dyn Db, ClassViewKey<'db>, TypeId<'db>, &str) -> Option<TypeId<'db>>,
+    /// Java body scope lookup with the evolving declarations of a merge.
+    pub unaugmented_java_scope_head: UnaugmentedJavaScopeHead,
     /// The direct supertypes of a class, as a view reads them.
     pub supertypes:
         for<'db> fn(&'db dyn Db, ClassViewKey<'db>, TypeId<'db>) -> DirectSupertypes<'db>,
-    /// The member type of a name a class declares or inherits, as a view reads it.
-    pub nested_type:
-        for<'db> fn(&'db dyn Db, ClassViewKey<'db>, TypeId<'db>, &str) -> NestedLookup<'db>,
 }
 
 inventory::collect!(DeclarationResolver);
@@ -235,6 +262,59 @@ pub fn class_named<'db>(
     (resolver()?.class_named)(db, scope, ty)
 }
 
+/// The class named by a written type in source before extension output.
+pub fn unaugmented_class_named<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeId<'db>> {
+    if scope.shadows_head(ty) {
+        return None;
+    }
+    (resolver()?.unaugmented_class_named)(db, scope, ty)
+}
+
+/// A member class declared or inherited by `owner` before augmentation.
+pub fn unaugmented_nested_class_named<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    (resolver()?.unaugmented_nested_class_named)(db, view.unaugmented(), owner, name)
+}
+
+/// The Java body-scope answer for a class being merged. Its current member
+/// classifier and parameter declarations are supplied by the merge; inherited
+/// member types are read before any extension evaluation.
+pub fn unaugmented_java_scope_head<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    declared: Option<TypeId<'db>>,
+    parameters: &[vlie_item_tree::TypeParam],
+    name: &str,
+) -> Option<JavaScopeHead<'db>> {
+    match resolver() {
+        Some(resolver) => (resolver.unaugmented_java_scope_head)(
+            db,
+            view.unaugmented(),
+            owner,
+            declared,
+            parameters,
+            name,
+        ),
+        // The merge's own declarations are available even in a program
+        // without the hierarchy resolver.
+        None => declared.map(JavaScopeHead::Class).or_else(|| {
+            parameters
+                .iter()
+                .position(|parameter| parameter.name.as_str() == name)
+                .map(JavaScopeHead::Parameter)
+        }),
+    }
+}
+
 /// The direct supertypes of `class` as `view` reads them.
 pub fn supertypes_in<'db>(
     db: &'db dyn Db,
@@ -244,20 +324,6 @@ pub fn supertypes_in<'db>(
     resolver().map_or_else(DirectSupertypes::default, |resolver| {
         (resolver.supertypes)(db, view, class)
     })
-}
-
-/// The member type `name` that `class` declares or inherits, as `view` reads
-/// it.
-pub fn nested_type_in<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    class: TypeId<'db>,
-    name: &str,
-) -> Option<TypeId<'db>> {
-    match resolver() {
-        Some(resolver) => (resolver.nested_type)(db, view, class, name).type_id(),
-        None => declared_nested_type_id_in(db, view, class, name),
-    }
 }
 
 pub use vlie_declaration_types::TypeAliasLoc;

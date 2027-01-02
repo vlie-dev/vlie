@@ -1202,7 +1202,9 @@ error.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/50-unused-code,
+- tests:
+  [tests/crates/vlie-declaration-resolution-tests/tests/it/resolution_conventions.rs,
+  tests/diagnostics/kotlin/50-unused-code,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]

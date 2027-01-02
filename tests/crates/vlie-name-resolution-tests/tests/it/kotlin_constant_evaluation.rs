@@ -312,14 +312,8 @@ fn string_and_numeric_intrinsics_fold_at_kotlin_2_5_and_are_gated_below() {
         (r#" = "World".uppercase()"#, C::String("WORLD".into())),
         (r#" = "ß".uppercase()"#, C::String("SS".into())),
         (r#" = "  abc \t\n ".trim()"#, C::String("abc".into())),
-        (
-            " = \"\u{00A0}abc\u{2000}\".trim()",
-            C::String("\u{00A0}abc".into()),
-        ),
-        (
-            " = \"\u{2007}x\u{3000}\".trim()",
-            C::String("\u{2007}x".into()),
-        ),
+        (" = \"\u{00A0}abc\u{2000}\".trim()", C::String("abc".into())),
+        (" = \"\u{2007}x\u{3000}\".trim()", C::String("x".into())),
         (r#" = "  abc  ".trimStart()"#, C::String("abc  ".into())),
         (r#" = "  abc  ".trimEnd()"#, C::String("  abc".into())),
         (
@@ -502,11 +496,22 @@ const val X = Char(65)
     assert_eq!(constant_with(shadowed_char, None, None, "X", v25), None);
 
     let shadowed_and = "\
-import kotlin.experimental.and
+import kotlin.experimental.*
 fun Byte.and(other: Byte): Byte = 0
 const val X = 12.toByte().and(10.toByte())
 ";
     assert_eq!(constant_with(shadowed_and, None, None, "X", v25), None);
+
+    // An explicit import goes before the file's own package.
+    let imported_and = "\
+import kotlin.experimental.and
+fun Byte.and(other: Byte): Byte = 0
+const val X = 12.toByte().and(10.toByte())
+";
+    assert_eq!(
+        constant_with(imported_and, None, None, "X", v25),
+        Some(C::Byte(8))
+    );
 }
 
 #[test]
@@ -696,18 +701,21 @@ fn annotation_gold_fixture_verdict_hash_matches_source() {
     assert_eq!(verdict.source_hash, expected_hash);
 }
 
+/// kotlinc computes the value it stores for a `const val` with the `equals`
+/// of `Float` and `Double`. Code that compares them at run time follows IEEE
+/// 754.
 #[test]
-fn kotlin_float_equality_follows_ieee754_for_nan_and_signed_zero() {
+fn a_stored_float_comparison_is_that_of_equals_for_nan_and_signed_zero() {
     use Constant as C;
     for (written, expected) in [
-        (" = Float.NaN == Float.NaN", C::Boolean(false)),
-        (" = Float.NaN != Float.NaN", C::Boolean(true)),
-        (" = Double.NaN == Double.NaN", C::Boolean(false)),
-        (" = Double.NaN != Double.NaN", C::Boolean(true)),
-        (" = -0.0f == 0.0f", C::Boolean(true)),
-        (" = -0.0f != 0.0f", C::Boolean(false)),
-        (" = -0.0 == 0.0", C::Boolean(true)),
-        (" = -0.0 != 0.0", C::Boolean(false)),
+        (" = Float.NaN == Float.NaN", C::Boolean(true)),
+        (" = Float.NaN != Float.NaN", C::Boolean(false)),
+        (" = Double.NaN == Double.NaN", C::Boolean(true)),
+        (" = Double.NaN != Double.NaN", C::Boolean(false)),
+        (" = -0.0f == 0.0f", C::Boolean(false)),
+        (" = -0.0f != 0.0f", C::Boolean(true)),
+        (" = -0.0 == 0.0", C::Boolean(false)),
+        (" = -0.0 != 0.0", C::Boolean(true)),
     ] {
         assert_eq!(top_level(written), Some(expected), "{written}");
     }

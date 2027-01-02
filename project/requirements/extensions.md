@@ -265,7 +265,7 @@ introduced by the edit.
 - tests: [crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
-  tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
+  tests/crates/vlie-extension-declarations-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
   tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries/stale_revision.rs,
@@ -1103,7 +1103,7 @@ warning diagnostic on its `.star` file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
+  [tests/crates/vlie-extension-declarations-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
@@ -1519,6 +1519,7 @@ to their respective languages.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs,
+  tests/crates/vlie-extension-declarations-tests/tests/it/plugin_provenance.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
@@ -1803,6 +1804,7 @@ generate accurate members and facts.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/33-compilation/ExtensionError_lombok_flag_usage.java,
+  tests/diagnostics/java/33-compilation/ExtensionError_lombok_record_component.java,
   tests/diagnostics/java/33-compilation/ExtensionError_lombok_lazy_requires_private_final.java]
 
 When a processor plugin reports an error on a Java class, Vlie MUST
@@ -1824,6 +1826,7 @@ offending declaration.
 - tests:
   [tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_call_super_and_with.java,
   tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_flag_usage_everywhere.java,
+  tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_record_component.java,
   tests/diagnostics/java/33-compilation/ExtensionWarning_lombok_jacksonized_version.java]
 
 When a processor plugin reports a warning on a Java class, Vlie MUST
@@ -1882,7 +1885,8 @@ uninitialized.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
+  [tests/crates/vlie-extension-declarations-tests/tests/it/plugin_merge.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_003.java]
 
 A member a plugin adds to a Java class MUST be able to carry `final`,
@@ -2047,8 +2051,8 @@ compile, 2026-12-06).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
+  tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_declared_in_fallthrough_group_negative.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java]
 

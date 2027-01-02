@@ -82,15 +82,24 @@ impl<'db> JavaFieldInitLowering<'db> {
             return None;
         }
         let item_loc = class.item_loc(db)?;
-        let class_item = vlie_declaration_index::navigate_class_item(self.tree, item_loc)?;
+        let class_item = vlie_declaration_index::navigate_class_item(self.tree, item_loc);
+        let extensions =
+            vlie_extension_declarations::extensions::java_declarations(db, source_file);
+        let extended_class =
+            vlie_declaration_index::navigate_class_item(&extensions.tree, item_loc)?;
         let declarations = &self.declarations;
-        let class_node = declarations.get(class_item.ast_id)?;
-        let class_body = class_node
-            .children()
-            .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))?;
+        let class_body = class_item
+            .and_then(|item| declarations.get(item.ast_id))
+            .and_then(|node| {
+                node.children()
+                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))
+            });
+        if class_item.is_some() && class_body.is_none() {
+            return None;
+        }
         let ctor = match kind {
             lower_java::FieldInit::Constructor(index) => {
-                match class_item.members.get(index as usize)? {
+                match class_item?.members.get(index as usize)? {
                     MemberItem::Constructor(c) => Some(declarations.get(c.ast_id)?),
                     _ => return None,
                 }
@@ -99,9 +108,7 @@ impl<'db> JavaFieldInitLowering<'db> {
         };
         let plugin = match kind {
             lower_java::FieldInit::PluginConstructor(index) => {
-                let added =
-                    vlie_extension_declarations::extensions::java_declarations(db, source_file)
-                        .synthetic(item_loc, index)?;
+                let added = extensions.synthetic(item_loc, index)?;
                 let init = added.constructor_init.as_ref()?;
                 let cause = declarations.get(added.cause)?;
                 let site = match init.origin {
@@ -119,13 +126,9 @@ impl<'db> JavaFieldInitLowering<'db> {
         // fields whose type a plugin rewrote (`@Getter(lazy = true)`, which moves
         // the field's written initializer out of the constructor into the lazy
         // getter method).
-        let extended_class = vlie_declaration_index::navigate_class_item(
-            vlie_extension_declarations::extensions::source_declarations(db, source_file),
-            item_loc,
-        );
         let made_final: FxHashSet<SmolStr> = extended_class
-            .into_iter()
-            .flat_map(|declared| declared.members.iter())
+            .members
+            .iter()
             .filter_map(|m| match m {
                 MemberItem::Field(f) if f.modifiers.contains(vlie_item_tree::Modifiers::FINAL) => {
                     Some(SmolStr::new(f.name.as_str()))
@@ -133,28 +136,54 @@ impl<'db> JavaFieldInitLowering<'db> {
                 _ => None,
             })
             .collect();
-        let skipped_initializers: FxHashSet<SmolStr> =
-            vlie_extension_declarations::extensions::java_declarations(db, source_file)
-                .facts_of(item_loc)
-                .filter_map(|fact| match fact {
-                    vlie_extension_declarations::extensions::ClassFact::RetypedField {
-                        field_slot,
-                    } => match class_item.members.get(*field_slot as usize) {
+        let skipped_initializers: FxHashSet<SmolStr> = extensions
+            .facts_of(item_loc)
+            .filter_map(|fact| match fact {
+                vlie_extension_declarations::extensions::ClassFact::RetypedField { field_slot } => {
+                    match class_item?.members.get(*field_slot as usize) {
                         Some(MemberItem::Field(field)) => Some(SmolStr::new(field.name.as_str())),
                         _ => None,
-                    },
-                    _ => None,
-                })
-                .collect();
+                    }
+                }
+                _ => None,
+            })
+            .collect();
 
+        // A generated class has no Java initializer syntax. Its
+        // constructor's explicit assignment contract is the initialization
+        // sequence described by the extension ABI.
+        let synthetic_fields: Vec<_> = if class_item.is_none() && plugin.is_some() {
+            extended_class
+                .members
+                .iter()
+                .enumerate()
+                .filter_map(|(index, member)| {
+                    let MemberItem::Field(field) = member else {
+                        return None;
+                    };
+                    if !field.modifiers.contains(vlie_item_tree::Modifiers::FINAL)
+                        || field.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+                        || field.has_initializer
+                    {
+                        return None;
+                    }
+                    let synthetic = extensions.synthetic(item_loc, index as u32)?;
+                    let site = declarations.get(synthetic.cause)?;
+                    Some((SmolStr::new(field.name.as_str()), site.clone()))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let overrides = lower_java::FieldInitOverrides {
             made_final: &made_final,
             skipped_initializers: &skipped_initializers,
+            synthetic_fields: &synthetic_fields,
         };
         lower_field_init_body(
             db,
             class,
-            &class_body,
+            class_body.as_ref(),
             kind,
             ctor,
             plugin.as_ref(),
@@ -222,12 +251,13 @@ impl<'db> JavaFieldInitLowering<'db> {
                 let no_overrides = lower_java::FieldInitOverrides {
                     made_final: &no_plugin,
                     skipped_initializers: &no_plugin,
+                    synthetic_fields: &[],
                 };
                 for (kind, ctor) in kinds {
                     if let Some(init) = lower_field_init_body(
                         db,
                         scope,
-                        &body,
+                        Some(&body),
                         kind,
                         ctor.as_ref(),
                         None,
@@ -255,7 +285,7 @@ fn annotations_of(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
 fn lower_field_init_body<'db>(
     db: &'db dyn vlie_salsa::Db,
     scope: FunctionLoc<'db>,
-    class_body: &SyntaxNode,
+    class_body: Option<&SyntaxNode>,
     kind: lower_java::FieldInit,
     ctor: Option<&SyntaxNode>,
     plugin: Option<&lower_java::PluginConstructorBody<'_>>,

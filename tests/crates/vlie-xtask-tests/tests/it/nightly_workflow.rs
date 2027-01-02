@@ -134,7 +134,7 @@ fn a_night_builds_each_release_binary_once() -> Result<()> {
 
     for name in REUSE {
         let text = read(name)?;
-        for build in ["cargo build", "cargo run", "rustup"] {
+        for build in ["cargo build", "cargo run"] {
             assert!(!text.contains(build), "{name} runs `{build}`");
         }
         let workflow = parse(name)?;
@@ -149,12 +149,32 @@ fn a_night_builds_each_release_binary_once() -> Result<()> {
         // GitHub skips a job behind the skipped `binaries` unless its condition
         // calls a status function.
         for (job, value) in &jobs {
+            for run in steps(value).filter_map(|step| step["run"].as_str()) {
+                // Allocation contracts run debug tests, with their own Rust
+                // toolchain. The benchmark jobs reuse the release binaries.
+                if name == "memory" && *job == "allocation-contracts" {
+                    assert!(!run.contains("--release") && !run.contains("--profile"));
+                } else {
+                    assert!(!run.contains("rustup"), "{name}/{job} installs Rust");
+                }
+            }
             if *job != "binaries" && !needs(value).is_empty() {
                 assert!(condition(value).contains("!cancelled()"), "{name}/{job}");
             }
         }
         if name != "corpora" {
             assert!(text.contains("name: release-binaries-Linux"), "{name}");
+        }
+        if name == "memory" {
+            let allocation = jobs["allocation-contracts"];
+            assert!(steps(allocation).any(|step| {
+                step["run"].as_str().is_some_and(|run| {
+                    run.contains("cargo nextest run")
+                        && run.contains("nightly-allocations")
+                        && run.contains("nightly_kotlin_string_concat")
+                        && run.contains("nightly_plugin_annotation_prefilter")
+                })
+            }));
         }
         if let Some(call) = nightly_jobs.get(name) {
             assert!(call["with"]["standalone"].is_null(), "{name}");

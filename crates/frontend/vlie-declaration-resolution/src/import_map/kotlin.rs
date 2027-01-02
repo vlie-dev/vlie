@@ -7,13 +7,14 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_declarations_kotlin::TypeAliasLoc;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_item_tree::{Name, Visibility};
+use vlie_item_tree::{Modifiers, Name, PackageName, Visibility};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
-use crate::types::ImportTarget;
+use crate::types::{ImportTarget, StarImport, StarImportSource};
 
-use super::java::resolve_nested_type_path;
 use super::{ImportAt, dotted, resolve_type_path};
 
 /// Returns true when `type_id` is an `object` or `companion object` declaration
@@ -51,55 +52,51 @@ fn find_members<'db>(
         .collect()
 }
 
-/// Kotlin operator-convention function names that participate in the
-/// operator-renamed-on-import rule ([`DiagnosticKind::KOperatorRenamedOnImport`]).
+/// Whether Kotlin calls a function `name` by convention
+/// (`OperatorConventions.isConventionName`). `mod` and `modAssign` no longer
+/// are such names, and `of` is the one of collection literals. `==` calls
+/// `equals`.
 fn is_operator_name(name: &str) -> bool {
     use crate::ConventionName as C;
-    matches!(
-        C::from_name(name),
-        Some(
-            C::Plus
-                | C::Minus
-                | C::Times
-                | C::Div
-                | C::Rem
-                | C::Mod
-                | C::RangeTo
-                | C::RangeUntil
-                | C::Contains
-                | C::Get
-                | C::Set
-                | C::Invoke
-                | C::PlusAssign
-                | C::MinusAssign
-                | C::TimesAssign
-                | C::DivAssign
-                | C::RemAssign
-                | C::Inc
-                | C::Dec
-                | C::UnaryPlus
-                | C::UnaryMinus
-                | C::Not
-                | C::CompareTo
-                | C::Iterator
-                | C::Next
-                | C::HasNext
-        )
-    )
+    matches!(name, "equals" | "of")
+        || crate::is_component_name(name)
+        || C::from_name(name).is_some_and(|name| !matches!(name, C::Mod | C::ModAssign))
 }
 
-/// K03006: `import … op as op2` renames one operator convention to another.
-/// This is a purely name-based check, independent of whether the target
-/// resolves.
-pub(super) fn operator_renamed_on_import(
-    path: &[Name],
-    alias: Option<&Name>,
+/// K03006 for an import that gives an operator function the name `alias` of
+/// another operator, so that neither operator calls it.
+///
+/// `targets` are what the import binds, and `class` the class they come
+/// through, if any: kotlinc asks a class only for the functions that an object
+/// declares itself.
+pub(super) fn operator_renamed_on_import<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    alias: &Name,
+    class: Option<TypeId<'db>>,
+    targets: &[ImportTarget<'db>],
     at: ImportAt<'_, '_>,
 ) -> Option<Diagnostic> {
-    let last = path.last().map(|n| n.as_str()).unwrap_or_default();
-    let alias = alias?;
-    (is_operator_name(last) && is_operator_name(alias.as_str()) && last != alias.as_str())
-        .then(|| Diagnostic::new(DiagnosticKind::KOperatorRenamedOnImport, at.span()))
+    if !is_operator_name(alias.as_str()) || class.is_some_and(|c| !is_object_decl(db, from, c)) {
+        return None;
+    }
+    let renamed = targets.iter().any(|target| {
+        let &ImportTarget::Member {
+            owner,
+            member_index,
+        } = target
+        else {
+            return false;
+        };
+        class.is_none_or(|class| class == owner)
+            && vlie_declaration_index::type_decl_from(db, from, owner)
+                .member(db, member_index)
+                .is_some_and(|member| {
+                    member.modifiers.contains(Modifiers::OPERATOR)
+                        && member.name.as_str() != alias.as_str()
+                })
+    });
+    renamed.then(|| Diagnostic::new(DiagnosticKind::KOperatorRenamedOnImport, at.span()))
 }
 
 /// Dotted package name of `file`, empty when it has none.
@@ -124,7 +121,9 @@ fn package_of_file(db: &dyn Db, file: FileId) -> String {
 /// check), or one of [`DiagnosticKind::KCannotBeImported`],
 /// [`DiagnosticKind::KPackageCannotBeImported`],
 /// [`DiagnosticKind::KUnresolvedImport`].
-pub fn resolve_kotlin_named_import<'db>(
+///
+/// The answer is the class whose member the import names, if it names one.
+pub(super) fn resolve_kotlin_named_import<'db>(
     db: &'db dyn Db,
     path: &[Name],
     key: &SmolStr,
@@ -132,10 +131,8 @@ pub fn resolve_kotlin_named_import<'db>(
     index: &vlie_declaration_index::ScopedTypeIndex<'db>,
     explicit: &mut FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
     diagnostics: &mut Vec<Diagnostic>,
-) {
-    let Some((last, owner_path)) = path.split_last() else {
-        return;
-    };
+) -> Option<TypeId<'db>> {
+    let (last, owner_path) = path.split_last()?;
     let last = last.as_str();
     let from = index.from();
 
@@ -187,7 +184,7 @@ pub fn resolve_kotlin_named_import<'db>(
     }
     let alias = type_id
         .is_none()
-        .then(|| vlie_declarations_kotlin::package_type_alias(db, from, &owner_package, last))
+        .then(|| vlie_declarations_kotlin::imported_type_alias(db, from, &owner_package, last))
         .flatten();
     if let Some(alias) = alias {
         bind_kotlin_import(
@@ -212,31 +209,8 @@ pub fn resolve_kotlin_named_import<'db>(
     // package-private Java class in another package. The import still binds
     // them, so each use reports the same access and navigation keeps the
     // declaration.
-    let visibility_word = |visibility| match visibility {
-        Visibility::Private => Some("private"),
-        Visibility::Internal => Some("internal"),
-        Visibility::PackagePrivate => Some("package-private"),
-        Visibility::Public | Visibility::Protected => None,
-    };
-    let hidden: Option<(&'static str, SmolStr)> = match type_id
-        .map(|class| (class, class.origin(db)))
-    {
-        Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
-            let visibility = vlie_declaration_index::type_decl_from(db, from, class).visibility(db);
-            (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
-                .then(|| visibility_word(visibility))
-                .flatten()
-                .map(|word| {
-                    let owner = match origin {
-                        DeclOrigin::Source(file) => declaring_file_name(db, file),
-                        DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
-                        DeclOrigin::Bytecode => SmolStr::new(&owner_package),
-                        _ => unreachable!(),
-                    };
-                    (word, owner)
-                })
-        }
-        Some(_) => None,
+    let hidden: Option<Hidden> = match type_id {
+        Some(class) => hidden_class(db, from, &from_package, class),
         None if alias.is_some() => None,
         None => source.first().and_then(|first| {
             (!crate::resolve::is_visible(
@@ -247,9 +221,7 @@ pub fn resolve_kotlin_named_import<'db>(
                 from,
                 &from_package,
             ))
-            .then(|| visibility_word(first.visibility))
-            .flatten()
-            .map(|word| (word, declaring_file_name(db, first.file)))
+            .then(|| Hidden::new(last, first.visibility, declaring_file_name(db, first.file)))
         }),
     };
     let all_source_hidden = source.iter().all(|member| {
@@ -283,61 +255,66 @@ pub fn resolve_kotlin_named_import<'db>(
         );
         has_classpath_callable = callables.len() > before;
     }
-    if let Some((word, owner)) = hidden
+    if let Some(hidden) = hidden
         && all_source_hidden
         && !has_classpath_callable
     {
-        diagnostics.push(Diagnostic::with_args(
-            DiagnosticKind::KInvisibleReference,
-            at.span(),
-            [SmolStr::new(last), SmolStr::new_static(word), owner],
-        ));
+        diagnostics.push(hidden.diagnostic(at));
     }
     let of_package = type_id.is_some() || alias.is_some() || !callables.is_empty();
     if !callables.is_empty() {
         explicit.entry(key.clone()).or_default().extend(callables);
     }
     if of_package {
-        return;
+        return None;
     }
 
     // 3. A name in a class: `import a.b.C.name`.
-    let owner = resolve_type_path(db, owner_path, index)
-        .or_else(|| resolve_nested_type_path(db, owner_path, from).map(|(owner, _)| owner));
-    match owner.map(|owner| class_import(db, owner, from, last)) {
-        Some(ClassImport::Found(targets)) => {
-            // K04002: the import still binds the members, as for a package's.
-            if let Some((word, class)) = hidden_java_statics(db, from, &targets) {
-                diagnostics.push(Diagnostic::with_args(
-                    DiagnosticKind::KInvisibleReference,
-                    at.span(),
-                    [SmolStr::new(last), SmolStr::new_static(word), class],
-                ));
+    if let Some(owner) = class_at(db, owner_path, index) {
+        let class = owner.class;
+        // K04002: a class of the path that the file can't use, and the
+        // members when it can use none of them. The import still binds them,
+        // as it does a package's.
+        diagnostics.extend(
+            owner
+                .hidden(db, from, &from_package)
+                .into_iter()
+                .map(|hidden| hidden.diagnostic(at)),
+        );
+        match class_import(db, class, from, last) {
+            ClassImport::Found(mut targets) => {
+                if let Some(hidden) = hidden_members(db, from, &from_package, last, &targets) {
+                    diagnostics.push(hidden.diagnostic(at));
+                }
+                // kotlinc finds a nested class under the name of its class
+                // only, so one named through a typealias isn't bound, which
+                // each use reports.
+                if owner.alias.is_some() {
+                    targets.retain(|target| matches!(target, ImportTarget::Member { .. }));
+                }
+                bind_kotlin_import(explicit, key, targets, at, diagnostics);
+                return Some(class);
             }
-            bind_kotlin_import(explicit, key, targets, at, diagnostics);
-            return;
+            // K03003: a function or property of a class that is no object.
+            ClassImport::NeedsInstance => {
+                diagnostics.push(Diagnostic::with_args(
+                    DiagnosticKind::KCannotBeImported,
+                    at.span(),
+                    [SmolStr::new(last)],
+                ));
+                return None;
+            }
+            ClassImport::Absent => {}
         }
-        // K03003: a function or property of a class that is no object.
-        Some(ClassImport::NeedsInstance) => {
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::KCannotBeImported,
-                at.span(),
-                [SmolStr::new(last)],
-            ));
-            return;
-        }
-        Some(ClassImport::Absent) | None => {}
     }
 
     // 4. A bare package: `import a.b.subpackage`.
-    if !path.is_empty()
-        && vlie_declaration_index::package_exists(db, Language::Kotlin, &dotted(path))
-    {
+    if vlie_declaration_index::package_exists(db, Language::Kotlin, &dotted(path)) {
         diagnostics.push(Diagnostic::new(
             DiagnosticKind::KPackageCannotBeImported,
             at.span(),
         ));
-        return;
+        return None;
     }
 
     // 5. Nothing resolved.
@@ -346,6 +323,221 @@ pub fn resolve_kotlin_named_import<'db>(
         at.span(),
         [SmolStr::new(dotted(path))],
     ));
+    None
+}
+
+/// The class the qualified name `path` names in an import of a Kotlin file.
+pub(super) struct NamedClass<'db> {
+    pub(super) class: TypeId<'db>,
+    /// The typealias that stands for the class, when the path names one.
+    alias: Option<TypeAliasLoc<'db>>,
+}
+
+/// The class `path` names in an import of the Kotlin file `index` reads for: a
+/// top-level class or typealias of a package, or a nested class of one. A
+/// class doesn't give the nested classes it inherits, nor does a typealias
+/// give its class's.
+pub(super) fn class_at<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
+) -> Option<NamedClass<'db>> {
+    let (last, package) = path.split_last()?;
+    if let Some(class) = resolve_type_path(db, path, index) {
+        return Some(NamedClass { class, alias: None });
+    }
+    let from = index.from();
+    let alias =
+        vlie_declarations_kotlin::imported_type_alias(db, from, &dotted(package), last.as_str());
+    if let Some(alias) = alias {
+        let expanded = vlie_declarations_kotlin::expanded_alias_decl(db, from, alias)?;
+        return match *expanded.body {
+            vlie_declarations_kotlin::ExpandedAliasType::Class { type_id, .. } => {
+                Some(NamedClass {
+                    class: type_id,
+                    alias: Some(alias),
+                })
+            }
+            _ => None,
+        };
+    }
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
+    (0..path.len() - 1).find_map(|split| {
+        let top = resolve_type_path(db, &path[..=split], index)?;
+        let class = path[split + 1..].iter().try_fold(top, |owner, name| {
+            vlie_declaration_index::declared_nested_type_id_in(db, view, owner, name.as_str())
+        })?;
+        Some(NamedClass { class, alias: None })
+    })
+}
+
+impl<'db> NamedClass<'db> {
+    /// Each declaration the name goes through that `from` can't use: the
+    /// typealias, the class and the classes around it.
+    fn hidden(&self, db: &'db dyn Db, from: FileId, from_package: &str) -> Vec<Hidden> {
+        let classes = std::iter::successors(Some(self.class), |&class| {
+            vlie_declaration_index::enclosing_class_type_id(db, class)
+        });
+        self.alias
+            .and_then(|alias| hidden_alias(db, from, alias))
+            .into_iter()
+            .chain(classes.filter_map(|class| hidden_class(db, from, from_package, class)))
+            .collect()
+    }
+}
+
+/// The on-demand import of `path` in a Kotlin file, with a diagnostic for what
+/// is wrong with it.
+///
+/// A package comes before a class of the same dotted name, except that an
+/// object is refused first: K03004, because a singleton's members must be
+/// imported one by one. So is an enum entry. K04002 tells of a class that the
+/// file can't use, and the classes around it count no more than in kotlinc.
+/// Nothing known stands for a package without declarations.
+pub(super) fn star_import<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    at: ImportAt<'_, '_>,
+    index: &vlie_declaration_index::ScopedTypeIndex<'db>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<StarImport<'db>> {
+    let from = index.from();
+    let (last, owner_path) = path.split_last()?;
+    let singleton = |name: SmolStr| {
+        Diagnostic::with_args(
+            DiagnosticKind::KCannotAllUnderImportFromSingleton,
+            at.span(),
+            [name],
+        )
+    };
+    let named = class_at(db, path, index);
+    let is_object = named
+        .as_ref()
+        .is_some_and(|named| is_object_decl(db, from, named.class));
+    let package_exists =
+        || vlie_declaration_index::package_exists(db, Language::Kotlin, &dotted(path));
+    if let Some(named) = named
+        && (is_object || !package_exists())
+    {
+        if is_object {
+            diagnostics.push(singleton(simple_name(db, named.class)));
+        }
+        let hidden = match named.alias {
+            Some(alias) => hidden_alias(db, from, alias),
+            None => hidden_class(db, from, &package_of_file(db, from), named.class),
+        };
+        diagnostics.extend(hidden.map(|hidden| hidden.diagnostic(at)));
+        let source = match named.alias {
+            Some(_) => StarImportSource::Alias(named.class),
+            None => StarImportSource::Type(named.class),
+        };
+        return (!is_object).then_some(StarImport { source });
+    }
+    let is_entry = || {
+        class_at(db, owner_path, index).is_some_and(|owner| {
+            let decl = vlie_declaration_index::type_decl_from(db, from, owner.class);
+            find_members(db, from, owner.class, last.as_str())
+                .into_iter()
+                .filter_map(|member| decl.member(db, member))
+                .any(|member| matches!(member.kind, MemberDeclKind::EnumConstant))
+        })
+    };
+    if !package_exists() && is_entry() {
+        diagnostics.push(singleton(SmolStr::new(last.as_str())));
+        return None;
+    }
+    Some(StarImport {
+        source: StarImportSource::Package(PackageName(path.iter().cloned().collect())),
+    })
+}
+
+/// A declaration an import names that the importing Kotlin file can't use.
+struct Hidden {
+    name: SmolStr,
+    access: &'static str,
+    /// The file, package or class that the access is limited to.
+    scope: SmolStr,
+}
+
+impl Hidden {
+    fn new(name: &str, visibility: Visibility, scope: SmolStr) -> Self {
+        let access = match visibility {
+            Visibility::Private => "private",
+            Visibility::Internal => "internal",
+            Visibility::PackagePrivate => "package-private",
+            Visibility::Protected => "protected",
+            Visibility::Public => "public",
+        };
+        Self {
+            name: SmolStr::new(name),
+            access,
+            scope,
+        }
+    }
+
+    /// K04002 for the declaration.
+    fn diagnostic(self, at: ImportAt<'_, '_>) -> Diagnostic {
+        Diagnostic::with_args(
+            DiagnosticKind::KInvisibleReference,
+            at.span(),
+            [self.name, SmolStr::new_static(self.access), self.scope],
+        )
+    }
+}
+
+fn simple_name(db: &dyn Db, class: TypeId<'_>) -> SmolStr {
+    class.fqn(db).class_path.last().cloned().unwrap_or_default()
+}
+
+/// `class` when the Kotlin file `from` can't use it. The classes around it
+/// don't count.
+fn hidden_class<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    from_package: &str,
+    class: TypeId<'db>,
+) -> Option<Hidden> {
+    let visibility = vlie_declaration_index::type_decl_from(db, from, class).visibility(db);
+    let enclosing = vlie_declaration_index::enclosing_class_type_id(db, class);
+    // A member of an interface is public where it isn't private (JLS 9.5).
+    let in_interface = enclosing.is_some_and(|outer| {
+        vlie_declaration_index::type_decl_from(db, from, outer)
+            .kind(db)
+            .is_interface_like()
+    });
+    if visibility == Visibility::PackagePrivate && in_interface
+        || crate::resolve::visible_by_origin(db, class, visibility, from, from_package)
+    {
+        return None;
+    }
+    let name = simple_name(db, class);
+    let scope = match (enclosing, class.origin(db)) {
+        (Some(outer), _) => simple_name(db, outer),
+        (None, DeclOrigin::Source(file)) => declaring_file_name(db, file),
+        (None, _) => match class.fqn(db).package {
+            package if package.is_empty() => name.clone(),
+            package => package,
+        },
+    };
+    Some(Hidden::new(&name, visibility, scope))
+}
+
+/// The typealias `alias` when the Kotlin file `from` can't use it.
+fn hidden_alias<'db>(db: &'db dyn Db, from: FileId, alias: TypeAliasLoc<'db>) -> Option<Hidden> {
+    let visibility = vlie_declarations_kotlin::type_alias_decl(db, from, alias)?.visibility;
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
+    let name = vlie_declarations_kotlin::type_alias_name(db, view, alias)?;
+    let (visible, scope) = match alias {
+        TypeAliasLoc::Source { file, .. } => (
+            crate::resolve::is_visible(db, visibility, file, "", from, ""),
+            declaring_file_name(db, file),
+        ),
+        TypeAliasLoc::Member { owner, .. } | TypeAliasLoc::Library { facade: owner, .. } => (
+            crate::resolve::visible_by_origin(db, owner, visibility, from, ""),
+            owner.fqn(db).package,
+        ),
+    };
+    (!visible).then(|| Hidden::new(&name, visibility, scope))
 }
 
 /// Bind the name `key` to `targets`, one Kotlin import's, in addition to what
@@ -358,6 +550,9 @@ fn bind_kotlin_import<'db>(
     at: ImportAt<'_, '_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    if targets.is_empty() {
+        return;
+    }
     let bound = explicit.entry(key.clone()).or_default();
     if targets
         .iter()
@@ -424,106 +619,77 @@ fn class_import<'db>(
         found.push(ImportTarget::TypeAlias(alias));
     }
     let is_object = is_object_decl(db, from, owner);
-    let inherits = is_object
+    let gives_inherited = is_object
         || vlie_declaration_index::declaring_language(db, view, owner)
             == Some(vlie_salsa::Language::Java);
-    let members: Vec<(TypeId<'db>, u32)> = if inherits {
-        // Reading each parameter through its file's import map would make
-        // this query depend on itself when two files import from each other.
-        crate::resolve::members_over_type_closure_keyed(
-            db,
-            owner,
-            name,
-            from,
-            false,
-            crate::resolve::ParamKeys::Written,
-        )
-        .into_iter()
-        .filter_map(|member| match member {
-            crate::types::ResolvedName::Member {
-                owner,
-                member_index,
-            } => Some((owner, member_index)),
-            _ => None,
-        })
-        .collect()
-    } else {
-        find_members(db, from, owner, name)
-            .into_iter()
-            .map(|member_index| (owner, member_index))
-            .collect()
-    };
-    let has_member = !members.is_empty();
-    found.extend(
-        members
-            .into_iter()
-            .filter(|&(owner, member_index)| {
-                // Kotlin named imports from classes bind the static members
-                // only, unless the class is an object.
-                is_object
-                    || crate::resolve::is_static_imported_member(
-                        db,
-                        from,
-                        &crate::ResolvedName::Member {
-                            owner,
-                            member_index,
-                        },
-                    )
-            })
-            .map(|(owner, member_index)| ImportTarget::Member {
-                owner,
-                member_index,
-            }),
+    // Reading each parameter through its file's import map would make this
+    // query depend on itself when two files import from each other.
+    let members = crate::resolve::members_over_type_closure_keyed(
+        db,
+        owner,
+        name,
+        from,
+        false,
+        crate::resolve::ParamKeys::Written,
     );
-    match (found.is_empty(), has_member) {
+    let mut has_instance_member = false;
+    for member in members {
+        let crate::ResolvedName::Member {
+            owner: declaring,
+            member_index,
+        } = member
+        else {
+            continue;
+        };
+        // Kotlin named imports from classes bind the static members only,
+        // unless the class is an object.
+        if !is_object && !crate::resolve::is_static_imported_member(db, from, &member) {
+            has_instance_member = true;
+        } else if gives_inherited || declaring == owner {
+            found.push(ImportTarget::Member {
+                owner: declaring,
+                member_index,
+            });
+        }
+    }
+    match (found.is_empty(), has_instance_member) {
         (false, _) => ClassImport::Found(found),
         (true, true) => ClassImport::NeedsInstance,
         (true, false) => ClassImport::Absent,
     }
 }
 
-/// Why the Kotlin file `from` can import none of `targets`, with the name of
-/// the class declaring the first: each is a member of a Java class that is
-/// private, or package-private in another package. A protected one imports,
-/// since a subclass may use it.
-fn hidden_java_statics<'db>(
+/// The first of the functions and properties `name` among `targets`, a class's
+/// members, when the Kotlin file `from` can use none of them. A protected one
+/// imports, since a subclass may use it, and a nested class is asked for its
+/// access only at a use.
+fn hidden_members<'db>(
     db: &'db dyn Db,
     from: FileId,
+    from_package: &str,
+    name: &str,
     targets: &[ImportTarget<'db>],
-) -> Option<(&'static str, SmolStr)> {
-    let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
-    let package = package_of_file(db, from);
-    let hidden = |target: &ImportTarget<'db>| {
+) -> Option<Hidden> {
+    let mut first = None;
+    for target in targets {
         let &ImportTarget::Member {
             owner,
             member_index,
         } = target
         else {
-            return None;
+            continue;
         };
-        if vlie_declaration_index::declaring_language(db, view, owner) != Some(Language::Java) {
+        let decl = vlie_declaration_index::type_decl_from(db, from, owner);
+        let visibility = decl.member(db, member_index)?.visibility;
+        // An interface's members are public where they aren't private.
+        if visibility == Visibility::PackagePrivate && decl.kind(db).is_interface_like()
+            || crate::resolve::visible_by_origin(db, owner, visibility, from, from_package)
+        {
             return None;
         }
-        let decl = vlie_declaration_index::type_decl_from(db, from, owner);
-        let word = match decl.member(db, member_index)?.visibility {
-            Visibility::Private => "private",
-            // An interface's members are public where they aren't private.
-            Visibility::PackagePrivate
-                if !decl.kind(db).is_interface_like()
-                    && owner.fqn(db).package.as_str() != package.as_str() =>
-            {
-                "package-private"
-            }
-            _ => return None,
-        };
-        let class = owner.fqn(db).class_path.last().cloned().unwrap_or_default();
-        Some((word, class))
-    };
-    let first = hidden(targets.first()?)?;
-    targets
-        .iter()
-        .all(|target| hidden(target).is_some())
-        .then_some(first)
+        first.get_or_insert((visibility, owner));
+    }
+    first.map(|(visibility, owner)| Hidden::new(name, visibility, simple_name(db, owner)))
 }
 
 /// What `name` names after the class name `owner` in the Kotlin file `from`,
