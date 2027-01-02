@@ -13,7 +13,8 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarargNotLastParameter.java]
 
 When a method or constructor parameter list has a non-vararg parameter
 after a vararg (`...`) parameter, the syntax analysis MUST report J02004
@@ -26,7 +27,8 @@ VarargNotLastParameter on each later non-vararg parameter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters.java,
   tests/diagnostics/java/02-modifiers-and-declaration/MultipleVarargParameters_003.java]
 
 When a method or constructor parameter list declares a second vararg
@@ -40,7 +42,8 @@ MultipleVarargParameters once on the list.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 
 When a method declaration outside an interface or annotation interface
@@ -54,7 +57,8 @@ J02006 AbstractMethodWithBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/NativeMethodWithBody.java]
 
 When a method declaration carries `native` and has a body block, the
@@ -67,7 +71,8 @@ syntax analysis MUST report J02007 NativeMethodWithBody.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers.java,
   tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers_negative.java,
@@ -85,11 +90,13 @@ token.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_002.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_002.java]
 
 When one modifier list holds two of `public`, `private`, and
 `protected`, or `abstract` with `final`, `final` with `volatile`, or on
@@ -104,9 +111,11 @@ once for the first conflict.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers/ModifierNotAllowed_static_class_in_inner_class_below_release_16.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_interface_member_type_access.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_interface_member_type_access.java,
+  tests/diagnostics/java/02-modifiers/ModifierNotAllowed_static_class_in_inner_class_below_release_16.java]
 
 When `transient` or `volatile` modifies a method, or `native`,
 `synchronized`, or `abstract` modifies a field, the syntax analysis MUST
@@ -119,7 +128,8 @@ report J02010 ModifierNotAllowed on the offending token.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/ModifierOnLocalVariable.java]
 
 When a local-variable declaration carries a modifier keyword other than
 `final`, the syntax analysis MUST report J02011 ModifierOnLocalVariable.
@@ -131,7 +141,8 @@ When a local-variable declaration carries a modifier keyword other than
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative.java]
 
 When a method is declared both `abstract` and `native`, the syntax
 analysis MUST report J02012 AbstractNative.
@@ -143,7 +154,8 @@ analysis MUST report J02012 AbstractNative.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized.java]
 
 When a method is declared both `abstract` and `synchronized`, the syntax
 analysis MUST report J02013 AbstractSynchronized.
@@ -155,7 +167,8 @@ analysis MUST report J02013 AbstractSynchronized.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_003.java]
 
 When a catch parameter carries a modifier keyword other than `final`,
@@ -189,6 +202,8 @@ also report J02016.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When a class, interface, enum, record, annotation interface, or method
@@ -212,7 +227,8 @@ release and only `Lint`'s defaults depend on it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_002.java]
 
 When the target release is 10 or later and a local-variable declaration
@@ -233,11 +249,12 @@ instead, and below release 10 `var` is an ordinary type name so
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_without_initializer.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer_after_failed_parse.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer_after_failed_parse.java]
 
 When the target release is 10 or later and a declarator of a
 local-variable declaration whose type is `var` has no `=` initializer,
@@ -258,8 +275,9 @@ name MUST report only the array-notation error, and below release 10
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/02-modifiers/VarWithArrayNotation_lambda_parameter.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation.java,
+  tests/diagnostics/java/02-modifiers/VarWithArrayNotation_lambda_parameter.java]
 
 When the target release is 10 or later and `var` is combined with array
 brackets, either as `var[]` or as `var name[]` in a declaration's first

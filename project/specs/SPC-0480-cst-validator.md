@@ -360,12 +360,15 @@ subnormals (`REQ-5518`, `REQ-5519`).
 
 ### Testing
 
-Java checks are tested through diagnostics fixtures under
-`tests/diagnostics/java/`; a fixture's `//! release:` line sets an older
-target. Kotlin unit tests instantiate a single check directly via
-`analysis::test_support::{check_kotlin, check_kotlin_with_version}`.
-`TargetVersions::default` targets the latest Java and Kotlin releases.
-The tests in `crates/syntax/vlie-syntax/src/analysis/mod.rs` run all
+The Java and Kotlin companion crates under
+`tests/crates/vlie-syntax-check-java-tests/` and
+`tests/crates/vlie-syntax-check-kotlin-tests/` exercise syntax-check
+decisions using in-memory CSTs and the public check registry.
+Diagnostics fixtures under `tests/diagnostics/` guard pipeline behavior
+and compiler verdicts. A fixture's `//! release:` line sets the target
+release. `TargetVersions::default` targets the latest Java and Kotlin
+releases. The tests in
+`tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs` run all
 built-in checks on arbitrary Unicode and mutated Java and Kotlin
 sources, including Kotlin scripts, in full and diet mode (REQ-7605).
 They compare each check's findings in isolation and in the full dispatch

@@ -43,8 +43,9 @@ the syntax analysis MUST report K22003 ElseBranchNotLast.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt]
 
 When a Kotlin when with no entries appears in a value-required position,
 the syntax analysis MUST report K22004 EmptyWhenExpression.
@@ -74,8 +75,9 @@ kotlinc rejects each with `ILLEGAL_DECLARATION_IN_WHEN_SUBJECT`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_initializer.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_expression_body.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_initializer.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_return_value.kt]
 
 When a Kotlin when without a subject is used in a value-required
@@ -88,6 +90,7 @@ MUST report K22006 NoElseInWhen.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs]
 
 When a Kotlin when without a subject has a guarded or comma-separated
 entry, or any entry combines a comma-separated condition with a guard,

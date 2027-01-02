@@ -2,24 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Direct integration tests for the language-agnostic Wadler-Lindig printer
-//! and [`vlie_formatter::ir`] primitives (`REQ-8207`, `REQ-8217`).
+//! and [`vlie_format_document::ir`] primitives (`REQ-8207`, `REQ-8217`).
 
 use text_size::{TextRange, TextSize};
-use vlie_formatter::ir::{
+use vlie_core::IndentStyle;
+use vlie_format_document::ir::{
     FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent, inline_suffix,
     line_suffix, line_suffix_boundary, list, no_break, soft_line, soft_line_or_space, source_text,
     space, verbatim,
 };
-use vlie_formatter::printer::print;
-use vlie_formatter::{FormatOptions, IndentStyle, SourceMapEntry};
+use vlie_format_document::printer::print;
+use vlie_format_document::{LayoutOptions, SourceMapEntry};
 
-fn options(line_width: u16) -> FormatOptions {
-    FormatOptions {
-        indent_style: IndentStyle::Spaces,
-        indent_width: 4,
-        line_width,
-        ..FormatOptions::default()
-    }
+fn options(line_width: u16) -> LayoutOptions {
+    LayoutOptions::new(IndentStyle::Spaces, 4, line_width)
 }
 
 /// Source text that touches the texts beside it, so the printer keeps none of
@@ -436,12 +432,7 @@ fn empty_line_emits_single_blank_line_with_no_trailing_spaces() {
 
 #[test]
 fn tabs_indent_style_emits_tabs() {
-    let opts = FormatOptions {
-        indent_style: IndentStyle::Tabs,
-        indent_width: 4,
-        line_width: 80,
-        ..FormatOptions::default()
-    };
+    let opts = LayoutOptions::new(IndentStyle::Tabs, 4, 80);
     let doc = expand_group(list(vec![
         joined_text("{"),
         indent(list(vec![hard_line(), joined_text("x;")])),

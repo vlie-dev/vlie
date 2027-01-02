@@ -9,7 +9,6 @@
 use crate::support::{fixtures, format_lossless, language, parse};
 use proptest::prelude::*;
 use vlie_core::Language;
-use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};
 use vlie_syntax::{SyntaxNode, SyntaxToken};
 use vlie_syntax_kind::SyntaxKind;
@@ -266,16 +265,19 @@ fn file_name(language: Language) -> &'static str {
 /// `ERROR` siblings form one region, as the formatter emits them as one span.
 fn error_regions(source: &str, language: Language) -> Vec<String> {
     let root = parse(file_name(language), source);
-    let comments = Comments::from_root(&root);
     let is_error = |node: &SyntaxNode| node.kind() == SyntaxKind::ERROR;
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for node in root.descendants().filter(is_error) {
         if node.ancestors().skip(1).any(|a| is_error(&a)) {
             continue;
         }
-        let Some(range) = comments.trimmed_range(&node) else {
-            continue;
-        };
+        let mut tokens = node
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| !token.kind().is_trivia() && token.kind() != SyntaxKind::EOF);
+        let Some(first) = tokens.next() else { continue };
+        let last = tokens.last().unwrap_or_else(|| first.clone());
+        let range = first.text_range().cover(last.text_range());
         let end = usize::from(range.end());
         match spans.last_mut() {
             Some(last) if node.prev_sibling().is_some_and(|prev| is_error(&prev)) => last.1 = end,

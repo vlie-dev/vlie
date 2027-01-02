@@ -4,9 +4,19 @@
 //! The value of a Java or Kotlin floating-point literal, rounded once to its
 //! own type (JLS 3.10.2): `float` text is never rounded through `double`.
 
+use std::borrow::Cow;
+
+fn without_underscores(text: &str) -> Cow<'_, str> {
+    if text.as_bytes().contains(&b'_') {
+        Cow::Owned(text.replace('_', ""))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// The value of a `double` literal, or `None` for malformed text.
 pub fn double_literal_value(text: &str) -> Option<f64> {
-    let digits = text.trim_end_matches(['d', 'D']).replace('_', "");
+    let digits = without_underscores(text.trim_end_matches(['d', 'D']));
     match hexadecimal_body(&digits) {
         Some(body) => hexadecimal_value(body, 53, -1074),
         None => digits.parse().ok(),
@@ -15,7 +25,7 @@ pub fn double_literal_value(text: &str) -> Option<f64> {
 
 /// The value of a `float` literal, or `None` for malformed text.
 pub fn float_literal_value(text: &str) -> Option<f32> {
-    let digits = text.trim_end_matches(['f', 'F']).replace('_', "");
+    let digits = without_underscores(text.trim_end_matches(['f', 'F']));
     match hexadecimal_body(&digits) {
         // The value is already rounded to `float`'s precision, so narrowing it
         // is exact, and past `Float.MAX_VALUE` it gives infinity.

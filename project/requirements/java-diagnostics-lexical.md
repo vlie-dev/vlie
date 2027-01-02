@@ -335,6 +335,10 @@ IllegalLineContinuation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
+  tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java]
 
 When an integer literal's value is outside the representable range of
 its type, the syntax analysis MUST report J00028 IntegerOverflow, except
@@ -348,6 +352,12 @@ stays expressible.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
+  tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_double_and_significand.java,
+  tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_precision.java,
+  tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java]
 
 When a floating-point literal's value exceeds its type's finite range
 and rounds to infinity, the syntax analysis MUST report J00029
@@ -359,6 +369,12 @@ FloatOverflow.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
+  tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_double_and_significand.java,
+  tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_precision.java,
+  tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java]
 
 When a floating-point literal with non-zero source text rounds to zero
 in its type, the syntax analysis MUST report J00030 FloatUnderflow.
@@ -380,6 +396,7 @@ every input, advancing on every character and never panicking.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]
 
 When the lines of a text block whose indentation counts begin with
@@ -530,6 +547,7 @@ point of its value; javac 25.0.5 reports no decoding error for the bytes
 - status: approved
 - revised: 2026-12-03
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]
 
 When a line of a text block's content keeps text past the indentation

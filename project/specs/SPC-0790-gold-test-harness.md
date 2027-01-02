@@ -100,14 +100,17 @@ harnesses (`corpus` and `check-corpus`) belong to `SPC-0800` and
 
 ## Boundary
 
-Source-observable pipeline outputs belong in layer or diagnostics gold
-fixtures (`REQ-9418`). Unit-test coverage is independent of the gold
-suites: a gold fixture never replaces or forbids focused unit tests, and
-no unit test is omitted or deleted solely because gold fixtures exercise
-the same input (`REQ-9419`). Every workspace crate is covered by
-isolated unit tests for its public API, invariants, error paths,
-incremental recomputation (`REQ-9422`), concurrency/cancellation, and
-port contracts using `tests/crates/vlie-test-mocks/` (`REQ-9420`).
+Source-observable outputs of the assembled pipeline belong in layer or
+diagnostics gold fixtures (`REQ-9418`). Companion crates exercise the
+owner's public API with small inputs, covering its branches, boundaries,
+and error paths without adding test-only production exports. Unit-test
+coverage is independent of the gold suites: a gold fixture never
+replaces or forbids focused unit tests, and no unit test is omitted or
+deleted solely because gold fixtures exercise the same input
+(`REQ-9419`). Every workspace crate is covered by isolated unit tests
+for its public API, invariants, error paths, incremental recomputation
+(`REQ-9422`), concurrency/cancellation, and port contracts using
+`tests/crates/vlie-test-mocks/` (`REQ-9420`).
 
 ## Behaviour
 

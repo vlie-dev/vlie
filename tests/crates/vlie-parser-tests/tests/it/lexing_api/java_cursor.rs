@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lexing::lexer::java_cursor::JavaCursor;
+use std::borrow::Cow;
+
+use vlie_lexing::lexer::java_cursor::{JavaCursor, translated_token_text};
 
 #[test]
 fn ascii_chars_advance_single_byte() {
@@ -206,4 +208,17 @@ fn unicode_escape_producing_backslash() {
     assert_eq!(c.advance(), '\\'); // \u005c → '\'
     assert_eq!(c.advance(), 'A'); // \u0041 → 'A'
     assert!(c.is_eof());
+}
+
+#[test]
+fn translated_token_text_borrows_ordinary_numeric_spelling() {
+    for spelling in ["1.5", "0x1p128f", "1_000.0d", ""] {
+        assert!(
+            matches!(translated_token_text(spelling), Cow::Borrowed(value) if value == spelling)
+        );
+    }
+    assert!(matches!(translated_token_text(r"0x1p\u0031\u0032\u0038f"),
+        Cow::Owned(value) if value == "0x1p128f"));
+    assert!(matches!(translated_token_text(r"1\uuuu005f0.5"),
+        Cow::Owned(value) if value == "1_0.5"));
 }

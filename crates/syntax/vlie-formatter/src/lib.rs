@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa-free FormatElement IR, Wadler-Lindig printer, Java/Kotlin CST
-//! frontends, and canonical import layout (SPC-0340).
+//! Salsa-free Java/Kotlin CST formatting, comment attachment, ranges, and
+//! canonical import layout (SPC-0340).
 //!
 //! Salsa-free document-IR formatter and language-agnostic Wadler-Lindig
 //! printer for Java and Kotlin (`SPC-0340`).
@@ -11,17 +11,25 @@
 //! either raw source text (via [`format_source`]) or an already-parsed
 //! [`SyntaxNode`] (via [`format_node_with_source`], [`format_range`], and
 //! [`line_indentation`]). Language-specific frontends lower the Java or Kotlin
-//! CST into a [`ir::FormatElement`] intermediate representation with lossless
+//! CST into a `vlie_format_document::ir::FormatElement` intermediate representation with lossless
 //! comment attachment (`REQ-1421`, `REQ-8203`) and verbatim `ERROR`/literal
-//! preservation (`REQ-1422`), and the language-agnostic printer in [`printer`]
-//! handles line breaking (`REQ-8207`), indentation, [`ir::FormatElement::BestFitting`]
-//! selection (`REQ-8217`), and [`ir::FormatElement::LineSuffix`] flushing.
+//! preservation (`REQ-1422`), and the language-agnostic printer in `vlie_format_document::printer`
+//! handles line breaking (`REQ-8207`), indentation, `BestFitting`
+//! selection (`REQ-8217`), and `LineSuffix` flushing.
 //!
 //! # Testing
 //!
-//! Formatter output is tested by the fixture pairs in `tests/fixtures/`: a
-//! source file and its `.gold`, which `UPDATE_EXPECT=1` writes. A Rust test
-//! holds only what a file can't show.
+//! The public API unit tests in `tests/crates/vlie-formatter-tests/` use
+//! in-memory source strings and parsed CSTs. Document construction and
+//! rendering decisions belong to `vlie-format-document` and its own
+//! companion tests. The formatter has no system
+//! ports requiring mocks. Fixture pairs in `tests/fixtures/` additionally
+//! guard whole-file and range output. Fixture-driven tests and the large
+//! stack-safety tests supplement focused tests of layout decisions.
+//! Internal dispatch and recovery guards are exercised through valid and
+//! recovered CSTs. Whole-file fixture comparisons and range snapshots are
+//! fixture-backed, not counted as focused unit tests. The crate has no
+//! incremental database or protocol surface.
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
@@ -34,19 +42,15 @@
 //! | A comment at any Kotlin token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/it/properties.rs::a_comment_at_any_kotlin_token_boundary_survives` |
 //! | A comment attaches to its nearest meaningful node. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::comments_attach_to_what_they_describe` |
 //! | An inline comment before closing punctuation belongs to what the punctuation closes. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::inline_comments_attach_inside_their_punctuation` |
-//! | A comment inside a verbatim region is never attached. | a pure data structure or algorithm | REQ-1422 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::comments_inside_verbatim_regions_stay_unattached` |
-//! | A node's trimmed range holds no trivia. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::trimmed_ranges_hold_no_trivia` |
+//! | A comment inside a recovery region prints in its byte-exact source span. | a pure data structure or algorithm | REQ-1422 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::comments_inside_verbatim_regions_stay_unattached` |
+//! | CST traversal maps every significant token and comment across empty nodes. | a pure data structure or algorithm | REQ-1421, REQ-1424 | `tests/it/comment_attachment.rs::kotlin_and_java_source_map_keeps_comments_and_significant_tokens` |
+//! | Field range formatting excludes leading trivia and empty nodes emit no spans. | a pure data structure or algorithm | REQ-1424 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::trimmed_ranges_hold_no_trivia` |
 //! | A Java `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::java_error_regions_are_preserved_verbatim` |
 //! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
 //! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/it/properties.rs::an_unfinished_java_file_keeps_its_code` |
 //! | An unfinished Kotlin file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/it/properties.rs::an_unfinished_kotlin_file_keeps_its_code` |
 //! | A region beside the block of a lambda prints each comment once. | a pure data structure or algorithm | REQ-1421 | `tests/it/formatting.rs::a_region_beside_the_block_of_a_lambda_prints_each_comment_once` |
 //! | A file that ends inside a comment or literal gets no line break there. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/it/formatting.rs::a_file_that_ends_inside_a_token_gets_no_final_line_break` |
-//! | Two source texts never join into another token. | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::texts_that_would_join_get_a_space` |
-//! | A group breaks when it exceeds the line width. | a pure data structure or algorithm | REQ-8207 | `tests/it/printer.rs::group_breaks_when_exceeding_line_width` |
-//! | A best-fitting element prints its flattest layout that fits. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_picks_flattest_fitting_variant` |
-//! | A queued line comment prints before the next line break and at the end of the file. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::line_suffix_flushes_before_next_hard_break_and_eof` |
-//! | A trailing block comment counts in the line and forces no break. | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::an_inline_suffix_counts_in_the_line_and_forces_no_break` |
 //! | The source map follows the source order. | a pure data structure or algorithm | REQ-1424 | `tests/it/formatting.rs::source_map_follows_source_order_across_deferred_comments` |
 //! | Deep nesting never overflows the stack. | a pure data structure or algorithm | REQ-9889 | `tests/it/formatting.rs::deep_nesting_formats_without_overflowing_the_stack` |
 //! | A Java range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/it/range.rs::java_range_fixture_matches_gold` |
@@ -62,21 +66,66 @@
 //! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs::kotlin_aliases_can_sort_into_a_trailing_section` |
 //! | Whole-file whitespace options respect source line endings and preserve retained blank-line trivia. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::whole_document_whitespace_options_preserve_layout_trivia` |
 //! | Whole-file whitespace options preserve literal, comment and recovery spans. | a pure data structure or algorithm | REQ-8208, REQ-1422 | `tests/it/formatting.rs::whitespace_options_preserve_literal_comment_and_recovery_spans` |
+//! | Java array dimension annotations are separated from their brackets at a fixed point. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_type_use_annotation_keeps_spaces_between_array_dimensions` |
+//! | Java binary chains break before each operator. | a pure data structure or algorithm | REQ-8207 | `tests/it/frontend_decisions.rs::java_multi_operator_chain_breaks_before_each_operator` |
+//! | Kotlin arithmetic and boolean expressions break on their respective ASI-safe sides. | a pure data structure or algorithm | REQ-8207 | `tests/it/frontend_decisions.rs::kotlin_arithmetic_and_boolean_chains_break_on_opposite_sides` |
+//! | Java call chains wrap multi-dot links and keep single-dot links tight. | a pure data structure or algorithm | REQ-8211 | `tests/it/frontend_decisions.rs::java_chained_calls_break_before_dots_but_a_single_dot_stays` |
+//! | Sibling items retain at most one blank line. | a pure data structure or algorithm | REQ-8207 | `tests/it/frontend_decisions.rs::shared_sequence_keeps_at_most_one_blank_line_between_members` |
+//! | Kotlin declaration spacing distinguishes type annotations from delegation. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_type_annotations_and_supertype_colons_have_different_spacing` |
+//! | Java declaration and parameter annotations use different line breaks. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_annotations_stand_on_own_lines_for_declarations` |
+//! | Overlapping range requests produce a single edit. | a pure data structure or algorithm | REQ-9859 | `tests/it/range.rs::overlapping_range_requests_merge_to_one_edit` |
+//! | One unisolatable splice does not affect the positions of its neighbors. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::splice_keeps_region_order_and_an_unisolatable_region_has_its_own_none` |
+//! | Each import kind renders its language-specific syntax. | a pure data structure or algorithm | REQ-3313 | `tests/it/import_layout_contract.rs::import_statements_render_each_supported_kind` |
+//! | Empty files have no layout output or source map. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::empty_input_has_no_text_or_mapping_in_both_languages` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |
+//! | Java ternary expressions break before both operators. | a pure data structure or algorithm | REQ-8207 | `tests/it/frontend_decisions.rs::java_ternary_breaks_before_both_operators` |
+//! | Kotlin safe-call chains break before dots and retain tight single links. | a pure data structure or algorithm | REQ-8211 | `tests/it/frontend_decisions.rs::kotlin_safe_calls_break_with_dots_but_single_links_remain_tight` |
+//! | Delimited argument lists wrap each argument when width is exceeded. | a pure data structure or algorithm | REQ-8207 | `tests/it/frontend_decisions.rs::shared_delimited_lists_wrap_each_argument_when_width_is_exceeded` |
+//! | Java root separates packages import sections and types. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_root_separates_packages_import_sections_and_types` |
+//! | Kotlin root separates packages imports and function declarations. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_root_separates_packages_imports_and_function_declarations` |
+//! | Java annotation arguments keep commas and equals distinct. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_annotation_arguments_keep_commas_and_equals_distinct` |
+//! | Java contextual non sealed modifier is one unit. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_contextual_non_sealed_modifier_is_one_unit` |
+//! | Java annotation type keyword is tight. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_annotation_type_keyword_is_tight` |
+//! | Java declaration names stay with type parameters and parameter lists. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_declaration_names_stay_with_type_parameters_and_parameter_lists` |
+//! | Java varargs and array types have a space before the name. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_varargs_and_array_types_have_a_space_before_the_name` |
+//! | Java explicit type arguments stay next to the method name. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_explicit_type_arguments_stay_next_to_the_method_name` |
+//! | Java enhanced for and assert use spaced colons. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_enhanced_for_and_assert_use_spaced_colons` |
+//! | Java postfix and method reference operators are tight. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_postfix_and_method_reference_operators_are_tight` |
+//! | Java array initializers have spaced edges and wrap items. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_array_initializers_have_spaced_edges_and_wrap_items` |
+//! | Java enum entries and members have distinct spacing. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_enum_entries_and_members_have_distinct_spacing` |
+//! | Java if ladder and try clauses stay on closing brace line. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_if_ladder_and_try_clauses_stay_on_closing_brace_line` |
+//! | Java module body directives are independent items. | a pure data structure or algorithm | — | `tests/it/frontend_decisions.rs::java_module_body_directives_are_independent_items` |
+//! | Kotlin generic functions and extension receivers keep their spacing. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_generic_functions_and_extension_receivers_keep_their_spacing` |
+//! | Kotlin decl annotations are separate from parameter annotations. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_decl_annotations_are_separate_from_parameter_annotations` |
+//! | Kotlin bound and unbound callable references keep correct gaps. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_bound_and_unbound_callable_references_keep_correct_gaps` |
+//! | Kotlin range and nullable operators stay tight. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_range_and_nullable_operators_stay_tight` |
+//! | Kotlin lambda body has flat and expanded layouts. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_lambda_body_has_flat_and_expanded_layouts` |
+//! | Kotlin trailing lambda has a space after the call. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_trailing_lambda_has_a_space_after_the_call` |
+//! | Kotlin when entry negated keywords keep the bang adjacent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_when_entry_negated_keywords_keep_the_bang_adjacent` |
+//! | Kotlin index arguments are separated but brackets stay tight. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_index_arguments_are_separated_but_brackets_stay_tight` |
+//! | Kotlin labels and labeled jumps stay adjacent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_labels_and_labeled_jumps_stay_adjacent` |
+//! | Kotlin enum entries and members have distinct spacing. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_enum_entries_and_members_have_distinct_spacing` |
+//! | Kotlin scripts treat top level calls as items. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_scripts_treat_top_level_calls_as_items` |
+//! | Kotlin string template whitespace is verbatim. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_string_template_whitespace_is_verbatim` |
+//! | Kotlin elvis breaks before its operator and infix breaks after. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_elvis_breaks_before_its_operator_and_infix_breaks_after` |
+//! | Kotlin property accessors are indented relative to property. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_property_accessors_are_indented_relative_to_property` |
+//! | Kotlin empty lambda is tight and header only lambda has no body indent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_empty_lambda_is_tight_and_header_only_lambda_has_no_body_indent` |
+//! | A comment-only Kotlin root preserves its normalized comment text and source order. | a pure data structure or algorithm | REQ-8203 | `tests/it/comment_attachment.rs::kotlin_comment_only_root_owns_dangling_comments_in_source_order` |
+//! | Parsing entry points report unsupported languages and format supported source. | an error path that no source file can reach | — | `tests/it/formatting.rs::parser_entry_point_rejects_unsupported_language` |
 
-pub mod comments;
-pub mod cst;
+mod comments;
+mod cst;
 pub mod imports;
-pub mod ir;
 mod java;
 mod kotlin;
-pub mod printer;
 pub mod range;
 pub mod splice;
 
 use text_size::{TextRange, TextSize};
 use thiserror::Error;
 use vlie_core::Language;
+use vlie_format_document::{LayoutOptions, ir, printer};
+pub use vlie_format_document::{Printed, SourceMapEntry};
 use vlie_syntax::{ParseMode, SyntaxNode};
 
 pub use range::{format_range, line_indentation};
@@ -138,34 +187,6 @@ impl FormatOptions {
     pub const fn with_imports(mut self, imports: imports::ImportLayout) -> Self {
         self.imports = imports;
         self
-    }
-}
-
-/// One correspondence point between an original source byte offset and a
-/// formatted output byte offset, emitted by [`printer::print`] for range
-/// slicing (`REQ-1424`, `REQ-8206`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SourceMapEntry {
-    /// Byte offset in the original source text.
-    pub source_offset: TextSize,
-    /// Byte offset in [`Printed::code`].
-    pub output_offset: TextSize,
-}
-
-/// Output of printing a [`ir::FormatElement`] tree.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Printed {
-    /// Formatted UTF-8 source text.
-    pub code: String,
-    /// Start and end points for each emitted source span in source order.
-    /// Output offsets can go backwards when a line suffix prints late.
-    pub source_map: Vec<SourceMapEntry>,
-}
-
-impl Printed {
-    /// The mapped texts in source order. No two overlap.
-    fn spans(&self) -> &[[SourceMapEntry; 2]] {
-        self.source_map.as_chunks::<2>().0
     }
 }
 
@@ -444,10 +465,15 @@ fn format_with_comments(
         parts.push(frontend(body, source, comments));
     }
     let doc = ir::list(parts);
+    let layout = LayoutOptions::new(
+        options.indent_style,
+        options.indent_width,
+        options.line_width,
+    );
     if cst::ends_open(root, language) {
-        return Ok(printer::print_fragment(&doc, options));
+        return Ok(printer::print_fragment(&doc, &layout));
     }
-    Ok(printer::print(&doc, options))
+    Ok(printer::print(&doc, &layout))
 }
 
 /// What ends the lines of `source`: a carriage return and a line feed where
@@ -483,6 +509,22 @@ pub fn format_source(
     format_source_at("", source, language, options)
 }
 
+/// Parses the syntax tree that the formatter uses for a logical file path.
+///
+/// The Java name `module-info.java` selects a module descriptor. Kotlin
+/// and Kotlin scripts select their respective parser entry points.
+/// Unsupported languages return an error.
+fn parse_cst(path: &str, source: &str, language: Language) -> Result<SyntaxNode, FormatError> {
+    Ok(match language {
+        Language::Java => vlie_parser_java::parse_java_at_raw(path, source, ParseMode::Full).cst(),
+        Language::Kotlin => vlie_parser_kotlin::parse_kotlin_raw(source, ParseMode::Full).cst(),
+        Language::KotlinScript => {
+            vlie_parser_kotlin::parse_kotlin_script_raw(source, ParseMode::Full).cst()
+        }
+        other => return Err(FormatError::UnsupportedLanguage(other)),
+    })
+}
+
 /// Parses and formats raw source text of the file at `path`, outside Salsa.
 ///
 /// `path` is the file's logical path or its name: a Java file named
@@ -492,26 +534,12 @@ pub fn format_source(
 /// # Errors
 ///
 /// As [`format_source`].
-pub fn parse_cst(path: &str, source: &str, language: Language) -> SyntaxNode {
-    match language {
-        Language::Java => vlie_parser_java::parse_java_at_raw(path, source, ParseMode::Full).cst(),
-        Language::Kotlin => vlie_parser_kotlin::parse_kotlin_raw(source, ParseMode::Full).cst(),
-        Language::KotlinScript => {
-            vlie_parser_kotlin::parse_kotlin_script_raw(source, ParseMode::Full).cst()
-        }
-        _ => vlie_syntax::ParseResult::empty().cst(),
-    }
-}
-
 pub fn format_source_at(
     path: &str,
     source: &str,
     language: Language,
     options: &FormatOptions,
 ) -> Result<Printed, FormatError> {
-    if language != Language::Java && !language.is_kotlin() {
-        return Err(FormatError::UnsupportedLanguage(language));
-    }
-    let root = parse_cst(path, source, language);
+    let root = parse_cst(path, source, language)?;
     format_node_with_source(&root, source, language, options)
 }

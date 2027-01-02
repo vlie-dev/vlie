@@ -35,28 +35,6 @@ fn single_companion_object_ok() {
     assert!(diags.is_empty());
 }
 
-#[test]
-fn companion_at_file_level_invalid() {
-    let diags = check_kotlin(
-        "companion object Foo {}",
-        DiagnosticKind::KCompanionObjectInInvalidContext,
-    );
-    assert_eq!(diags.len(), 1);
-    assert_eq!(
-        diags[0].kind,
-        DiagnosticKind::KCompanionObjectInInvalidContext
-    );
-}
-
-#[test]
-fn companion_in_class_ok() {
-    let diags = check_kotlin(
-        "class C { companion object {} }",
-        DiagnosticKind::KCompanionObjectInInvalidContext,
-    );
-    assert!(diags.is_empty());
-}
-
 // #334: companion objects in interfaces are legal at every version, so
 // no version gates this.
 #[test]

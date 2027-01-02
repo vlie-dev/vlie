@@ -200,6 +200,8 @@ makes the first one dangle.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
 When a documentation comment outside a method, constructor, initializer

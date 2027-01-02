@@ -1,0 +1,466 @@
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_core::JavaVersion;
+use vlie_diagnostics::DiagnosticKind::*;
+
+use super::{at_release, count_at};
+use vlie_syntax_check_java::all_checks;
+
+#[test]
+fn registry_exposes_language_scope_and_diagnostic_ownership() {
+    use vlie_core::Language;
+    let registry = all_checks();
+    assert_eq!(registry.len(), 51);
+    assert!(std::ptr::eq(registry, all_checks()));
+    for check in registry {
+        assert_eq!(check.languages(), &[Language::Java]);
+        assert!(!check.interested_kinds().is_empty(), "{}", check.name());
+        assert!(!check.codes().is_empty(), "{}", check.name());
+    }
+}
+
+#[test]
+fn dedicated_feature_gates_distinguish_last_unsupported_and_first_final_release() {
+    for (name, code, release, source) in [
+        (
+            "JTextBlockCheck",
+            JTextBlockBelowMinVersion,
+            15,
+            "class A { String s = \"\"\"\nx\n\"\"\"; }",
+        ),
+        (
+            "JRecordVersionCheck",
+            JRecordBelowMinVersion,
+            16,
+            "record A(int x) {}",
+        ),
+        (
+            "JSealedClassVersionCheck",
+            JSealedClassBelowMinVersion,
+            17,
+            "sealed class A {}",
+        ),
+        (
+            "JSwitchExpressionVersionCheck",
+            JSwitchExpressionBelowMinVersion,
+            14,
+            "class A { int m(int x) { return switch (x) { default -> 0; }; } }",
+        ),
+        (
+            "JPatternMatchingVersionCheck",
+            JPatternMatchingInstanceofBelowMinVersion,
+            16,
+            "class A { boolean m(Object x) { return x instanceof String s; } }",
+        ),
+        (
+            "JPatternMatchingVersionCheck",
+            JPatternMatchingSwitchBelowMinVersion,
+            21,
+            "class A { int m(Object x) { return switch (x) { case String s -> 1; default -> 0; }; } }",
+        ),
+        (
+            "JPatternMatchingVersionCheck",
+            JRecordPatternsBelowMinVersion,
+            21,
+            "class A { boolean m(Object x) { return x instanceof R(int n); } }",
+        ),
+        (
+            "JModuleImportVersionCheck",
+            JModuleImportsBelowMinVersion,
+            25,
+            "import module java.base; class A {}",
+        ),
+        (
+            "JCompactSourceFileVersionCheck",
+            JCompactSourceFileBelowMinVersion,
+            25,
+            "void main() {}",
+        ),
+    ] {
+        count_at(source, name, code, at_release(release - 1), 1);
+        count_at(source, name, code, at_release(release), 0);
+    }
+}
+
+#[test]
+fn preview_requires_its_own_compiler_release_and_enabled_flag() {
+    let source = "record A(int n) {}";
+    let name = "JRecordVersionCheck";
+    let mut target = at_release(15);
+    target.java_compiler = JavaVersion(15);
+    count_at(source, name, JPreviewFeatureDisabled, target, 1);
+    target.java_preview = true;
+    count_at(source, name, JPreviewFeatureDisabled, target, 0);
+    count_at(source, name, JRecordBelowMinVersion, target, 0);
+    target.java_compiler = JavaVersion(16);
+    count_at(source, name, JRecordBelowMinVersion, target, 1);
+}
+
+#[test]
+fn forced_preview_warns_for_each_use_and_disabled_preview_reports_once() {
+    let source = "record A(int x) {} record B(int y) {}";
+    let name = "JRecordVersionCheck";
+    let mut target = at_release(16);
+    target.java_force_preview = true;
+    count_at(source, name, JPreviewFeatureDisabled, target, 1);
+    target.java_preview = true;
+    count_at(source, name, PreviewFeatureUse, target, 2);
+}
+
+#[test]
+fn version_gate_deduplicates_feature_uses_across_one_file() {
+    let source = "record A(int n) {} record B(int m) {}";
+    count_at(
+        source,
+        "JRecordVersionCheck",
+        JRecordBelowMinVersion,
+        at_release(13),
+        1,
+    );
+    count_at(
+        "class A {}",
+        "JRecordVersionCheck",
+        JRecordBelowMinVersion,
+        at_release(13),
+        0,
+    );
+}
+
+#[test]
+fn plain_instanceof_and_primitive_record_components_are_not_new_primitive_patterns() {
+    count_at(
+        "class A { boolean m(Object x) { return x instanceof String; } }",
+        "JPatternMatchingVersionCheck",
+        JPatternMatchingInstanceofBelowMinVersion,
+        at_release(8),
+        0,
+    );
+    count_at(
+        "class A { boolean m(Object x) { return x instanceof R(int n); } }",
+        "JPatternMatchingVersionCheck",
+        JPrimitivePatternsUnsupported,
+        at_release(21),
+        0,
+    );
+    count_at(
+        "class A { boolean m(Object x) { return x instanceof int n; } }",
+        "JPatternMatchingVersionCheck",
+        JPrimitivePatternsUnsupported,
+        at_release(21),
+        1,
+    );
+}
+
+#[test]
+fn restricted_type_names_warn_only_below_the_restriction() {
+    for (name, release, code) in [
+        ("var", 10, RestrictedTypeNameBelowRelease),
+        ("yield", 14, RestrictedTypeNameBelowRelease),
+        ("record", 16, FutureRestrictedTypeName),
+        ("sealed", 17, FutureRestrictedTypeName),
+        ("permits", 17, FutureRestrictedTypeName),
+    ] {
+        let source = format!("class {name} {{}}");
+        count_at(
+            &source,
+            "JRestrictedNameBelowRelease",
+            code,
+            at_release(release - 1),
+            1,
+        );
+        count_at(
+            &source,
+            "JRestrictedNameBelowRelease",
+            code,
+            at_release(release),
+            0,
+        );
+    }
+    count_at(
+        "class A { int var; }",
+        "JRestrictedNameBelowRelease",
+        RestrictedTypeNameBelowRelease,
+        at_release(8),
+        0,
+    );
+    count_at(
+        "class A { p.var x; }",
+        "JRestrictedNameBelowRelease",
+        RestrictedTypeNameBelowRelease,
+        at_release(8),
+        0,
+    );
+}
+
+#[test]
+fn yield_type_reference_warning_is_distinct_from_declaration() {
+    count_at(
+        "class A { yield y; }",
+        "JYieldTypeReference",
+        RestrictedTypeReference,
+        at_release(13),
+        1,
+    );
+    count_at(
+        "class yield {}",
+        "JYieldTypeReference",
+        RestrictedTypeReference,
+        at_release(13),
+        0,
+    );
+    count_at(
+        "class A { yield y; }",
+        "JYieldTypeReference",
+        RestrictedTypeReference,
+        at_release(14),
+        0,
+    );
+}
+
+#[test]
+fn future_yield_statement_distinguishes_unqualified_calls() {
+    let source = "class A { void m() { yield(1); } }";
+    count_at(
+        source,
+        "JFutureYieldStatement",
+        FutureYieldStatement,
+        at_release(13),
+        1,
+    );
+    count_at(
+        source,
+        "JFutureYieldStatement",
+        FutureYieldStatement,
+        at_release(14),
+        0,
+    );
+    count_at(
+        "class A { void m() { this.yield(1); } }",
+        "JFutureYieldStatement",
+        FutureYieldStatement,
+        at_release(13),
+        0,
+    );
+}
+
+#[test]
+fn underscore_identifier_warning_and_unnamed_variable_rules_change_by_release() {
+    let field = "class A { int _; }";
+    count_at(
+        field,
+        "JUnderscoreIdentifierBelowRelease9",
+        UnderscoreIdentifierBelowRelease9,
+        at_release(8),
+        1,
+    );
+    count_at(
+        field,
+        "JUnderscoreIdentifierBelowRelease9",
+        UnderscoreIdentifierBelowRelease9,
+        at_release(9),
+        0,
+    );
+    count_at(
+        field,
+        "JUnderscoreCheck",
+        JUnderscoreAsIdentifier,
+        at_release(8),
+        0,
+    );
+    count_at(
+        field,
+        "JUnderscoreCheck",
+        JUnderscoreAsIdentifier,
+        at_release(9),
+        1,
+    );
+    count_at(
+        field,
+        "JUnderscoreCheck",
+        JUnderscoreNotAllowed,
+        at_release(22),
+        1,
+    );
+    count_at(
+        "class A { void m() { int _ = 1; } }",
+        "JUnderscoreCheck",
+        JUnderscoreNotAllowed,
+        at_release(22),
+        0,
+    );
+    count_at(
+        "class A { void m() { int _[] = null; } }",
+        "JUnderscoreCheck",
+        JUnderscoreWithBrackets,
+        at_release(22),
+        1,
+    );
+}
+
+#[test]
+fn shared_feature_gates_respect_the_final_release() {
+    for (release, source) in [
+        (9, "interface A { private void m() {} }"),
+        (9, "class A { void m(R r) { try (r) {} } }"),
+        (9, "module m {}"),
+        (11, "class A { Object f = (var x) -> x; }"),
+        (
+            14,
+            "class A { void m(int n) { switch (n) { case 0, 1: break; } } }",
+        ),
+        (
+            14,
+            "class A { void m(int n) { switch (n) { case 0 -> {} } } }",
+        ),
+        (16, "class A { void m() { enum E { X } } }"),
+    ] {
+        count_at(
+            source,
+            "JFeatureGateCheck",
+            JFeatureBelowMinVersion,
+            at_release(release - 1),
+            1,
+        );
+        count_at(
+            source,
+            "JFeatureGateCheck",
+            JFeatureBelowMinVersion,
+            at_release(release),
+            0,
+        );
+    }
+}
+
+#[test]
+fn additional_shared_feature_gates_distinguish_sibling_shapes() {
+    for (release, source) in [
+        (9, "class A { @SafeVarargs private void m(String... s) {} }"),
+        (9, "class A { Object x = new A<>() {}; }"),
+        (
+            21,
+            "class A { void m(Object n) { switch (n) { case null -> {} } } }",
+        ),
+        (25, "class A extends B { A() { int x = 1; super(x); } }"),
+        (25, "module m { requires transitive java.base; }"),
+    ] {
+        count_at(
+            source,
+            "JFeatureGateCheck",
+            JFeatureBelowMinVersion,
+            at_release(release - 1),
+            1,
+        );
+        count_at(
+            source,
+            "JFeatureGateCheck",
+            JFeatureBelowMinVersion,
+            at_release(release),
+            0,
+        );
+    }
+}
+
+#[test]
+fn static_nonconstant_inner_class_members_have_an_old_release_restriction() {
+    let source = "class A { class B { static int x; static void m() {} } }";
+    count_at(
+        source,
+        "JFeatureGateCheck",
+        JFeatureBelowMinVersion,
+        at_release(15),
+        2,
+    );
+    count_at(
+        source,
+        "JFeatureGateCheck",
+        JFeatureBelowMinVersion,
+        at_release(16),
+        0,
+    );
+    count_at(
+        "class A { class B { static final int x = 1; } }",
+        "JFeatureGateCheck",
+        JFeatureBelowMinVersion,
+        at_release(15),
+        0,
+    );
+    count_at(
+        "class A { static class B { static int x; } }",
+        "JFeatureGateCheck",
+        JFeatureBelowMinVersion,
+        at_release(15),
+        0,
+    );
+}
+
+#[test]
+fn permits_clause_does_not_parse_at_an_old_release() {
+    let source = "sealed class A permits B {}";
+    count_at(
+        source,
+        "JSealedClassVersionCheck",
+        JExpectedLBrace,
+        at_release(14),
+        1,
+    );
+    count_at(
+        source,
+        "JSealedClassVersionCheck",
+        JExpectedLBrace,
+        at_release(17),
+        0,
+    );
+    count_at(
+        "non-sealed class A {}",
+        "JSealedClassVersionCheck",
+        JSealedClassBelowMinVersion,
+        at_release(14),
+        1,
+    );
+}
+
+#[test]
+fn nested_record_patterns_report_the_gate_once() {
+    let source = "class A { boolean m(Object x) { return x instanceof R(S(int n)); } }";
+    count_at(
+        source,
+        "JPatternMatchingVersionCheck",
+        JRecordPatternsBelowMinVersion,
+        at_release(18),
+        1,
+    );
+    count_at(
+        source,
+        "JPatternMatchingVersionCheck",
+        JRecordPatternsBelowMinVersion,
+        at_release(21),
+        0,
+    );
+}
+
+#[test]
+fn escaped_space_and_text_block_share_the_release_gate() {
+    let source = "class A { String s = \"x\\s\"; char c = '\\s'; }";
+    count_at(
+        source,
+        "JTextBlockCheck",
+        JTextBlockBelowMinVersion,
+        at_release(12),
+        1,
+    );
+    count_at(
+        source,
+        "JTextBlockCheck",
+        JTextBlockBelowMinVersion,
+        at_release(15),
+        0,
+    );
+    count_at(
+        "class A { String s = \"x\\\\s\"; }",
+        "JTextBlockCheck",
+        JTextBlockBelowMinVersion,
+        at_release(12),
+        0,
+    );
+}

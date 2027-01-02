@@ -65,7 +65,8 @@ syntax analysis MUST report K24003 DelegationSuperCallInEnumConstructor.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_empty_supertype_initializer.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_explicit_primary.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_implicit_primary.kt,

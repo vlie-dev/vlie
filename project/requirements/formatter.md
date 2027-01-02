@@ -13,7 +13,7 @@ revised: 2026-12-20
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
-  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/frontend_decisions.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs]
 
 Formatting MUST be idempotent: `format(format(x))` equals `format(x)`
@@ -25,9 +25,9 @@ for every input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+- tests: [tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
-  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs]
 
@@ -40,7 +40,8 @@ formatting moves punctuation before a trailing comment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+- tests:
+  [tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
@@ -112,9 +113,9 @@ hash and recovery, and refuse a file with unsaved editor changes.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+- tests: [tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
-  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs]
 
 The formatter MUST preserve every comment, attaching each as a leading,
@@ -142,7 +143,9 @@ range.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+- tests:
+  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
 
 When a group's flat width exceeds the remaining line width, the printer
@@ -194,7 +197,8 @@ configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/frontend_decisions.rs]
 
 When a chained call does not fit on one line, the Java and Kotlin
 formatters MUST break before each `.`.
@@ -256,7 +260,9 @@ entry as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+- tests:
+  [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
 
 For a best-fitting element, the printer MUST try the variants from most

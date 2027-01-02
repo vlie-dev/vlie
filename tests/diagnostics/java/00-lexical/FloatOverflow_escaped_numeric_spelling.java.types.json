@@ -1,0 +1,28 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"28c9349516776e75",
+"files":["FloatOverflow_escaped_numeric_spelling.java"],
+"records":[
+["3:15-38","e",":error"],
+["3:15-38","x",":float"],
+["5:15-39","e",":error"],
+["5:15-39","x",":float"],
+["7:16-32","e",":error"],
+["7:16-32","x",":double"],
+["9:16-36","e",":error"],
+["9:16-36","x",":double"],
+["11:16-37","e",":error"],
+["11:16-37","x",":double"],
+["13:13-28","e",":error"],
+["13:13-28","x",":int"]
+],
+"known_differences":[
+["3:15-38","e",[":error"],[":float"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["5:15-39","e",[":error"],[":float"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["7:16-32","e",[":error"],[":double"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["9:16-36","e",[":error"],[":double"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["11:16-37","e",[":error"],[":double"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."],
+["13:13-28","e",[":error"],[":int"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
+]
+}

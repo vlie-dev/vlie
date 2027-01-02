@@ -12,6 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When an unlabeled `break` statement has no enclosing loop and no
 enclosing switch statement, the syntax analysis MUST report J19001
@@ -23,6 +24,7 @@ BreakOutsideSwitchOrLoop.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a switch expression lies between a `break` statement and the
 statement it exits, which for an unlabeled `break` is the innermost loop
@@ -38,6 +40,7 @@ Specification 14.15, 15.28.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When an unlabeled `continue` statement has no enclosing loop, the syntax
 analysis MUST report J19003 ContinueOutsideLoop.
@@ -48,6 +51,7 @@ analysis MUST report J19003 ContinueOutsideLoop.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a switch expression lies between a `continue` statement and the
 loop it continues, which for an unlabeled `continue` is the innermost
@@ -64,6 +68,7 @@ Language Specification 14.16, 15.28.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a `yield` statement appears outside every switch expression, the
 syntax analysis MUST report J19005 YieldOutsideSwitchExpr.
@@ -74,6 +79,7 @@ syntax analysis MUST report J19005 YieldOutsideSwitchExpr.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a `return` statement appears outside every method, constructor, and
 lambda body, including in a static or instance initializer, the syntax
@@ -85,6 +91,7 @@ analysis MUST report J19006 ReturnOutsideMethod.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a `return` statement stands where `return` is allowed and a switch
 expression encloses it within the same method, constructor or lambda
@@ -99,6 +106,7 @@ Specification 15.28.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
 
 When a labeled `continue` statement names an enclosing label whose
 statement is not itself a loop, the syntax analysis MUST report J19009

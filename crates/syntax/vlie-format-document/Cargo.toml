@@ -1,0 +1,18 @@
+[package]
+name = "vlie-format-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Language-independent formatting document IR and layout printer."
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+text-size = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }

@@ -869,8 +869,8 @@ When a `yield` statement has no value expression before its terminating
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_statement.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_colon_then_arrow.java]
 
@@ -885,7 +885,8 @@ MixedSwitchStyles.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java,
   tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_type_before_release_10.java]
 
@@ -900,8 +901,8 @@ an explicit type and MUST be classified accordingly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_no_catch_finally_or_resources.java]
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_no_catch_finally_or_resources.java]
 
 When a `try` statement has no `catch` clause, no `finally` clause, and
 no resource list, the syntax analysis MUST report J01068
@@ -954,7 +955,8 @@ J01071 ElseWithoutIf.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/VoidNotAllowedHere_void_cast.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/VoidNotAllowedHere_void_cast.java,
   tests/diagnostics/java/01-syntax/VoidNotAllowedHere_void_parameter.java]
 
 When `void` is the type of a local variable, field, cast, parameter, or
@@ -968,7 +970,8 @@ VoidNotAllowedHere.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/StatementNotExpected_class_as_if_body.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/StatementNotExpected_class_as_if_body.java,
   tests/diagnostics/java/01-syntax/StatementNotExpected_enum_as_for_each_body.java,
   tests/diagnostics/java/01-syntax/StatementNotExpected_enum_body_before_release_16.java,
   tests/diagnostics/java/01-syntax/StatementNotExpected_interface_as_while_body.java,
@@ -1008,7 +1011,8 @@ statement groups.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_as_an_if_body.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_as_an_if_body.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A local variable declaration that is the body of an `if`, `else`, loop
@@ -1023,9 +1027,10 @@ rejects it with `compiler.err.variable.not.allowed`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_size_and_initializer.java,
-  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
-  tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_size_and_initializer.java,
+  tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
+  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 An array creation expression giving both a dimension size and an
 initializer MUST report J01078 ArrayCreationDimensionAndInitializer,
@@ -1040,7 +1045,8 @@ with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 An array creation expression giving neither a first dimension size nor
@@ -1055,9 +1061,10 @@ an initializer MUST report J01079 ArrayDimensionMissing, because JLS
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_diamond_array_creation.java,
-  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
-  tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_syntax_error_in_dimension.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_diamond_array_creation.java,
+  tests/diagnostics/java/01-syntax/ArrayCreationWithDiamond_syntax_error_in_dimension.java,
+  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 An array creation expression whose element type has a diamond `<>` MUST
 report J01080 ArrayCreationWithDiamond, because JLS 15.10.1 admits no
@@ -1071,7 +1078,8 @@ diamond there, and javac 25 rejects it with
 - revised: 2026-11-16
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_bare_case_default.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_bare_case_default.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_case_default_before_release_21.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_constant_default_before_release_21.java,
   tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_default_among_constant_labels.java,
@@ -1092,10 +1100,11 @@ switch is available, the pattern-switch feature error takes precedence.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/GuardNotAllowed_guard_after_a_constant.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/GuardNotAllowed_guard_after_a_constant.java,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_pattern_variable_named_when_negative.java,
-  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
-  tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java]
+  tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java,
+  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A `when` guard after a case label that is not a pattern MUST report
 J01082 GuardNotAllowed, because JLS 14.11.1 lets only a pattern label
@@ -1126,7 +1135,8 @@ Semicolons that follow each other MUST report it once, at the first.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/VarargsAndOldArraySyntax_brackets_after_a_varargs_name.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/VarargsAndOldArraySyntax_brackets_after_a_varargs_name.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A variable arity parameter with brackets after its name MUST report
@@ -1141,7 +1151,8 @@ after the name of one, and javac 25 rejects them with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/RecordComponentOldArraySyntax_brackets_after_a_component_name.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/RecordComponentOldArraySyntax_brackets_after_a_component_name.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A record component with brackets after its name MUST report J01085
@@ -1156,7 +1167,8 @@ there, and javac 25 rejects them with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/ReceiverArrayOrVarargs_varargs_receiver.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/ReceiverArrayOrVarargs_varargs_receiver.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A receiver parameter declared as an array or with variable arity MUST
@@ -1172,7 +1184,8 @@ parameter the enclosing type itself, and javac 25 rejects either with
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_class_named_var.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
   tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
@@ -1190,7 +1203,8 @@ of its variants.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationOnClassLiteral_annotated_class_literal.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/AnnotationOnClassLiteral_annotated_class_literal.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A class literal whose type is annotated MUST report J01088
@@ -1205,7 +1219,8 @@ type of a class literal, and javac 25 rejects one with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
@@ -1221,7 +1236,8 @@ and javac 25 rejects it with `compiler.err.dot.class.expected`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/CreationArgumentsExpected_creation_without_arguments.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_creation_without_arguments.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 An instance creation `new T` with neither an argument list nor array
@@ -1236,7 +1252,8 @@ dimensions MUST report J01090 CreationArgumentsExpected, because JLS
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/DimensionAfterEmptyBrackets_size_after_empty_brackets.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/DimensionAfterEmptyBrackets_size_after_empty_brackets.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_validator_syntax_error_in_initializer.java]
 
@@ -1252,7 +1269,8 @@ with `compiler.err.expected`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/TypeArgumentsWithoutQualifier_unqualified_call_with_type_arguments.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/TypeArgumentsWithoutQualifier_unqualified_call_with_type_arguments.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 A method invocation with explicit type arguments and no qualifier MUST
@@ -1267,7 +1285,8 @@ the call with `compiler.err.illegal.start.of.expr`.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/NonSealedSpelling_non_sealed_with_spaces.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/NonSealedSpelling_non_sealed_with_spaces.java,
   tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 `non`, `-` and `sealed` separated by white space where `non-sealed`
@@ -1283,7 +1302,8 @@ javac 25 rejects the split spelling with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_underscore_identifier_at_release_8.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_underscore_identifier_at_release_8.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_unnamed_local_force_preview.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_unnamed_local_release_21.java,
   tests/diagnostics/java/01-syntax/UnnamedVariableWithoutInitializer_unnamed_local_without_initializer.java,
@@ -1302,7 +1322,8 @@ local variable to have one, and javac 25 rejects it with
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/CompactSourceFileWithPackage_compact_source_file_without_package.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/CompactSourceFileWithPackage_compact_source_file_without_package.java,
   tests/diagnostics/java/01-syntax/CompactSourceFileWithPackage_package_in_a_compact_source_file.java]
 
 A compact source file that declares a package MUST report J01095
@@ -1319,7 +1340,8 @@ declaration with
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
   tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
@@ -1444,6 +1466,8 @@ reports `compiler.err.enum.constant.not.expected` there once per body
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
 
 When an annotation has two or more elements and one of them is a bare
 value rather than a `name = value` pair, Vlie MUST report J01101
@@ -1474,6 +1498,8 @@ them reports the same fault again, because javac 25 reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
 
 When a member written `name(...)` with no result type stands in a class,
 enum or record whose name it isn't, or in an anonymous class or a
@@ -1488,6 +1514,8 @@ method whose result type is missing and reports
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs]
 
 From release 14, an unqualified call of a method named `yield`, as
 `yield(a, b)`, `yield()` or `yield(x)` within an expression, MUST report
@@ -1514,6 +1542,8 @@ reports `compiler.err.pattern.expected` there (JLS 14.11.1).
 - status: approved
 - revised: 2026-11-17
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs]
 
 From the release that finalized unnamed variables, array brackets after
 the `_` that declares an unnamed variable, as `int[] _[]`, MUST report
@@ -1687,7 +1717,8 @@ name is missing.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/ExpectedEq_element_pair_without_equals.java]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/diagnostics/java/01-syntax/ExpectedEq_element_pair_without_equals.java]
 
 When a field declarator in the body of an interface or an annotation
 interface has no initializer and a `,` or `;` follows its name, the CST

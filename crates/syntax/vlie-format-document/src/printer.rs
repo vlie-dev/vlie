@@ -28,7 +28,7 @@ use rustc_hash::FxHashMap;
 use text_size::{TextRange, TextSize};
 
 use crate::ir::{FormatElement, LineMode};
-use crate::{FormatOptions, IndentStyle, Printed, SourceMapEntry};
+use crate::{IndentStyle, LayoutOptions, Printed, SourceMapEntry};
 
 /// Printing mode for the current command on the printer stack.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -90,7 +90,7 @@ const OPERATORS: [&str; 32] = [
 /// Whether `left` and `right` can read as one token where they meet: two words,
 /// a word and the `@` of a label, a number and its fraction, an operator or a
 /// quote split between them, or anything after a backslash.
-pub(crate) fn joins(left: &str, right: &str) -> bool {
+pub fn joins(left: &str, right: &str) -> bool {
     let (Some(last), Some(next)) = (left.chars().next_back(), right.chars().next()) else {
         return false;
     };
@@ -121,7 +121,7 @@ enum StackItem<'a> {
 
 /// Prints a [`FormatElement`] tree using `options`, returning the formatted
 /// code and its token source map.
-pub fn print(root: &FormatElement, options: &FormatOptions) -> Printed {
+pub fn print(root: &FormatElement, options: &LayoutOptions) -> Printed {
     let mut printer = Printer::new(options);
     printer.run(root);
     // A final verbatim slice can already contain the file's line ending.
@@ -133,14 +133,14 @@ pub fn print(root: &FormatElement, options: &FormatOptions) -> Printed {
 }
 
 /// Render through the last text element without adding a file terminator.
-pub(crate) fn print_fragment(root: &FormatElement, options: &FormatOptions) -> Printed {
+pub fn print_fragment(root: &FormatElement, options: &LayoutOptions) -> Printed {
     let mut printer = Printer::new(options);
     printer.run(root);
     printer.finish()
 }
 
 struct Printer<'a> {
-    options: &'a FormatOptions,
+    options: &'a LayoutOptions,
     output: String,
     source_map: Vec<[SourceMapEntry; 2]>,
     column: usize,
@@ -158,7 +158,7 @@ struct Printer<'a> {
 }
 
 impl<'a> Printer<'a> {
-    fn new(options: &'a FormatOptions) -> Self {
+    fn new(options: &'a LayoutOptions) -> Self {
         Self {
             options,
             output: String::new(),

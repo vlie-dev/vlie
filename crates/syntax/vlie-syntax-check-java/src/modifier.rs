@@ -460,7 +460,7 @@ fn conflict_kind(
 /// Where a declaration sits, which with its kind decides the modifiers JLS 8
 /// and 9 allow on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeclContext {
+enum DeclContext {
     TopLevel,
     ClassMember,
     EnumMember,
@@ -498,7 +498,7 @@ fn declaration_context(decl: &SyntaxNode) -> DeclContext {
 /// one row per declaration kind and context. A kind the table doesn't list,
 /// such as a local variable, whose own check reports it, allows every
 /// modifier here.
-pub fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static [SyntaxKind]> {
+fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static [SyntaxKind]> {
     use DeclContext::*;
     use SyntaxKind::*;
     const MEMBER_ACCESS: [SyntaxKind; 3] = [PUBLIC_KW, PROTECTED_KW, PRIVATE_KW];

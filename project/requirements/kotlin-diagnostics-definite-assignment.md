@@ -115,7 +115,9 @@ plugin turns into a call of `assign` is no write.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_call_result_target.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOnSmartCastReceiver.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_call_result_target.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_compound_without_assign_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_extension_assign_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_incompatible_argument.kt,
@@ -123,8 +125,7 @@ plugin turns into a call of `assign` is no write.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_member_assign_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_missing_operator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_unrelated_receiver.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_wrong_arity.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOnSmartCastReceiver.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/VariableExpected_wrong_arity.kt]
 
 When the left side of a Kotlin simple assignment (`=`) is a literal,
 call result, operator expression, `this`, `if`, or `when`, the syntax

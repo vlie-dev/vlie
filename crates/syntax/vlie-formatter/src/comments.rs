@@ -65,7 +65,7 @@ enum CommentPosition {
 
 /// One comment extracted from a CST with its source span and newline counts.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SourceComment {
+struct SourceComment {
     /// Exact text of the comment token (normalized to `\n` line endings).
     text: SmolStr,
     /// Byte range of the comment token in the original source.
@@ -83,7 +83,7 @@ pub struct SourceComment {
 }
 
 /// Precomputed leading, trailing, and dangling comments for one CST.
-pub struct Comments {
+pub(crate) struct Comments {
     all: Vec<SourceComment>,
     /// The ranges of the non-trivia tokens in source order.
     tokens: Vec<TextRange>,
@@ -107,48 +107,9 @@ struct RawComment {
     same_line_as_prev: bool,
 }
 
-impl SourceComment {
-    /// The original comment text, normalized to LF line endings.
-    pub fn text(&self) -> &str {
-        self.text.as_str()
-    }
-}
-
 impl Comments {
-    /// Every attached comment in source order.
-    pub fn all_comments(&self) -> impl Iterator<Item = &SourceComment> {
-        self.all.iter()
-    }
-
-    /// Comments placed before this node.
-    pub fn leading_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.leading_node
-            .get(node)
-            .into_iter()
-            .flatten()
-            .map(|&id| &self.all[id])
-    }
-
-    /// Comments placed after this node.
-    pub fn trailing_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.trailing_node
-            .get(node)
-            .into_iter()
-            .flatten()
-            .map(|&id| &self.all[id])
-    }
-
-    /// Comments placed inside an otherwise empty node.
-    pub fn dangling_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.dangling_node
-            .get(node)
-            .into_iter()
-            .flatten()
-            .map(|&id| &self.all[id])
-    }
-
     /// Scans `root` once and attaches every comment outside verbatim subtrees.
-    pub fn from_root(root: &SyntaxNode) -> Self {
+    pub(crate) fn from_root(root: &SyntaxNode) -> Self {
         let (tokens, verbatim) = scan(root);
         let mut verbatim = verbatim.iter().peekable();
         let mut this = Self {
@@ -239,7 +200,7 @@ impl Comments {
 
     /// Returns the trimmed byte range `(first_sig_start..last_sig_end)` of
     /// `node`, excluding leading and trailing trivia.
-    pub fn trimmed_range(&self, node: &SyntaxNode) -> Option<TextRange> {
+    pub(crate) fn trimmed_range(&self, node: &SyntaxNode) -> Option<TextRange> {
         trim(&self.tokens, node.text_range())
     }
 
@@ -423,7 +384,7 @@ impl Comments {
     }
 
     /// Whether `token` has any trailing comments attached directly to it.
-    pub fn has_token_trailing(&self, token: &SyntaxToken) -> bool {
+    pub(crate) fn has_token_trailing(&self, token: &SyntaxToken) -> bool {
         self.trailing_token
             .get(token)
             .is_some_and(|ids| !ids.is_empty())

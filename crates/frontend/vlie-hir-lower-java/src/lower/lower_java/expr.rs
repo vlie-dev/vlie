@@ -10,6 +10,7 @@ use smol_str::SmolStr;
 use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::lexer::float_literal::{double_literal_value, float_literal_value};
+use vlie_parse_queries::lexer::java_cursor::translated_token_text;
 use vlie_parse_queries::lexer::java_literal::{java_char_value, java_string_value};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -54,21 +55,25 @@ pub(super) fn lower_literal_expr<'db>(
         rowan::NodeOrToken::Token(t) => {
             let text = t.text();
             match t.kind() {
-                SyntaxKind::INT_LITERAL | SyntaxKind::BIG_INT_LITERAL => {
-                    Some(LiteralKind::Int(parse_java_int_literal(text)))
-                }
-                SyntaxKind::LONG_LITERAL => Some(LiteralKind::Long(parse_java_int_literal(text))),
-                SyntaxKind::FLOAT_LITERAL => {
-                    Some(LiteralKind::Float(float_literal_value(text).unwrap_or(0.0)))
-                }
+                SyntaxKind::INT_LITERAL | SyntaxKind::BIG_INT_LITERAL => Some(LiteralKind::Int(
+                    parse_java_int_literal(&translated_token_text(text)),
+                )),
+                SyntaxKind::LONG_LITERAL => Some(LiteralKind::Long(parse_java_int_literal(
+                    &translated_token_text(text),
+                ))),
+                SyntaxKind::FLOAT_LITERAL => Some(LiteralKind::Float(
+                    float_literal_value(&translated_token_text(text)).unwrap_or(0.0),
+                )),
                 SyntaxKind::DOUBLE_LITERAL => Some(LiteralKind::Double(
-                    double_literal_value(text).unwrap_or(0.0),
+                    double_literal_value(&translated_token_text(text)).unwrap_or(0.0),
                 )),
                 SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(java_char_value(text))),
                 SyntaxKind::STRING_LITERAL | SyntaxKind::TEXT_BLOCK => {
                     Some(LiteralKind::String(java_string_value(t.kind(), text)))
                 }
-                SyntaxKind::BOOL_LITERAL => Some(LiteralKind::Bool(text == "true")),
+                SyntaxKind::BOOL_LITERAL => {
+                    Some(LiteralKind::Bool(translated_token_text(text) == "true"))
+                }
                 SyntaxKind::NULL_LITERAL => Some(LiteralKind::Null),
                 _ => None,
             }

@@ -75,7 +75,9 @@ The lexer MUST classify Java contextual keywords (`var`, `record`,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/layers/lexer/java/lex_unicode_escapes.java]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
+  tests/layers/lexer/java/lex_unicode_escapes.java]
 
 Each Java token length MUST count the original source bytes, including
 the bytes of any `\uXXXX` escape, and never the count of decoded
@@ -139,7 +141,9 @@ When a character cannot begin any token, the lexer MUST emit it as an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/layers/lexer/java/lex_unicode_escapes.java]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_cursor.rs,
+  tests/layers/lexer/java/lex_unicode_escapes.java]
 
 The Java lexer MUST decode `\uXXXX` escapes, including forms with
 several `u` characters and surrogate pairs, before tokenization, as JLS

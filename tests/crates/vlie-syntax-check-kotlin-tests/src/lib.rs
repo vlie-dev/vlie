@@ -1,8 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Public Kotlin CST syntax check unit tests.
+//!
 //! Exercise the real registered Kotlin syntax checks, using their declared
 //! diagnostic ownership to isolate the same cases as the original checks.
+
+#![cfg(test)]
+
+use vlie_test_support as _;
 
 use vlie_ast_kotlin::parse_kotlin;
 use vlie_core::{FileId, Language, TargetVersions};
@@ -80,3 +86,14 @@ mod property;
 mod syntax_shape;
 mod version_gates;
 mod when;
+
+mod compatibility;
+mod value_required;
+
+mod kotlin_unit;
+
+fn assert_ranges(source: &str, check: impl Into<Selection>, expected: &[&str]) {
+    let diagnostics = check_kotlin(source, check);
+    let actual: Vec<_> = diagnostics.iter().map(|d| source[d.range].trim()).collect();
+    assert_eq!(actual, expected, "{source}");
+}

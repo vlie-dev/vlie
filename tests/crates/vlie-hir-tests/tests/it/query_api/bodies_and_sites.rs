@@ -485,6 +485,32 @@ fn java_field_body_is_its_own_declarators_initializer() {
     assert!(body(2).is_none());
 }
 
+#[test]
+fn java_literal_initializers_use_translated_unicode_escapes() {
+    use vlie_salsa::TestDb;
+    let (mut db, sf) = TestDb::single_java(
+        r"class C { int a = 1\u0032; long b = 0x\u0065L; float c = 0x1p\u0032f; double d = 1\u002e5; boolean e = tr\u0075e; boolean f = fal\u0073e; }",
+    );
+    db.seal_workspace();
+    for (member, expected) in [
+        (0, LiteralKind::Int(12)),
+        (1, LiteralKind::Long(14)),
+        (2, LiteralKind::Float(4.0)),
+        (3, LiteralKind::Double(1.5)),
+        (4, LiteralKind::Bool(true)),
+        (5, LiteralKind::Bool(false)),
+    ] {
+        let func =
+            FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), member);
+        let result = function_body(db.db(), func);
+        let expr = result.body.body_expr.expect("field initializer");
+        let Expr::Literal(literal) = &result.body.exprs[expr] else {
+            panic!("literal initializer")
+        };
+        assert_eq!(literal.kind, expected);
+    }
+}
+
 /// ADR-0766: each declaration whose annotations give values has a body of
 /// them, one statement per value: an array's elements and a nested
 /// annotation's values each one, a record's components in a body of their

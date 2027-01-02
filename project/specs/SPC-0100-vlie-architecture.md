@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 179 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 48 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 54 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -204,7 +204,7 @@ graph TD
   INF["crates/infer: vlie-inference-*, vlie-type-*"]
   FRT["crates/frontend: name resolution, HIR, declarations, type model, binary library owners"]
   WSP["crates/workspace: vlie-workspace*, vlie-project-model, vlie-sync-*, vlie-vfs"]
-  SYN["crates/syntax: vlie-parse-queries, vlie-parser-*, vlie-ast-*, vlie-lexing, vlie-syntax*, vlie-documentation-comment, vlie-formatter"]
+  SYN["crates/syntax: vlie-parse-queries, vlie-parser-*, vlie-ast-*, vlie-lexing, vlie-syntax*, vlie-documentation-comment, vlie-format-document, vlie-formatter"]
   BAS["crates/base: vlie-runtime, vlie-salsa, vlie-store, vlie-compiler-options, vlie-diagnostics, vlie-core, vlie-config, vlie-ipc, vlie-release-check"]
 
   CLI --> BAS
@@ -257,11 +257,11 @@ Key structural properties of the workspace graph:
   `vlie-declaration-index`, `vlie-declarations-kotlin`,
   `vlie-extension-declarations`, and `vlie-inference-bodies` depend on
   neither runtime.
-- `vlie-formatter` and all syntax implementation crates (`vlie-lexing`,
-  `vlie-syntax*`, `vlie-parser-java`, `vlie-parser-kotlin`,
-  `vlie-ast-*`, `vlie-documentation-comment`) are Salsa-free;
-  `vlie-parse-queries` alone adds the tracked Salsa parse queries
-  (`SPC-0110`, `SPC-0340`).
+- `vlie-formatter`, `vlie-format-document`, and all syntax
+  implementation crates (`vlie-lexing`, `vlie-syntax*`,
+  `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-ast-*`,
+  `vlie-documentation-comment`) are Salsa-free; `vlie-parse-queries`
+  alone adds the tracked Salsa parse queries (`SPC-0110`, `SPC-0340`).
 - `vlie-script` sits above the IDE owner crates, `vlie-workspace`, and
   `vlie-analysis`, and below `vlied`. `vlie-mcp` has no direct analysis
   or script dependency; `vlied` connects them through `EvalHost`.
@@ -291,8 +291,8 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 179 member crates grouped in ten
-directories under `crates/<group>/`, and 51 test crates under
+The workspace comprises root `vlie`, 180 member crates grouped in ten
+directories under `crates/<group>/`, and 54 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -313,20 +313,21 @@ together (`default-members`).
 
 #### `crates/syntax/`
 
-| Crate                        | Purpose                                                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `vlie-ast-java`              | Salsa-free generated typed Java AST wrappers and builders.                                                             |
-| `vlie-ast-kotlin`            | Salsa-free generated typed Kotlin AST wrappers and builders.                                                           |
-| `vlie-documentation-comment` | Salsa-free structured Javadoc and KDoc documentation comment parser.                                                   |
-| `vlie-formatter`             | Salsa-free FormatElement IR, Wadler-Lindig printer, Java/Kotlin CST frontends, and canonical import layout (SPC-0340). |
-| `vlie-lexing`                | Java and Kotlin lexers, incremental token snapshots, lexer faults, and source-text edits.                              |
-| `vlie-parse-queries`         | Tracked full/diet parse and incremental reparse queries.                                                               |
-| `vlie-parser-java`           | Salsa-free lossless recursive-descent Java CST parser.                                                                 |
-| `vlie-parser-kotlin`         | Salsa-free lossless recursive-descent Kotlin CST parser.                                                               |
-| `vlie-syntax`                | Salsa-free event parser core, line index, binary-search positioning, and syntax-check framework.                       |
-| `vlie-syntax-check-java`     | Salsa-free Java CST syntax and version-gate validation checks.                                                         |
-| `vlie-syntax-check-kotlin`   | Salsa-free Kotlin CST syntax and version-gate validation checks.                                                       |
-| `vlie-syntax-kind`           | Salsa-free SyntaxKind taxonomy and token classification for Java and Kotlin.                                           |
+| Crate                        | Purpose                                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `vlie-ast-java`              | Salsa-free generated typed Java AST wrappers and builders.                                                 |
+| `vlie-ast-kotlin`            | Salsa-free generated typed Kotlin AST wrappers and builders.                                               |
+| `vlie-documentation-comment` | Salsa-free structured Javadoc and KDoc documentation comment parser.                                       |
+| `vlie-format-document`       | Language-independent formatting document IR and layout printer.                                            |
+| `vlie-formatter`             | Salsa-free Java/Kotlin CST formatting, comment attachment, ranges, and canonical import layout (SPC-0340). |
+| `vlie-lexing`                | Java and Kotlin lexers, incremental token snapshots, lexer faults, and source-text edits.                  |
+| `vlie-parse-queries`         | Tracked full/diet parse and incremental reparse queries.                                                   |
+| `vlie-parser-java`           | Salsa-free lossless recursive-descent Java CST parser.                                                     |
+| `vlie-parser-kotlin`         | Salsa-free lossless recursive-descent Kotlin CST parser.                                                   |
+| `vlie-syntax`                | Salsa-free event parser core, line index, binary-search positioning, and syntax-check framework.           |
+| `vlie-syntax-check-java`     | Salsa-free Java CST syntax and version-gate validation checks.                                             |
+| `vlie-syntax-check-kotlin`   | Salsa-free Kotlin CST syntax and version-gate validation checks.                                           |
+| `vlie-syntax-kind`           | Salsa-free SyntaxKind taxonomy and token classification for Java and Kotlin.                               |
 
 #### `crates/workspace/`
 
@@ -559,6 +560,7 @@ and the issue's test inventory.
 | `vlie-extension-abi-tests`        | Versioned extension data model and host interface contract tests.                                                     |
 | `vlie-extension-starlark-tests`   | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                    |
 | `vlie-extension-wasm-tests`       | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.            |
+| `vlie-format-document-tests`      | Public document IR and printer contract tests.                                                                        |
 | `vlie-formatter-tests`            | Public Java and Kotlin formatting and import layout tests.                                                            |
 | `vlie-gold`                       | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
 | `vlie-hir-tests`                  | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
@@ -582,6 +584,8 @@ and the issue's test inventory.
 | `vlie-script-tests`               | Starlark script host, owned values, argument binding and workspace call contract tests.                               |
 | `vlie-store-tests`                | Public persistent workspace and shared library storage tests.                                                         |
 | `vlie-sync-inputs-tests`          | Public build input discovery, content snapshot, and model freshness tests.                                            |
+| `vlie-syntax-check-java-tests`    | Public Java CST syntax check unit tests.                                                                              |
+| `vlie-syntax-check-kotlin-tests`  | Public Kotlin CST syntax check unit tests.                                                                            |
 | `vlie-syntax-kind-tests`          | Public syntax token taxonomy and classification tests.                                                                |
 | `vlie-test-mocks`                 | Shared in-memory test substitutes and contract tests for Vlie outside-system ports.                                   |
 | `vlie-test-support`               | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding. |
@@ -896,8 +900,8 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 144 crates grouped
-under `crates/`, and all 48 test crates under `tests/crates/`) inherits
+Every workspace crate (the root `vlie` package, all 180 crates grouped
+under `crates/`, and all 54 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

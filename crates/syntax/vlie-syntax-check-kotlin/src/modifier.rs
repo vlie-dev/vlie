@@ -14,7 +14,7 @@ use vlie_syntax::parser::SyntaxNode;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 /// Kotlin modifier keywords accepted by modifier validation.
-pub enum KtModifier {
+enum KtModifier {
     Abstract,
     Final,
     Open,
@@ -92,7 +92,7 @@ impl KtModifier {
 ///
 /// The pairs `kotlinc` only warns about are compatible here.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Compatibility {
+enum Compatibility {
     Compatible,
     Repeated,
     Incompatible,
@@ -102,7 +102,7 @@ pub enum Compatibility {
 
 /// `inline_value_conflict` says whether the compiler takes `inline value` for an
 /// error, which depends on its version.
-pub fn compatibility(
+fn compatibility(
     first: KtModifier,
     second: KtModifier,
     inline_value_conflict: bool,

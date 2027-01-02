@@ -4,6 +4,59 @@
 //! Salsa-free Kotlin CST syntax and version-gate validation checks.
 //!
 //! Diagnostic codes are defined in [`vlie_diagnostics::DiagnosticKind`].
+//!
+//! # Testing
+//!
+//! The companion unit tests construct small CST inputs and execute only the
+//! registered check under test. No external processes or project state are
+//! needed. Tests use parsed inputs or explicitly constructed public CSTs.
+//! Gold fixtures guard the assembled parsing and diagnostic pipeline.
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Class and object declarations enforce constructor shape | pure data structure or algorithm | REQ-6255 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::constructor_in_object_detected` |
+//! | Data class parameters reject non-properties and varargs | pure data structure or algorithm | REQ-6256 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::data_class_non_property_parameter_detected` |
+//! | Return context is restored after nested declarations | pure data structure or algorithm | REQ-6503 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::return_scope_tracks_nested_declarations` |
+//! | Flags and stable releases admit only eligible features | pure data structure or algorithm | REQ-6863 | `tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs::each_feature_needs_its_release_or_its_opt_in` |
+//! | Direct feature visits use the default target | pure data structure or algorithm | REQ-6881 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::direct_feature_visits_use_the_default_target` |
+//! | Destructuring checks cover both supported syntax forms | pure data structure or algorithm | REQ-8175 | `tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs::name_based_destructuring_full_and_bracket_fire_below_2_5` |
+//! | Function checks report each offending parameter | pure data structure or algorithm | REQ-5678 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::parameter_checks_report_each_offending_token` |
+//! | Label ownership stops at lexical scope boundaries | pure data structure or algorithm | REQ-6548 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::duplicate_label_ignores_nested_function_scope` |
+//! | Loop headers and bodies resolve distinct jump targets | pure data structure or algorithm | REQ-6501 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::jumps_in_loop_headers_and_bodies_resolve_distinct_targets` |
+//! | Signed and unsigned integer limits apply across radices | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::integer_ranges_match_kotlinc` |
+//! | Modifier compatibility reports exact diagnostics for all conflict groups in both orders | pure data structure or algorithm | REQ-5660 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::modifier_compatibility_is_symmetric_and_checks_every_conflict_group` |
+//! | Class modality reports exactly the expected diagnostics, including no errors on compatible modifiers | pure data structure or algorithm | REQ-5659, REQ-5660 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::class_modality_has_no_unexpected_modifier_diagnostics` |
+//! | Inline value modifier conflicts respect compiler and language version | pure data structure or algorithm | REQ-5660 | `tests/crates/vlie-syntax-check-kotlin-tests/src/compatibility.rs::inline_value_conflicts_where_the_compiler_says_so` |
+//! | Modifiers report at most one declaration diagnostic per token | pure data structure or algorithm | REQ-5659 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::modifier_reports_conflicts_at_most_once_per_token` |
+//! | Property rules distinguish initializers and delegates | pure data structure or algorithm | REQ-5665 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::property_decisions_distinguish_initializers_accessors_and_delegates` |
+//! | Assignment targets must have a variable shape | pure data structure or algorithm | REQ-6603 | `tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs::literal_lhs_detected` |
+//! | Annotated if expressions preserve their value context | pure data structure or algorithm | REQ-5617 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::annotated_if_keeps_value_context` |
+//! | Nested annotation wrappers inherit the assignment's eventual statement or value context | pure data structure or algorithm | REQ-5615 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::is_value_required_walks_nested_annotated_exprs_iteratively` |
+//! | An assignment keeps the context of its expression annotations | pure data structure or algorithm | REQ-5615 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::annotated_assignments_require_a_value_only_when_the_outer_expression_does` |
+//! | When statements and expressions have different exhaustiveness rules | pure data structure or algorithm | REQ-6656 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::subjectless_when_needs_an_unguarded_else_only_in_value_position` |
+//! | Every registered check owns a diagnostic and applies to Kotlin and scripts | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::registry_has_unique_diagnostic_owners_and_exact_language_scope` |
+//! | Conflicting and misplaced modifiers emit structural diagnostics | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::modifier_reports_conflicts_at_most_once_per_token` |
+//! | Break and continue require an enclosing loop or resolvable target | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::jumps_in_loop_headers_and_bodies_resolve_distinct_targets` |
+//! | Return requires an enclosing function or permitted body | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::return_scope_tracks_nested_declarations` |
+//! | A const property requires initialization | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::const_without_initializer_detected` |
+//! | A const property requires an allowed scope | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::const_in_function_wrong_scope` |
+//! | A lateinit property cannot be a val | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::lateinit_on_val_detected` |
+//! | A lateinit property cannot have an initializer | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::lateinit_with_initializer_detected` |
+//! | A class cannot declare more than one companion object | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::multiple_companion_objects_detected` |
+//! | Companion objects require an enclosing class or interface | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::companion_at_file_level_invalid_with_production_check` |
+//! | Interfaces cannot declare init blocks | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::init_in_interface_invalid` |
+//! | Abstract functions cannot have implementations | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::abstract_function_with_body_detected` |
+//! | External functions cannot have ordinary bodies | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::external_function_with_body_detected` |
+//! | A parameter list permits only one vararg | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::multiple_vararg_parameters_detected` |
+//! | Vararg applies only to parameters | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::vararg_applicability_depends_on_parameter_context` |
+//! | Tailrec, operator and infix apply only to functions | pure data structure or algorithm | REQ-5661 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::function_modifiers_require_function_declarations` |
+//! | Subjectless when entries cannot combine comma-separated conditions | pure data structure or algorithm | REQ-6657 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::comma_condition_without_subject_detected` |
+//! | Integer literals must be within the signed or unsigned range | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::integer_ranges_match_kotlinc` |
+//! | Undefined loop labels are rejected | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::undefined_label_detected` |
+//! | Return statements in expression bodies honor target features | pure data structure or algorithm | REQ-6552 | `tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs::expression_body_returns_follow_explicit_type_feature` |
+//!
+//! Type-dependent exhaustiveness and non-local inline jumps are guarded by
+//! flow-analysis tests because those decisions require resolved types.
 
 mod class_object;
 mod control_flow;
@@ -11,7 +64,7 @@ mod feature_gates;
 mod function;
 mod label;
 mod literals;
-pub mod modifier;
+mod modifier;
 mod property;
 mod syntax_shape;
 mod version_gates;
@@ -47,7 +100,7 @@ pub(crate) fn is_interface(node: &SyntaxNode) -> bool {
 /// `lower_stmt_or_expr` (statement contexts: block content, loop/if bodies,
 /// when-entry bodies, labeled statements — value never required) and
 /// `lower_expr` (value required everywhere else, the default).
-pub fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool {
+fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool {
     let mut current = node.clone();
     let mut parent = parent.clone();
     // Expression annotations preserve the context of the annotated expression.
@@ -86,7 +139,7 @@ pub fn is_value_required(node: &SyntaxNode, parent: &SyntaxNode) -> bool {
 }
 
 /// Whether the value of the `if`, `when` or `try` expression `node` is used, as
-/// kotlinc's `usedAsExpression` has it. Unlike [`is_value_required`], which
+/// kotlinc's `usedAsExpression` has it. Unlike `is_value_required`, which
 /// reads only the slot `node` is in, a branch of an `if`, `when` or `try`, or
 /// the last statement of its block, is used when the whole construct is.
 pub(crate) fn is_used_as_expression(node: &SyntaxNode) -> bool {

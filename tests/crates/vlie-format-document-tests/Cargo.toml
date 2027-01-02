@@ -1,0 +1,18 @@
+[package]
+name = "vlie-format-document-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public document IR and printer contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+text-size = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-format-document = { path = "../../../crates/syntax/vlie-format-document" }
+vlie-test-support = { path = "../vlie-test-support" }

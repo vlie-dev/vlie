@@ -5858,6 +5858,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-format-document"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "text-size",
+ "vlie-core",
+]
+
+[[package]]
+name = "vlie-format-document-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "text-size",
+ "vlie-core",
+ "vlie-format-document",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-formatter"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -5867,6 +5887,7 @@ dependencies = [
  "text-size",
  "thiserror",
  "vlie-core",
+ "vlie-format-document",
  "vlie-lexing",
  "vlie-parser-java",
  "vlie-parser-kotlin",
@@ -8529,8 +8550,6 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax",
- "vlie-syntax-check-java",
- "vlie-syntax-check-kotlin",
  "vlie-syntax-kind",
  "vlie-test-support",
 ]
@@ -9134,6 +9153,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-syntax-check-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-parser-java",
+ "vlie-syntax",
+ "vlie-syntax-check-java",
+ "vlie-syntax-kind",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-syntax-check-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9147,6 +9180,20 @@ dependencies = [
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
+]
+
+[[package]]
+name = "vlie-syntax-check-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-ast-kotlin",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-syntax",
+ "vlie-syntax-check-kotlin",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
