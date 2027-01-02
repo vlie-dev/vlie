@@ -735,4 +735,3 @@ pub(crate) fn kotlin_nominal(name: &str, arguments: &[SemanticType]) -> Semantic
         TypeNullability::NotNull,
     )
 }
-

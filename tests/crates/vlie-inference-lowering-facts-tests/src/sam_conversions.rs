@@ -521,6 +521,7 @@ fn kotlin_sam_conversion_handles_receivers_generic_sam_methods_and_suspend_misma
          class Sub extends Base {}\n\
          interface Consumer<T> { void accept(T t); }\n\
          interface GenericSam { <T> void accept(T t); }\n\
+         interface BrokenSam { void accept(Missing m); }\n\
          interface NonFunctional { void a(); void b(); }\n",
     );
     let (kt_source, kt_file) =
@@ -557,6 +558,7 @@ fn kotlin_sam_conversion_handles_receivers_generic_sam_methods_and_suspend_misma
         Box::new([vlie_type_model::TypeArg::Covariant(base_ty)]),
     );
     let generic_sam = applied(view, "", "GenericSam", Box::new([]));
+    let broken_sam = applied(view, "", "BrokenSam", Box::new([]));
     let non_functional = applied(view, "", "NonFunctional", Box::new([]));
     let suspend_consumer = applied(kt_view, "", "SuspendConsumer", Box::new([]));
 
@@ -690,6 +692,16 @@ fn kotlin_sam_conversion_handles_receivers_generic_sam_methods_and_suspend_misma
             CoercionKind::SamConversion
         ),
         "generic SAM method delegates compatibility to assignability"
+    );
+    assert!(
+        has_conversion(
+            db,
+            source,
+            generic_fn,
+            broken_sam,
+            CoercionKind::SamConversion
+        ),
+        "SAM method with unresolved parameter types falls back to assignability"
     );
 }
 

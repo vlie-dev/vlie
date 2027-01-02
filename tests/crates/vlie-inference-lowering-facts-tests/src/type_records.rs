@@ -3,14 +3,19 @@
 
 //! Core expression, coordinate, literal folding, parentheses, and spread type records.
 
+use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 use vlie_core::type_record::{SemanticShape, TypeNullability, TypeRole};
 use vlie_hir_queries::{
     Expr, ExprTypeMap, FunctionLoc, InferenceExtras, InferenceResult, LiteralKind, SparseMap,
 };
 use vlie_inference_context::state::{BodyInferenceWithFacts, BodyLoweringFacts};
+use vlie_inference_lowering_facts::type_records::collect_file;
 use vlie_salsa::{Db, DeclOrigin, FqName, Language, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::type_records_harness::{record_at, records, records_at, with_body_facts};
@@ -359,4 +364,125 @@ fn java_negation_preserves_parenthesized_and_octal_operands() {
             if child.starts_with('(') { 3 } else { 2 }
         );
     }
+}
+
+#[test]
+fn collect_file_unwinds_on_salsa_cancellation_between_bodies() {
+    thread_local! {
+        static CANCEL_TX: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
+        static CANCEL_ACK: Cell<Option<mpsc::Receiver<()>>> = const { Cell::new(None) };
+        static VISITED: Cell<Option<Arc<AtomicUsize>>> = const { Cell::new(None) };
+    }
+
+    fn cancel_after_first_body<'db>(
+        _db: &'db dyn Db,
+        _function: FunctionLoc<'db>,
+    ) -> BodyInferenceWithFacts<'db> {
+        let count = VISITED.with(|cell| {
+            let counter = cell.take().expect("visited counter");
+            let prev = counter.fetch_add(1, Ordering::AcqRel);
+            cell.set(Some(counter));
+            prev
+        });
+        if count == 0 {
+            if let Some(tx) = CANCEL_TX.with(Cell::take) {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = CANCEL_ACK.with(Cell::take) {
+                let _ = rx.recv();
+            }
+        }
+        BodyInferenceWithFacts {
+            result: Arc::new(InferenceResult::empty()),
+            facts: Arc::new(BodyLoweringFacts::empty()),
+        }
+    }
+
+    let text = "class A { int first() { return 1; } int second() { return 2; } }";
+    let (mut fixture, source) = TestDb::single_java(text);
+    fixture.seal_workspace();
+    let snapshot = fixture.db().clone();
+    let (start_tx, start_rx) = mpsc::channel();
+    let (ack_tx, ack_rx) = mpsc::channel();
+    let visited = Arc::new(AtomicUsize::new(0));
+
+    let writer = std::thread::spawn(move || {
+        start_rx.recv().expect("first body reached");
+        ack_tx.send(()).expect("writer acknowledged");
+        fixture.set_file_text(source, "class A {}");
+    });
+
+    CANCEL_TX.set(Some(start_tx));
+    CANCEL_ACK.set(Some(ack_rx));
+    VISITED.set(Some(Arc::clone(&visited)));
+    let outcome = with_body_facts(cancel_after_first_body, || {
+        // The snapshot stays live while the writer thread requests cancellation,
+        // so `collect_file` unwinds via `unwind_if_revision_cancelled` on the
+        // next body loop iteration.
+        let mut caught = None;
+        for _ in 0..1000 {
+            let result = vlie_salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                collect_file(&snapshot, source, "example".into(), text)
+            }));
+            if let Err(cancelled) = result {
+                caught = Some(cancelled);
+                break;
+            }
+            std::thread::yield_now();
+        }
+        caught
+    });
+    drop(snapshot);
+    CANCEL_TX.set(None);
+    CANCEL_ACK.set(None);
+    VISITED.set(None);
+    writer.join().expect("writer finished");
+
+    assert!(
+        matches!(outcome, Some(vlie_salsa::Cancelled::PendingWrite)),
+        "expected Cancelled::PendingWrite from collect_file, got {outcome:?}"
+    );
+    assert!(
+        visited.load(Ordering::Acquire) >= 1,
+        "first body must have started before cancellation"
+    );
+}
+
+#[test]
+fn collect_file_recomputes_updated_spans_and_types_after_source_edit() {
+    let initial = "class A { int f() { return 17; } }";
+    let (mut fixture, source) = TestDb::single_java(initial);
+    fixture.seal_workspace();
+
+    let before = collect_file(fixture.db(), source, "example".into(), initial);
+    assert_eq!(
+        record_at(&before, initial, "17", TypeRole::Expression)
+            .ty
+            .shape,
+        SemanticShape::Primitive { name: "int".into() }
+    );
+    assert_eq!(
+        record_at(&before, initial, "17", TypeRole::Expected)
+            .ty
+            .shape,
+        SemanticShape::Primitive {
+            name: "long".into()
+        }
+    );
+
+    let edited = "class A { long f() { return 99L; } }";
+    fixture.set_file_text(source, edited);
+    let after = collect_file(fixture.db(), source, "example".into(), edited);
+    assert_eq!(
+        record_at(&after, edited, "99L", TypeRole::Expression)
+            .ty
+            .shape,
+        SemanticShape::Primitive {
+            name: "long".into()
+        }
+    );
+    assert!(
+        records_at(&after, edited, "99L", TypeRole::Expected).is_empty(),
+        "edited long literal must not retain stale int expected target"
+    );
 }

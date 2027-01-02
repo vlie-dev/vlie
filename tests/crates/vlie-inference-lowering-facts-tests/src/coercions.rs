@@ -157,6 +157,7 @@ fn java_boxing_unboxing_and_widening_preserve_intermediate_type() {
     let long = Type::new_primitive(db, PrimitiveType::Long);
     let double = Type::new_primitive(db, PrimitiveType::Double);
     let boolean = Type::new_primitive(db, PrimitiveType::Boolean);
+    let int_array = Type::new(db, TypeKind::Array(int), Nullability::Unknown);
     let mut body = Body::default();
     let expr = body.exprs.alloc(Expr::Missing);
     let cases = [
@@ -311,6 +312,8 @@ fn java_boxing_unboxing_and_widening_preserve_intermediate_type() {
         ),
         (integer, byte, false, vec![]),
         (string, int, false, vec![]),
+        (int_array, int, false, vec![]),
+        (int, int_array, true, vec![]),
     ];
     for (from, to, constant_narrowing, expected) in cases {
         let result = extract(db, source, SamRule::Java, &body, &[Some(from)], |input| {
@@ -627,4 +630,3 @@ fn value_coercions_ignore_never_unit_and_solver_state_operands() {
         assert!(absent_arg.coercions.is_empty());
     }
 }
-

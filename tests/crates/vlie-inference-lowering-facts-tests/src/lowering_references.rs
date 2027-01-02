@@ -554,4 +554,3 @@ fn lambda_receiver_scopes_project_kotlin_transient_captures_drop_java_solver_sta
     );
     assert_eq!(java_facts.lambda_receiver_scope(scope), None);
 }
-

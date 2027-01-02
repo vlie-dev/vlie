@@ -475,3 +475,107 @@ fn explicit_sam_conversion_facts_override_implicit_functional_target_recovery() 
         ]
     );
 }
+
+#[test]
+fn fallback_sam_and_contextual_integer_coercions_reject_solver_state_sources() {
+    let (mut fixture, source) = TestDb::single_kotlin(
+        "class Box<T>\nclass Payload\nfun interface Consumer { fun accept(x: Payload) }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let view = ClassViewKey::of_file(db, source.file_id(db));
+    let box_id = resolve_type_id_in_view(db, view, "", "Box").expect("Box");
+    let consumer_id = resolve_type_id_in_view(db, view, "", "Consumer").expect("Consumer");
+    let payload = Type::new(
+        db,
+        TypeKind::Applied {
+            base: resolve_type_id_in_view(db, view, "", "Payload").expect("Payload"),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let consumer = Type::new(
+        db,
+        TypeKind::Applied {
+            base: consumer_id,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let transient = Type::capture_group(
+        db,
+        box_id,
+        CaptureSite::Receiver,
+        &[CaptureBounds {
+            index: 0,
+            upper: payload,
+            lower: None,
+        }],
+        Nullability::NotNull,
+    )[0];
+    let infer_var = Type::new(
+        db,
+        TypeKind::InferVar {
+            id: vlie_type_model::InferVarId(7),
+            flavour: vlie_type_model::InferVarFlavour::Invocation,
+        },
+        Nullability::NotNull,
+    );
+    let unit = vlie_type_views::kotlin_view::unit_type(db, view);
+    let transient_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([transient]),
+            ret: unit,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let infer_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([infer_var]),
+            ret: unit,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let byte = Type::new_primitive(db, PrimitiveType::Byte);
+    let mut body = Body::default();
+    let sam_transient = body.exprs.alloc(Expr::Missing);
+    let sam_infer = body.exprs.alloc(Expr::Missing);
+    let int_transient = body.exprs.alloc(Expr::Missing);
+    let int_infer = body.exprs.alloc(Expr::Missing);
+    let borrowed = BorrowedFacts {
+        contextual_integer_types: [(int_transient, byte), (int_infer, byte)]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    let facts = extract_with(
+        db,
+        source,
+        SamRule::Kotlin,
+        &body,
+        &[
+            Some(transient_fn),
+            Some(infer_fn),
+            Some(transient),
+            Some(infer_var),
+        ],
+        &borrowed,
+        |input| {
+            input.functional_targets.insert(sam_transient, consumer);
+            input.functional_targets.insert(sam_infer, consumer);
+        },
+    );
+    assert!(
+        facts.coercions.is_empty(),
+        "solver-state sources must never emit fallback SAM or contextual integer coercions: {:?}",
+        facts.coercions
+    );
+}

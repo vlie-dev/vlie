@@ -23,7 +23,6 @@ vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
 vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
-vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

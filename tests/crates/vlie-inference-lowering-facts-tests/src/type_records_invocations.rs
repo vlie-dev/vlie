@@ -8,7 +8,7 @@ use std::sync::Arc;
 use vlie_core::type_record::{SemanticShape, SemanticType, TypeNullability, TypeRole};
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
 use vlie_hir_queries::{
-    CompoundAssignOperator, DefId, DefKind, Expr, ExprTypeMap, FunctionLoc, InferenceExtras,
+    DefId, DefKind, Expr, ExprTypeMap, FunctionLoc, InferenceExtras,
     InferenceResult, MemberId, SolvedTypeArgs, SparseMap,
 };
 use vlie_inference_context::state::{
@@ -214,30 +214,6 @@ fn java_block_lambda_omits_body_expected_and_missing_binding_type_omits_signatur
     });
 }
 
-#[test]
-fn kotlin_update_operator_records_the_operator_span_and_omits_the_synthetic_target() {
-    for (spelling, operator) in [("++x", "++"), ("x++", "++"), ("--x", "--"), ("x--", "--")] {
-        let text = format!("fun f(): Int {{ var x = 1; return {spelling} }}");
-        let observed = records(Language::Kotlin, &text);
-        let operator_type = &record_at(&observed, &text, operator, TypeRole::Expression).ty;
-        assert_eq!(
-            operator_type.shape,
-            SemanticShape::Nominal {
-                name: "kotlin.Int".into(),
-                arguments: Vec::new(),
-                outer: None
-            }
-        );
-        record_at(&observed, &text, operator, TypeRole::Signature);
-        let start = text.find(spelling).expect("update") as u32 + 1;
-        assert!(
-            !observed.iter().any(|r| r.role == TypeRole::Expression
-                && r.range.start.column == start
-                && r.range.end.column == start + 3),
-            "{spelling}"
-        );
-    }
-}
 
 #[test]
 fn explicit_invocation_signatures_keep_extension_and_constructor_semantics() {
@@ -613,52 +589,100 @@ fn fallback_signature_substitutes_inherited_supertype_method_args_and_ignores_no
     });
 }
 
+
 #[test]
-fn kotlin_delegated_constructor_records_unit_and_update_uses_covariant_signature_or_fallback() {
-    fn special_kotlin_calls<'db>(
+fn fallback_signature_handles_unresolved_parameters_unqualified_calls_and_facts_method_args() {
+    fn fallback_edge_cases<'db>(
         db: &'db dyn Db,
         function: FunctionLoc<'db>,
     ) -> BodyInferenceWithFacts<'db> {
         let body = &vlie_hir_queries::function_body(db, function).body;
+        let view = ClassViewKey::of_file(db, function.file(db));
+        let host_id = resolve_type_id_in_view(db, view, "", "Host");
         let int = Type::new_primitive(db, PrimitiveType::Int);
         let long = Type::new_primitive(db, PrimitiveType::Long);
+        let mut invocations = Vec::new();
+        let mut facts_method_args = Vec::new();
         let mut intrinsic_signatures = Vec::new();
-        let mut compound_operators = Vec::new();
+        let mut lambda_targets = Vec::new();
         let slots = body
             .exprs
             .iter()
             .map(|(id, expr)| match expr {
-                Expr::PreIncrement { .. } => {
-                    // Covariant custom `inc` returns Long while expression_type is Int.
-                    intrinsic_signatures.push((
+                Expr::Call { method_name, .. } if method_name == "broken" => {
+                    let owner = host_id.expect("Host");
+                    invocations.push((
                         id,
-                        Type::new(
-                            db,
-                            TypeKind::Function {
-                                receiver: None,
-                                params: Box::new([]),
-                                ret: long,
-                                suspend: false,
-                            },
-                            Nullability::NotNull,
-                        ),
+                        LoweringInvocation {
+                            member: DefId::new(DefKind::Function(MemberId::new(owner, 0))),
+                            polymorphic_signature: false,
+                            vararg_element: None,
+                            unchecked_args: Box::new([]),
+                            unchecked_bound: false,
+                            polymorphic_cast_target: None,
+                            signature_parameters: None,
+                            signature_result: None,
+                            extension_receiver: None,
+                            suspend: false,
+                        },
                     ));
                     Some(int)
                 }
-                Expr::PostDecrement { .. } => {
-                    // No signature recorded: update falls back to expression_type.
+                Expr::Call { method_name, .. } if method_name == "unqualified" => {
+                    let owner = host_id.expect("Host");
+                    invocations.push((
+                        id,
+                        LoweringInvocation {
+                            member: DefId::new(DefKind::Function(MemberId::new(owner, 1))),
+                            polymorphic_signature: false,
+                            vararg_element: None,
+                            unchecked_args: Box::new([]),
+                            unchecked_bound: false,
+                            polymorphic_cast_target: None,
+                            signature_parameters: None,
+                            signature_result: None,
+                            extension_receiver: None,
+                            suspend: false,
+                        },
+                    ));
+                    if let Some(m_owner) = vlie_hir_queries::method_type_param_owner(
+                        db,
+                        function.file(db),
+                        owner,
+                        1,
+                    ) {
+                        facts_method_args.push((
+                            id,
+                            SolvedTypeArgs {
+                                owner: m_owner,
+                                args: Box::new([long]),
+                            },
+                        ));
+                    }
+                    Some(long)
+                }
+                Expr::PreIncrement { .. } => {
+                    // Non-Function intrinsic signature triggers fallback to expression_type.
+                    intrinsic_signatures.push((id, long));
                     Some(int)
                 }
-                Expr::CompoundAssign { .. } => {
-                    // Assignment operator without an invocation falls back to Unit.
-                    compound_operators.push((id, CompoundAssignOperator::Assign));
+                Expr::Lambda { params, .. } if params.is_empty() => {
+                    // Non-Function intrinsic signature on Java lambda omits body Expected.
+                    intrinsic_signatures.push((id, int));
+                    Some(int)
+                }
+                Expr::Lambda { .. } => {
+                    lambda_targets.push((id, long));
                     Some(int)
                 }
                 _ => Some(int),
             })
             .collect();
         let mut facts = BodyLoweringFacts::empty();
+        facts.invocations = SparseMap::from_entries(invocations);
+        facts.method_type_args = SparseMap::from_entries(facts_method_args);
         facts.intrinsic_signatures = SparseMap::from_entries(intrinsic_signatures);
+        facts.lambda_targets = SparseMap::from_entries(lambda_targets);
         BodyInferenceWithFacts {
             result: Arc::new(InferenceResult::new(
                 ExprTypeMap::from_slots(slots),
@@ -667,39 +691,63 @@ fn kotlin_delegated_constructor_records_unit_and_update_uses_covariant_signature
                 SparseMap::empty(),
                 SparseMap::empty(),
                 Vec::new(),
-                InferenceExtras {
-                    compound_assign_operators: SparseMap::from_entries(compound_operators),
-                    ..InferenceExtras::default()
-                },
+                InferenceExtras::default(),
             )),
             facts: Arc::new(facts),
         }
     }
 
-    with_body_facts(special_kotlin_calls, || {
-        let delegated = "open class Base(x: Int)\nclass Sub : Base(17)";
-        let observed = records(Language::Kotlin, delegated);
-        assert_eq!(
-            record_at(&observed, delegated, "Base(17)", TypeRole::Expression).ty,
-            kotlin_nominal("kotlin.Unit", &[])
+    with_body_facts(fallback_edge_cases, || {
+        let java = "interface F { long apply(int a); }\n\
+                    class Host {\n\
+                        void broken(Missing m) {}\n\
+                        static <U> U unqualified(U u) { return u; }\n\
+                        void demo() {\n\
+                            broken(null);\n\
+                            unqualified(1);\n\
+                            F nonFnIntrinsic = () -> 17;\n\
+                            F unnamed = _ -> 18;\n\
+                        }\n\
+                    }";
+        let observed = records(Language::Java, java);
+        assert!(
+            records_at(&observed, java, "broken(null)", TypeRole::Signature).is_empty(),
+            "unresolved member parameter types must suppress fallback Signature"
         );
+        let long = SemanticType::new(
+            SemanticShape::Primitive {
+                name: "long".into(),
+            },
+            TypeNullability::NotNull,
+        );
+        assert_eq!(
+            record_at(&observed, java, "unqualified(1)", TypeRole::Signature)
+                .ty
+                .shape,
+            SemanticShape::Function {
+                parameters: vec![long.clone()],
+                result: Box::new(long),
+                receiver: None,
+                suspend: false,
+            },
+            "unqualified fallback call must substitute from facts.method_type_args"
+        );
+        assert!(
+            records_at(&observed, java, "17", TypeRole::Expected).is_empty(),
+            "non-Function intrinsic signature on Java lambda must not emit body Expected"
+        );
+        assert!(
+            records_at(&observed, java, "_ -> 18", TypeRole::Signature).is_empty(),
+            "unnamed Java lambda parameter without binding omits Signature"
+        );
+        record_at(&observed, java, "18", TypeRole::Expected);
 
-        let updates = "fun f(): Int { var a = 1; ++a; a--; a += 2; return a }";
-        let observed = records(Language::Kotlin, updates);
+        let kt = "fun f(): Int { var x = 1; ++x; return x }";
+        let kt_observed = records(Language::Kotlin, kt);
         assert_eq!(
-            record_at(&observed, updates, "++", TypeRole::Expression).ty,
-            kotlin_nominal("kotlin.Long", &[]),
-            "covariant update operator uses signature result"
-        );
-        assert_eq!(
-            record_at(&observed, updates, "--", TypeRole::Expression).ty,
+            record_at(&kt_observed, kt, "++", TypeRole::Expression).ty,
             kotlin_nominal("kotlin.Int", &[]),
-            "update without signature falls back to expression_type"
-        );
-        assert_eq!(
-            record_at(&observed, updates, "a += 2", TypeRole::Expression).ty,
-            kotlin_nominal("kotlin.Unit", &[]),
-            "assignment convention without invocation falls back to Unit"
+            "non-Function update signature must fall back to expression_type"
         );
     });
 }

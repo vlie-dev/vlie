@@ -3,11 +3,19 @@
 
 //! Callable-reference, property-reference, and Kotlin assignment semantic type records.
 
+use std::sync::Arc;
+
 use vlie_core::type_record::{SemanticShape, SemanticType, TypeNullability, TypeRole};
-use vlie_salsa::Language;
+use vlie_hir_queries::{
+    CompoundAssignOperator, Expr, ExprTypeMap, FunctionLoc, InferenceExtras, InferenceResult,
+    SparseMap,
+};
+use vlie_inference_context::state::{BodyInferenceWithFacts, BodyLoweringFacts};
+use vlie_salsa::{Db, Language};
+use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::type_records_harness::{
-    kotlin_nominal, kotlin_reflection_records, record_at, records, records_at,
+    kotlin_nominal, kotlin_reflection_records, record_at, records, records_at, with_body_facts,
 };
 
 #[test]
@@ -205,3 +213,118 @@ fn kotlin_assignments_suppress_generated_values_but_keep_indexed_set_and_assignm
     );
 }
 
+#[test]
+fn kotlin_update_operator_records_the_operator_span_and_omits_the_synthetic_target() {
+    for (spelling, operator) in [("++x", "++"), ("x++", "++"), ("--x", "--"), ("x--", "--")] {
+        let text = format!("fun f(): Int {{ var x = 1; return {spelling} }}");
+        let observed = records(Language::Kotlin, &text);
+        let operator_type = &record_at(&observed, &text, operator, TypeRole::Expression).ty;
+        assert_eq!(
+            operator_type.shape,
+            SemanticShape::Nominal {
+                name: "kotlin.Int".into(),
+                arguments: Vec::new(),
+                outer: None
+            }
+        );
+        record_at(&observed, &text, operator, TypeRole::Signature);
+        let start = text.find(spelling).expect("update") as u32 + 1;
+        assert!(
+            !observed.iter().any(|r| r.role == TypeRole::Expression
+                && r.range.start.column == start
+                && r.range.end.column == start + 3),
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn kotlin_delegated_constructor_records_unit_and_update_uses_covariant_signature_or_fallback() {
+    fn special_kotlin_calls<'db>(
+        db: &'db dyn Db,
+        function: FunctionLoc<'db>,
+    ) -> BodyInferenceWithFacts<'db> {
+        let body = &vlie_hir_queries::function_body(db, function).body;
+        let int = Type::new_primitive(db, PrimitiveType::Int);
+        let long = Type::new_primitive(db, PrimitiveType::Long);
+        let mut intrinsic_signatures = Vec::new();
+        let mut compound_operators = Vec::new();
+        let slots = body
+            .exprs
+            .iter()
+            .map(|(id, expr)| match expr {
+                Expr::PreIncrement { .. } => {
+                    // Covariant custom `inc` returns Long while expression_type is Int.
+                    intrinsic_signatures.push((
+                        id,
+                        Type::new(
+                            db,
+                            TypeKind::Function {
+                                receiver: None,
+                                params: Box::new([]),
+                                ret: long,
+                                suspend: false,
+                            },
+                            Nullability::NotNull,
+                        ),
+                    ));
+                    Some(int)
+                }
+                Expr::PostDecrement { .. } => {
+                    // No signature recorded: update falls back to expression_type.
+                    Some(int)
+                }
+                Expr::CompoundAssign { .. } => {
+                    // Assignment operator without an invocation falls back to Unit.
+                    compound_operators.push((id, CompoundAssignOperator::Assign));
+                    Some(int)
+                }
+                _ => Some(int),
+            })
+            .collect();
+        let mut facts = BodyLoweringFacts::empty();
+        facts.intrinsic_signatures = SparseMap::from_entries(intrinsic_signatures);
+        BodyInferenceWithFacts {
+            result: Arc::new(InferenceResult::new(
+                ExprTypeMap::from_slots(slots),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                Vec::new(),
+                InferenceExtras {
+                    compound_assign_operators: SparseMap::from_entries(compound_operators),
+                    ..InferenceExtras::default()
+                },
+            )),
+            facts: Arc::new(facts),
+        }
+    }
+
+    with_body_facts(special_kotlin_calls, || {
+        let delegated = "open class Base(x: Int)\nclass Sub : Base(17)";
+        let observed = records(Language::Kotlin, delegated);
+        assert_eq!(
+            record_at(&observed, delegated, "Base(17)", TypeRole::Expression).ty,
+            kotlin_nominal("kotlin.Unit", &[])
+        );
+
+        let updates = "fun f(): Int { var a = 1; ++a; a--; a += 2; return a }";
+        let observed = records(Language::Kotlin, updates);
+        assert_eq!(
+            record_at(&observed, updates, "++", TypeRole::Expression).ty,
+            kotlin_nominal("kotlin.Long", &[]),
+            "covariant update operator uses signature result"
+        );
+        assert_eq!(
+            record_at(&observed, updates, "--", TypeRole::Expression).ty,
+            kotlin_nominal("kotlin.Int", &[]),
+            "update without signature falls back to expression_type"
+        );
+        assert_eq!(
+            record_at(&observed, updates, "a += 2", TypeRole::Expression).ty,
+            kotlin_nominal("kotlin.Unit", &[]),
+            "assignment convention without invocation falls back to Unit"
+        );
+    });
+}
