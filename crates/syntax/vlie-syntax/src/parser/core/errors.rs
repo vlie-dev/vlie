@@ -250,7 +250,7 @@ impl<'t> Parser<'t> {
 
     /// Returns the current Kotlin diagnostic kind, with a catch-all for release builds.
     #[inline]
-    pub fn context_kind(&self) -> DiagnosticKind {
+    pub(crate) fn context_kind(&self) -> DiagnosticKind {
         debug_assert!(
             self.context_error_code.is_some(),
             "context_error_code not set before kt_expect call"

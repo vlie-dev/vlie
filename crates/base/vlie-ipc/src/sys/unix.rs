@@ -182,7 +182,7 @@ pub async fn listen_at_path(path: &Path) -> io::Result<Listener> {
 
 /// Keep a user-owned lock beside the socket. Its file remains after shutdown so
 /// contenders always lock the same inode, including after a crash.
-fn lock_named_socket(path: &Path, uid: u32) -> io::Result<fs::File> {
+fn lock_named_socket(path: &Path, uid: u32) -> io::Result<NamedSocketLock> {
     let mut name = path.as_os_str().to_os_string();
     name.push(".vlied.lock");
     let file = fs::File::from(rustix::fs::open(
@@ -207,7 +207,17 @@ fn lock_named_socket(path: &Path, uid: u32) -> io::Result<fs::File> {
             error.into()
         }
     })?;
-    Ok(file)
+    Ok(NamedSocketLock(file))
+}
+
+/// Closing a descriptor alone does not release a flock while a forked child
+/// still holds the same open file description, even with CLOEXEC.
+struct NamedSocketLock(fs::File);
+
+impl Drop for NamedSocketLock {
+    fn drop(&mut self) {
+        let _ = rustix::fs::flock(&self.0, FlockOperation::Unlock);
+    }
 }
 
 /// Connect to a socket a user named, and check that this user serves it.
@@ -283,7 +293,7 @@ pub struct Listener {
     identity: (u64, u64),
     uid: u32,
     /// A named listener holds the path lock until its socket is closed.
-    _named_lock: Option<fs::File>,
+    _named_lock: Option<NamedSocketLock>,
 }
 
 #[cfg(feature = "test-utils")]

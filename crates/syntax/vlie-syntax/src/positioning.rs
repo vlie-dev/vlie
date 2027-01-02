@@ -205,7 +205,16 @@ pub fn javac_tree_position(node: &SyntaxNode) -> TextSize {
         SyntaxKind::CALL_EXPR => node
             .children()
             .find(|c| c.kind() == SyntaxKind::ARG_LIST)
-            .and_then(|args| args.first_token()),
+            .and_then(|args| {
+                args.children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == SyntaxKind::L_PAREN)
+                    .or_else(|| {
+                        args.children_with_tokens()
+                            .filter_map(|e| e.into_token())
+                            .find(|t| !t.kind().is_trivia())
+                    })
+            }),
         SyntaxKind::POSTFIX_EXPR => node
             .children_with_tokens()
             .filter_map(|e| e.into_token())

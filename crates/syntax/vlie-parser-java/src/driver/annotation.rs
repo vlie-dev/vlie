@@ -32,7 +32,7 @@ pub(super) enum AnnTask {
     /// Parse one annotation element value (`@Ann`, `{ ... }`, or `Expr`).
     Value,
     /// Loop over `, value` inside an annotation array initializer `{ ... }`.
-    ArrayLoop { _depth: DepthGuard, first: bool },
+    ArrayLoop { _depth: DepthGuard },
     /// Parse a `MODIFIER_LIST` (annotations + modifier keywords).
     Modifiers,
     /// Loop over remaining modifiers in a `MODIFIER_LIST`.
@@ -78,7 +78,7 @@ impl JavaDriver<'_, '_> {
                 }
             }
             AnnTask::Value => self.step_annotation_value(),
-            AnnTask::ArrayLoop { _depth, first } => self.step_annotation_array_loop(_depth, first),
+            AnnTask::ArrayLoop { _depth } => self.step_annotation_array_loop(_depth),
             AnnTask::Modifiers => {
                 let m = self.p.start();
                 self.step_modifiers_loop(m, true, false);
@@ -189,10 +189,7 @@ impl JavaDriver<'_, '_> {
             if self.p.at(SyntaxKind::R_BRACE) {
                 self.p.bump();
             } else {
-                self.push_ann(AnnTask::ArrayLoop {
-                    _depth,
-                    first: false,
-                });
+                self.push_ann(AnnTask::ArrayLoop { _depth });
                 self.push_ann(AnnTask::Value);
             }
         } else {
@@ -200,12 +197,9 @@ impl JavaDriver<'_, '_> {
         }
     }
 
-    fn step_annotation_array_loop(&mut self, _depth: DepthGuard, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::R_BRACE) {
-            self.push_ann(AnnTask::ArrayLoop {
-                _depth,
-                first: false,
-            });
+    fn step_annotation_array_loop(&mut self, _depth: DepthGuard) {
+        if self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::R_BRACE) {
+            self.push_ann(AnnTask::ArrayLoop { _depth });
             self.push_ann(AnnTask::Value);
             return;
         }

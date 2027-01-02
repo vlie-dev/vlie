@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1435,
@@ -574,12 +574,13 @@ accepts owned filesystem operations in a `WriteBatch`:
 
 `write_batch`, `restore`, and `discard` serialize against each other
 within a workspace using an exclusive OS lock at
-`.vlie/transactions/.lock`. In a confined worker, the lock, backup,
-manifest, and source files open through the common workspace grant
-(SPC-0140). Directory creation, enumeration, rename, and removal use
-directory handles. A missing target is created relative to an authorized
-parent with exclusive creation for a new file. Preflight observations do
-not authorize subsequent opens or mutations.
+`.vlie/transactions/.lock`. Its guard explicitly unlocks on release,
+including while a child awaits exec. In a confined worker, the lock,
+backup, manifest, and source files open through the common workspace
+grant (SPC-0140). Directory creation, enumeration, rename, and removal
+use directory handles. A missing target is created relative to an
+authorized parent with exclusive creation for a new file. Preflight
+observations do not authorize subsequent opens or mutations.
 
 #### Pre-flight refusals
 
@@ -784,10 +785,12 @@ checks `vlie_sync_dispatch::discover_git_dirs` and
 
 Every writer preflight resolves each touched path under the canonical
 workspace root, independently of any daemon worker authorization scope.
-A successful restoration after a write failure returns `RolledBack` with
-the underlying error; an incomplete restoration retains the recovery
-run. Script evaluation uses these distinct outcomes to report its
-transaction status (SPC-0750).
+Recovery path checks preserve parent components until filesystem
+resolution, including for Windows verbatim paths, and refuse a parent of
+a missing directory. A successful restoration after a write failure
+returns `RolledBack` with the underlying error; an incomplete
+restoration retains the recovery run. Script evaluation uses these
+distinct outcomes to report its transaction status (SPC-0750).
 
 ### Host-layer conversion and unified-diff preview (`crates/app/vlied-edit-commands/src/transaction.rs`)
 

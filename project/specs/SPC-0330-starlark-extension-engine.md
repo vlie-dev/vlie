@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5869,
@@ -665,7 +665,9 @@ Java API with its overrides, callers and references in both languages
 lands whole or not at all (`REQ-1416`, `REQ-1417`).
 
 Every path resolves within the canonical workspace root, including
-symbolic links and existing ancestors of create targets. The host
+symbolic links and existing ancestors of create targets. Parent
+components are resolved through existing directories, including under
+Windows verbatim roots, and refused after missing directories. The host
 converts slash-separated logical paths back to native paths for
 filesystem resolution, staging, and writing, including Windows verbatim
 paths. The host retains only owned transaction data. `quickfix` code
@@ -1399,11 +1401,16 @@ changed, and triggers a configuration refresh (`REQ-1497`). A change to
 any one configuration file re-reads all of them. A named missing import
 has no text in the configuration delivered to the plugin, but keeps its
 path in the watch set so creation and recreation are observable. For a
-missing import, lexical dot components are normalized before resolving
-the deepest existing ancestor. The watch set uses native filesystem
-paths converted from the logical paths of the input. Full watch coverage
-recovery rereads all extension configurations on a disk job and installs
-only the current generation and revision (`SPC-0266`).
+missing import, the deepest existing ancestor is resolved through
+symbolic links and parent components before the remaining missing suffix
+is normalized lexically. Relative imports preserve their parent
+components until physical resolution, including under Windows verbatim
+roots. A confined worker uses the lexically normalized name and checks
+it through its filesystem grants without resolving links. The watch set
+uses native filesystem paths converted from the logical paths of the
+input. Full watch coverage recovery rereads all extension configurations
+on a disk job and installs only the current generation and revision
+(`SPC-0266`).
 
 ### Checked-exception exemption annotations (interface 1.5.0)
 

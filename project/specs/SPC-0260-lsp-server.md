@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1296,
@@ -1156,7 +1156,9 @@ standalone server owns a private scheduler and transport runtime:
   on one worktree collect in turn, and sibling worktrees, which share
   its store (`SPC-0175`), don't wait for each other (`REQ-0773`). A run
   takes them before its first query and holds them to its end
-  (`vlie-lsp-usage-collection/src/permits.rs`). Its wait for them ends
+  (`vlie-lsp-usage-collection/src/permits.rs`). Each acquired file
+  permit explicitly unlocks on release, including a partial set when
+  collection is canceled or acquisition fails. Its wait for them ends
   once a change cancels its snapshot. The job holds a snapshot only
   while it reads the database. It drops the snapshot before it reads a
   saved file or probes or writes a store, where it reaches no

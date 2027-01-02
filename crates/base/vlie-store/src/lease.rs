@@ -24,6 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
+use vlie_core::OwnedFileLock;
 
 use crate::lock::read_holder;
 use crate::{Store, StoreError, Writer};
@@ -234,7 +235,7 @@ struct PublisherState {
     next_id: u64,
     active: FxHashMap<u64, u64>,
     published_seq: u64,
-    lock_file: Option<File>,
+    lock_file: Option<OwnedFileLock>,
     seq_file: Option<File>,
 }
 
@@ -263,11 +264,13 @@ impl PublisherRegistry {
             .read(true)
             .write(true)
             .open(&staging_lock_path)?;
-        if let Err(error) = lock_file.try_lock().map_err(std::io::Error::from) {
-            drop(lock_file);
-            let _ = std::fs::remove_file(&staging_lock_path);
-            return Err(error.into());
-        }
+        let lock_file = match OwnedFileLock::try_lock(lock_file) {
+            Ok(lock) => lock,
+            Err(error) => {
+                let _ = std::fs::remove_file(&staging_lock_path);
+                return Err(std::io::Error::from(error).into());
+            }
+        };
 
         let seq_result = (|| -> std::io::Result<File> {
             let mut seq_file = OpenOptions::new()
@@ -618,5 +621,14 @@ impl RecoveryLease {
             .ok()?;
         file.try_lock().ok()?;
         Some(Self { file })
+    }
+}
+
+impl Drop for RecoveryLease {
+    fn drop(&mut self) {
+        // A forked child can still hold this file description while awaiting
+        // exec. Release either lease mode explicitly. An upgrade can fail
+        // after unlocking, in which case there is no lock left to release.
+        let _ = self.file.unlock();
     }
 }

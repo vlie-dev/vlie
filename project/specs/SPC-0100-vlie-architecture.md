@@ -251,11 +251,12 @@ graph TD
 
 Key structural properties of the workspace graph:
 
-- The root `vlie` package links `vlie-config`, `vlie-ipc`,
-  `vlie-release-check`, and `vlie-agent-setup`, so `cargo tree -p vlie`
-  lists no analysis or compiler crate (`REQ-6222`). `vlied` depends on
-  `vlie`'s library for the shared command line, and `vlie` runs `vlied`
-  as a sibling program, never as a dependency.
+- The root `vlie` package links `vlie-config`, `vlie-core`, `vlie-ipc`,
+  `vlie-release-check`, and `vlie-agent-setup`. The shared file lock
+  guard lives in `vlie-core`, also linked through configuration.
+  `cargo tree -p vlie` lists no analysis or compiler crate (`REQ-6222`).
+  `vlied` depends on `vlie`'s library for the shared command line, and
+  `vlie` runs `vlied` as a sibling program, never as a dependency.
 - Shipped binaries (`vlie` and `vlied`) never depend transitively on any
   crate under `crates/tools/` or `tests/crates/`, nor enable any
   `test-utils` feature — including optional dependencies enabled through
@@ -314,18 +315,18 @@ together (`default-members`).
 
 #### Root and `crates/base/`
 
-| Crate                   | Purpose                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `vlie` (root)           | Thin client, shared CLI argument parser, daemon relay, logging, terminal helpers, and build identity.               |
-| `vlie-compiler-options` | Pure javac and kotlinc option parsers with injectable PathProbe checks.                                             |
-| `vlie-config`           | Per-user configuration directory, daemon schema, defaults, and shared build argument validation (SPC-0770).         |
-| `vlie-core`             | Pure foundational types, FileId, ContentHash, Language, language versions, JLS character tables, and ProcessRunner. |
-| `vlie-diagnostics`      | Diagnostic model, diagnostics! descriptor registry, severity rules, globs, compiler key map, and baselines.         |
-| `vlie-ipc`              | Per-user local daemon endpoints, wire protocol (SPC-0755), and JSON-RPC framing (SPC-0260).                         |
-| `vlie-release-check`    | User-scoped release notice worker with injectable ReleaseTransport and Clock ports (SPC-0884).                      |
-| `vlie-runtime`          | Process scheduler, async context, cancellation handles, confined filesystem, telemetry counters, and OsPathProbe.   |
-| `vlie-salsa`            | VlieDatabase, Db trait, Salsa inputs, interned IDs, AvailabilityLevel, and TestDb behind test-utils.                |
-| `vlie-store`            | Workspace and shared library LMDB environments (heed) with versioned rkyv tables and PersistedReader (SPC-0175).    |
+| Crate                   | Purpose                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `vlie` (root)           | Thin client, shared CLI argument parser, daemon relay, logging, terminal helpers, and build identity.             |
+| `vlie-compiler-options` | Pure javac and kotlinc option parsers with injectable PathProbe checks.                                           |
+| `vlie-config`           | Per-user configuration directory, daemon schema, defaults, and shared build argument validation (SPC-0770).       |
+| `vlie-core`             | Foundational types, path resolution, language tables, ProcessRunner, and owned OS file lock guards.               |
+| `vlie-diagnostics`      | Diagnostic model, diagnostics! descriptor registry, severity rules, globs, compiler key map, and baselines.       |
+| `vlie-ipc`              | Per-user local daemon endpoints, wire protocol (SPC-0755), and JSON-RPC framing (SPC-0260).                       |
+| `vlie-release-check`    | User-scoped release notice worker with injectable ReleaseTransport and Clock ports (SPC-0884).                    |
+| `vlie-runtime`          | Process scheduler, async context, cancellation handles, confined filesystem, telemetry counters, and OsPathProbe. |
+| `vlie-salsa`            | VlieDatabase, Db trait, Salsa inputs, interned IDs, AvailabilityLevel, and TestDb behind test-utils.              |
+| `vlie-store`            | Workspace and shared library LMDB environments (heed) with versioned rkyv tables and PersistedReader (SPC-0175).  |
 
 #### `crates/syntax/`
 

@@ -1975,7 +1975,7 @@ javac with Lombok reports `cant.assign.val.to.var` on
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
@@ -1999,7 +1999,7 @@ notices.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/confined_extension_reads.rs,

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_core::OwnedFileLock;
 
 use crate::lease::{PUBLISHERS_DIR, RecoveryLease, is_publisher_lease_file};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, lock_until};
@@ -157,6 +158,7 @@ impl Store {
             }
             LockError::Io(error) => error,
         })?;
+        let _gate = OwnedFileLock::from_locked(gate);
         let store = Self::shared(&dir)?;
         let mut stores = Vec::new();
         for entry in fs::read_dir(&group)?.flatten() {
@@ -228,9 +230,9 @@ impl Store {
             return;
         };
         // A peer that holds the gate is opening one of these stores.
-        if gate.try_lock().is_err() {
+        let Ok(_gate) = OwnedFileLock::try_lock(gate) else {
             return;
-        }
+        };
         let Ok(entries) = fs::read_dir(&index) else {
             return;
         };

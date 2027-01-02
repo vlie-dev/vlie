@@ -10,7 +10,7 @@ pub use vlie_parser_kotlin::expand_kotlin_declaration_stub;
 pub use vlie_syntax::parser::{
     AstNode, Diagnostic, Entry, JAVA_FILE_KIND, KOTLIN_FILE_KIND, Parse, ParseMode, ParseResult,
     SyntaxElement, SyntaxNode, SyntaxToken, VlieLang, core, event, is_java_module_info_path,
-    marker, support, test_utils, token_source, tree_sink,
+    marker, support, token_source, tree_sink,
 };
 
 /// Incremental body reparsing wired to the Java and Kotlin CST parsers.

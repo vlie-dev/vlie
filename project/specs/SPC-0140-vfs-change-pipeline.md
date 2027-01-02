@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-8875,
@@ -647,9 +647,10 @@ excluded files do not leak into Salsa as false diagnostics:
   Formatting walks use `walk_unignored_sources` to respect `.gitignore`.
 - **Canonicalization and symlinks**: `Vfs::intern_file` canonicalizes
   paths on entry (`Vfs::canonical_path` canonicalizes the longest
-  existing ancestor and lexically normalizes nonexistent `.`/`..`
-  suffixes). Directory walks in `validate.rs` and workspace bootstrap
-  use `WalkDir::follow_links(false)`:
+  existing ancestor, resolving symlinks before following each existing
+  parent component across platforms, and lexically normalizes missing
+  `.`/`..` suffixes). Directory walks in `validate.rs` and workspace
+  bootstrap use `WalkDir::follow_links(false)`:
 
 | Case                             | Behavior                                                                          |
 | -------------------------------- | --------------------------------------------------------------------------------- |

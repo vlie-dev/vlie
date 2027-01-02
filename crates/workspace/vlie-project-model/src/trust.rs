@@ -292,7 +292,7 @@ pub fn list_trusted_workspaces_in(
     let Some(config_dir) = config_dir else {
         return Ok(Vec::new());
     };
-    let config_dir = std::path::absolute(config_dir)?;
+    let config_dir = vlie_core::absolute_target_path(config_dir)?;
     let trust_file = vlie_core::canonical_target(&config_dir)?.join(TRUST_FILE_NAME);
     let list = read_trust_list(&trust_file)?;
     Ok(list.workspaces)

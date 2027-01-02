@@ -30,7 +30,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vlie_core::ContentHash;
+use vlie_core::{ContentHash, OwnedFileLock};
 use vlie_vfs::SourceEncoding;
 
 pub use fs_ops::{ERROR_SHARING_VIOLATION, retry_on_sharing_violation, sibling_temp_path};
@@ -46,8 +46,7 @@ pub use preflight::check_dirty_paths;
 
 use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
 use manifest::{
-    WorkspaceLock, acquire_lock, init_run_dir_with_storage, list_runs, run_dir, transactions_root,
-    validate_run_id,
+    acquire_lock, init_run_dir_with_storage, list_runs, run_dir, transactions_root, validate_run_id,
 };
 use preflight::{check_unfinished_runs, check_unsaved_buffers, preflight_checks};
 use recovery::{discard_unlocked, restore_unlocked};
@@ -557,7 +556,7 @@ pub struct CommittedWrite {
 }
 
 struct CommittedJournal {
-    _lock: WorkspaceLock,
+    _lock: OwnedFileLock,
     dir: PathBuf,
     run_id: String,
 }

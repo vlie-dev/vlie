@@ -1830,6 +1830,7 @@ the error type.
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
   tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a

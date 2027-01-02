@@ -22,7 +22,12 @@ fn render_lexer(writer: &GoldWriter) -> String {
     (0..writer.files().len())
         .map(|index| {
             let file = &writer.files()[index];
-            vlie_gold::lex_parse::lexer_section(&file.content, file.language, writer.label(index))
+            vlie_gold::lex_parse::lexer_section(
+                &file.content,
+                file.language,
+                writer.label(index),
+                &writer.logical_path(index),
+            )
         })
         .collect()
 }

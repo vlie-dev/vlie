@@ -27,7 +27,6 @@ pub(super) struct TernaryState {
 pub(super) struct ArgListState {
     pub(super) m: Marker,
     pub(super) saved_guard: bool,
-    pub(super) first: bool,
 }
 
 /// Continuation state for an array initializer `{ elem, elem, ... }`.
@@ -35,7 +34,6 @@ pub(super) struct ArrayInitState {
     pub(super) m: Marker,
     pub(super) saved_guard: bool,
     pub(super) missing_comma: bool,
-    pub(super) first: bool,
     pub(super) _depth: DepthGuard,
 }
 
@@ -59,7 +57,6 @@ pub(super) struct TryState {
 pub(super) struct LocalVarState {
     pub(super) m: Marker,
     pub(super) expect_semi: bool,
-    pub(super) more_declarators: bool,
 }
 
 /// Continuation state for an expression statement or a switch rule.
@@ -283,7 +280,7 @@ pub(super) enum JavaTask {
     /// Traditional `for` after condition expression.
     ForAfterCond(Box<ForState>),
     /// Traditional `for` update expression list loop.
-    ForUpdateLoop { state: Box<ForState>, first: bool },
+    ForUpdateLoop { state: Box<ForState> },
     /// Parse `switch (expr) { ... }` statement.
     SwitchStmt,
     /// After `switch` statement selector.

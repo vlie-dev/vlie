@@ -457,6 +457,56 @@ fn maintenance_respects_a_peer_recovery_lease() {
     assert!(!compact(dir.path()).unwrap().missing);
 }
 
+/// A child between fork and exec holds a copy of the recovery descriptor;
+/// it must not prevent maintenance after the owning store has closed.
+#[cfg(unix)]
+#[test]
+fn maintenance_releases_recovery_lease_while_child_is_starting() {
+    use std::io::{Read as _, Write as _};
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+
+    let (dir, store) = store();
+    let (mut parent, child) = UnixStream::pair().unwrap();
+    parent
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    child
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    let starting = std::thread::spawn(move || {
+        let mut command = Command::new("true");
+        // SAFETY: the child performs only async-signal-safe read and write
+        // syscalls before exec, using the inherited synchronization socket.
+        unsafe {
+            command.pre_exec(move || {
+                let fd = child.as_raw_fd();
+                let mut byte = [1u8];
+                if libc::write(fd, byte.as_ptr().cast(), byte.len()) != 1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::read(fd, byte.as_mut_ptr().cast(), byte.len()) != 1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        command.status().unwrap()
+    });
+    parent.read_exact(&mut [0]).unwrap();
+    drop(store);
+    let cleared = clear(dir.path());
+    parent.write_all(&[1]).unwrap();
+    assert!(starting.join().unwrap().success());
+    assert!(
+        cleared.is_ok(),
+        "closed store still holds recovery lock: {cleared:?}"
+    );
+    assert!(inspect(dir.path()).unwrap().missing);
+}
+
 #[test]
 fn maintenance_handles_header_corrupt_and_empty_data_files() {
     for (bytes, marked) in [

@@ -123,7 +123,9 @@ pub fn run_enabled_checks(root: &SyntaxNode, parent_map: &ParentMap, file: FileI
 via `&|_| true`):
 
 1. Filters `checks` to those whose `languages` contains `language` and
-   whose `codes` includes at least one enabled diagnostic.
+   whose `codes` includes at least one enabled diagnostic. If no checks
+   are applicable, returns an empty `Vec` immediately without building a
+   `DispatchTable` or traversing the CST.
 2. Builds a `DispatchTable` separating universal checks (empty
    `interested_kinds`) from a flat `by_kind: Vec<Vec<usize>>` indexed by
    `SyntaxKind as usize`.

@@ -42,13 +42,13 @@ pub struct Angle {
     pub adjacent_names: bool,
 }
 
-/// Memo of Java `<...>` scans keyed by `(position, mode)`.
+/// Memo of Java `<...>` scans keyed by `(position, token_view_end, mode)`.
 #[derive(Debug, Default)]
-pub struct AngleMemo(pub RefCell<FxHashMap<(usize, TypeArgs), Angle>>);
+pub struct AngleMemo(pub RefCell<FxHashMap<(usize, usize, TypeArgs), Angle>>);
 
-/// Memo of Java modifier-prefix scans keyed by token position.
+/// Memo of Java modifier-prefix scans keyed by `(position, token_view_end)`.
 #[derive(Debug, Default)]
-pub struct ModifierMemo(pub RefCell<FxHashMap<usize, Result<usize, usize>>>);
+pub struct ModifierMemo(pub RefCell<FxHashMap<(usize, usize), Result<usize, usize>>>);
 
 /// A modifier that starts no statement, at which a Java body ends so that it
 /// and what follows read as the next member.

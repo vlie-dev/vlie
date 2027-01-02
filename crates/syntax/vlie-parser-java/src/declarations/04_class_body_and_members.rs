@@ -8,11 +8,7 @@ use vlie_diagnostics::DiagnosticKind;
 
 // === Class Body and Members ===
 
-pub use vlie_syntax::parser::core::java_state::MethodBodies;
-
-pub(crate) fn parse_class_body(p: &mut Parser) {
-    crate::driver::run_class_body(p, BodyOwner::Other, true);
-}
+pub(crate) use vlie_syntax::parser::core::java_state::MethodBodies;
 
 /// The kind of declaration whose body a member is read in, as far as it
 /// changes how the member is read.

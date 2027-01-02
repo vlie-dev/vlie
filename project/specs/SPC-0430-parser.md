@@ -232,13 +232,17 @@ lookahead, and `speculation.rs` the answers of speculative parses.
   `implicit_no_body_depth`, `member_bodies` (Kotlin; whether the members
   of the enclosing body need, may leave out, or can't have a body),
   `group_ends` (where each bracketed group measured by a lookahead
-  ends), and `scans` (memoized Java lookahead). `enter_body_context`
-  parses a declaration's body (a Java method, constructor or
-  initializer; a Kotlin function, anonymous ones included, accessor,
-  constructor or `init` block) with these, except `group_ends` and
-  `scans`, and `context_error_code` as a new parser has them.
-  `leave_body_context` restores them after it. Nothing around a body
-  changes how it parses (`REQ-9883`).
+  ends), and `scans` (memoized Java lookahead: `angles`, `modifiers`,
+  and `bodies`). Both `group_ends` and the Java `angles` and `modifiers`
+  memos include `Parser::token_view_end` in their lookup keys so scans
+  performed under a temporary `enter_token_limit` view never poison
+  later scans after `leave_token_limit`. `enter_body_context` parses a
+  declaration's body (a Java method, constructor or initializer; a
+  Kotlin function, anonymous ones included, accessor, constructor or
+  `init` block) with these, except `group_ends` and `scans`, and
+  `context_error_code` as a new parser has them. `leave_body_context`
+  restores them after it. Nothing around a body changes how it parses
+  (`REQ-9883`).
 - Diagnostic state: `error_count` (capped at
   `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
   `context_error_code` (Kotlin), `last_error_offset`,

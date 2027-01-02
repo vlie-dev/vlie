@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1985,
@@ -139,15 +139,17 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ## Behaviour
 
 Vlie is two binaries (`REQ-6222`). `vlie`, the root package, is a thin
-client that links no engine crate: its workspace dependencies are
-`vlie-ipc`, its channel to the daemon, and `vlie-config`, its shared
-user configuration. On Windows it declares the `kernel32` functions it
-calls itself (`src/handoff/console.rs`). `vlied`, in `crates/app/vlied`,
-is the engine and links every analysis crate; it depends on the root
-package's library for the command line the two share (`src/cli.rs`), so
-both parse one surface, report usage errors in one form and take one
-color decision. No `vlie-cli` crate exists. An installation is the pair,
-side by side in one directory, built from one build. Engine startup and
+client that links no engine crate. Its workspace dependencies are
+`vlie-ipc` for transport, `vlie-config` for shared user configuration,
+`vlie-core` for owned file locks, `vlie-agent-setup` for agent
+configuration, and `vlie-release-check` for release notices. On Windows
+it declares the `kernel32` functions it calls itself
+(`src/handoff/console.rs`). `vlied`, in `crates/app/vlied`, is the
+engine and links every analysis crate; it depends on the root package's
+library for the command line the two share (`src/cli.rs`), so both parse
+one surface, report usage errors in one form and take one color
+decision. No `vlie-cli` crate exists. An installation is the pair, side
+by side in one directory, built from one build. Engine startup and
 process exit live in `crates/app/vlied/src/main.rs`; parsed command
 dispatch lives in `crates/app/vlied/src/command.rs` and serves
 standalone runs and compatible in-process daemon calls.
@@ -626,9 +628,11 @@ stdin, an invalid target, an unreadable input, invalid UTF-8, or a size
 violation exits `2`. Each text is limited to 8 MiB and the aggregate to
 32 MiB. `PATH` is relative to the workspace root or absolute, and must
 resolve within that root after symlinks and parent components are
-resolved. Both the named and resolved paths must have a `.java` or `.kt`
-extension. New source paths are admitted to the private snapshot. The
-last proposal for a repeated target supplies its text.
+resolved. A parent component following a missing directory is refused,
+including under a Windows verbatim root. Both the named and resolved
+paths must have a `.java` or `.kt` extension. New source paths are
+admitted to the private snapshot. The last proposal for a repeated
+target supplies its text.
 
 The snapshot starts from saved workspace sources and applies every
 proposal before analysis. Changed declarations are compared with their

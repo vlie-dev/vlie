@@ -181,7 +181,24 @@ fn daemon_completion_bypasses_a_saturated_check() {
         check.try_wait().unwrap().is_none(),
         "the check is still holding its lane"
     );
-    assert!(crate::daemon::process::children(home.only_daemon()).is_empty());
+    let children = crate::daemon::process::children(home.only_daemon());
+    // The log relay runs separately. Wait for call-start records, then check
+    // all six calls used the shared scheduler, including completed commands
+    // that no longer appear in a process list.
+    crate::daemon::eventually("the daemon logged all six calls", || home.answered() >= 6);
+    let log = home.log();
+    assert_eq!(
+        log.matches("this process runs a lsp call").count(),
+        2,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("this process runs a command call").count(),
+        4,
+        "{log}"
+    );
+    assert!(!log.contains("a worker runs a "), "{log}");
+    assert!(children.is_empty(), "daemon children: {children:?}\n{log}");
     #[cfg(target_os = "linux")]
     {
         let threads_after = analysis_threads(home.only_daemon());

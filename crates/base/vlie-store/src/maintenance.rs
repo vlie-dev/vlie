@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use heed::types::{Bytes, DecodeIgnore};
 use heed::{CommitOrAbort, CompactionOption, EnvFlags, RoTxn};
+use vlie_core::OwnedFileLock;
 
 use crate::lease::RecoveryLease;
 use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
@@ -79,17 +80,17 @@ enum LockMode {
     Exclusive,
 }
 
-fn lock(path: &Path, mode: LockMode) -> Result<File, StoreError> {
+fn lock(path: &Path, mode: LockMode) -> Result<OwnedFileLock, StoreError> {
     let file = File::options()
         .read(true)
         .write(matches!(mode, LockMode::Exclusive))
         .open(path)?;
     let result = match mode {
-        LockMode::Exclusive => file.try_lock(),
-        LockMode::Shared => file.try_lock_shared(),
+        LockMode::Exclusive => OwnedFileLock::try_lock(file),
+        LockMode::Shared => OwnedFileLock::try_lock_shared(file),
     };
     match result {
-        Ok(()) => Ok(file),
+        Ok(lock) => Ok(lock),
         Err(TryLockError::WouldBlock) => Err(StoreError::ReadOnly {
             holder: read_holder(path),
         }),
@@ -481,7 +482,7 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
     Ok(report)
 }
 
-fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> {
+fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<OwnedFileLock>, StoreError> {
     match lock(&path.join(WRITE_LOCK_FILE), mode) {
         Ok(file) => Ok(Some(file)),
         Err(StoreError::Io(error))
@@ -498,12 +499,12 @@ fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> 
 fn exclusive_maintenance(
     path: &Path,
     key: PathBuf,
-) -> Result<(BusyGuard, Option<File>, RecoveryLease), StoreError> {
+) -> Result<(BusyGuard, Option<OwnedFileLock>, RecoveryLease), StoreError> {
     let busy = registry::enter_exclusive(key)?;
     let writer = writer_lock(path, LockMode::Exclusive)?;
     let lease = RecoveryLease::lock_existing_exclusive(path)?;
     if let Some(writer) = &writer {
-        record_holder(writer)?;
+        record_holder(writer.file())?;
     }
     Ok((busy, writer, lease))
 }

@@ -67,11 +67,11 @@ pub struct Parser<'t> {
     /// outside any brackets of the expression.
     pub no_trailing_lambda: bool,
     /// Depth of class/object/interface body nesting. > 0 means inside a class body.
-    pub class_body_depth: u32,
+    class_body_depth: u32,
     /// Whether the innermost declaration context is a local statement body.
     pub in_local_body: bool,
     /// Parse mode: Full or Diet.
-    pub mode: ParseMode,
+    mode: ParseMode,
     /// Nesting depth of bodies kept in full inside a diet parse (see `with_full_bodies`).
     full_body_depth: u32,
     /// Context-specific diagnostic kind for recovery.
@@ -209,6 +209,15 @@ impl<'t> Parser<'t> {
         self.source.set_end(saved.end);
         self.annotations_past_limit = saved.annotations;
         self.refuel();
+    }
+
+    /// The absolute meaningful-token end of the parser's current view.
+    ///
+    /// Forward-scan memos include this end in their key so a scan under a
+    /// temporary [`Self::enter_token_limit`] view cannot leak into the
+    /// enclosing view after [`Self::leave_token_limit`].
+    pub fn token_view_end(&self) -> usize {
+        self.source.end()
     }
 
     // === Navigation ===

@@ -12,6 +12,7 @@ use std::time::Duration;
 use parking_lot::{Mutex, MutexGuard};
 use rustc_hash::FxHashMap;
 use salsa::Database;
+use vlie_core::OwnedFileLock;
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
@@ -25,7 +26,7 @@ pub struct Permits {
 
 /// The permits of one running collection, given back when it drops.
 pub struct Held<'a> {
-    _files: Vec<File>,
+    _files: Vec<OwnedFileLock>,
     _gates: Vec<MutexGuard<'a, ()>>,
 }
 
@@ -111,7 +112,7 @@ pub fn usage_lock_paths(roots: &[PathBuf], cache: &Path) -> Vec<PathBuf> {
     keys
 }
 
-pub fn lock_collection(path: &Path, snapshot: &VlieDatabase) -> std::io::Result<File> {
+pub fn lock_collection(path: &Path, snapshot: &VlieDatabase) -> std::io::Result<OwnedFileLock> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -124,7 +125,7 @@ pub fn lock_collection(path: &Path, snapshot: &VlieDatabase) -> std::io::Result<
     loop {
         snapshot.unwind_if_revision_cancelled();
         match file.try_lock() {
-            Ok(()) => return Ok(file),
+            Ok(()) => return Ok(OwnedFileLock::from_locked(file)),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
             Err(TryLockError::Error(error)) => return Err(error),
         }

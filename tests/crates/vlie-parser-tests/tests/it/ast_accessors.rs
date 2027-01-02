@@ -187,10 +187,10 @@ fn shape(node: &SyntaxNode) -> String {
             NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
                 format!("'{}'", token.text())
             }
-            child => child.kind().name().to_owned(),
+            child => format!("{:?}", child.kind()),
         })
         .collect();
-    format!("{} = {}", node.kind().name(), children.join(" "))
+    format!("{:?} = {}", node.kind(), children.join(" "))
 }
 
 /// Runs a test that recurses once for each child of a node.
@@ -239,11 +239,7 @@ fn check(language: Language) {
                 continue;
             }
             let Some(name) = grammar.rule_of(node.kind()) else {
-                faults.insert(format!(
-                    "no rule: {} in {}",
-                    node.kind().name(),
-                    source.name
-                ));
+                faults.insert(format!("no rule: {:?} in {}", node.kind(), source.name));
                 continue;
             };
             let Some(filled) = grammar.assign(&node) else {

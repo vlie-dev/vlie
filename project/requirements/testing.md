@@ -197,11 +197,12 @@ Kotlin, or both, and analyze them as one project.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
   tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input
@@ -1160,13 +1161,14 @@ with the fixture suite as rules and diagnostics evolve.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs]
 
 The lexers, the parsers and the class-file reader MUST each have

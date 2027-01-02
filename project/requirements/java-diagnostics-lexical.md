@@ -92,10 +92,13 @@ opening quote, the lexer MUST report J00008 EmptyCharLiteral.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_line_feed_after_quote.java,
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/java_tokens.rs,
+  tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_line_feed_after_quote.java,
+  tests/layers/lexer/java/lex_char_crlf.java,
+  tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_crlf_after_quote.java,
   tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_carriage_return_after_quote.java]
 
 When a line terminator follows the opening quote of a character literal

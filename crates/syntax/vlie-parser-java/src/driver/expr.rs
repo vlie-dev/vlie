@@ -138,9 +138,7 @@ impl JavaDriver<'_, '_> {
                 }
             }
             _ => {
-                if lookahead::is_primitive_or_void(self.p.current())
-                    || self.p.at(SyntaxKind::VOID_KW)
-                {
+                if lookahead::is_primitive_or_void(self.p.current()) {
                     if lookahead::primitive_type_operand_ahead(self.p)
                         || self.p.nth(1) == SyntaxKind::COLON_COLON
                     {
@@ -208,17 +206,9 @@ impl JavaDriver<'_, '_> {
         match lookahead::classify_parens(self.p) {
             lookahead::ParensKind::Lambda => {
                 let m = self.p.start();
-                if self.p.at(SyntaxKind::L_PAREN) {
-                    if !expressions::parse_lambda_params(self.p) {
-                        self.push_lambda_body(m);
-                        return;
-                    }
-                } else {
-                    let params = self.p.start();
-                    let param = self.p.start();
-                    declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
-                    param.complete(self.p, SyntaxKind::PARAM);
-                    params.complete(self.p, SyntaxKind::PARAM_LIST);
+                if !expressions::parse_lambda_params(self.p) {
+                    self.push_lambda_body(m);
+                    return;
                 }
                 self.p
                     .expect_diagnostic(SyntaxKind::ARROW, DiagnosticKind::JExpectedArrow);
@@ -363,7 +353,6 @@ impl JavaDriver<'_, '_> {
             m,
             saved_guard,
             missing_comma: false,
-            first: true,
             _depth,
         });
         if self.p.at(SyntaxKind::R_BRACE) {
@@ -386,7 +375,6 @@ impl JavaDriver<'_, '_> {
     }
 
     pub(super) fn step_array_init_loop(&mut self, mut state: Box<ArrayInitState>) {
-        state.first = false;
         if self.p.eat(SyntaxKind::COMMA) {
             if self.p.at(SyntaxKind::R_BRACE) {
                 self.finish_array_init(*state);
@@ -423,11 +411,7 @@ impl JavaDriver<'_, '_> {
         let m = self.p.start();
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-        let state = Box::new(ArgListState {
-            m,
-            saved_guard,
-            first: true,
-        });
+        let state = Box::new(ArgListState { m, saved_guard });
         if self.p.at(SyntaxKind::R_PAREN) {
             self.finish_arg_list(*state);
             return;
@@ -447,8 +431,7 @@ impl JavaDriver<'_, '_> {
         self.push_operand(0);
     }
 
-    pub(super) fn step_arg_list_loop(&mut self, mut state: Box<ArgListState>) {
-        state.first = false;
+    pub(super) fn step_arg_list_loop(&mut self, state: Box<ArgListState>) {
         if self.p.at(SyntaxKind::COMMA) {
             self.p.bump();
             self.tasks.push(JavaTask::ArgListLoop(state));

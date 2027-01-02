@@ -50,6 +50,30 @@ fn trust_grant_lookup_list_and_revoke_roundtrip() {
     assert_eq!(files, ["trust.lock", TRUST_FILE_NAME]);
 }
 
+/// Construct the spelling without normalizing parent components, including
+/// under a Windows verbatim directory.
+fn spelled_path(base: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+    let mut path = base.as_os_str().to_os_string();
+    path.push(std::path::MAIN_SEPARATOR_STR);
+    path.push(suffix.replace('/', std::path::MAIN_SEPARATOR_STR));
+    std::path::PathBuf::from(path)
+}
+
+#[test]
+fn trust_listing_refuses_a_parent_after_a_missing_directory() {
+    let cfg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    trust_workspace_in(ws.path(), Some(cfg.path())).unwrap();
+    let canonical = cfg.path().canonicalize().unwrap();
+    for spelling in [cfg.path(), canonical.as_path()] {
+        let invalid = spelled_path(spelling, "missing/..");
+        assert!(matches!(
+            list_trusted_workspaces_in(Some(&invalid)),
+            Err(TrustError::Io(ref error)) if error.kind() == std::io::ErrorKind::InvalidInput
+        ));
+    }
+}
+
 #[test]
 fn missing_config_dir_trusts_nothing_and_refuses_grant() {
     let ws = tempfile::tempdir().unwrap();
@@ -142,6 +166,54 @@ fn config_parent_is_resolved_after_following_a_directory_link() {
         revoke_workspace_in(&workspace, Some(&config)),
         Err(TrustError::ConfigInsideWorkspace { .. })
     ));
+}
+
+#[test]
+fn dangling_config_after_link_parent_is_rejected() {
+    let base = tempfile::tempdir().unwrap();
+    let workspace = base.path().join("repo");
+    let target = workspace.join("missing-config");
+    let real_parent = base.path().join("real");
+    let child = real_parent.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    let link = base.path().join("link");
+    let dangling = real_parent.join("dangling");
+    for (from, to) in [(&link, &child), (&dangling, &target)] {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, from).unwrap();
+        #[cfg(windows)]
+        {
+            // Junctions need no symbolic-link privilege on Windows.
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(from)
+                .arg(to)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+    }
+    fs::remove_dir(&target).unwrap();
+    let canonical = base.path().canonicalize().unwrap();
+    let canonical_workspace =
+        vlie_project_model::trust::strip_verbatim_prefix(&workspace.canonicalize().unwrap());
+    let expected = canonical_workspace
+        .join("missing-config")
+        .join(TRUST_FILE_NAME);
+    for spelling in [base.path(), canonical.as_path()] {
+        let config = spelled_path(spelling, "link/../dangling");
+        let error = trust_workspace_in(&workspace, Some(&config)).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                TrustError::ConfigInsideWorkspace { ref config_path, .. } if config_path == &expected
+            ),
+            "{error}"
+        );
+        assert!(!is_workspace_trusted_in(&workspace, Some(&config)));
+        assert!(!target.exists());
+    }
 }
 
 #[test]

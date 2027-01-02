@@ -4,14 +4,13 @@
 //! Transaction backup directory, workspace coordination lock, and durable
 //! manifest persistence under `.vlie/transactions/<run>/`.
 
-use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use vlie_core::ContentHash;
+use vlie_core::{ContentHash, OwnedFileLock};
 use vlie_runtime::filesystem;
 use vlie_vfs::SourceEncoding;
 
@@ -31,16 +30,10 @@ fn default_encoding_name() -> String {
     SourceEncoding::utf8().name().to_owned()
 }
 
-/// Exclusive OS file lock serializing `write_batch`, `restore`, and `discard`
-/// within one workspace.
-pub(crate) struct WorkspaceLock {
-    _file: File,
-}
-
 /// Check a recovery path against the workspace even in a standalone process.
 pub(crate) fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
     let root = workspace_root.canonicalize()?;
-    let canonical = vlie_core::canonical_target(&std::path::absolute(path)?)?;
+    let canonical = vlie_core::canonical_target(&vlie_core::absolute_target_path(path)?)?;
     vlie_core::require_under(&canonical, [&*root])?;
     filesystem::validate_workspace_target(path)
 }
@@ -50,7 +43,7 @@ pub(crate) fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Res
 pub(crate) fn acquire_lock(
     workspace_root: &Path,
     storage: &mut impl TransactionStorage,
-) -> io::Result<WorkspaceLock> {
+) -> io::Result<OwnedFileLock> {
     let tx_root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &tx_root)?;
     storage.create_directories(&tx_root)?;
@@ -58,10 +51,10 @@ pub(crate) fn acquire_lock(
     let lock_path = tx_root.join(LOCK_FILE);
     check_recovery_path(workspace_root, &lock_path)?;
     let file = filesystem::open_write(&lock_path)?;
-    file.lock()?;
+    let lock = OwnedFileLock::lock(file)?;
     check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
     ensure_gitignore(&tx_root, storage)?;
-    Ok(WorkspaceLock { _file: file })
+    Ok(lock)
 }
 
 /// Ensure `<tx_root>/.gitignore` exists and contains `*\n`, synced to disk.

@@ -23,7 +23,7 @@ pub(crate) fn descendants(parent: u32) -> Vec<u32> {
 #[cfg(unix)]
 mod platform {
     use std::path::Path;
-    use std::process::Command;
+    use std::process::{Child, Command};
 
     /// Makes `command` one that [`interrupt`] can reach.
     pub(crate) fn interruptible(command: &mut Command) -> &mut Command {
@@ -78,7 +78,7 @@ mod platform {
 
     /// The running processes that `parent`, which has ended, left behind and
     /// whose command line names `path`. The system gave them another parent.
-    pub(crate) fn left_by(_parent: u32, path: &Path) -> Vec<u32> {
+    pub(crate) fn left_by(_parent: &Child, path: &Path) -> Vec<u32> {
         let path = path.to_str().expect("a test path is Unicode");
         ps(&["-A", "-ww", "-o", "pid=,stat=,args="])
             .lines()
@@ -94,12 +94,15 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
+    use std::os::windows::io::AsRawHandle as _;
     use std::os::windows::process::CommandExt as _;
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::System::Console::{
         AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
     };
@@ -108,8 +111,8 @@ mod platform {
         TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::Threading::{
-        CREATE_NEW_CONSOLE, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-        WaitForSingleObject,
+        CREATE_NEW_CONSOLE, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
     };
 
     /// Tells [`press_ctrl_c`] whose console to press it on.
@@ -241,16 +244,43 @@ mod platform {
         }
     }
 
+    fn running(process: &Handle) -> bool {
+        // SAFETY: the handle is open with PROCESS_SYNCHRONIZE.
+        unsafe { WaitForSingleObject(process.0, 0) == WAIT_TIMEOUT }
+    }
+
     pub(crate) fn is_running(process: u32) -> bool {
-        open(process, PROCESS_SYNCHRONIZE).is_some_and(|process| {
-            // SAFETY: the handle is open and allows this.
-            unsafe { WaitForSingleObject(process.0, 0) == WAIT_TIMEOUT }
-        })
+        open(process, PROCESS_SYNCHRONIZE).is_some_and(|process| running(&process))
+    }
+
+    /// Process creation time as a Windows FILETIME, in 100 ns units.
+    fn creation_time(process: HANDLE) -> Option<u64> {
+        let mut creation = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        // SAFETY: callers hold an open process handle with query access and
+        // all four outputs point to writable values of the required size.
+        let queried =
+            unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+        (queried != 0).then_some(
+            (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime),
+        )
     }
 
     /// The running processes whose parent is `parent`. The console host that
     /// Windows starts for a process with a console isn't one it runs.
     pub(crate) fn children(parent: u32) -> Vec<u32> {
+        let Some(process) = open(parent, PROCESS_QUERY_LIMITED_INFORMATION) else {
+            return Vec::new();
+        };
+        let created = creation_time(process.0).expect("read parent process creation time");
+        children_of(parent, created)
+    }
+
+    /// Match both parent PID and lifetime: Windows retains a terminated
+    /// parent's PID in its children even after that PID has been reused.
+    fn children_of(parent: u32, created: u64) -> Vec<u32> {
         // SAFETY: the call takes no pointer.
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         assert_ne!(snapshot, INVALID_HANDLE_VALUE);
@@ -265,7 +295,13 @@ mod platform {
             let name = String::from_utf16_lossy(&entry.szExeFile);
             if entry.th32ParentProcessID == parent
                 && name.trim_end_matches('\0') != "conhost.exe"
-                && is_running(entry.th32ProcessID)
+                && open(
+                    entry.th32ProcessID,
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                )
+                .is_some_and(|child| {
+                    running(&child) && creation_time(child.0).is_some_and(|birth| birth >= created)
+                })
             {
                 found.push(entry.th32ProcessID);
             }
@@ -277,7 +313,34 @@ mod platform {
 
     /// The running processes that `parent`, which has ended, left behind. They
     /// still name it as their parent.
-    pub(crate) fn left_by(parent: u32, _path: &Path) -> Vec<u32> {
-        children(parent)
+    pub(crate) fn left_by(parent: &Child, _path: &Path) -> Vec<u32> {
+        // The child's retained handle still names the original parent after
+        // it exits, so query that process object instead of reopening its PID.
+        let created =
+            creation_time(parent.as_raw_handle()).expect("read exited parent creation time");
+        children_of(parent.id(), created)
+    }
+
+    #[test]
+    fn child_enumeration_checks_the_parent_lifetime() {
+        let mut child = Command::new("ping")
+            .args(["-n", "600", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let parent = std::process::id();
+        let id = child.id();
+        let real_children = children(parent);
+        let created = creation_time(child.as_raw_handle()).unwrap();
+        // Simulate that the recorded parent PID now names a later process,
+        // as can happen with a daemon and the orphaned relay of an old starter.
+        let reused_parent_children = children_of(parent, created + 1);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(real_children.contains(&id), "{real_children:?}");
+        assert!(
+            !reused_parent_children.contains(&id),
+            "{reused_parent_children:?}"
+        );
     }
 }

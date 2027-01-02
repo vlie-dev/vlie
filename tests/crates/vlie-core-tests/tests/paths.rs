@@ -7,8 +7,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use vlie_core::{
-    Backslash, RootSpelling, below_logical_root, canonical_target, join_path, logical_path,
-    path_from_logical, replace_root, repo_group_cache_dir, user_cache_dir,
+    Backslash, RootSpelling, absolute_target_path, below_logical_root, canonical_existing_target,
+    canonical_target, join_path, join_target_path, logical_path, path_from_logical, replace_root,
+    repo_group_cache_dir, user_cache_dir,
 };
 
 #[test]
@@ -163,23 +164,126 @@ fn windows_verbatim_logical_paths_restore_native_separators() {
     }
 }
 
+/// Preserve the spelling of a path under a Windows verbatim root, where
+/// PathBuf::join itself removes parent components.
+fn spelled_path(root: &Path, suffix: &str) -> PathBuf {
+    let mut path = root.as_os_str().to_os_string();
+    path.push(std::path::MAIN_SEPARATOR_STR);
+    path.push(suffix.replace('/', std::path::MAIN_SEPARATOR_STR));
+    PathBuf::from(path)
+}
+
 /// `..` after a missing name has no target the file system agrees on, so
 /// it is refused, and the error names the path.
 #[test]
 fn a_parent_of_a_missing_directory_is_refused_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    assert_eq!(
-        canonical_target(&root.join("new/A.java")).unwrap(),
-        root.join("new/A.java")
-    );
-    let path = root.join("new/../../A.java");
-    let error = canonical_target(&path).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    std::fs::write(root.join("A.kt"), "class A").unwrap();
+    for spelling in [dir.path(), root.as_path()] {
+        assert_eq!(
+            canonical_target(&spelled_path(spelling, "new/A.java")).unwrap(),
+            root.join("new/A.java")
+        );
+        for suffix in ["new/../../A.java", "new/../A.kt", "new/.."] {
+            let path = spelled_path(spelling, suffix);
+            // Callers looking up an existing target can distinguish a missing
+            // directory from malformed input and keep a watch on that name.
+            assert_eq!(
+                canonical_existing_target(&path).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+            let error = canonical_target(&path).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert!(
+                error.to_string().contains(&path.display().to_string()),
+                "{error}"
+            );
+        }
+        let file_parent = spelled_path(spelling, "A.kt/../A.java");
+        assert_eq!(
+            canonical_existing_target(&file_parent).unwrap_err().kind(),
+            io::ErrorKind::NotADirectory
+        );
+        assert_eq!(
+            canonical_target(&file_parent).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+}
+
+#[test]
+fn a_parent_of_an_existing_directory_can_name_a_missing_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("existing")).unwrap();
+    for spelling in [dir.path(), root.as_path()] {
+        assert_eq!(
+            canonical_target(&spelled_path(spelling, "existing/../new/A.kt")).unwrap(),
+            root.join("new/A.kt")
+        );
+        assert_eq!(
+            canonical_target(&spelled_path(spelling, "existing/..")).unwrap(),
+            root
+        );
+    }
+}
+
+#[test]
+fn a_joined_target_retains_the_parent_component_for_resolution() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let relative = Path::new("missing/../A.java");
+    let joined = join_target_path(&root, relative);
     assert!(
-        error.to_string().contains(&path.display().to_string()),
-        "{error}"
+        absolute_target_path(relative)
+            .unwrap()
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
     );
+    assert_eq!(joined, spelled_path(&root, "missing/../A.java"));
+    assert_eq!(
+        canonical_target(&joined).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        canonical_target(&spelled_path(&root, "C:other/../A.java"))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert_eq!(
+        join_target_path(&root, Path::new("./src/A.kt")),
+        root.join("src").join("A.kt")
+    );
+}
+
+#[test]
+fn canonical_target_resolves_a_link_before_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let real_parent = root.join("real");
+    let real_child = real_parent.join("child");
+    std::fs::create_dir_all(&real_child).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real_child, root.join("link")).unwrap();
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(dir.path().join("link"))
+            .arg(dir.path().join("real").join("child"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    for spelling in [dir.path(), root.as_path()] {
+        assert_eq!(
+            canonical_target(&spelled_path(spelling, "link/../Missing.java")).unwrap(),
+            real_parent.join("Missing.java")
+        );
+    }
 }
 
 #[test]

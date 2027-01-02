@@ -19,10 +19,11 @@ pub struct NormalizedRoot {
 }
 
 pub fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, TrustError> {
-    let raw = fs::canonicalize(root).map_err(|source| TrustError::InvalidRoot {
-        path: root.to_path_buf(),
-        source,
-    })?;
+    let raw =
+        vlie_core::canonical_existing_target(root).map_err(|source| TrustError::InvalidRoot {
+            path: root.to_path_buf(),
+            source,
+        })?;
     let case_insensitive = is_case_insensitive_volume(&raw);
     let path = strip_verbatim_prefix(&raw);
     Ok(NormalizedRoot {
@@ -58,7 +59,7 @@ pub fn resolve_trust_file(
     workspace: &NormalizedRoot,
 ) -> Result<PathBuf, TrustError> {
     let abs_dir = make_absolute(config_dir)?;
-    let abs_file = abs_dir.join(TRUST_FILE_NAME);
+    let abs_file = vlie_core::join_target_path(&abs_dir, Path::new(TRUST_FILE_NAME));
     let lexical_file = normalize_lexical(&abs_file);
     if path_starts_with(&lexical_file, &workspace.path, workspace.case_insensitive) {
         return Err(TrustError::ConfigInsideWorkspace {
@@ -86,11 +87,7 @@ pub fn resolve_trust_file(
 }
 
 fn make_absolute(path: &Path) -> Result<PathBuf, std::io::Error> {
-    if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(std::env::current_dir()?.join(path))
-    }
+    vlie_core::absolute_target_path(path)
 }
 
 /// Canonicalize the longest existing ancestor of `abs_path`, following even
@@ -124,7 +121,12 @@ fn resolve_longest_existing(
     let mut missing: Vec<std::ffi::OsString> = Vec::new();
     let mut hops = 0usize;
     loop {
-        match fs::canonicalize(&current) {
+        // Keep the resolved spelling even when the remaining suffix does not
+        // exist. Inspect dangling links at that physical location.
+        if let std::borrow::Cow::Owned(resolved) = vlie_core::resolve_target_parents(&current)? {
+            current = resolved;
+        }
+        match current.canonicalize() {
             Ok(canonical) => return Ok((canonical, missing)),
             Err(error) => {
                 // Only plain, missing names can be appended safely. An
@@ -132,28 +134,38 @@ fn resolve_longest_existing(
                 if error.kind() != std::io::ErrorKind::NotFound {
                     return Err(error);
                 }
-                if fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink()) {
-                    hops += 1;
-                    if hops > MAX_SYMLINK_HOPS {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidInput,
-                            "symbolic link depth exceeded",
-                        ));
+                match fs::symlink_metadata(&current) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        hops += 1;
+                        if hops > MAX_SYMLINK_HOPS {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                "symbolic link depth exceeded",
+                            ));
+                        }
+                        let target = fs::read_link(&current)?;
+                        current = if target.is_absolute() {
+                            target
+                        } else if let Some(parent) = current.parent() {
+                            vlie_core::join_target_path(parent, &target)
+                        } else {
+                            target
+                        };
+                        continue;
                     }
-                    let target = fs::read_link(&current)?;
-                    let next = if target.is_absolute() {
-                        target
-                    } else if let Some(parent) = current.parent() {
-                        vlie_core::join_path(parent, &target)
-                    } else {
-                        target
-                    };
-                    current = next;
-                    continue;
+                    Ok(_) => return Err(error),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
                 }
                 let (Some(name), Some(parent)) = (current.file_name(), current.parent()) else {
                     return Err(error);
                 };
+                if !vlie_core::is_path_name(name) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("invalid path component in {}", abs_path.display()),
+                    ));
+                }
                 missing.push(name.to_os_string());
                 current = parent.to_path_buf();
             }
@@ -192,7 +204,7 @@ pub fn resolved_path(path: &Path) -> PathBuf {
     let mut existing = path.as_path();
     let mut rest = Vec::new();
     loop {
-        if let Ok(canonical) = existing.canonicalize() {
+        if let Ok(canonical) = vlie_core::canonical_existing_target(existing) {
             let mut out = strip_verbatim_prefix(&canonical);
             for part in rest.into_iter().rev() {
                 match part {

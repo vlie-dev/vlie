@@ -13,8 +13,8 @@ version = "27.0.1.1"
 
 # The reference kotlinc: the newest stable Kotlin release, for the verdicts,
 # the oracle and the gold run's standard library. `mise.toml` and CI read it
-# from here, so keep `version` the first key of `[kotlinc]`. The checksum
-# is of the standard library jar of `version`, which CI downloads.
+# from here. The checksum is of the standard library jar of `version`,
+# which CI downloads.
 [kotlinc]
 version = "2.5.0"
 stdlib-sha256 = "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"

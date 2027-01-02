@@ -27,9 +27,10 @@ full and diet parses, so the tree's text equals the source.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 `TreeSink` MUST attach each trivia token (whitespace, newline, comment)
@@ -39,9 +40,10 @@ as leading trivia of the next meaningful token.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 When the root node closes, `TreeSink` MUST attach the trivia remaining
@@ -51,9 +53,10 @@ at the end of the file to the root.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
   tests/layers/cst/java/it_missing_operand.java,
   tests/layers/cst/kotlin/it_missing_operand.kt]
 
@@ -169,9 +172,11 @@ field and of a Kotlin `const val`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 `TreeSink` MUST build the Rowan green tree and the parse diagnostics
 from the parser event stream and the raw token list alone.
@@ -231,11 +236,12 @@ slot in a grammar rule.
 
 - class: functional
 - status: approved
-- revised: 2026-12-31
+- revised: 2027-01-02
 - verification: static
 - tests: [crates/syntax/vlie-syntax/src/parser/support.rs,
   tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
   tests/crates/vlie-parser-tests/tests/it/ast_slots.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
   tests/crates/vlie-xtask-verify-tests/tests/verify_contracts/accessors.rs]
 
 When two slots of a grammar rule can hold a child of the same kind, such
@@ -337,9 +343,11 @@ invalidation.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/positioning_and_analysis.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
 
 The output of one syntax-analysis check MUST NOT affect the output of
 another.
@@ -348,9 +356,11 @@ another.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/positioning_and_analysis.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
 
 Syntax analysis MUST return the same sorted diagnostics every time it
 runs on the same CST.
@@ -359,9 +369,11 @@ runs on the same CST.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/positioning_and_analysis.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs]
 
 `run_checks` MUST collect every diagnostic its checks report for a file,
 without a per-file limit, in accordance with REQ-1273.
@@ -370,9 +382,11 @@ without a per-file limit, in accordance with REQ-1273.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/positioning_and_analysis.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 `run_checks` MUST return its diagnostics sorted by
 `(range.start(), code)`.

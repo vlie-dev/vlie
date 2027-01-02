@@ -86,7 +86,7 @@ impl PathMap {
         let path = normalize_client(path)?;
         for entry in &self.entries {
             if let Ok(suffix) = path.strip_prefix(&entry.client) {
-                let target = canonical_target(&vlie_core::join_path(&entry.daemon, suffix))?;
+                let target = canonical_target(&vlie_core::join_target_path(&entry.daemon, suffix))?;
                 require_under(&target, std::iter::once(entry.daemon.as_path()))?;
                 return Ok(target);
             }
@@ -216,7 +216,7 @@ impl SessionPaths {
         let target = if client_is_absolute(path) {
             self.map.to_daemon(path)?
         } else if self.map.is_empty() {
-            canonical_target(&vlie_core::join_path(model_root, path))?
+            canonical_target(&vlie_core::join_target_path(model_root, path))?
         } else {
             let client_root = self.map.to_client(model_root)?;
             self.map.to_daemon(&join_client(&client_root, path))?
@@ -331,7 +331,7 @@ fn join_client(base: &Path, path: &Path) -> PathBuf {
     if client_is_absolute(path) {
         path.to_path_buf()
     } else {
-        base.join(path)
+        vlie_core::join_target_path(base, path)
     }
 }
 
@@ -355,10 +355,7 @@ fn normalize_client(path: &Path) -> io::Result<PathBuf> {
             Component::Normal(name) => {
                 // A drive-like component of a POSIX client path cannot become a new Windows
                 // prefix when it is joined to a daemon directory.
-                if !matches!(
-                    Path::new(name).components().next(),
-                    Some(Component::Normal(_))
-                ) {
+                if !vlie_core::is_path_name(name) {
                     return Err(invalid("invalid client path component"));
                 }
                 normalized.push(name);

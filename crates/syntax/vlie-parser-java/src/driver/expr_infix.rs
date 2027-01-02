@@ -117,7 +117,18 @@ impl JavaDriver<'_, '_> {
                             return;
                         }
                         if self.p.at(SyntaxKind::L_BRACE) {
-                            declarations::parse_class_body(self.p);
+                            self.tasks.push(JavaTask::AfterNewAfterDotBody {
+                                m,
+                                start,
+                                min_bp,
+                                _depth,
+                            });
+                            self.push_decl(super::decl::JavaDeclTask::ClassBody {
+                                owner: crate::declarations::BodyOwner::Other,
+                                reset_guard: true,
+                                bodies: crate::declarations::MethodBodies::All,
+                            });
+                            return;
                         }
                         lhs = m.complete(self.p, SyntaxKind::NEW_EXPR);
                         continue;

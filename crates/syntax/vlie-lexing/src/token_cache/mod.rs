@@ -375,19 +375,19 @@ impl TokenSnapshot {
         );
         if supported {
             let expected_len = u32::try_from(source.len()).ok()?;
-            if tokens.is_empty() {
-                if expected_len != 0 {
+            let mut cursor = 0u32;
+            for (token, &offset) in tokens.iter().zip(offsets.iter()) {
+                if offset != cursor || token.len == 0 {
                     return None;
                 }
-            } else {
-                if offsets[0] != 0 {
+                let next = offset.checked_add(token.len)?;
+                if next > expected_len || !source.is_char_boundary(next as usize) {
                     return None;
                 }
-                let last_idx = tokens.len() - 1;
-                let total_len = offsets[last_idx].checked_add(tokens[last_idx].len)?;
-                if total_len != expected_len {
-                    return None;
-                }
+                cursor = next;
+            }
+            if cursor != expected_len {
+                return None;
             }
         } else if !tokens.is_empty() || !diagnostics.is_empty() {
             return None;

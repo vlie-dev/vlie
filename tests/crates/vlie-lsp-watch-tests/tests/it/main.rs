@@ -13,6 +13,27 @@ use vlie_lsp_protocol::uri;
 use vlie_lsp_watch::{InputWatch, input_watchers, watchers};
 use vlie_sync_dispatch::{BuildInputs, ProjectConfig, check_model};
 
+/// A parent of a symlinked directory belongs to the link's target. Keep
+/// the watched file name so changes to a final symlink remain visible.
+#[cfg(unix)]
+#[test]
+fn watch_target_resolves_a_link_before_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let real = root.join("real");
+    let child = real.join("child");
+    std::fs::create_dir_all(&child).unwrap();
+    std::os::unix::fs::symlink(&child, root.join("link")).unwrap();
+    std::fs::write(root.join("baseline.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(root.join("baseline.json"), real.join("baseline.json")).unwrap();
+    for suffix in ["link/../baseline.json", "link/../missing/../baseline.json"] {
+        assert_eq!(
+            vlie_lsp_watch::canonical_target_path(&root.join(suffix)),
+            real.join("baseline.json")
+        );
+    }
+}
+
 fn external_build() -> (tempfile::TempDir, PathBuf, PathBuf, InputWatch) {
     let dir = tempfile::tempdir().unwrap();
     let parent = dir.path().canonicalize().unwrap();

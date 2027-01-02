@@ -166,7 +166,8 @@ fn later_body_gold_uses_file_offsets() {
 #[test]
 fn lexer_section_renders_aligned_rows_and_preserves_lossless_source() {
     let java_source = "class A {}\t// 😀\n";
-    let java_section = lex_parse::lexer_section(java_source, Language::Java, Some("A.java"));
+    let java_section =
+        lex_parse::lexer_section(java_source, Language::Java, Some("A.java"), "A.java");
     let expected_java = concat!(
         "\n## Lexer [A.java]\n",
         "CLASS_KW                     5  \"class\"\n",
@@ -182,7 +183,7 @@ fn lexer_section_renders_aligned_rows_and_preserves_lossless_source() {
     assert_eq!(java_section, expected_java);
 
     let kt_source = "fun f() = 1\n";
-    let kt_section = lex_parse::lexer_section(kt_source, Language::Kotlin, None);
+    let kt_section = lex_parse::lexer_section(kt_source, Language::Kotlin, None, "F.kt");
     let expected_kt = concat!(
         "\n## Lexer\n",
         "KT_FUN_KW                    3  \"fun\"\n",
@@ -228,7 +229,8 @@ fn lexer_section_renders_aligned_rows_and_preserves_lossless_source() {
         assert_eq!(rebuilt, source);
     }
 
-    let err_section = lex_parse::lexer_section("int x = #;\n", Language::Java, None);
+    let err_section =
+        lex_parse::lexer_section("int x = #;\n", Language::Java, None, "Invalid.java");
     assert!(
         err_section.contains("\n## Lexer diagnostics\n")
             && err_section.contains("ERROR                        1  \"#\"\n"),
@@ -363,9 +365,9 @@ exit 1
 #[test]
 fn lex_parse_resolve_and_pipeline_builders_render_java_and_kotlin_sections() {
     // lex_parse::lexer_section and lex_parse::cst_layer for Full, Diet, Both.
-    let lex = lex_parse::lexer_section("class A {}\n", Language::Java, Some("A.java"));
+    let lex = lex_parse::lexer_section("class A {}\n", Language::Java, Some("A.java"), "A.java");
     assert!(lex.contains("## Lexer [A.java]"), "{lex}");
-    let lex_kt = lex_parse::lexer_section("fun f() = 1\n", Language::Kotlin, None);
+    let lex_kt = lex_parse::lexer_section("fun f() = 1\n", Language::Kotlin, None, "F.kt");
     assert!(lex_kt.contains("## Lexer\n"));
 
     for header in ["//! cst: full\n", "//! cst: diet\n", "//! cst: both\n"] {

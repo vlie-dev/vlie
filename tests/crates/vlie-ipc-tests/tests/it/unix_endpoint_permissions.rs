@@ -83,6 +83,9 @@ async fn addressed_socket_replacement_is_serialized_by_path() {
         .unwrap();
     assert_eq!(error.kind(), ErrorKind::AddrInUse);
     assert_eq!(identity(&path).unwrap(), stale_identity);
+    // The test stands in for another listener releasing its address lock.
+    // Unlock explicitly even if a concurrent fork inherited this descriptor.
+    lock.unlock().unwrap();
     drop(lock);
     let listener = Listener::bind_at(&Address::Unix(path.clone()), None)
         .await
@@ -106,6 +109,65 @@ async fn addressed_socket_replacement_is_serialized_by_path() {
     replacement.close().unwrap();
     assert!(!path.exists());
     assert!(lock_path.is_file());
+}
+
+/// A forked child temporarily shares the listener's open file description,
+/// even when its descriptors will be closed by exec.
+#[tokio::test]
+async fn addressed_socket_lock_is_released_while_child_is_starting() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    use std::time::Duration;
+
+    let temp = runtime_parent();
+    let path = temp.path().join("addressed.sock");
+    let address = Address::Unix(path.clone());
+    let listener = Listener::bind_at(&address, None).await.unwrap();
+    let (mut parent, child) = UnixStream::pair().unwrap();
+    parent
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    child
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    let starting = std::thread::spawn(move || {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", ":"]);
+        // SAFETY: the child performs only async-signal-safe read and write
+        // syscalls before exec, using the inherited synchronization socket.
+        unsafe {
+            command.pre_exec(move || {
+                rustix::io::write(&child, &[1])?;
+                rustix::io::read(&child, &mut [0])?;
+                Ok(())
+            });
+        }
+        command.status().unwrap()
+    });
+    parent.read_exact(&mut [0]).unwrap();
+    drop(listener);
+    // The inherited socket itself remains open until exec. Test the path
+    // lock independently, so that socket lifetime cannot mask the lock leak.
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(temp.path().join("addressed.sock.vlied.lock"))
+        .unwrap();
+    let acquired = lock.try_lock();
+    if acquired.is_ok() {
+        lock.unlock().unwrap();
+    }
+    drop(lock);
+    parent.write_all(&[1]).unwrap();
+    assert!(starting.join().unwrap().success());
+    assert!(
+        acquired.is_ok(),
+        "dropped listener still owns the path lock: {acquired:?}"
+    );
+    let replacement = Listener::bind_at(&address, None).await.unwrap();
+    replacement.close().unwrap();
 }
 
 #[tokio::test]

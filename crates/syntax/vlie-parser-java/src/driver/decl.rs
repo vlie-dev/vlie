@@ -18,7 +18,7 @@ use super::types::JavaTypeTask;
 use super::{JavaDriver, JavaTask};
 use crate::declarations::{
     BodyOwner, MethodBodies, can_start_class_member, keyword_as_name,
-    looks_like_dangling_modifiers_before_rbrace, open_body, parse_extra_dims_public, parse_name,
+    looks_like_dangling_modifiers_before_rbrace, open_body, parse_extra_dims, parse_name,
     parse_param_list,
 };
 use crate::{declarations, lookahead, recovery, types};
@@ -275,10 +275,8 @@ impl JavaDriver<'_, '_> {
                     && !self.p.at(SyntaxKind::R_BRACE)
                     && !after_semicolon
                 {
-                    if !self.p.eat(SyntaxKind::R_BRACE) {
-                        self.p
-                            .missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
-                    }
+                    self.p
+                        .missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
                     m.complete(self.p, SyntaxKind::ENUM_BODY);
                     return;
                 }
@@ -699,7 +697,7 @@ impl JavaDriver<'_, '_> {
             }
             return;
         }
-        parse_extra_dims_public(self.p);
+        parse_extra_dims(self.p);
         if self.p.eat(SyntaxKind::THROWS_KW) {
             self.push_decl(JavaDeclTask::MethodAfterThrows {
                 m,
@@ -841,7 +839,7 @@ impl JavaDriver<'_, '_> {
     }
 
     fn step_field_after_first_name(&mut self, field_m: Marker, decl_m: Marker) {
-        parse_extra_dims_public(self.p);
+        parse_extra_dims(self.p);
         if self.p.at(SyntaxKind::AT) && self.p.nth(1) == SyntaxKind::IDENT {
             let em = self.p.start();
             self.p
@@ -900,7 +898,7 @@ impl JavaDriver<'_, '_> {
                 let d = self.p.start();
                 let start = self.p.current_pos();
                 parse_name(self.p, DiagnosticKind::JExpectedIdent);
-                parse_extra_dims_public(self.p);
+                parse_extra_dims(self.p);
                 if self.p.eat(SyntaxKind::EQ) {
                     self.push_decl(JavaDeclTask::FieldNextDeclarator {
                         field_m,

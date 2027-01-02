@@ -116,9 +116,11 @@ expected position.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 The parser MUST NOT allocate tree nodes; it emits a flat event list that
 `TreeSink` turns into the tree.
@@ -127,10 +129,13 @@ The parser MUST NOT allocate tree nodes; it emits a flat event list that
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
+  [tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
+  tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_fun_block_body_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_fun_expression_body_becomes_stub.kt]
 
@@ -142,9 +147,12 @@ every declaration in full.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/cst/java/unit_module_entry_point.java,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_parser_api/entry_types_and_lookahead.rs,
+  tests/layers/cst/java/unit_module_entry_point.java,
   tests/crates/vlie-parser-tests/tests/it/query_api/module_dispatch.rs]
 
 `parse_java_module` MUST parse `module-info.java` in `Full` mode
@@ -165,9 +173,11 @@ variant rather than a string message.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 Every parser `Marker` MUST be completed or abandoned before it is
 dropped; debug builds panic on a dropped open marker.
@@ -176,8 +186,10 @@ dropped; debug builds panic on a dropped open marker.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: static
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs]
 
 Each Kotlin parse function that calls `kt_expect` MUST set
 `p.context_error_code` before the call and restore the enclosing context
@@ -187,10 +199,11 @@ code after it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_02.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_32.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_41.kt,
@@ -210,10 +223,11 @@ MUST end the current expression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs,
+  tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_01.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_02.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_32.kt,
   tests/layers/cst/kotlin/unit_a_break_after_any_operator_continues_and_before_only_some_41.kt,
@@ -246,8 +260,11 @@ parenthesized-receiver property.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/java_parser_api/decls_module_and_recovery.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs]
 
 Diet parse MUST NOT emit a stub for an abstract method or any other
 bodyless function.
@@ -273,9 +290,11 @@ call sites need it for inlining.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/layers/cst/java/it_yield_context.java]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/java_parser_api/entry_types_and_lookahead.rs,
+  tests/layers/cst/java/it_yield_context.java]
 
 When `yield` names a local variable in a postfix or assignment form such
 as `yield++`, `yield[0]`, or `yield = x`, the Java parser MUST produce
@@ -285,9 +304,12 @@ an expression statement rather than a yield statement.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 On a text edit, incremental reparse MUST re-parse only the smallest
 reparse-boundary node whose text range contains the whole edit range.
@@ -341,9 +363,10 @@ an `ERROR` node.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
   tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 One recovery skip MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`)
@@ -353,9 +376,11 @@ before it stops, so recovery never swallows the rest of a file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 When the parser calls `current()` 256 times without consuming a token,
 `current()` MUST return `EOF`, so a stuck parse terminates without
@@ -365,10 +390,11 @@ panicking.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 After the parser has emitted 100 errors in one file, the parser MUST
 suppress every further error in the same file.
@@ -377,9 +403,11 @@ suppress every further error in the same file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_api/parser_core_and_reparse.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 The parser MUST emit at most one error at a given byte offset, keeping
 the first.
@@ -1952,9 +1980,10 @@ file, range, severity, code, and message.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 When `lexer_diagnostics`, the `full_cst` parse errors, and

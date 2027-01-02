@@ -28,21 +28,6 @@ macro_rules! syntax_kinds {
                     _ => None,
                 }
             }
-
-            /// Returns the canonical event-stream spelling of this kind.
-            pub const fn name(self) -> &'static str {
-                match self {
-                    $( Self::$variant => stringify!($variant), )*
-                }
-            }
-
-            /// Resolves an exact, case-sensitive variant name.
-            pub fn from_name(name: &str) -> Option<Self> {
-                match name {
-                    $( stringify!($variant) => Some(Self::$variant), )*
-                    _ => None,
-                }
-            }
         }
     };
 }

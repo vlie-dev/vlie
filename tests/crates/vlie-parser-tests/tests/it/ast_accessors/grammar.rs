@@ -14,10 +14,10 @@ use vlie_syntax_kind::SyntaxKind;
 pub(super) struct TreeGrammar {
     rules: Grammar,
     /// The rule of each node kind the grammar describes.
-    of_kind: BTreeMap<&'static str, Node>,
+    of_kind: BTreeMap<SyntaxKind, Node>,
     /// The kinds each rule name stands for: its own, or those of its
     /// alternatives.
-    kinds: BTreeMap<Node, BTreeSet<&'static str>>,
+    kinds: BTreeMap<Node, BTreeSet<SyntaxKind>>,
 }
 
 /// A child that fills a slot of its parent's rule.
@@ -35,9 +35,9 @@ pub(super) struct Filled<'g> {
 impl TreeGrammar {
     pub(super) fn new(source: &str) -> Self {
         let rules: Grammar = source.parse().expect("a valid grammar");
-        let declared: BTreeMap<&str, &'static str> = (0..=u16::MAX)
+        let declared: BTreeMap<String, SyntaxKind> = (0..=u16::MAX)
             .filter_map(SyntaxKind::from_raw)
-            .map(|kind| (kind.name(), kind.name()))
+            .map(|kind| (format!("{kind:?}"), kind))
             .collect();
         let of_kind: BTreeMap<_, _> = rules
             .iter()
@@ -48,7 +48,7 @@ impl TreeGrammar {
             .collect();
         let mut kinds = BTreeMap::new();
         for node in rules.iter() {
-            collect_kinds(&rules, &of_kind, node, &mut kinds);
+            collect_kinds(&rules, &declared, &of_kind, node, &mut kinds);
         }
         Self {
             rules,
@@ -59,14 +59,14 @@ impl TreeGrammar {
 
     /// The name of the rule of this node kind.
     pub(super) fn rule_of(&self, kind: SyntaxKind) -> Option<&str> {
-        let node = self.of_kind.get(kind.name())?;
+        let node = self.of_kind.get(&kind)?;
         Some(&self.rules[*node].name)
     }
 
     /// The slot that each child node of `node` fills, or `None` when the
     /// children don't match the rule.
     pub(super) fn assign(&self, node: &SyntaxNode) -> Option<Vec<Filled<'_>>> {
-        let rule = &self.rules[*self.of_kind.get(node.kind().name())?].rule;
+        let rule = &self.rules[*self.of_kind.get(&node.kind())?].rule;
         let children: Vec<_> = node
             .children_with_tokens()
             .filter(|child| !child.kind().is_trivia() && !is_suspend_of_nullable_type(child))
@@ -91,7 +91,7 @@ impl TreeGrammar {
             SyntaxKind::KT_FUN_DECL,
             SyntaxKind::KT_WHILE_STMT,
         ];
-        self.kinds[&node].contains(kind.name())
+        self.kinds[&node].contains(&kind)
             || (self.rules[node].name == "KtExpr" && NO_EXPRESSION.contains(&kind))
     }
 
@@ -135,7 +135,7 @@ impl TreeGrammar {
                     slot: label.unwrap_or(&self.rules[*node].name),
                     rule,
                     child: child.clone(),
-                    is_typed: self.kinds[node].contains(child.kind().name()),
+                    is_typed: self.kinds[node].contains(&child.kind()),
                 });
                 self.fill(goals.rest, children, at + 1, filled) || {
                     filled.pop();
@@ -232,15 +232,19 @@ fn kind_name(rule: &str) -> String {
 
 fn collect_kinds(
     rules: &Grammar,
-    of_kind: &BTreeMap<&'static str, Node>,
+    declared: &BTreeMap<String, SyntaxKind>,
+    of_kind: &BTreeMap<SyntaxKind, Node>,
     node: Node,
-    kinds: &mut BTreeMap<Node, BTreeSet<&'static str>>,
-) -> BTreeSet<&'static str> {
+    kinds: &mut BTreeMap<Node, BTreeSet<SyntaxKind>>,
+) -> BTreeSet<SyntaxKind> {
     if let Some(found) = kinds.get(&node) {
         return found.clone();
     }
-    let found = match of_kind.get_key_value(kind_name(&rules[node].name).as_str()) {
-        Some((kind, _)) => BTreeSet::from([*kind]),
+    let found = match declared
+        .get(kind_name(&rules[node].name).as_str())
+        .filter(|kind| of_kind.contains_key(kind))
+    {
+        Some(kind) => BTreeSet::from([*kind]),
         None => {
             let Rule::Alt(rules_of) = &rules[node].rule else {
                 panic!("{} has no kind and is no alternation", rules[node].name)
@@ -251,7 +255,7 @@ fn collect_kinds(
                     let Rule::Node(inner) = rule else {
                         panic!("{} mixes nodes and tokens", rules[node].name)
                     };
-                    collect_kinds(rules, of_kind, *inner, kinds)
+                    collect_kinds(rules, declared, of_kind, *inner, kinds)
                 })
                 .collect()
         }
@@ -264,7 +268,7 @@ fn collect_kinds(
 /// or by its kind for a class of tokens such as `int_literal`.
 pub(super) fn is_token(child: &SyntaxElement, lexeme: &str) -> bool {
     child.as_token().is_some_and(|token| {
-        token.text() == lexeme || token.kind().name() == lexeme.to_ascii_uppercase()
+        token.text() == lexeme || format!("{:?}", token.kind()) == lexeme.to_ascii_uppercase()
     })
 }
 

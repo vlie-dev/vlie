@@ -19,8 +19,6 @@ fn can_end_expression(kind: SyntaxKind) -> bool {
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_LITERAL
-            | SyntaxKind::TEXT_BLOCK
             | SyntaxKind::STRING_TEMPLATE_END
             | SyntaxKind::IDENT
             | SyntaxKind::R_PAREN
@@ -102,7 +100,10 @@ pub(crate) fn diet_skip_expression(p: &mut Parser, m: Marker) {
             );
             let after_header =
                 header_close == Some(pos - 1) || p.kind_at(pos - 1) == SyntaxKind::KT_ELSE_KW;
-            if member_name && crate::statements::declaration_on_new_line(p).is_some() {
+            if member_name
+                && (crate::statements::declaration_on_new_line(p).is_some()
+                    || (p.has_newline_before_nth(0) && at_non_expr_declaration_keyword(p)))
+            {
                 break;
             }
             if !member_name
@@ -224,7 +225,6 @@ fn at_non_expr_declaration_keyword(p: &Parser) -> bool {
             | SyntaxKind::KT_CLASS_KW
             | SyntaxKind::KT_INTERFACE_KW
             | SyntaxKind::KT_TYPEALIAS_KW
-            | SyntaxKind::IMPORT_KW
-            | SyntaxKind::PACKAGE_KW
+            | SyntaxKind::KT_PACKAGE_KW
     )
 }

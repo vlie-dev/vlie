@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6951,
@@ -241,9 +241,12 @@ configuration across a daemon restart (SPC-0755).
   read. Named import paths include missing files, so their creation is
   observable. Covered import paths and incoming file and ancestor
   notifications compare in canonical native filesystem form, including
-  symlink aliases. The client's watchers are the distinct patterns that
-  the configurations and the build inputs need together. Only a change
-  to that set advances the desired watch revision. Physical native watch
+  symlink aliases. A watched target resolves its parent directory using
+  VFS identity, including through symlinked parents, and retains the
+  final file name so changes to a file symlink itself remain visible.
+  The client's watchers are the distinct patterns that the
+  configurations and the build inputs need together. Only a change to
+  that set advances the desired watch revision. Physical native watch
   targets follow each change while the client hasn't confirmed the
   desired revision.
 - **Client dynamic watchers**: When the client declares

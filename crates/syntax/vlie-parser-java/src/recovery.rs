@@ -20,8 +20,6 @@ use vlie_syntax::parser::core::Parser;
 /// `abstract`, `@`, `class`, `interface`, `enum` and the end of the file.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResyncStops {
-    /// `import`, at the top of a compilation unit before its first type.
-    pub(crate) import: bool,
     /// A token that starts a member: a brace, another modifier, `<`, a
     /// primitive type or `void`.
     pub(crate) member: bool,
@@ -34,7 +32,6 @@ pub(crate) struct ResyncStops {
 impl ResyncStops {
     /// A class, interface, record or enum body between members.
     pub(crate) const MEMBERS: ResyncStops = ResyncStops {
-        import: false,
         member: true,
         identifier: true,
         statement: false,
@@ -42,7 +39,6 @@ impl ResyncStops {
 
     /// A class body whose `{` is missing.
     pub(crate) const BODY_OPEN: ResyncStops = ResyncStops {
-        import: false,
         member: true,
         identifier: false,
         statement: false,
@@ -50,7 +46,6 @@ impl ResyncStops {
 
     /// A compilation unit between its type declarations.
     pub(crate) const TYPE_DECLARATIONS: ResyncStops = ResyncStops {
-        import: false,
         member: false,
         identifier: false,
         statement: false,
@@ -58,7 +53,6 @@ impl ResyncStops {
 
     /// A block between statements.
     pub(crate) const STATEMENTS: ResyncStops = ResyncStops {
-        import: false,
         member: true,
         identifier: true,
         statement: true,
@@ -74,7 +68,6 @@ impl ResyncStops {
             | SyntaxKind::CLASS_KW
             | SyntaxKind::INTERFACE_KW
             | SyntaxKind::ENUM_KW => true,
-            SyntaxKind::IMPORT_KW => self.import,
             SyntaxKind::L_BRACE
             | SyntaxKind::R_BRACE
             | SyntaxKind::PRIVATE_KW

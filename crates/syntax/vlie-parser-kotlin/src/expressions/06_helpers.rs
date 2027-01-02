@@ -19,8 +19,6 @@ pub fn is_expr_start(kind: SyntaxKind) -> bool {
             | SyntaxKind::FLOAT_LITERAL
             | SyntaxKind::DOUBLE_LITERAL
             | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_LITERAL
-            | SyntaxKind::TEXT_BLOCK
             // Identifiers
             | SyntaxKind::IDENT
             // Prefix operators

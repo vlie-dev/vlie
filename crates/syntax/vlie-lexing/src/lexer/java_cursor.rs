@@ -41,7 +41,7 @@ impl JavaLexerState {
     }
 
     /// Encode this state into a single compact byte for cross-crate storage.
-    pub fn encode(self, out: &mut Vec<u8>) {
+    pub(crate) fn encode(self, out: &mut Vec<u8>) {
         let bits = u8::from(self.was_backslash)
             | (u8::from(self.was_unicode_escape) << 1)
             | (u8::from(self.in_escape_tail) << 2);
@@ -50,7 +50,7 @@ impl JavaLexerState {
 
     /// Decode a state written by [`Self::encode`], returning `None` on invalid
     /// or truncated input.
-    pub fn decode(bytes: &mut &[u8]) -> Option<Self> {
+    pub(crate) fn decode(bytes: &mut &[u8]) -> Option<Self> {
         let (&bits, rest) = bytes.split_first()?;
         if bits & !0b111 != 0 {
             return None;
@@ -108,7 +108,7 @@ pub struct JavaCursor<'a> {
 }
 
 /// A malformed `\u` escape: its start and end byte offsets and its code.
-pub type MalformedEscape = (u32, u32, vlie_diagnostics::DiagnosticKind);
+pub(crate) type MalformedEscape = (u32, u32, vlie_diagnostics::DiagnosticKind);
 
 fn pack_escape_state(was_backslash: bool, was_unicode_escape: bool) -> u8 {
     u8::from(was_backslash) | (u8::from(was_unicode_escape) << 1)
@@ -126,7 +126,7 @@ impl<'a> JavaCursor<'a> {
 
     /// Create an incremental JavaCursor starting at `base_offset` with a saved
     /// restart state.
-    pub fn new_incremental(
+    pub(crate) fn new_incremental(
         source_tail: &'a str,
         base_offset: u32,
         start_state: JavaLexerState,
@@ -258,14 +258,14 @@ impl<'a> JavaCursor<'a> {
     /// The malformed `\u` escapes discovered so far, each an absolute byte
     /// range and its code: `J00007` when no hex digit follows the `u`s,
     /// `J00027` when one to three do.
-    pub fn malformed_escapes(&self) -> &[MalformedEscape] {
+    pub(crate) fn malformed_escapes(&self) -> &[MalformedEscape] {
         &self.malformed
     }
 
     /// Whether the `len` bytes at `offset` lie wholly inside one malformed `\u`
     /// escape. The escapes are recorded in text order and don't overlap, so
     /// only the last one that starts at or before `offset` can hold them.
-    pub fn in_malformed_escape(&self, offset: u32, len: u32) -> bool {
+    pub(crate) fn in_malformed_escape(&self, offset: u32, len: u32) -> bool {
         let next = self
             .malformed
             .partition_point(|&(start, _, _)| start <= offset);
@@ -277,22 +277,22 @@ impl<'a> JavaCursor<'a> {
     /// no closing delimiter. The content of every later text block starts at a
     /// line start inside that same content, so none of them closes either, and
     /// none needs to be read to the end again.
-    pub fn mark_unclosed_text_block(&mut self) {
+    pub(crate) fn mark_unclosed_text_block(&mut self) {
         self.unclosed_text_block = true;
     }
 
     /// Whether [`Self::mark_unclosed_text_block`] was called.
-    pub fn has_unclosed_text_block(&self) -> bool {
+    pub(crate) fn has_unclosed_text_block(&self) -> bool {
         self.unclosed_text_block
     }
 
     /// Absolute byte offset in the full file of the current cursor position.
-    pub fn current_byte_offset(&self) -> u32 {
+    pub(crate) fn current_byte_offset(&self) -> u32 {
         self.byte_offsets[self.pos]
     }
 
     /// Complete Java lexer restart state at the current cursor position.
-    pub fn current_state(&self) -> JavaLexerState {
+    pub(crate) fn current_state(&self) -> JavaLexerState {
         let (was_backslash, was_unicode_escape) = if self.pos == 0 {
             (self.initial_was_backslash, self.initial_was_unicode_escape)
         } else {
@@ -369,19 +369,14 @@ impl<'a> JavaCursor<'a> {
     }
 
     /// The cursor's position, to come back to with [`Self::reset`].
-    pub fn position(&self) -> usize {
+    pub(crate) fn position(&self) -> usize {
         self.pos
     }
 
     /// Move the cursor back to `position`, taken in the current token.
-    pub fn reset(&mut self, position: usize) {
+    pub(crate) fn reset(&mut self, position: usize) {
         debug_assert!(self.token_start <= position && position <= self.pos);
         self.pos = position;
-    }
-
-    /// Check if there are remaining characters.
-    pub fn has_remaining(&self) -> bool {
-        self.pos < self.chars.len()
     }
 }
 
