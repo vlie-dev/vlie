@@ -1,0 +1,12 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"709fa4bee03c50c4",
+"files":["UnreportedCheckedException_nested_throws_type.java"],
+"records":[
+["8:9-14","e",":void"],
+["8:9-14","s","f(;;:void)"],
+["12:9-14","e",":void"],
+["12:9-14","s","f(;;:void)"]
+]
+}

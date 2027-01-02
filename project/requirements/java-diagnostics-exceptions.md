@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-exceptions
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Exceptions requirements
@@ -10,11 +10,12 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_002.java,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException_nested_throws_type.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_003.java]
 
 When a checked exception raised by a `throw` or by a call to a resolved

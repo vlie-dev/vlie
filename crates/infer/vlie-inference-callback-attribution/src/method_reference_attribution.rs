@@ -223,7 +223,18 @@ pub fn constructor_ref_signature<'db>(
         _ => return None,
     };
     let resolve = |r: &TypeRef| {
-        let ty = resolve_type_ref_with_type_params(db, &fim, r, &names, cls_owner, in_class);
+        let ty = if vlie_hir_queries::is_local_or_anonymous(db, tid) {
+            vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
+                db,
+                ctx.view,
+                &fim,
+                tid,
+                r,
+                Some((&names, cls_owner)),
+            )
+        } else {
+            resolve_type_ref_with_type_params(db, &fim, r, &names, cls_owner, in_class)
+        };
         vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty)
     };
     let declared: Vec<Type<'db>> = refs.iter().map(resolve).collect();
@@ -247,7 +258,17 @@ pub fn constructor_ref_signature<'db>(
                 owner: cls_owner,
                 declared_bounds: bounds
                     .iter()
-                    .map(|bs| bs.iter().map(resolve).collect())
+                    .map(|bs| bs.iter().map(|b| {
+                        if vlie_hir_queries::is_local_or_anonymous(db, tid) {
+                            let ty = vlie_type_hierarchy::supertypes::resolve_body_class_type_with_params(
+                                db, ctx.view, &fim, tid, b, Some((&names, cls_owner)),
+                                vlie_type_hierarchy::supertypes::SignatureScope::Header,
+                            );
+                            vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty)
+                        } else {
+                            resolve(b)
+                        }
+                    }).collect())
                     .collect(),
                 pairs,
                 return_target: None,

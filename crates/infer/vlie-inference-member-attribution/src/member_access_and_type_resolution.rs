@@ -1894,20 +1894,7 @@ pub fn resolve_new_class_type<'db>(
     {
         bare_class_type_in_body(ctx, tid, Nullability::NotNull)
     } else {
-        // The enclosing method's type parameters and local classes shadow
-        // enclosing/imported types (JLS 6.4.1): `new Builder<E>()` and
-        // `new ArrayList<LocalRecord>()` resolve through method+local scope.
-        let in_method = resolve_in_method_scope(ctx, type_ref, true, at);
-        if matches!(in_method.kind(ctx.db), TypeKind::Error) {
-            vlie_inference_context::context::resolve_type_ref_with_owner(
-                ctx.db,
-                ctx.fim(),
-                type_ref,
-                enclosing_owner_type_id(ctx),
-            )
-        } else {
-            in_method
-        }
+        resolve_type_ref_in_body_scope(ctx, type_ref, at)
     }
 }
 

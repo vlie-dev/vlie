@@ -906,7 +906,10 @@ fn expand_member_alias<'db>(
     if !file_import_map.language.is_kotlin() {
         return None;
     }
-    let enclosing = vlie_declarations_kotlin::class_and_enclosing(db, owner);
+    let enclosing: Vec<_> = std::iter::successors(Some(owner), |&class| {
+        crate::supertypes::lexically_enclosing_class(db, class)
+    })
+    .collect();
     vlie_declarations_kotlin::expand_enclosing_type_alias(
         db,
         file_import_map.file,

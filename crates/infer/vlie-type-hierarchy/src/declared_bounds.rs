@@ -113,15 +113,8 @@ pub fn declared_bounds_as_written<'db>(
         DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. } => {
             bytecode_type_param_bound_types(db, view, owner, index)
         }
-        DeclOrigin::Local {
-            file,
-            top_level,
-            nesting,
-            ..
-        } => {
-            let loc =
-                top_level.map(|top_level| vlie_declaration_types::ItemLoc { top_level, nesting });
-            local_class_type_param_bound_types(db, owner, file, loc.as_ref(), index)
+        DeclOrigin::Local { file, .. } => {
+            local_class_type_param_bound_types(db, owner, file, index)
         }
         DeclOrigin::InnerMethodTypeParams { .. } => {
             inner_method_type_param_bound_types(db, owner, index)
@@ -392,19 +385,12 @@ pub fn function_type_params<'db>(
     Some((type_params.clone(), owner))
 }
 
-/// The declared bounds of the `index`-th type parameter of the local class
-/// `owner`, declared in a body of the class at `loc` in `file`, resolved in
-/// that file's scope with the local class's own and the enclosing class's
-/// type parameters: `class MatchAttempt<N extends Number & Comparable<? super
-/// N>>` inside a method has `Number` and `Comparable<N>` as `N`'s bounds,
-/// whose members `N`'s values have (JLS 4.4, 4.9). A bound naming the
-/// enclosing method's type variable or another local class resolves to
-/// nothing, so it bounds nothing.
+/// Resolve a local class's declared bounds in its header scope, including
+/// the declaring body's lexical class and captured method type parameters.
 fn local_class_type_param_bound_types<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     file: vlie_salsa::FileId,
-    loc: Option<&vlie_declaration_types::ItemLoc>,
     index: u16,
 ) -> Option<Vec<Type<'db>>> {
     let class_item = vlie_hir_queries::local_class_item(db, owner)?;
@@ -416,37 +402,22 @@ fn local_class_type_param_bound_types<'db>(
         .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
         .collect();
     let sf = db.lookup_file(file)?;
-    let tree = source_declarations(db, sf);
-    let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> = loc.and_then(|loc| {
-        vlie_declaration_index::navigate_class_item(tree, loc).map(|cls| {
-            (
-                cls.type_params
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, tp)| {
-                        u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx))
-                    })
-                    .collect(),
-                TypeId::new(
-                    db,
-                    DeclOrigin::Source(file),
-                    vlie_declaration_index::compute_fqn(file, tree, loc),
-                ),
-            )
-        })
-    });
-    let enclosing_names: Vec<(&str, u16)> = enclosing_owned
-        .as_ref()
-        .map(|(names, _)| names.iter().map(|(s, i)| (s.as_str(), *i)).collect())
-        .unwrap_or_default();
-    let enclosing: crate::type_resolve::EnclosingTypeParams<'_, 'db> = enclosing_owned
-        .as_ref()
-        .map(|(_, tid)| (enclosing_names.as_slice(), *tid));
     let fim = vlie_name_resolution::import_map::file_import_map(db, sf);
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, file);
     Some(
         tp.bounds
             .iter()
-            .map(|b| resolve_type_ref_with_type_params(db, &fim, b, &names, owner, enclosing))
+            .map(|b| {
+                crate::supertypes::resolve_body_class_type_with_params(
+                    db,
+                    view,
+                    &fim,
+                    owner,
+                    b,
+                    Some((&names, owner)),
+                    crate::supertypes::SignatureScope::Header,
+                )
+            })
             .collect(),
     )
 }

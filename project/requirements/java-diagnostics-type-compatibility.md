@@ -20,6 +20,7 @@ revised: 2027-01-02
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_member_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_nested_cursor.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,

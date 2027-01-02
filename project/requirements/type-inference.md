@@ -2107,6 +2107,7 @@ one on its own source path, MUST NOT give it, because javac 25's
 - revised: 2027-01-02
 - verification: behavioural
 - tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_inner_class_file_override_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_file_member.java,

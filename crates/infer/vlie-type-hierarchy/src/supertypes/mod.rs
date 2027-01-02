@@ -1136,15 +1136,28 @@ pub fn body_class_signature_name<'db>(
     scope: SignatureScope,
     name: &str,
 ) -> Option<SignatureTypeName<'db>> {
-    let scoped = match scope {
-        SignatureScope::Header => header_scope_name(db, view, fim, class, name),
-        SignatureScope::Members => members_scope_name(db, view, fim, class, name),
-    };
+    let scoped = body_class_lexical_name(db, view, fim, class, scope, name);
     scoped.or_else(|| {
         let bare = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
         let tid = vlie_name_resolution::resolve_type_ref_to_id(db, fim, &bare)?;
         (!matches!(tid.origin_ref(db), DeclOrigin::Error)).then_some(SignatureTypeName::Class(tid))
     })
+}
+
+/// A name in a body class's lexical signature scope. Import and alias
+/// expansion belong to the written-type resolver when this lookup misses.
+pub fn body_class_lexical_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_name_resolution::FileImportMap<'db>,
+    class: TypeId<'db>,
+    scope: SignatureScope,
+    name: &str,
+) -> Option<SignatureTypeName<'db>> {
+    match scope {
+        SignatureScope::Header => header_scope_name(db, view, fim, class, name),
+        SignatureScope::Members => members_scope_name(db, view, fim, class, name),
+    }
 }
 
 /// Resolve a type in a member signature of a local or anonymous class,
@@ -1169,19 +1182,46 @@ pub fn resolve_body_class_member_type_with_params<'db>(
     type_ref: &vlie_item_tree::TypeRef,
     own: crate::type_resolve::EnclosingTypeParams<'_, 'db>,
 ) -> Type<'db> {
-    let scope = |name: &str| {
-        body_class_signature_name(db, view, fim, class, SignatureScope::Members, name)
+    resolve_body_class_type_with_params(
+        db,
+        view,
+        fim,
+        class,
+        type_ref,
+        own,
+        SignatureScope::Members,
+    )
+}
+
+/// Resolve a written type in the selected signature scope of a body class,
+/// keeping its lexical enclosing instance separate from the member's own
+/// type parameters.
+pub fn resolve_body_class_type_with_params<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_name_resolution::FileImportMap<'db>,
+    class: TypeId<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    own: crate::type_resolve::EnclosingTypeParams<'_, 'db>,
+    scope: SignatureScope,
+) -> Type<'db> {
+    let lookup = |name: &str| {
+        body_class_lexical_name(db, view, fim, class, scope, name)
             .map(SignatureTypeName::body_type_name)
     };
-    // A classifier found by the name lookup still needs the enclosing
+    let lexical = match scope {
+        SignatureScope::Header => lexically_enclosing_class(db, class),
+        SignatureScope::Members => Some(class),
+    };
+    // A classifier found by lexical lookup still needs the enclosing
     // instance's arguments (JLS 8.1.3, 6.5.5.1).
     crate::type_resolve::resolve_type_ref_with_optional_type_params_scoped(
         db,
         fim,
         type_ref,
         own,
-        Some((&[], class)),
-        Some(&scope),
+        lexical.map(|class| (&[][..], class)),
+        Some(&lookup),
     )
 }
 
@@ -1240,6 +1280,7 @@ fn members_scope_name<'db>(
     name: &str,
 ) -> Option<SignatureTypeName<'db>> {
     let mut current = Some(class);
+    let mut parameters = vlie_declaration_index::TypeParameterScope::for_file(db, fim.file);
     while let Some(c) = current.filter(|c| vlie_hir_queries::is_local_or_anonymous(db, *c)) {
         if matches!(c.origin(db), DeclOrigin::Local { .. })
             && c.fqn(db).class_path.last().map(|n| n.as_str()) == Some(name)
@@ -1247,7 +1288,9 @@ fn members_scope_name<'db>(
             return Some(SignatureTypeName::Class(c));
         }
         let own = vlie_hir_queries::class_type_params(db, view, c);
-        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+        if parameters.includes()
+            && let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name)
+        {
             return Some(match declared_nested_type_in(db, view, c, name) {
                 Some(tid) => SignatureTypeName::Class(tid),
                 None => SignatureTypeName::TypeVariable { owner: c, index },
@@ -1274,14 +1317,19 @@ fn members_scope_name<'db>(
         {
             return Some(SignatureTypeName::TypeVariable { owner, index });
         }
+        parameters = parameters.outside(db, view, c);
         current = next;
     }
     std::iter::successors(current, |c| {
         vlie_declaration_index::enclosing_class_type_id_in(db, view, *c)
     })
     .find_map(|c| {
+        let includes = parameters.includes();
+        parameters = parameters.outside(db, view, c);
         let own = vlie_hir_queries::class_type_params(db, view, c);
-        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+        if includes
+            && let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name)
+        {
             return Some(SignatureTypeName::TypeVariable { owner: c, index });
         }
         let tid = nested_type_in(db, view, c, name)?;

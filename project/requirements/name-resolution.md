@@ -43,6 +43,7 @@ NOT shadow an inherited overload that genuinely matches the call.
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_nested_cursor.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
 

@@ -691,7 +691,18 @@ pub fn diamond_constructor_candidates<'db>(
     let in_class = source_ctors.is_some().then_some((no_names, tid));
     let cls_count = cls_param_names_owned.len();
     let resolve = |r: &vlie_item_tree::TypeRef, names: &[(&str, u16)], owner| {
-        let ty = resolve_type_ref_with_type_params(ctx.db, &fim, r, names, owner, in_class);
+        let ty = if vlie_hir_queries::is_local_or_anonymous(ctx.db, tid) {
+            vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
+                ctx.db,
+                ctx.view,
+                &fim,
+                tid,
+                r,
+                Some((names, owner)),
+            )
+        } else {
+            resolve_type_ref_with_type_params(ctx.db, &fim, r, names, owner, in_class)
+        };
         vlie_inference_context::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
     };
 
@@ -717,7 +728,17 @@ pub fn diamond_constructor_candidates<'db>(
             .map(|tp| {
                 tp.bounds
                     .iter()
-                    .map(|b| resolve(b, &cls_param_names, owner))
+                    .map(|b| {
+                        if vlie_hir_queries::is_local_or_anonymous(ctx.db, tid) {
+                            let ty = vlie_type_hierarchy::supertypes::resolve_body_class_type_with_params(
+                                ctx.db, ctx.view, &fim, tid, b, Some((&cls_param_names, owner)),
+                                vlie_type_hierarchy::supertypes::SignatureScope::Header,
+                            );
+                            vlie_inference_context::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
+                        } else {
+                            resolve(b, &cls_param_names, owner)
+                        }
+                    })
                     .collect()
             })
             .collect()

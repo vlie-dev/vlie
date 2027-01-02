@@ -978,7 +978,10 @@ source function of another file is no candidate.
   resolver. It reads a method's own type parameters before its class's
   lexical name scope and supplies that class to enclosing-instance type
   resolution, keeping outer arguments in inner-class parameter and
-  result types.
+  result types. Source method references read their signatures in the
+  declaring class's scope; local class constructor references and
+  diamonds read the same body-class signatures as explicit constructor
+  calls.
 
 ### Varargs
 
