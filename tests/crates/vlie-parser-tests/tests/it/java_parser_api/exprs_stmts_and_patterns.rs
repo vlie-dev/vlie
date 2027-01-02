@@ -87,7 +87,10 @@ fn primary_literals_this_super_and_class_literals() {
             boolean t = true; boolean b = false; Object n = null;
         }
     "#;
-    assert_eq!(count_kind(&parse_clean(literals), SyntaxKind::LITERAL_EXPR), 10);
+    assert_eq!(
+        count_kind(&parse_clean(literals), SyntaxKind::LITERAL_EXPR),
+        10
+    );
 
     let qualified = parse_clean(
         "class C {
@@ -107,7 +110,10 @@ fn primary_literals_this_super_and_class_literals() {
     assert!(count_kind(&qualified, SyntaxKind::CALL_EXPR) >= 4);
     assert!(count_kind(&qualified, SyntaxKind::TYPE_ARG_LIST) >= 3);
 
-    assert_eq!(parse_stmt_err("super;").1, vec![DiagnosticKind::JExpectedDot]);
+    assert_eq!(
+        parse_stmt_err("super;").1,
+        vec![DiagnosticKind::JExpectedDot]
+    );
 
     let expr_parse = parse_java_expr_as::<SourceFile>("String[][].class");
     assert!(expr_parse.errors().is_empty());
@@ -138,7 +144,10 @@ fn postfix_calls_array_access_and_method_refs() {
     assert_eq!(count_kind(&root, SyntaxKind::METHOD_REF_EXPR), 7);
 
     let (bad_ref_root, bad_ref_errs) = parse_stmt_err("Object r = a::;");
-    assert_eq!(bad_ref_errs, vec![DiagnosticKind::JUnexpectedAfterMethodRef]);
+    assert_eq!(
+        bad_ref_errs,
+        vec![DiagnosticKind::JUnexpectedAfterMethodRef]
+    );
     assert_eq!(count_kind(&bad_ref_root, SyntaxKind::METHOD_REF_EXPR), 1);
     assert_eq!(
         parse_stmt_err("Object x = obj.<T>field;").1,
@@ -643,8 +652,112 @@ fn annotations_values_and_recovery() {
             DiagnosticKind::JUnexpectedInAnnotationArg,
         ),
         ("@Ann(a = 1, ) class C {}", DiagnosticKind::JExpectedExpr),
-        ("@Outer(@) class C {}", DiagnosticKind::JExpectedAnnotationName),
+        (
+            "@Outer(@) class C {}",
+            DiagnosticKind::JExpectedAnnotationName,
+        ),
     ] {
         assert_eq!(parse_err(source).1, vec![expected], "case: {source}");
     }
+}
+
+#[test]
+fn java_depth_exceeded_entries_stay_lossless_and_emit_internal_limit() {
+    let max_depth = depth::MAX_DEPTH as usize;
+    let n = max_depth + 10;
+    let cases = [
+        (
+            "nested_parens_expr",
+            format!("class C {{ int x = {}1{}; }}", "(".repeat(n), ")".repeat(n)),
+        ),
+        (
+            "nested_array_initializers",
+            format!(
+                "class C {{ int[] x = {}1{}; }}",
+                "{".repeat(n),
+                "}".repeat(n)
+            ),
+        ),
+        (
+            "stray_operator_at_limit",
+            format!(
+                "class C {{ Object x = {}* 1; }}",
+                "() -> ".repeat(max_depth - 1)
+            ),
+        ),
+        (
+            "nested_while_stmts",
+            format!(
+                "class C {{ void f(boolean c) {{ {}; }} }}",
+                "while (c) ".repeat(n)
+            ),
+        ),
+        (
+            "orphaned_switch_group_at_limit",
+            format!(
+                "class C {{ void f() {{ {}case 1: break;{} }} }}",
+                "{ ".repeat(max_depth - 1),
+                " }".repeat(max_depth - 1)
+            ),
+        ),
+        (
+            "nested_switch_stmts",
+            format!(
+                "class C {{ void f(int x) {{ {}break;{} }} }}",
+                "switch (x) { case 1: ".repeat(n),
+                " }".repeat(n)
+            ),
+        ),
+        (
+            "nested_class_bodies",
+            format!("{}{}", "class C { ".repeat(n), "}".repeat(n)),
+        ),
+        (
+            "nested_enum_bodies",
+            format!("{}{}", "enum E { ; ".repeat(n), "}".repeat(n)),
+        ),
+        (
+            "nested_record_patterns",
+            format!(
+                "class C {{ boolean f(Object o) {{ return o instanceof {}int x{}; }} }}",
+                "R(".repeat(n),
+                ")".repeat(n)
+            ),
+        ),
+        (
+            "nested_parenthesized_patterns",
+            format!(
+                "class C {{ boolean f(Object o) {{ return o instanceof {}((((int x)))){}; }} }}",
+                "R(".repeat(max_depth - 5),
+                ")".repeat(max_depth - 5)
+            ),
+        ),
+        (
+            "nested_annotations",
+            format!("{}1{} class C {{}}", "@A(".repeat(n), ")".repeat(n)),
+        ),
+        (
+            "nested_annotation_array_values",
+            format!("@A({}1{}) class C {{}}", "{".repeat(n), "}".repeat(n)),
+        ),
+        (
+            "nested_type_arguments",
+            format!("class C {{ {}String{} x; }}", "L<".repeat(n), ">".repeat(n)),
+        ),
+    ];
+
+    std::thread::Builder::new()
+        .stack_size(DEFAULT_THREAD_STACK)
+        .spawn(move || {
+            for (label, source) in cases {
+                let (_, errs) = parse_err(&source);
+                assert!(
+                    errs.contains(&DiagnosticKind::JInternalLimit),
+                    "{label}: expected JInternalLimit, got {errs:?}"
+                );
+            }
+        })
+        .expect("spawn default-stack thread")
+        .join()
+        .expect("java depth_exceeded entries must not overflow 2 MiB stack");
 }

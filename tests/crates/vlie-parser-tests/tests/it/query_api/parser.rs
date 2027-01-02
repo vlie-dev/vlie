@@ -217,8 +217,17 @@ fn a_grammar_that_runs_out_of_fuel_loses_no_text() {
             grammar: stalled,
             unread,
         };
-        let lexed = lexer::java::token_stream(source).into();
-        let java = vlie_parser_java::parse_java_from_raw(source, &lexed, ParseMode::Full, entry);
+        let lexed: vlie_lexing::lexer::Lexed = lexer::java::token_stream(source).into();
+        let tokens = TokenSource::from_lexed(&lexed, source);
+        let p = Parser::new(tokens, ParseMode::Full);
+        let java = vlie_syntax::parser::run_raw(
+            p,
+            source,
+            &lexed,
+            vlie_syntax::parser::JAVA_FILE_KIND,
+            entry,
+            &[],
+        );
         assert_eq!(java.cst().text().to_string(), source);
     }
     let entry = Entry {
@@ -226,8 +235,17 @@ fn a_grammar_that_runs_out_of_fuel_loses_no_text() {
         unread: Some(DiagnosticKind::KUnexpectedInDeclaration),
     };
     let source = "val a = \"$b\" /* c */";
-    let lexed = lexer::kotlin::token_stream(source).into();
-    let kotlin = vlie_parser_kotlin::parse_kotlin_from_raw(source, &lexed, ParseMode::Full, entry);
+    let lexed: vlie_lexing::lexer::Lexed = lexer::kotlin::token_stream(source).into();
+    let tokens = TokenSource::from_lexed(&lexed, source);
+    let p = Parser::new(tokens, ParseMode::Full);
+    let kotlin = vlie_syntax::parser::run_raw(
+        p,
+        source,
+        &lexed,
+        vlie_syntax::parser::KOTLIN_FILE_KIND,
+        entry,
+        &[],
+    );
     assert_eq!(kotlin.cst().text().to_string(), source);
 }
 

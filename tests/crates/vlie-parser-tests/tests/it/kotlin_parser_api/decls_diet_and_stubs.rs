@@ -11,11 +11,12 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_lexing::lexer::{self, Lexed};
 use vlie_parser_kotlin::{
     declarations, expand_kotlin_declaration_stub, parse_block, parse_kotlin_as,
-    parse_kotlin_expr_as, parse_kotlin_from_raw, parse_kotlin_lexed_raw, parse_kotlin_raw,
-    parse_kotlin_script_as, parse_kotlin_script_lexed_raw, parse_kotlin_script_raw,
-    parse_kotlin_type_as,
+    parse_kotlin_expr_as, parse_kotlin_lexed_raw, parse_kotlin_raw, parse_kotlin_script_as,
+    parse_kotlin_script_lexed_raw, parse_kotlin_script_raw, parse_kotlin_type_as,
 };
-use vlie_syntax::parser::{AstNode, Entry, ParseMode, SyntaxNode};
+use vlie_syntax::parser::core::Parser;
+use vlie_syntax::parser::token_source::TokenSource;
+use vlie_syntax::parser::{AstNode, Entry, KOTLIN_FILE_KIND, ParseMode, SyntaxNode, run_raw};
 use vlie_syntax_kind::SyntaxKind;
 
 fn parse_full(src: &str) -> (SyntaxNode, Vec<DiagnosticKind>) {
@@ -83,7 +84,12 @@ fn typed_entry_points_and_parse_block_from_raw() {
     let file = parse_kotlin_as::<KtSourceFile>("class Alpha", ParseMode::Full);
     assert!(file.ok());
     assert_eq!(file.tree().syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
-    assert!(file.tree().syntax().descendants().any(|n| KtClassDecl::can_cast(n.kind())));
+    assert!(
+        file.tree()
+            .syntax()
+            .descendants()
+            .any(|n| KtClassDecl::can_cast(n.kind()))
+    );
 
     let script = parse_kotlin_script_as::<KtSourceFile>("val a = 1\na + 2", ParseMode::Full);
     assert!(script.ok());
@@ -91,11 +97,21 @@ fn typed_entry_points_and_parse_block_from_raw() {
 
     let ty = parse_kotlin_type_as::<KtSourceFile>("Map<String, List<Int>?>");
     assert!(ty.ok());
-    assert!(ty.tree().syntax().children().any(|c| KtType::can_cast(c.kind())));
+    assert!(
+        ty.tree()
+            .syntax()
+            .children()
+            .any(|c| KtType::can_cast(c.kind()))
+    );
 
     let expr = parse_kotlin_expr_as::<KtSourceFile>("a + b * c");
     assert!(expr.ok());
-    assert!(expr.tree().syntax().children().any(|c| KtExpr::can_cast(c.kind())));
+    assert!(
+        expr.tree()
+            .syntax()
+            .children()
+            .any(|c| KtExpr::can_cast(c.kind()))
+    );
 
     let block_src = "{ val x = 1\n x + 2 }";
     let lexed: Lexed = lexer::kotlin::token_stream(block_src).into();
@@ -103,28 +119,50 @@ fn typed_entry_points_and_parse_block_from_raw() {
         grammar: parse_block,
         unread: Some(DiagnosticKind::KUnexpectedInStatement),
     };
-    let res = parse_kotlin_from_raw(block_src, &lexed, ParseMode::Full, strict_block);
+    let res = run_raw(
+        Parser::new(TokenSource::from_lexed(&lexed, block_src), ParseMode::Full),
+        block_src,
+        &lexed,
+        KOTLIN_FILE_KIND,
+        strict_block,
+        &[],
+    );
     assert!(res.errors.is_empty());
     assert_eq!(res.cst().text().to_string(), block_src);
     assert_eq!(count_kind(&res.cst(), SyntaxKind::KT_BLOCK), 1);
 
     let trailing = "{ val x = 1 } extra";
     let trailing_lexed: Lexed = lexer::kotlin::token_stream(trailing).into();
-    let rejected = parse_kotlin_from_raw(trailing, &trailing_lexed, ParseMode::Full, strict_block);
+    let rejected = run_raw(
+        Parser::new(
+            TokenSource::from_lexed(&trailing_lexed, trailing),
+            ParseMode::Full,
+        ),
+        trailing,
+        &trailing_lexed,
+        KOTLIN_FILE_KIND,
+        strict_block,
+        &[],
+    );
     assert_eq!(rejected.cst().text().to_string(), trailing);
     assert_eq!(
         rejected.errors.iter().map(|d| d.kind).collect::<Vec<_>>(),
         [DiagnosticKind::KUnexpectedInStatement]
     );
 
-    let kept = parse_kotlin_from_raw(
+    let kept = run_raw(
+        Parser::new(
+            TokenSource::from_lexed(&trailing_lexed, trailing),
+            ParseMode::Full,
+        ),
         trailing,
         &trailing_lexed,
-        ParseMode::Full,
+        KOTLIN_FILE_KIND,
         Entry {
             grammar: parse_block,
             unread: None,
         },
+        &[],
     );
     assert!(kept.errors.is_empty());
     assert_eq!(kept.cst().text().to_string(), trailing);
@@ -206,10 +244,36 @@ fn source_file_header_package_and_import_diagnostics() {
 #[test]
 fn modifier_keywords_table_and_non_modifiers() {
     let modifiers = [
-        "public", "private", "protected", "internal", "open", "abstract", "final", "override",
-        "lateinit", "tailrec", "inline", "noinline", "crossinline", "reified", "suspend",
-        "external", "actual", "expect", "inner", "const", "vararg", "operator", "infix", "data",
-        "sealed", "value", "annotation", "enum", "companion", "out",
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "open",
+        "abstract",
+        "final",
+        "override",
+        "lateinit",
+        "tailrec",
+        "inline",
+        "noinline",
+        "crossinline",
+        "reified",
+        "suspend",
+        "external",
+        "actual",
+        "expect",
+        "inner",
+        "const",
+        "vararg",
+        "operator",
+        "infix",
+        "data",
+        "sealed",
+        "value",
+        "annotation",
+        "enum",
+        "companion",
+        "out",
     ];
     let unique: BTreeSet<&str> = modifiers.into_iter().collect();
     assert_eq!(unique.len(), 30);
@@ -218,8 +282,25 @@ fn modifier_keywords_table_and_non_modifiers() {
     }
 
     for non_modifier in [
-        "in", "fun", "class", "interface", "val", "var", "package", "import", "where",
-        "constructor", "init", "by", "get", "set", "field", "context", "contract", "PUBLIC", "foo",
+        "in",
+        "fun",
+        "class",
+        "interface",
+        "val",
+        "var",
+        "package",
+        "import",
+        "where",
+        "constructor",
+        "init",
+        "by",
+        "get",
+        "set",
+        "field",
+        "context",
+        "contract",
+        "PUBLIC",
+        "foo",
         "",
     ] {
         assert!(
@@ -348,7 +429,11 @@ enum class KeywordEntries(val n: Int) {
     let (root, errors) =
         parse_full("enum class Broken {\n    A,\n    +,\n    B;\n    fun ok() {}\n}\n");
     assert!(!errors.is_empty());
-    assert!(errors.iter().all(|k| *k == DiagnosticKind::KUnexpectedInClassBody));
+    assert!(
+        errors
+            .iter()
+            .all(|k| *k == DiagnosticKind::KUnexpectedInClassBody)
+    );
     assert_eq!(count_kind(&root, SyntaxKind::KT_ENUM_ENTRY), 2);
     assert_eq!(count_kind(&root, SyntaxKind::KT_FUN_DECL), 1);
 
@@ -386,7 +471,11 @@ interface Iface { fun ifaceFun() }
         "interface I { class Nested { fun noBody() } }\n",
     ] {
         let (root, errors) = parse_full(src);
-        assert_eq!(errors, [DiagnosticKind::KConcreteFunctionWithoutBody], "{src}");
+        assert_eq!(
+            errors,
+            [DiagnosticKind::KConcreteFunctionWithoutBody],
+            "{src}"
+        );
         assert_eq!(count_kind(&root, SyntaxKind::ERROR), 1, "{src}");
     }
 
@@ -422,7 +511,10 @@ fun localDestructuring(pair: Pair<Int, Int>) {
     assert_eq!(errors, []);
     assert_eq!(count_kind(&root, SyntaxKind::KT_INIT_BLOCK), 1);
     assert_eq!(count_kind(&root, SyntaxKind::KT_SECONDARY_CONSTRUCTOR), 2);
-    assert_eq!(count_kind(&root, SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL), 2);
+    assert_eq!(
+        count_kind(&root, SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL),
+        2
+    );
     assert_eq!(count_kind(&root, SyntaxKind::KT_GETTER), 3);
     assert_eq!(count_kind(&root, SyntaxKind::KT_SETTER), 1);
     assert_eq!(count_kind(&root, SyntaxKind::KT_BACKING_FIELD), 1);
@@ -539,6 +631,48 @@ class C {
     assert_eq!(diet_prop.text().to_string().trim(), "val x =");
     assert!(!stub.text().to_string().contains("package"));
 
+    // Regression: `package` after a trailing dot (`val x = a.\npackage foo\n`)
+    // also ends EXPRESSION_BODY_STUB in diet mode, matching full mode.
+    let dot_pkg_src = "val x = a.\npackage foo\n";
+    let (full_dot_pkg, full_dot_pkg_errors) = parse_full(dot_pkg_src);
+    let (diet_dot_pkg, _) = parse_diet(dot_pkg_src);
+    let full_dot_prop = first_kind(&full_dot_pkg, SyntaxKind::KT_PROPERTY_DECL);
+    let diet_dot_prop = first_kind(&diet_dot_pkg, SyntaxKind::KT_PROPERTY_DECL);
+    let dot_stub = first_kind(&diet_dot_pkg, SyntaxKind::EXPRESSION_BODY_STUB);
+    assert_eq!(full_dot_prop.text().to_string().trim(), "val x = a.");
+    assert_eq!(diet_dot_prop.text().to_string().trim(), "val x = a.");
+    assert_eq!(dot_stub.text().to_string().trim(), "= a.");
+    assert!(!dot_stub.text().to_string().contains("package"));
+    assert!(full_dot_pkg_errors.contains(&DiagnosticKind::KExpectedIdentAfterDot));
+
+    // A trailing dot before `val y = 1` keeps `val y = 1` separate in both modes.
+    let dot_val_src = "val x = a.\nval y = 1\n";
+    let (full_dot_val, full_dot_val_errors) = parse_full(dot_val_src);
+    let (diet_dot_val, diet_dot_val_errors) = parse_diet(dot_val_src);
+    assert_eq!(
+        full_dot_val_errors,
+        [DiagnosticKind::KExpectedIdentAfterDot]
+    );
+    assert_eq!(diet_dot_val_errors, []);
+    assert_eq!(count_kind(&full_dot_val, SyntaxKind::KT_PROPERTY_DECL), 2);
+    assert_eq!(count_kind(&diet_dot_val, SyntaxKind::KT_PROPERTY_DECL), 2);
+    assert_eq!(
+        count_kind(&diet_dot_val, SyntaxKind::EXPRESSION_BODY_STUB),
+        2
+    );
+    let full_props: Vec<String> = full_dot_val
+        .descendants()
+        .filter(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL)
+        .map(|n| n.text().to_string().trim().to_owned())
+        .collect();
+    let diet_props: Vec<String> = diet_dot_val
+        .descendants()
+        .filter(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL)
+        .map(|n| n.text().to_string().trim().to_owned())
+        .collect();
+    assert_eq!(full_props, ["val x = a.", "val y = 1"]);
+    assert_eq!(diet_props, ["val x = a.", "val y = 1"]);
+
     // Soft keyword `import` is a valid expression identifier and remains inside the stub.
     let import_src = "val x = import\n";
     let (_, full_imp_errors) = parse_full(import_src);
@@ -552,11 +686,31 @@ class C {
 #[test]
 fn expand_kotlin_declaration_stub_supported_and_rejected_cases() {
     for (src, parent_kind, expected_nested) in [
-        ("fun make() = object { fun inner() {} }", SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_FUN_DECL),
-        ("val v = object { class Local {} }", SyntaxKind::KT_PROPERTY_DECL, SyntaxKind::KT_CLASS_DECL),
-        ("val d by lazy { object { fun g() {} } }", SyntaxKind::KT_PROPERTY_DELEGATE, SyntaxKind::KT_FUN_DECL),
-        ("val g: Int\n    get() = run { fun h() = 1; h() }", SyntaxKind::KT_GETTER, SyntaxKind::KT_FUN_DECL),
-        ("var s: Int\n    get() = 0\n    set(v) = run { fun h() {} }", SyntaxKind::KT_SETTER, SyntaxKind::KT_FUN_DECL),
+        (
+            "fun make() = object { fun inner() {} }",
+            SyntaxKind::KT_FUN_DECL,
+            SyntaxKind::KT_FUN_DECL,
+        ),
+        (
+            "val v = object { class Local {} }",
+            SyntaxKind::KT_PROPERTY_DECL,
+            SyntaxKind::KT_CLASS_DECL,
+        ),
+        (
+            "val d by lazy { object { fun g() {} } }",
+            SyntaxKind::KT_PROPERTY_DELEGATE,
+            SyntaxKind::KT_FUN_DECL,
+        ),
+        (
+            "val g: Int\n    get() = run { fun h() = 1; h() }",
+            SyntaxKind::KT_GETTER,
+            SyntaxKind::KT_FUN_DECL,
+        ),
+        (
+            "var s: Int\n    get() = 0\n    set(v) = run { fun h() {} }",
+            SyntaxKind::KT_SETTER,
+            SyntaxKind::KT_FUN_DECL,
+        ),
     ] {
         let (diet, errors) = parse_diet(src);
         assert_eq!(errors, [], "{src}");
@@ -569,13 +723,25 @@ fn expand_kotlin_declaration_stub_supported_and_rejected_cases() {
             .unwrap_or_else(|| panic!("missing EXPRESSION_BODY_STUB under {parent_kind:?}: {src}"));
         let expanded = expand_kotlin_declaration_stub(&stub)
             .unwrap_or_else(|| panic!("expected stub expansion for `{src}`"));
-        assert_eq!(expanded.text().to_string(), stub.text().to_string(), "{src}");
+        assert_eq!(
+            expanded.text().to_string(),
+            stub.text().to_string(),
+            "{src}"
+        );
         assert!(count_kind(&expanded, expected_nested) >= 1, "{src}");
     }
 
     for (src, parent_kind, expected_nested) in [
-        ("val g: Int\n    get() { class Local; return 1 }", SyntaxKind::KT_GETTER, SyntaxKind::KT_CLASS_DECL),
-        ("var s: Int\n    get() = 0\n    set(v) { fun helper() {} }", SyntaxKind::KT_SETTER, SyntaxKind::KT_FUN_DECL),
+        (
+            "val g: Int\n    get() { class Local; return 1 }",
+            SyntaxKind::KT_GETTER,
+            SyntaxKind::KT_CLASS_DECL,
+        ),
+        (
+            "var s: Int\n    get() = 0\n    set(v) { fun helper() {} }",
+            SyntaxKind::KT_SETTER,
+            SyntaxKind::KT_FUN_DECL,
+        ),
     ] {
         let (diet, errors) = parse_diet(src);
         assert_eq!(errors, [], "{src}");
@@ -588,7 +754,11 @@ fn expand_kotlin_declaration_stub_supported_and_rejected_cases() {
             .unwrap_or_else(|| panic!("missing BLOCK_STUB under {parent_kind:?}: {src}"));
         let expanded = expand_kotlin_declaration_stub(&stub)
             .unwrap_or_else(|| panic!("expected BLOCK_STUB expansion for `{src}`"));
-        assert_eq!(expanded.text().to_string(), stub.text().to_string(), "{src}");
+        assert_eq!(
+            expanded.text().to_string(),
+            stub.text().to_string(),
+            "{src}"
+        );
         assert!(count_kind(&expanded, SyntaxKind::KT_BLOCK) >= 1, "{src}");
         assert_eq!(count_kind(&expanded, expected_nested), 1, "{src}");
     }
@@ -596,8 +766,14 @@ fn expand_kotlin_declaration_stub_supported_and_rejected_cases() {
     // Unsupported BLOCK_STUB parents return None even when they contain declarations.
     for (src, parent_kind) in [
         ("fun f() { fun local() {} }", SyntaxKind::KT_FUN_DECL),
-        ("class C { init { class Local } }", SyntaxKind::KT_INIT_BLOCK),
-        ("class C { constructor() { object Local {} } }", SyntaxKind::KT_SECONDARY_CONSTRUCTOR),
+        (
+            "class C { init { class Local } }",
+            SyntaxKind::KT_INIT_BLOCK,
+        ),
+        (
+            "class C { constructor() { object Local {} } }",
+            SyntaxKind::KT_SECONDARY_CONSTRUCTOR,
+        ),
     ] {
         let (diet, errors) = parse_diet(src);
         assert_eq!(errors, [], "{src}");
@@ -616,7 +792,10 @@ fn expand_kotlin_declaration_stub_supported_and_rejected_cases() {
         let (diet, errors) = parse_diet(src);
         assert_eq!(errors, [], "{src}");
         for stub in diet.descendants().filter(|n| {
-            matches!(n.kind(), SyntaxKind::EXPRESSION_BODY_STUB | SyntaxKind::BLOCK_STUB)
+            matches!(
+                n.kind(),
+                SyntaxKind::EXPRESSION_BODY_STUB | SyntaxKind::BLOCK_STUB
+            )
         }) {
             assert!(expand_kotlin_declaration_stub(&stub).is_none(), "{src}");
         }

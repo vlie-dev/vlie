@@ -11,13 +11,13 @@ use vlie_parser_java::expressions::{PREFIX_BP, infix_binding_power};
 use vlie_parser_java::lookahead::angles::parameterized_type_operand_at;
 use vlie_parser_java::{
     parse_body, parse_java_as, parse_java_at_as, parse_java_at_lexed_raw, parse_java_at_raw,
-    parse_java_expr_as, parse_java_from_raw, parse_java_module_as, parse_java_raw,
-    parse_java_type_as, parse_java_type_params_as, parse_java_type_raw,
+    parse_java_expr_as, parse_java_module_as, parse_java_raw, parse_java_type_as,
+    parse_java_type_params_as, parse_java_type_raw,
 };
 use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::token_source::TokenSource;
 use vlie_syntax::parser::tree_sink::TreeSink;
-use vlie_syntax::parser::{AstNode, Entry, JAVA_FILE_KIND, ParseMode, SyntaxNode};
+use vlie_syntax::parser::{AstNode, Entry, JAVA_FILE_KIND, ParseMode, SyntaxNode, run_raw};
 use vlie_syntax_kind::SyntaxKind;
 
 fn count_kind(node: &SyntaxNode, kind: SyntaxKind) -> usize {
@@ -104,14 +104,13 @@ fn raw_entry_points_dispatch_files_modules_and_modes() {
 }
 
 #[test]
-fn parse_body_and_parse_java_from_raw_custom_entries() {
+fn parse_body_and_run_raw_custom_entries() {
     let body_src = "{ int x = 1; return x; }";
     let lexed_body: Lexed = lexer::java::token_stream(body_src).into();
 
-    for (mode, expected_block, expected_stub, expected_returns) in [
-        (ParseMode::Full, 1, 0, 1),
-        (ParseMode::Diet, 0, 1, 0),
-    ] {
+    for (mode, expected_block, expected_stub, expected_returns) in
+        [(ParseMode::Full, 1, 0, 1), (ParseMode::Diet, 0, 1, 0)]
+    {
         let mut parser = Parser::new(TokenSource::from_lexed(&lexed_body, body_src), mode);
         let root = parser.start();
         parse_body(&mut parser);
@@ -133,14 +132,19 @@ fn parse_body_and_parse_java_from_raw_custom_entries() {
     let trailing_src = "{ return 1; } trailing";
     let lexed_trailing: Lexed = lexer::java::token_stream(trailing_src).into();
 
-    let strict = parse_java_from_raw(
+    let strict = run_raw(
+        Parser::new(
+            TokenSource::from_lexed(&lexed_trailing, trailing_src),
+            ParseMode::Full,
+        ),
         trailing_src,
         &lexed_trailing,
-        ParseMode::Full,
+        JAVA_FILE_KIND,
         Entry {
             grammar: parse_body,
             unread: Some(DiagnosticKind::JUnexpectedInStatement),
         },
+        &[],
     );
     assert_eq!(strict.cst().text().to_string(), trailing_src);
     assert_eq!(
@@ -149,14 +153,19 @@ fn parse_body_and_parse_java_from_raw_custom_entries() {
     );
     assert_eq!(count_kind(&strict.cst(), SyntaxKind::BLOCK), 1);
 
-    let permissive = parse_java_from_raw(
+    let permissive = run_raw(
+        Parser::new(
+            TokenSource::from_lexed(&lexed_trailing, trailing_src),
+            ParseMode::Full,
+        ),
         trailing_src,
         &lexed_trailing,
-        ParseMode::Full,
+        JAVA_FILE_KIND,
         Entry {
             grammar: parse_body,
             unread: None,
         },
+        &[],
     );
     assert_eq!(permissive.cst().text().to_string(), trailing_src);
     assert!(permissive.errors.is_empty());
@@ -167,16 +176,14 @@ fn parse_body_and_parse_java_from_raw_custom_entries() {
 fn typed_as_entry_points_build_source_file_trees() {
     let unit = parse_java_as::<SourceFile>("class Alpha {}", ParseMode::Full);
     assert!(unit.ok());
-    assert_eq!(
-        usize::from(unit.green().text_len()),
-        "class Alpha {}".len()
-    );
+    assert_eq!(usize::from(unit.green().text_len()), "class Alpha {}".len());
     let Item::ClassDecl(class) = unit.tree().items().next().expect("one class item") else {
         panic!("expected ClassDecl");
     };
     assert_eq!(trimmed(class.name().unwrap().syntax()), "Alpha");
 
-    let at_unit = parse_java_at_as::<SourceFile>("src/Alpha.java", "class Alpha {}", ParseMode::Full);
+    let at_unit =
+        parse_java_at_as::<SourceFile>("src/Alpha.java", "class Alpha {}", ParseMode::Full);
     assert!(at_unit.ok());
     assert_eq!(at_unit.tree().items().count(), 1);
 
@@ -186,11 +193,23 @@ fn typed_as_entry_points_build_source_file_trees() {
         ParseMode::Diet,
     );
     assert!(at_mod.ok());
-    assert!(at_mod.tree().syntax().children().any(|c| ModuleDecl::cast(c).is_some()));
+    assert!(
+        at_mod
+            .tree()
+            .syntax()
+            .children()
+            .any(|c| ModuleDecl::cast(c).is_some())
+    );
 
     let module = parse_java_module_as::<SourceFile>("open module app.core { exports app.api; }");
     assert!(module.ok());
-    assert!(module.tree().syntax().children().any(|c| ModuleDecl::cast(c).is_some()));
+    assert!(
+        module
+            .tree()
+            .syntax()
+            .children()
+            .any(|c| ModuleDecl::cast(c).is_some())
+    );
 
     let ty = parse_java_type_as::<SourceFile>("Map<String, List<Integer>>");
     assert!(ty.ok());
@@ -214,7 +233,10 @@ fn typed_as_entry_points_build_source_file_trees() {
 
     let no_tparams = parse_java_type_params_as::<SourceFile>("NotTypeParams");
     assert!(no_tparams.ok());
-    assert_eq!(no_tparams.tree().syntax().text().to_string(), "NotTypeParams");
+    assert_eq!(
+        no_tparams.tree().syntax().text().to_string(),
+        "NotTypeParams"
+    );
     assert!(
         no_tparams
             .tree()
@@ -241,8 +263,18 @@ fn infix_binding_power_covers_all_operators_and_non_operators() {
     let tiers: &[(&[SyntaxKind], (u8, u8), bool)] = &[
         (
             &[
-                K::EQ, K::PLUS_EQ, K::MINUS_EQ, K::STAR_EQ, K::SLASH_EQ, K::PERCENT_EQ,
-                K::AMP_EQ, K::PIPE_EQ, K::CARET_EQ, K::LT_LT_EQ, K::GT_GT_EQ, K::GT_GT_GT_EQ,
+                K::EQ,
+                K::PLUS_EQ,
+                K::MINUS_EQ,
+                K::STAR_EQ,
+                K::SLASH_EQ,
+                K::PERCENT_EQ,
+                K::AMP_EQ,
+                K::PIPE_EQ,
+                K::CARET_EQ,
+                K::LT_LT_EQ,
+                K::GT_GT_EQ,
+                K::GT_GT_GT_EQ,
             ],
             (2, 1),
             true,
@@ -254,7 +286,11 @@ fn infix_binding_power_covers_all_operators_and_non_operators() {
         (&[K::CARET], (12, 13), false),
         (&[K::AMP], (14, 15), false),
         (&[K::EQ_EQ, K::BANG_EQ], (16, 17), false),
-        (&[K::LT, K::GT, K::LT_EQ, K::GT_EQ, K::INSTANCEOF_KW], (18, 19), false),
+        (
+            &[K::LT, K::GT, K::LT_EQ, K::GT_EQ, K::INSTANCEOF_KW],
+            (18, 19),
+            false,
+        ),
         (&[K::LT_LT, K::GT_GT, K::GT_GT_GT], (20, 21), false),
         (&[K::PLUS, K::MINUS], (22, 23), false),
         (&[K::STAR, K::SLASH, K::PERCENT], (24, 25), false),
@@ -276,9 +312,23 @@ fn infix_binding_power_covers_all_operators_and_non_operators() {
     assert!(PREFIX_BP > prev_max_bp);
 
     for non_op in [
-        K::BANG, K::TILDE, K::PLUS_PLUS, K::MINUS_MINUS, K::DOT, K::COLON_COLON, K::ARROW,
-        K::L_PAREN, K::R_PAREN, K::L_BRACKET, K::COMMA, K::COLON, K::SEMICOLON, K::AT,
-        K::IDENT, K::INT_LITERAL, K::EOF,
+        K::BANG,
+        K::TILDE,
+        K::PLUS_PLUS,
+        K::MINUS_MINUS,
+        K::DOT,
+        K::COLON_COLON,
+        K::ARROW,
+        K::L_PAREN,
+        K::R_PAREN,
+        K::L_BRACKET,
+        K::COMMA,
+        K::COLON,
+        K::SEMICOLON,
+        K::AT,
+        K::IDENT,
+        K::INT_LITERAL,
+        K::EOF,
     ] {
         assert_eq!(infix_binding_power(non_op), None, "{non_op:?}");
     }
@@ -355,6 +405,66 @@ fn parameterized_type_operand_at_distinguishes_type_operands_from_comparisons() 
 }
 
 #[test]
+fn lookahead_angle_and_modifier_memos_isolated_across_token_limits() {
+    // AngleMemo: tokens are `Foo`(0) `<`(1) `Bar`(2) `>`(3) `::`(4) `baz`(5).
+    // Entering a limit at 3 hides `>`, so the scan caches a non-closed result
+    // for view_end=3; leaving the limit restores `>` and must not reuse it.
+    let angle_src = "Foo<Bar>::baz";
+    let angle_lexed: Lexed = lexer::java::token_stream(angle_src).into();
+    let mut angle_parser = Parser::new(
+        TokenSource::from_lexed(&angle_lexed, angle_src),
+        ParseMode::Full,
+    );
+    let angle_limit = angle_parser.enter_token_limit(3, None);
+    assert!(!parameterized_type_operand_at(&angle_parser, 1));
+    angle_parser.leave_token_limit(&angle_limit);
+    assert!(parameterized_type_operand_at(&angle_parser, 1));
+
+    // ModifierMemo: tokens are `{`(0) `abstract`(1) `final`(2) `sealed`(3)
+    // `class`(4) `C`(5) `{`(6) `}`(7) `}`(8). Under limit 4 (`class` hidden),
+    // scanning modifiers from `abstract` memoizes pos 2 (`final`) -> Ok(3) for
+    // view_end=4. After restoring the full view (view_end=9), parsing from pos
+    // 2 must not reuse that truncated entry and must recognize `class C {}`.
+    let mod_src = "{ abstract final sealed class C {} }";
+    let mod_lexed: Lexed = lexer::java::token_stream(mod_src).into();
+    let mut mod_parser = Parser::new(
+        TokenSource::from_lexed(&mod_lexed, mod_src),
+        ParseMode::Full,
+    );
+    let cp = mod_parser.checkpoint();
+    let mod_limit = mod_parser.enter_token_limit(4, None);
+    parse_body(&mut mod_parser);
+    assert_eq!(
+        mod_parser.scans.modifiers.0.borrow().get(&(2, 4)),
+        Some(&Ok(3))
+    );
+    mod_parser.rollback(cp);
+    mod_parser.leave_token_limit(&mod_limit);
+
+    let root = mod_parser.start();
+    mod_parser.bump(); // `{`
+    mod_parser.bump(); // `abstract`
+    parse_body(&mut mod_parser);
+    while mod_parser.has_remaining_tokens() {
+        mod_parser.bump();
+    }
+    root.complete(&mut mod_parser, JAVA_FILE_KIND);
+    assert_eq!(
+        mod_parser.scans.modifiers.0.borrow().get(&(3, 9)),
+        Some(&Ok(4))
+    );
+    let (green, _) = TreeSink::new(
+        TokenSource::from_lexed(&mod_lexed, mod_src),
+        mod_src,
+        mod_parser.finish(),
+    )
+    .finish();
+    let cst = SyntaxNode::new_root(green);
+    assert_eq!(cst.text().to_string(), mod_src);
+    assert_eq!(count_kind(&cst, SyntaxKind::CLASS_DECL), 1);
+}
+
+#[test]
 fn types_primitives_arrays_var_and_qualified_annotated_generics() {
     for prim in [
         "boolean", "byte", "short", "int", "long", "float", "double", "char", "void",
@@ -363,7 +473,10 @@ fn types_primitives_arrays_var_and_qualified_annotated_generics() {
         assert!(raw.errors.is_empty(), "{prim}: {:?}", raw.errors);
         let cst = raw.cst();
         assert_eq!(cst.text().to_string(), prim);
-        assert_eq!(cst.first_child().unwrap().kind(), SyntaxKind::PRIMITIVE_TYPE);
+        assert_eq!(
+            cst.first_child().unwrap().kind(),
+            SyntaxKind::PRIMITIVE_TYPE
+        );
     }
 
     let ann_prim = parse_java_type_raw("@NonNull int");
@@ -374,7 +487,10 @@ fn types_primitives_arrays_var_and_qualified_annotated_generics() {
     let arr = parse_java_type_raw("String @A [] @B []");
     assert!(arr.errors.is_empty());
     assert_eq!(arr.cst().text().to_string(), "String @A [] @B []");
-    assert_eq!(arr.cst().first_child().unwrap().kind(), SyntaxKind::ARRAY_TYPE);
+    assert_eq!(
+        arr.cst().first_child().unwrap().kind(),
+        SyntaxKind::ARRAY_TYPE
+    );
     assert_eq!(count_kind(&arr.cst(), SyntaxKind::DIMENSIONS), 1);
     assert_eq!(count_kind(&arr.cst(), SyntaxKind::ANNOTATION), 2);
 
@@ -393,13 +509,19 @@ fn types_primitives_arrays_var_and_qualified_annotated_generics() {
     let inner = parse_java_type_raw("Outer<A>.@Ann Inner<B>");
     assert!(inner.errors.is_empty());
     assert_eq!(inner.cst().text().to_string(), "Outer<A>.@Ann Inner<B>");
-    assert_eq!(inner.cst().first_child().unwrap().kind(), SyntaxKind::CLASS_TYPE);
+    assert_eq!(
+        inner.cst().first_child().unwrap().kind(),
+        SyntaxKind::CLASS_TYPE
+    );
     assert_eq!(count_kind(&inner.cst(), SyntaxKind::TYPE_ARG_LIST), 2);
     assert_eq!(count_kind(&inner.cst(), SyntaxKind::ANNOTATION), 1);
 
     let qual_arr = parse_java_type_raw("pkg.Outer<@A X>.@B Inner<@C Y>[]");
     assert!(qual_arr.errors.is_empty());
-    assert_eq!(qual_arr.cst().first_child().unwrap().kind(), SyntaxKind::ARRAY_TYPE);
+    assert_eq!(
+        qual_arr.cst().first_child().unwrap().kind(),
+        SyntaxKind::ARRAY_TYPE
+    );
     assert_eq!(count_kind(&qual_arr.cst(), SyntaxKind::ANNOTATION), 3);
     assert_eq!(count_kind(&qual_arr.cst(), SyntaxKind::TYPE_ARG_LIST), 2);
 }
@@ -408,7 +530,10 @@ fn types_primitives_arrays_var_and_qualified_annotated_generics() {
 fn types_nested_closing_angles_wildcards_and_diamond() {
     let nested_two = parse_java_type_raw("Map<String, List<Integer>>");
     assert!(nested_two.errors.is_empty());
-    assert_eq!(nested_two.cst().text().to_string(), "Map<String, List<Integer>>");
+    assert_eq!(
+        nested_two.cst().text().to_string(),
+        "Map<String, List<Integer>>"
+    );
     assert_eq!(count_kind(&nested_two.cst(), SyntaxKind::TYPE_ARG_LIST), 2);
 
     let nested_three = parse_java_type_raw("Map<String, List<Optional<Integer>>>");
@@ -417,7 +542,10 @@ fn types_nested_closing_angles_wildcards_and_diamond() {
         nested_three.cst().text().to_string(),
         "Map<String, List<Optional<Integer>>>"
     );
-    assert_eq!(count_kind(&nested_three.cst(), SyntaxKind::TYPE_ARG_LIST), 3);
+    assert_eq!(
+        count_kind(&nested_three.cst(), SyntaxKind::TYPE_ARG_LIST),
+        3
+    );
 
     for (src, expected_anns) in [
         ("List<?>", 0),
@@ -429,8 +557,16 @@ fn types_nested_closing_angles_wildcards_and_diamond() {
         let raw = parse_java_type_raw(src);
         assert!(raw.errors.is_empty(), "{src}: {:?}", raw.errors);
         assert_eq!(raw.cst().text().to_string(), src);
-        assert_eq!(count_kind(&raw.cst(), SyntaxKind::WILDCARD_TYPE), 1, "{src}");
-        assert_eq!(count_kind(&raw.cst(), SyntaxKind::ANNOTATION), expected_anns, "{src}");
+        assert_eq!(
+            count_kind(&raw.cst(), SyntaxKind::WILDCARD_TYPE),
+            1,
+            "{src}"
+        );
+        assert_eq!(
+            count_kind(&raw.cst(), SyntaxKind::ANNOTATION),
+            expected_anns,
+            "{src}"
+        );
     }
 
     let diamond_new = parse_expr_root("new ArrayList<>()");
@@ -461,11 +597,17 @@ fn types_intersection_bounds_and_malformed_type_args_and_wildcards() {
 
     for (src, expected) in [
         ("List<String, >", &[DiagnosticKind::JExpectedType][..]),
-        ("List<123>", &[DiagnosticKind::JUnexpectedInTypeArgumentList]),
+        (
+            "List<123>",
+            &[DiagnosticKind::JUnexpectedInTypeArgumentList],
+        ),
         ("List<String Foo", &[DiagnosticKind::JExpectedGt]),
         ("List<? extends >", &[DiagnosticKind::JExpectedType]),
         ("List<? 123>", &[DiagnosticKind::JUnexpectedInWildcardType]),
-        ("List<? extends 123>", &[DiagnosticKind::JUnexpectedInWildcardType]),
+        (
+            "List<? extends 123>",
+            &[DiagnosticKind::JUnexpectedInWildcardType],
+        ),
     ] {
         let raw = parse_java_type_raw(src);
         assert_eq!(raw.cst().text().to_string(), src);
@@ -520,12 +662,20 @@ fn lookahead_yield_statement_vs_calls_fields_assignments_and_labels() {
         ("yield = 1;", SyntaxKind::EXPR_STMT, SyntaxKind::ASSIGN_EXPR),
         ("yield.foo();", SyntaxKind::EXPR_STMT, SyntaxKind::CALL_EXPR),
         ("yield++;", SyntaxKind::EXPR_STMT, SyntaxKind::POSTFIX_EXPR),
-        ("yield: for (;;) { break yield; }", SyntaxKind::LABELED_STMT, SyntaxKind::NAME),
+        (
+            "yield: for (;;) { break yield; }",
+            SyntaxKind::LABELED_STMT,
+            SyntaxKind::NAME,
+        ),
     ] {
         let (node, errors) = parse_stmt_in_method(stmt);
         assert!(errors.is_empty(), "{stmt}: {errors:?}");
         assert_eq!(node.kind(), expected_stmt_kind, "{stmt}");
-        assert_eq!(node.first_child().unwrap().kind(), expected_inner_kind, "{stmt}");
+        assert_eq!(
+            node.first_child().unwrap().kind(),
+            expected_inner_kind,
+            "{stmt}"
+        );
     }
     let (field_call, _) = parse_stmt_in_method("yield.foo();");
     assert_eq!(count_kind(&field_call, SyntaxKind::FIELD_ACCESS_EXPR), 1);
@@ -625,7 +775,11 @@ class UsesContextualAsIdent {
 }
 ";
     let idents = parse_java_raw(ident_src, ParseMode::Full);
-    assert!(idents.errors.is_empty(), "{:?}", error_kinds(&idents.errors));
+    assert!(
+        idents.errors.is_empty(),
+        "{:?}",
+        error_kinds(&idents.errors)
+    );
     let ident_cst = idents.cst();
     assert_eq!(ident_cst.text().to_string(), ident_src);
     assert_eq!(count_kind(&ident_cst, SyntaxKind::RECORD_DECL), 0);

@@ -11,9 +11,7 @@ use super::annotation::AnnTask;
 use super::decl::JavaDeclTask;
 use super::types::JavaTypeTask;
 use super::{JavaDriver, JavaTask};
-use crate::declarations::{
-    BodyOwner, parse_name, parse_record_components, parse_type_decl_name,
-};
+use crate::declarations::{BodyOwner, parse_name, parse_record_components, parse_type_decl_name};
 use crate::{declarations, lookahead, module_info, types};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax::parser::marker::{CompletedMarker, Marker};

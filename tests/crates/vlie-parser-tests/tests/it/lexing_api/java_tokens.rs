@@ -106,9 +106,16 @@ fn java_whitespace_newlines_bom_ctrl_z_and_control_chars() {
     assert_eq!(diag_kinds("\u{001A}x"), vec![DiagnosticKind::JIllegalChar]);
 
     // Illegal control chars outside identifiers vs ignorable control chars inside identifiers.
-    for ctrl in ['\0', '\u{0001}', '\u{0008}', '\u{000B}', '\u{000E}', '\u{001F}', '\u{007F}'] {
+    for ctrl in [
+        '\0', '\u{0001}', '\u{0008}', '\u{000B}', '\u{000E}', '\u{001F}', '\u{007F}',
+    ] {
         let s = ctrl.to_string();
-        assert_eq!(diag_kinds(&s), vec![DiagnosticKind::JIllegalChar], "ctrl U+{:04X}", ctrl as u32);
+        assert_eq!(
+            diag_kinds(&s),
+            vec![DiagnosticKind::JIllegalChar],
+            "ctrl U+{:04X}",
+            ctrl as u32
+        );
         assert_eq!(kinds_and_texts(&s)[0].0, SyntaxKind::ERROR);
     }
     assert_eq!(kinds_and_texts("a\0b"), vec![(SyntaxKind::IDENT, "a\0b")]);
@@ -220,7 +227,9 @@ fn java_keywords_contextual_identifiers_and_unicode_keywords() {
         assert_eq!(java_keyword(text), Some(expected), "keyword: {text}");
         assert_eq!(kinds_and_texts(text), vec![(expected, text)], "lex: {text}");
     }
-    for non_kw in ["var", "record", "sealed", "permits", "yield", "when", "module", "open", "_", "Class"] {
+    for non_kw in [
+        "var", "record", "sealed", "permits", "yield", "when", "module", "open", "_", "Class",
+    ] {
         assert_eq!(java_keyword(non_kw), None, "non-keyword: {non_kw}");
         assert_eq!(kinds_and_texts(non_kw), vec![(SyntaxKind::IDENT, non_kw)]);
     }
@@ -384,14 +393,23 @@ fn java_numeric_literals_and_diagnostics() {
     }
 
     // Priority: shape error beats non-ASCII digit, which beats underscore.
-    assert_eq!(diag_kinds("0x_٤"), vec![DiagnosticKind::JIllegalNonAsciiDigit]);
-    assert_eq!(diag_kinds("0b2_٤"), vec![DiagnosticKind::JIllegalBinaryDigit]);
+    assert_eq!(
+        diag_kinds("0x_٤"),
+        vec![DiagnosticKind::JIllegalNonAsciiDigit]
+    );
+    assert_eq!(
+        diag_kinds("0b2_٤"),
+        vec![DiagnosticKind::JIllegalBinaryDigit]
+    );
 
     // JMalformedFpLit carries reported_at == range.end().
     let fp = token_stream("1.2.3");
     assert_eq!(fp.diagnostics.len(), 1);
     assert_eq!(fp.diagnostics[0].kind, DiagnosticKind::JMalformedFpLit);
-    assert_eq!(fp.diagnostics[0].reported_at(), fp.diagnostics[0].range.end());
+    assert_eq!(
+        fp.diagnostics[0].reported_at(),
+        fp.diagnostics[0].range.end()
+    );
 }
 
 #[test]
@@ -406,10 +424,20 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
         (r"'\u0041'", SyntaxKind::CHAR_LITERAL),
         (r"'\uD800'", SyntaxKind::CHAR_LITERAL),
         (r#""""#, SyntaxKind::STRING_LITERAL),
-        (r#""\b\t\n\f\r\"\'\\\s\0\400\08""#, SyntaxKind::STRING_LITERAL),
-        ("\"\"\"  \t\u{000C}\nhello \"\" \\\"\"\" \\\nworld\n\"\"\"", SyntaxKind::TEXT_BLOCK),
+        (
+            r#""\b\t\n\f\r\"\'\\\s\0\400\08""#,
+            SyntaxKind::STRING_LITERAL,
+        ),
+        (
+            "\"\"\"  \t\u{000C}\nhello \"\" \\\"\"\" \\\nworld\n\"\"\"",
+            SyntaxKind::TEXT_BLOCK,
+        ),
     ] {
-        assert_eq!(kinds_and_texts(src), vec![(kind, src)], "valid lit: {src:?}");
+        assert_eq!(
+            kinds_and_texts(src),
+            vec![(kind, src)],
+            "valid lit: {src:?}"
+        );
         assert!(diag_kinds(src).is_empty(), "valid lit diag: {src:?}");
     }
 
@@ -439,10 +467,22 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
     // Char literal diagnostics.
     assert_eq!(diag_kinds("''"), vec![DiagnosticKind::JEmptyCharLiteral]);
     assert_eq!(diag_kinds("'"), vec![DiagnosticKind::JUnterminatedString]);
-    assert_eq!(diag_kinds("'\n'"), vec![DiagnosticKind::JIllegalLineEndInCharLit]);
-    assert_eq!(diag_kinds("'\r'"), vec![DiagnosticKind::JIllegalLineEndInCharLit]);
-    assert_eq!(diag_kinds("'😀'"), vec![DiagnosticKind::JMultipleSurrogates]);
-    assert_eq!(diag_kinds(r"'\x41'"), vec![DiagnosticKind::JUnsupportedHexEscape]);
+    assert_eq!(
+        diag_kinds("'\n'"),
+        vec![DiagnosticKind::JIllegalLineEndInCharLit]
+    );
+    assert_eq!(
+        diag_kinds("'\r'"),
+        vec![DiagnosticKind::JIllegalLineEndInCharLit]
+    );
+    assert_eq!(
+        diag_kinds("'😀'"),
+        vec![DiagnosticKind::JMultipleSurrogates]
+    );
+    assert_eq!(
+        diag_kinds(r"'\x41'"),
+        vec![DiagnosticKind::JUnsupportedHexEscape]
+    );
     assert_eq!(diag_kinds(r"'\q'"), vec![DiagnosticKind::JInvalidEscape]);
     // After an already-reported invalid escape, remaining chars up to closing `'` stay in the char literal.
     assert_eq!(
@@ -461,7 +501,10 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
     );
 
     // String literal diagnostics.
-    assert_eq!(diag_kinds("\"unterminated"), vec![DiagnosticKind::JUnterminatedString]);
+    assert_eq!(
+        diag_kinds("\"unterminated"),
+        vec![DiagnosticKind::JUnterminatedString]
+    );
     assert_eq!(
         kinds_and_texts("\"open\nx"),
         vec![
@@ -470,7 +513,10 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
             (SyntaxKind::IDENT, "x"),
         ]
     );
-    assert_eq!(diag_kinds("\"\\\n"), vec![DiagnosticKind::JIllegalLineContinuation]);
+    assert_eq!(
+        diag_kinds("\"\\\n"),
+        vec![DiagnosticKind::JIllegalLineContinuation]
+    );
     assert_eq!(
         diag_kinds("\"\\\n\""),
         vec![
@@ -478,13 +524,19 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
             DiagnosticKind::JUnterminatedString,
         ]
     );
-    assert_eq!(diag_kinds(r#""\x41""#), vec![DiagnosticKind::JUnsupportedHexEscape]);
+    assert_eq!(
+        diag_kinds(r#""\x41""#),
+        vec![DiagnosticKind::JUnsupportedHexEscape]
+    );
     assert_eq!(diag_kinds(r#""\q""#), vec![DiagnosticKind::JInvalidEscape]);
 
     // Text block diagnostics and `reported_at == range.end()` on JIllegalTextBlockOpen.
     let bad_open = token_stream("\"\"\"abc\n");
     assert_eq!(bad_open.diagnostics.len(), 1);
-    assert_eq!(bad_open.diagnostics[0].kind, DiagnosticKind::JIllegalTextBlockOpen);
+    assert_eq!(
+        bad_open.diagnostics[0].kind,
+        DiagnosticKind::JIllegalTextBlockOpen
+    );
     assert_eq!(
         bad_open.diagnostics[0].reported_at(),
         bad_open.diagnostics[0].range.end()
@@ -506,8 +558,14 @@ fn java_chars_strings_text_blocks_and_crlf_char_regression() {
 
     // Malformed \u suppression: stray `\` inside `\u12` reports ONLY JLexerInvalidHexDigits,
     // while an unclosed string containing `\u12` reports both its own error and the escape error.
-    assert_eq!(diag_kinds("\\u12"), vec![DiagnosticKind::JLexerInvalidHexDigits]);
-    assert_eq!(diag_kinds("\\uZ"), vec![DiagnosticKind::JInvalidUnicodeEscape]);
+    assert_eq!(
+        diag_kinds("\\u12"),
+        vec![DiagnosticKind::JLexerInvalidHexDigits]
+    );
+    assert_eq!(
+        diag_kinds("\\uZ"),
+        vec![DiagnosticKind::JInvalidUnicodeEscape]
+    );
     assert_eq!(
         diag_kinds("\"\\u12"),
         vec![

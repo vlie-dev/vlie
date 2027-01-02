@@ -1979,9 +1979,10 @@ file, range, severity, code, and message.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 When `lexer_diagnostics`, the `full_cst` parse errors, and

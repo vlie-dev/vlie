@@ -33,6 +33,27 @@ fn assert_lossless_and_nonempty(input: &str) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn assert_scalar_boundaries(input: &str) -> Result<(), TestCaseError> {
+    let output = token_stream(input);
+    let mut offset = 0usize;
+    for token in &output.tokens {
+        prop_assert!(token.len > 0);
+        prop_assert!(input.is_char_boundary(offset));
+        offset += token.len as usize;
+        prop_assert!(offset <= input.len());
+        prop_assert!(input.is_char_boundary(offset));
+    }
+    prop_assert_eq!(offset, input.len());
+    for diag in &output.diagnostics {
+        let start = usize::from(diag.range.start());
+        let end = usize::from(diag.range.end());
+        prop_assert!(start <= end && end <= input.len());
+        prop_assert!(input.is_char_boundary(start));
+        prop_assert!(input.is_char_boundary(end));
+    }
+    Ok(())
+}
+
 proptest! {
     #[test]
     fn prop_kt_no_panic_on_all_ascii_bytes(input in mixed_utf8_and_delimiters()) {
@@ -41,11 +62,11 @@ proptest! {
 
     #[test]
     fn prop_kt_lossless_with_error_any_ascii(input in mixed_utf8_and_delimiters()) {
-        assert_lossless_and_nonempty(&input)?;
+        assert_scalar_boundaries(&input)?;
     }
 
     #[test]
     fn prop_kt_lossless_progress_on_utf8(input in "\\PC{0,120}") {
-        assert_lossless_and_nonempty(&input)?;
+        assert_scalar_boundaries(&input)?;
     }
 }

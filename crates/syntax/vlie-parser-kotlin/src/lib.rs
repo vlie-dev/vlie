@@ -11,7 +11,8 @@
 //! | Kotlin headers, modifiers, classes, primary constructors, enums, functions, properties, and typealiases parse and recover without context leaks. | pure data structure or algorithm | REQ-1685, REQ-1688 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::nested_class_primary_constructor_error_stays_in_class_parameter_list` |
 //! | Diet mode stubs function and expression bodies, preserves `const val` and `inline fun` bodies, and stops at `package` boundaries. | pure data structure or algorithm | REQ-1681, REQ-1691, REQ-1780 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::diet_mode_stubs_const_inline_bodies_and_package_boundary_regression` |
 //! | `expand_kotlin_declaration_stub` expands supported accessor and expression-body stubs and rejects non-stub or unsupported parents. | pure data structure or algorithm | REQ-1681 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/decls_diet_and_stubs.rs::expand_kotlin_declaration_stub_supported_and_rejected_cases` |
-//! | Kotlin newline rules continue only on continuation operators and do not attach call arguments across a newline after type arguments. | pure data structure or algorithm | REQ-1686, REQ-1687 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::newlines_type_args_call_does_not_attach_parens_across_newline` |
+//! | Kotlin newline rules continue only on continuation operators and do not attach type arguments or call arguments across a newline. | pure data structure or algorithm | REQ-1686, REQ-1687 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::newlines_type_args_call_does_not_attach_parens_across_newline` |
+//! | Dot and safe-dot member-name recovery emits `KExpectedIdentAfterDot` and `KExpectedIdentAfterSafeDot` while allowing member access across newlines. | pure data structure or algorithm | REQ-5611, REQ-5612 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::dot_and_safe_dot_expected_ident_diagnostics_and_newline_near_miss` |
 //! | Kotlin expressions, precedence, multi-dollar interpolation prefixes, control flow, loops, and labels parse and recover cleanly. | pure data structure or algorithm | REQ-1755 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::string_templates_multi_dollar_and_interpolation_prefix_regressions` |
 //! | Kotlin types, function types, projections, definitely non-null types, and the 512-token type-argument speculation limit hold. | pure data structure or algorithm | REQ-1187 | `tests/crates/vlie-parser-tests/tests/it/kotlin_parser_api/exprs_stmts_newlines_and_types.rs::types_argument_speculation_bound` |
 //! | Kotlin full and diet parses keep every byte of arbitrary UTF-8 mixed with ASCII delimiters without panicking. | property over generated input | REQ-1185, REQ-1186, REQ-1770, REQ-8930 | `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs::kotlin_parse_keeps_every_byte_of_any_ascii_input` |
@@ -21,7 +22,7 @@ mod diet;
 pub(crate) mod driver;
 pub mod expressions;
 mod lists;
-pub mod newlines;
+mod newlines;
 pub(crate) mod statements;
 pub(crate) mod stubs;
 pub(crate) mod types;
@@ -137,7 +138,7 @@ const KOTLIN_SCRIPT: Entry = Entry {
 };
 
 /// The Kotlin parse shared by every entry point.
-pub fn parse_kotlin_from_raw(
+fn parse_kotlin_from_raw(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,

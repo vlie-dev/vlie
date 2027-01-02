@@ -1,0 +1,18 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"43ab09171b7b9275",
+"files":["TypeMismatch_call_with_trivia_before_lparen.java"],
+"records":[
+["4:30-32","e","java.lang.String"],
+["4:30-32","x","java.lang.String"],
+["6:16-34","e",":error"],
+["6:16-34","s","f(;:int;java.lang.String)"],
+["6:16-34","x",":int"],
+["6:32-33","e",":int"],
+["6:32-33","x",":int"]
+],
+"known_differences":[
+["6:16-34","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

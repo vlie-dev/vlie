@@ -7,7 +7,6 @@
 use vlie_ast_kotlin::KtSourceFile;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_parser_kotlin::expressions::{InfixKind, is_expr_start, operator_binding_power};
-use vlie_parser_kotlin::newlines::is_continuation_op;
 use vlie_parser_kotlin::{parse_kotlin_expr_as, parse_kotlin_raw, parse_kotlin_type_as};
 use vlie_syntax::parser::{AstNode, ParseMode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
@@ -51,67 +50,94 @@ fn has_token(root: &SyntaxNode, kind: SyntaxKind) -> bool {
 
 #[test]
 fn newlines_continuation_ops_and_boundary_interruption() {
-    let continuation_ops = [
-        SyntaxKind::DOT,
-        SyntaxKind::SAFE_DOT,
-        SyntaxKind::COLON,
-        SyntaxKind::KT_AS_KW,
-        SyntaxKind::KT_AS_SAFE_KW,
-        SyntaxKind::ELVIS,
-        SyntaxKind::AMP_AMP,
-        SyntaxKind::PIPE_PIPE,
-    ];
-    for kind in continuation_ops {
-        assert!(is_continuation_op(kind), "{kind:?} should continue line");
-    }
-
-    let non_continuation_ops = [
-        SyntaxKind::PLUS,
-        SyntaxKind::MINUS,
-        SyntaxKind::STAR,
-        SyntaxKind::SLASH,
-        SyntaxKind::PERCENT,
-        SyntaxKind::EQ,
-        SyntaxKind::EQ_EQ,
-        SyntaxKind::BANG_EQ,
-        SyntaxKind::LT,
-        SyntaxKind::GT,
-        SyntaxKind::RANGE,
-        SyntaxKind::RANGE_UNTIL,
-        SyntaxKind::KT_IN_KW,
-        SyntaxKind::KT_IS_KW,
-        SyntaxKind::COLON_COLON,
-        SyntaxKind::L_PAREN,
-        SyntaxKind::L_BRACKET,
-        SyntaxKind::L_BRACE,
-        SyntaxKind::IDENT,
-        SyntaxKind::EOF,
-    ];
-    for kind in non_continuation_ops {
-        assert!(!is_continuation_op(kind), "{kind:?} must not continue line");
-    }
-
+    // All 8 continuation operators (`.`, `?.`, `:`, `as`, `as?`, `?:`, `&&`, `||`)
+    // continue across a line break.
     for (src, expected_kind) in [
-        ("val x = a\n|| b\n", SyntaxKind::KT_BINARY_EXPR),
-        ("val x = a\n&& b\n", SyntaxKind::KT_BINARY_EXPR),
-        ("val x = a\n?: b\n", SyntaxKind::KT_ELVIS_EXPR),
-        ("val x = a\nas Int\n", SyntaxKind::KT_AS_EXPR),
-        ("val x = a\nas? Int\n", SyntaxKind::KT_AS_EXPR),
         ("val x = a\n.b\n", SyntaxKind::KT_DOT_EXPR),
         ("val x = a\n?.b\n", SyntaxKind::KT_SAFE_ACCESS_EXPR),
+        ("val x\n: Int = 1\n", SyntaxKind::KT_USER_TYPE),
+        ("class C\n: Base()\n", SyntaxKind::KT_SUPER_TYPE_LIST),
+        ("val x = a\nas Int\n", SyntaxKind::KT_AS_EXPR),
+        ("val x = a\nas? Int\n", SyntaxKind::KT_AS_EXPR),
+        ("val x = a\n?: b\n", SyntaxKind::KT_ELVIS_EXPR),
+        ("val x = a\n&& b\n", SyntaxKind::KT_BINARY_EXPR),
+        ("val x = a\n|| b\n", SyntaxKind::KT_BINARY_EXPR),
     ] {
         let root = parse_ok(src);
         assert_eq!(count_kind(&root, expected_kind), 1, "{src}");
     }
 
-    // Non-continuing `+` after a newline starts a separate unary expression.
-    let split = parse_ok("fun f() {\n    a\n    + b\n}\n");
-    assert_eq!(count_kind(&split, SyntaxKind::KT_BINARY_EXPR), 0);
-    assert_eq!(node_texts(&split, SyntaxKind::KT_UNARY_EXPR), vec!["+ b"]);
+    // Diet mode uses the same continuation-operator rule for `:`, keeping `: b`
+    // inside the expression stub while stopping before non-continuing `+ b`.
+    let diet_colon = parse_kotlin_raw("val x = a\n: b\n", ParseMode::Diet);
+    assert_eq!(
+        node_texts(&diet_colon.cst(), SyntaxKind::EXPRESSION_BODY_STUB),
+        vec!["= a\n: b"]
+    );
+    let diet_plus = parse_kotlin_raw("val x = a\n+ b\n", ParseMode::Diet);
+    assert_eq!(
+        node_texts(&diet_plus.cst(), SyntaxKind::EXPRESSION_BODY_STUB),
+        vec!["= a"]
+    );
 
-    // Non-continuing `*` after a newline interrupts and reports an unexpected token.
-    let (_, star_codes) = parse_codes("fun f() {\n    a\n    * b\n}\n");
-    assert!(star_codes.contains(&DiagnosticKind::KUnexpectedInStatement));
+    // Non-continuing `+` and `-` after a newline start separate unary expressions.
+    for (src, unary_text) in [
+        ("fun f() {\n    a\n    + b\n}\n", "+ b"),
+        ("fun f() {\n    a\n    - b\n}\n", "- b"),
+    ] {
+        let root = parse_ok(src);
+        assert_eq!(count_kind(&root, SyntaxKind::KT_BINARY_EXPR), 0, "{src}");
+        assert_eq!(
+            node_texts(&root, SyntaxKind::KT_UNARY_EXPR),
+            vec![unary_text],
+            "{src}"
+        );
+    }
+
+    // Non-continuing infix operators (`*`, `==`, `<`, `..`, `in`, `is`) interrupt
+    // at the newline and report an unexpected token on the new line.
+    for (src, forbidden_kind) in [
+        ("fun f() {\n    a\n    * b\n}\n", SyntaxKind::KT_BINARY_EXPR),
+        (
+            "fun f() {\n    a\n    == b\n}\n",
+            SyntaxKind::KT_BINARY_EXPR,
+        ),
+        ("fun f() {\n    a\n    < b\n}\n", SyntaxKind::KT_BINARY_EXPR),
+        ("fun f() {\n    a\n    .. b\n}\n", SyntaxKind::KT_RANGE_EXPR),
+        ("fun f() {\n    a\n    in xs\n}\n", SyntaxKind::KT_IN_EXPR),
+        (
+            "fun f() {\n    a\n    is String\n}\n",
+            SyntaxKind::KT_IS_EXPR,
+        ),
+    ] {
+        let (root, codes) = parse_codes(src);
+        assert_eq!(count_kind(&root, forbidden_kind), 0, "{src}");
+        assert!(
+            codes.contains(&DiagnosticKind::KUnexpectedInStatement),
+            "expected KUnexpectedInStatement for `{src}`, got {codes:?}"
+        );
+    }
+
+    // Non-continuing `::`, `(`, and `[` start separate standalone expressions.
+    let ref_split = parse_ok("fun f() {\n    a\n    ::bar\n}\n");
+    assert_eq!(
+        node_texts(&ref_split, SyntaxKind::KT_CALLABLE_REF),
+        vec!["::bar"]
+    );
+
+    let paren_split = parse_ok("fun f() {\n    a\n    (1)\n}\n");
+    assert_eq!(count_kind(&paren_split, SyntaxKind::KT_CALL_EXPR), 0);
+    assert_eq!(
+        node_texts(&paren_split, SyntaxKind::KT_PAREN_EXPR),
+        vec!["(1)"]
+    );
+
+    let bracket_split = parse_ok("fun f() {\n    a\n    [0]\n}\n");
+    assert_eq!(count_kind(&bracket_split, SyntaxKind::KT_INDEX_EXPR), 0);
+    assert_eq!(
+        node_texts(&bracket_split, SyntaxKind::KT_COLLECTION_LITERAL_EXPR),
+        vec!["[0]"]
+    );
 
     // Inside `(...)` and `[...]`, newlines are disabled so binary operators continue.
     let parens = parse_ok("val x = (a\n+ b\n* c)\nval y = arr[a\n+ b]\n");
@@ -151,9 +177,50 @@ fn newlines_type_args_call_does_not_attach_parens_across_newline() {
     );
     assert_eq!(count_kind(&trailing_across, SyntaxKind::KT_LAMBDA_EXPR), 1);
 
+    // Regression matching kotlinc 2.5.0: `x.f\n<Int>(1)` must not attach
+    // `<Int>(1)` as a generic call on `x.f`.
+    let (before_lt, before_lt_codes) = parse_codes("fun f(x: X) {\n    x.f\n    <Int>(1)\n}\n");
+    assert_eq!(count_kind(&before_lt, SyntaxKind::KT_CALL_EXPR), 0);
+    assert_eq!(count_kind(&before_lt, SyntaxKind::KT_TYPE_ARG_LIST), 0);
+    assert_eq!(node_texts(&before_lt, SyntaxKind::KT_DOT_EXPR), vec!["x.f"]);
+    assert!(before_lt_codes.contains(&DiagnosticKind::KUnexpectedInStatement));
+
     // Inside disabled-newline parentheses, `(1)` attaches as call arguments.
     let inside_parens = parse_ok("val y = (x.f<Int>\n(1))\n");
     assert_eq!(count_kind(&inside_parens, SyntaxKind::KT_VALUE_ARG_LIST), 1);
+}
+
+#[test]
+fn dot_and_safe_dot_expected_ident_diagnostics_and_newline_near_miss() {
+    let (dot_nl, dot_nl_codes) = parse_codes("fun f(a: Any) { a.\nval x = 1 }");
+    assert_eq!(dot_nl_codes, [DiagnosticKind::KExpectedIdentAfterDot]);
+    assert_eq!(count_kind(&dot_nl, SyntaxKind::KT_DOT_EXPR), 1);
+    assert_eq!(
+        node_texts(&dot_nl, SyntaxKind::KT_PROPERTY_DECL),
+        vec!["val x = 1"]
+    );
+
+    let (dot_kw, dot_kw_codes) = parse_codes("fun f(a: Any) { a.val }");
+    assert_eq!(dot_kw_codes, [DiagnosticKind::KExpectedIdentAfterDot]);
+    assert_eq!(count_kind(&dot_kw, SyntaxKind::KT_DOT_EXPR), 1);
+    assert_eq!(count_kind(&dot_kw, SyntaxKind::KT_PROPERTY_DECL), 0);
+
+    let (safe_nl, safe_nl_codes) = parse_codes("fun f(a: Any?) { a?.\nval x = 1 }");
+    assert_eq!(safe_nl_codes, [DiagnosticKind::KExpectedIdentAfterSafeDot]);
+    assert_eq!(count_kind(&safe_nl, SyntaxKind::KT_SAFE_ACCESS_EXPR), 1);
+    assert_eq!(
+        node_texts(&safe_nl, SyntaxKind::KT_PROPERTY_DECL),
+        vec!["val x = 1"]
+    );
+
+    let (safe_kw, safe_kw_codes) = parse_codes("fun f(a: Any?) { a?.class }");
+    assert_eq!(safe_kw_codes, [DiagnosticKind::KExpectedIdentAfterSafeDot]);
+    assert_eq!(count_kind(&safe_kw, SyntaxKind::KT_SAFE_ACCESS_EXPR), 1);
+    assert_eq!(count_kind(&safe_kw, SyntaxKind::KT_CLASS_DECL), 0);
+
+    let near_miss = parse_ok("fun f(a: Any?) { a\n.foo\n?.bar }");
+    assert_eq!(count_kind(&near_miss, SyntaxKind::KT_DOT_EXPR), 1);
+    assert_eq!(count_kind(&near_miss, SyntaxKind::KT_SAFE_ACCESS_EXPR), 1);
 }
 
 #[test]
@@ -215,7 +282,10 @@ fn expr_start_and_operator_binding_power_table() {
         SyntaxKind::EOF,
     ];
     for kind in non_starts {
-        assert!(!is_expr_start(kind), "{kind:?} must not start an expression");
+        assert!(
+            !is_expr_start(kind),
+            "{kind:?} must not start an expression"
+        );
     }
 
     let expected_bp = [
@@ -306,13 +376,22 @@ fn operator_precedence_associativity_and_unary_ops() {
          val f = 1 - 2 - 3\n\
          }\n",
     );
-    assert_eq!(node_texts(&variants, SyntaxKind::KT_RANGE_EXPR), vec!["1..<10"]);
-    assert_eq!(node_texts(&variants, SyntaxKind::KT_IN_EXPR), vec!["x !in xs"]);
+    assert_eq!(
+        node_texts(&variants, SyntaxKind::KT_RANGE_EXPR),
+        vec!["1..<10"]
+    );
+    assert_eq!(
+        node_texts(&variants, SyntaxKind::KT_IN_EXPR),
+        vec!["x !in xs"]
+    );
     assert_eq!(
         node_texts(&variants, SyntaxKind::KT_IS_EXPR),
         vec!["x is String", "x !is Int"]
     );
-    assert_eq!(node_texts(&variants, SyntaxKind::KT_AS_EXPR), vec!["x as? String"]);
+    assert_eq!(
+        node_texts(&variants, SyntaxKind::KT_AS_EXPR),
+        vec!["x as? String"]
+    );
     assert!(
         node_texts(&variants, SyntaxKind::KT_BINARY_EXPR)
             .iter()
@@ -397,7 +476,10 @@ fn primary_literals_collections_objects_and_anon_funs() {
 #[test]
 fn string_templates_multi_dollar_and_interpolation_prefix_regressions() {
     let standard = parse_ok("val s = \"hi $x ${a + b}\"\n");
-    assert_eq!(count_kind(&standard, SyntaxKind::KT_STRING_TEMPLATE_EXPR), 1);
+    assert_eq!(
+        count_kind(&standard, SyntaxKind::KT_STRING_TEMPLATE_EXPR),
+        1
+    );
     assert!(has_token(&standard, SyntaxKind::STRING_REF));
     assert!(has_token(&standard, SyntaxKind::TEMPLATE_ENTRY_START));
     assert_eq!(count_kind(&standard, SyntaxKind::KT_BINARY_EXPR), 1);
@@ -429,8 +511,15 @@ fn string_templates_multi_dollar_and_interpolation_prefix_regressions() {
         "val s = \"${1 2}\"\nval ok = 1\n",
     ] {
         let (root, codes) = parse_codes(broken);
-        assert!(codes.contains(&DiagnosticKind::KUnexpectedInStringTemplate), "{broken}");
-        assert_eq!(count_kind(&root, SyntaxKind::KT_PROPERTY_DECL), 2, "{broken}");
+        assert!(
+            codes.contains(&DiagnosticKind::KUnexpectedInStringTemplate),
+            "{broken}"
+        );
+        assert_eq!(
+            count_kind(&root, SyntaxKind::KT_PROPERTY_DECL),
+            2,
+            "{broken}"
+        );
     }
 }
 
@@ -484,7 +573,10 @@ fn control_flow_try_catch_finally_and_errors() {
         "fun f() { try { 1 } catch (var e: Exception) {} }\n",
     ] {
         let (_, codes) = parse_codes(src);
-        assert!(codes.contains(&DiagnosticKind::KValVarNotAllowedInCatchParam), "{src}");
+        assert!(
+            codes.contains(&DiagnosticKind::KValVarNotAllowedInCatchParam),
+            "{src}"
+        );
     }
 
     let (_, bad_catch) = parse_codes("fun f() { try { 1 } catch (1) {} }\n");
@@ -531,7 +623,10 @@ fn loops_jumps_labels_and_statement_separators() {
         "fun f() { 1 2 }\n",
     ] {
         let (_, codes) = parse_codes(src);
-        assert!(codes.contains(&DiagnosticKind::KMissingStatementSeparator), "{src}");
+        assert!(
+            codes.contains(&DiagnosticKind::KMissingStatementSeparator),
+            "{src}"
+        );
     }
 }
 
@@ -543,9 +638,15 @@ fn types_nullable_function_context_definitely_non_null_and_projections() {
         ("A.(B) -> C", SyntaxKind::KT_FUNCTION_TYPE),
         ("A?.(B) -> C", SyntaxKind::KT_FUNCTION_TYPE),
         ("suspend () -> Unit", SyntaxKind::KT_FUNCTION_TYPE),
-        ("context(A, B) () -> Unit", SyntaxKind::KT_CONTEXT_RECEIVER_LIST),
+        (
+            "context(A, B) () -> Unit",
+            SyntaxKind::KT_CONTEXT_RECEIVER_LIST,
+        ),
         ("T & Any", SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE),
-        ("Map<in String, out List<*>>", SyntaxKind::KT_TYPE_PROJECTION),
+        (
+            "Map<in String, out List<*>>",
+            SyntaxKind::KT_TYPE_PROJECTION,
+        ),
     ] {
         let parsed = parse_kotlin_type_as::<KtSourceFile>(ty_src);
         assert!(parsed.ok(), "`{ty_src}`: {:?}", parsed.errors());
@@ -553,12 +654,12 @@ fn types_nullable_function_context_definitely_non_null_and_projections() {
         assert!(count_kind(&root, expected_kind) >= 1, "`{ty_src}`");
     }
 
-    for src in [
-        "val x: String?? = null\n",
-        "val f: A??.() -> Unit = {}\n",
-    ] {
+    for src in ["val x: String?? = null\n", "val f: A??.() -> Unit = {}\n"] {
         let (_, codes) = parse_codes(src);
-        assert!(codes.contains(&DiagnosticKind::KNullableTypeMultiple), "{src}");
+        assert!(
+            codes.contains(&DiagnosticKind::KNullableTypeMultiple),
+            "{src}"
+        );
     }
 
     let (_, dup_suspend) = parse_codes("val f: suspend suspend () -> Unit = {}\n");
@@ -598,7 +699,10 @@ fn types_function_type_error_diagnostics() {
     ];
     for (src, expected) in cases {
         let (_, codes) = parse_codes(src);
-        assert!(codes.contains(&expected), "expected {expected:?} for `{src}`, got {codes:?}");
+        assert!(
+            codes.contains(&expected),
+            "expected {expected:?} for `{src}`, got {codes:?}"
+        );
     }
 }
 
@@ -628,29 +732,83 @@ fn types_argument_speculation_bound() {
 fn targeted_parser_diagnostic_codes_expressions_and_statements() {
     let cases = [
         ("@[] fun f() {}\n", DiagnosticKind::KAnnotationWithoutName),
-        ("val x = ()\n", DiagnosticKind::KEmptyParenthesizedExpression),
+        (
+            "val x = ()\n",
+            DiagnosticKind::KEmptyParenthesizedExpression,
+        ),
         ("fun f() { return@ }\n", DiagnosticKind::KExpectedLabelName),
-        ("val x = Foo::\n", DiagnosticKind::KUnexpectedAfterCallableRef),
+        (
+            "val x = Foo::\n",
+            DiagnosticKind::KUnexpectedAfterCallableRef,
+        ),
         ("val x = a as\n", DiagnosticKind::KUnexpectedInAsExpression),
-        ("val x = a is\n", DiagnosticKind::KUnexpectedInCheckExpression),
-        ("val x = a in\n", DiagnosticKind::KUnexpectedInCheckExpression),
-        ("val x = [, 1]\n", DiagnosticKind::KUnexpectedInCollectionLiteral),
-        ("fun f() { val () = p }\n", DiagnosticKind::KUnexpectedInDestructuringPattern),
-        ("fun f() { do ) while (true) }\n", DiagnosticKind::KUnexpectedInDoBody),
-        ("val x = a ?:\n", DiagnosticKind::KUnexpectedInElvisExpression),
-        ("fun f() { for (x in xs) }\n", DiagnosticKind::KUnexpectedInForBody),
-        ("fun f() { for (x in ) {} }\n", DiagnosticKind::KUnexpectedInForHeader),
-        ("fun f() { if (true) }\n", DiagnosticKind::KUnexpectedInIfBody),
+        (
+            "val x = a is\n",
+            DiagnosticKind::KUnexpectedInCheckExpression,
+        ),
+        (
+            "val x = a in\n",
+            DiagnosticKind::KUnexpectedInCheckExpression,
+        ),
+        (
+            "val x = [, 1]\n",
+            DiagnosticKind::KUnexpectedInCollectionLiteral,
+        ),
+        (
+            "fun f() { val () = p }\n",
+            DiagnosticKind::KUnexpectedInDestructuringPattern,
+        ),
+        (
+            "fun f() { do ) while (true) }\n",
+            DiagnosticKind::KUnexpectedInDoBody,
+        ),
+        (
+            "val x = a ?:\n",
+            DiagnosticKind::KUnexpectedInElvisExpression,
+        ),
+        (
+            "fun f() { for (x in xs) }\n",
+            DiagnosticKind::KUnexpectedInForBody,
+        ),
+        (
+            "fun f() { for (x in ) {} }\n",
+            DiagnosticKind::KUnexpectedInForHeader,
+        ),
+        (
+            "fun f() { if (true) }\n",
+            DiagnosticKind::KUnexpectedInIfBody,
+        ),
         ("val x = a[]\n", DiagnosticKind::KUnexpectedInIndexArguments),
         ("val f = { ) }\n", DiagnosticKind::KUnexpectedInLambdaBody),
-        ("fun f() { run { x -> ) } }\n", DiagnosticKind::KUnexpectedInLambdaBody),
-        ("val f = { @Ann x -> x }\n", DiagnosticKind::KUnexpectedInLambdaParameters),
-        ("val x = object : Foo\n", DiagnosticKind::KUnexpectedInObjectLiteral),
+        (
+            "fun f() { run { x -> ) } }\n",
+            DiagnosticKind::KUnexpectedInLambdaBody,
+        ),
+        (
+            "val f = { @Ann x -> x }\n",
+            DiagnosticKind::KUnexpectedInLambdaParameters,
+        ),
+        (
+            "val x = object : Foo\n",
+            DiagnosticKind::KUnexpectedInObjectLiteral,
+        ),
         ("fun f(1) {}\n", DiagnosticKind::KUnexpectedInParameterList),
-        ("fun f() { lbl@ }\n", DiagnosticKind::KUnexpectedInPrimaryExpression),
-        ("val x = 1..\n", DiagnosticKind::KUnexpectedInRangeExpression),
-        ("val s = \"${}\"\n", DiagnosticKind::KUnexpectedInStringTemplate),
-        ("fun f() { while (true) }\n", DiagnosticKind::KUnexpectedInWhileBody),
+        (
+            "fun f() { lbl@ }\n",
+            DiagnosticKind::KUnexpectedInPrimaryExpression,
+        ),
+        (
+            "val x = 1..\n",
+            DiagnosticKind::KUnexpectedInRangeExpression,
+        ),
+        (
+            "val s = \"${}\"\n",
+            DiagnosticKind::KUnexpectedInStringTemplate,
+        ),
+        (
+            "fun f() { while (true) }\n",
+            DiagnosticKind::KUnexpectedInWhileBody,
+        ),
     ];
     for (src, expected) in cases {
         let (_, codes) = parse_codes(src);
@@ -665,14 +823,38 @@ fn targeted_parser_diagnostic_codes_expressions_and_statements() {
 fn targeted_parser_diagnostic_codes_types_decls_and_when() {
     let cases = [
         ("class C : {}\n", DiagnosticKind::KUnexpectedInSuperTypeList),
-        ("val x: List<> = null\n", DiagnosticKind::KUnexpectedInTypeArgumentList),
-        ("class C where T : Any\n", DiagnosticKind::KUnexpectedInTypeConstraintList),
-        ("class C<T> where T : {}\n", DiagnosticKind::KUnexpectedInTypeConstraintList),
-        ("class C<> {}\n", DiagnosticKind::KUnexpectedInTypeParameterList),
-        ("fun f(x: Int) { when (x) { 1 -> } }\n", DiagnosticKind::KUnexpectedInWhenBody),
-        ("fun f(x: Any) { when (x) { is -> 1 } }\n", DiagnosticKind::KUnexpectedInWhenCondition),
-        ("fun f(x: Int) { when (x) { 1, ) -> 2 } }\n", DiagnosticKind::KUnexpectedInWhenEntry),
-        ("fun f() { try { ) } finally {} }\n", DiagnosticKind::KUnexpectedInStatement),
+        (
+            "val x: List<> = null\n",
+            DiagnosticKind::KUnexpectedInTypeArgumentList,
+        ),
+        (
+            "class C where T : Any\n",
+            DiagnosticKind::KUnexpectedInTypeConstraintList,
+        ),
+        (
+            "class C<T> where T : {}\n",
+            DiagnosticKind::KUnexpectedInTypeConstraintList,
+        ),
+        (
+            "class C<> {}\n",
+            DiagnosticKind::KUnexpectedInTypeParameterList,
+        ),
+        (
+            "fun f(x: Int) { when (x) { 1 -> } }\n",
+            DiagnosticKind::KUnexpectedInWhenBody,
+        ),
+        (
+            "fun f(x: Any) { when (x) { is -> 1 } }\n",
+            DiagnosticKind::KUnexpectedInWhenCondition,
+        ),
+        (
+            "fun f(x: Int) { when (x) { 1, ) -> 2 } }\n",
+            DiagnosticKind::KUnexpectedInWhenEntry,
+        ),
+        (
+            "fun f() { try { ) } finally {} }\n",
+            DiagnosticKind::KUnexpectedInStatement,
+        ),
     ];
     for (src, expected) in cases {
         let (_, codes) = parse_codes(src);

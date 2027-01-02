@@ -325,6 +325,7 @@ path identify the same files.
   tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries_full_coverage.rs,
   tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,

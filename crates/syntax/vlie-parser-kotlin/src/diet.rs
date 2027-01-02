@@ -100,7 +100,10 @@ pub(crate) fn diet_skip_expression(p: &mut Parser, m: Marker) {
             );
             let after_header =
                 header_close == Some(pos - 1) || p.kind_at(pos - 1) == SyntaxKind::KT_ELSE_KW;
-            if member_name && crate::statements::declaration_on_new_line(p).is_some() {
+            if member_name
+                && (crate::statements::declaration_on_new_line(p).is_some()
+                    || (p.has_newline_before_nth(0) && at_non_expr_declaration_keyword(p)))
+            {
                 break;
             }
             if !member_name

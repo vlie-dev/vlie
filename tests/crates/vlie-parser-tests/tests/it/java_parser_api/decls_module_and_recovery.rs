@@ -6,7 +6,10 @@
 
 use vlie_ast_java::SourceFile;
 use vlie_diagnostics::DiagnosticKind as D;
-use vlie_parser_java::{parse_java_at_raw, parse_java_module_as, parse_java_raw};
+use vlie_parser_java::{
+    parse_java_at_raw, parse_java_module_as, parse_java_raw, parse_java_type_raw,
+};
+use vlie_syntax::parser::token_source::measure_kind_reads;
 use vlie_syntax::parser::{AstNode, ParseMode, ParseResult, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind as K;
 
@@ -71,14 +74,23 @@ fn assert_diet_full_parity(src: &str, expected_bodies: usize) -> (ParseResult, P
     let diet = parse_diet(src);
     let (full_root, diet_root) = (full.cst(), diet.cst());
 
-    assert_counts(&diet_root, &[(K::BLOCK, 0), (K::BLOCK_STUB, expected_bodies)]);
-    assert!(count_kind(&full_root, K::BLOCK) >= expected_bodies, "{full_root:#?}");
+    assert_counts(
+        &diet_root,
+        &[(K::BLOCK, 0), (K::BLOCK_STUB, expected_bodies)],
+    );
+    assert!(
+        count_kind(&full_root, K::BLOCK) >= expected_bodies,
+        "{full_root:#?}"
+    );
     assert_eq!(count_kind(&full_root, K::BLOCK_STUB), 0);
 
     let (mut full_skel, mut diet_skel) = (Vec::new(), Vec::new());
     collect_skeleton_without_bodies(&full_root, &mut full_skel);
     collect_skeleton_without_bodies(&diet_root, &mut diet_skel);
-    assert_eq!(full_skel, diet_skel, "CST outside skipped bodies diverged:\n{src}");
+    assert_eq!(
+        full_skel, diet_skel,
+        "CST outside skipped bodies diverged:\n{src}"
+    );
     (full, diet)
 }
 
@@ -96,15 +108,30 @@ class C {}";
     let res = parse_full(src);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
     let root = res.cst();
-    assert_counts(&root, &[
-        (K::PACKAGE_DECL, 1), (K::IMPORT_DECL, 5), (K::IMPORT_MODULE_DECL, 1), (K::CLASS_DECL, 1),
-    ]);
+    assert_counts(
+        &root,
+        &[
+            (K::PACKAGE_DECL, 1),
+            (K::IMPORT_DECL, 5),
+            (K::IMPORT_MODULE_DECL, 1),
+            (K::CLASS_DECL, 1),
+        ],
+    );
 
-    let pkg = root.descendants().find(|n| n.kind() == K::PACKAGE_DECL).unwrap();
+    let pkg = root
+        .descendants()
+        .find(|n| n.kind() == K::PACKAGE_DECL)
+        .unwrap();
     assert_eq!(count_kind(&pkg, K::ANNOTATION), 1);
-    assert_eq!(node_texts(&pkg, K::NAME_REF), ["Deprecated", "com", "example", "app"]);
+    assert_eq!(
+        node_texts(&pkg, K::NAME_REF),
+        ["Deprecated", "com", "example", "app"]
+    );
 
-    let mod_imp = root.descendants().find(|n| n.kind() == K::IMPORT_MODULE_DECL).unwrap();
+    let mod_imp = root
+        .descendants()
+        .find(|n| n.kind() == K::IMPORT_MODULE_DECL)
+        .unwrap();
     assert_eq!(node_texts(&mod_imp, K::NAME_REF), ["java", "base"]);
 
     let extra = parse_full(";; import java.util.List; ; class C {}");
@@ -114,7 +141,10 @@ class C {}";
     for (broken, expected) in [
         ("import Foo; class C {}", D::JExpectedDot),
         ("import java.util.List class C {}", D::JExpectedSemicolon),
-        ("import java.util.List extra; class C {}", D::JUnexpectedInImport),
+        (
+            "import java.util.List extra; class C {}",
+            D::JUnexpectedInImport,
+        ),
         ("import java.util.; class C {}", D::JExpectedDot),
     ] {
         let r = parse_full(broken);
@@ -124,9 +154,14 @@ class C {}";
 
     let only_anns = parse_full("@A @B(1)");
     assert_eq!(err_kinds(&only_anns), []);
-    assert_counts(&only_anns.cst(), &[
-        (K::MODIFIER_LIST, 1), (K::ANNOTATION, 2), (K::CLASS_DECL, 0),
-    ]);
+    assert_counts(
+        &only_anns.cst(),
+        &[
+            (K::MODIFIER_LIST, 1),
+            (K::ANNOTATION, 2),
+            (K::CLASS_DECL, 0),
+        ],
+    );
 }
 
 #[test]
@@ -140,23 +175,40 @@ class Helper {}";
     let res = parse_full(src);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
     let root = res.cst();
-    assert_counts(&root, &[
-        (K::IMPORT_MODULE_DECL, 1), (K::CLASS_DECL, 2), (K::CLASS_BODY, 2),
-        (K::FIELD_DECL, 1), (K::METHOD_DECL, 2),
-    ]);
+    assert_counts(
+        &root,
+        &[
+            (K::IMPORT_MODULE_DECL, 1),
+            (K::CLASS_DECL, 2),
+            (K::CLASS_BODY, 2),
+            (K::FIELD_DECL, 1),
+            (K::METHOD_DECL, 2),
+        ],
+    );
 
     let implicit = root.children().find(|n| n.kind() == K::CLASS_DECL).unwrap();
     assert!(implicit.children().all(|c| c.kind() != K::NAME));
-    let helper = implicit.descendants().skip(1).find(|n| n.kind() == K::CLASS_DECL).unwrap();
+    let helper = implicit
+        .descendants()
+        .skip(1)
+        .find(|n| n.kind() == K::CLASS_DECL)
+        .unwrap();
     assert_eq!(node_texts(&helper, K::NAME), ["Helper"]);
 
     let leading_semi = parse_full(";; void main() {}");
     assert_eq!(err_kinds(&leading_semi), []);
-    assert_counts(&leading_semi.cst(), &[(K::CLASS_DECL, 1), (K::METHOD_DECL, 1)]);
+    assert_counts(
+        &leading_semi.cst(),
+        &[(K::CLASS_DECL, 1), (K::METHOD_DECL, 1)],
+    );
 
     let explicit = parse_full("class Explicit { void main() {} }");
     assert_eq!(err_kinds(&explicit), []);
-    let cls = explicit.cst().children().find(|n| n.kind() == K::CLASS_DECL).unwrap();
+    let cls = explicit
+        .cst()
+        .children()
+        .find(|n| n.kind() == K::CLASS_DECL)
+        .unwrap();
     assert!(cls.children().any(|c| c.kind() == K::NAME));
 }
 
@@ -179,26 +231,54 @@ public @interface Config {
     let res = parse_full(src);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
     let root = res.cst();
-    assert_counts(&root, &[
-        (K::CLASS_DECL, 4), (K::INTERFACE_DECL, 1), (K::ANNOTATION_DECL, 1),
-        (K::SUPER_CLASS, 3), (K::IMPLEMENTS_LIST, 2), (K::EXTENDS_LIST, 1),
-        (K::PERMITS_LIST, 2), (K::TYPE_PARAM_LIST, 1),
-    ]);
-    let ann_decl = root.descendants().find(|n| n.kind() == K::ANNOTATION_DECL).unwrap();
+    assert_counts(
+        &root,
+        &[
+            (K::CLASS_DECL, 4),
+            (K::INTERFACE_DECL, 1),
+            (K::ANNOTATION_DECL, 1),
+            (K::SUPER_CLASS, 3),
+            (K::IMPLEMENTS_LIST, 2),
+            (K::EXTENDS_LIST, 1),
+            (K::PERMITS_LIST, 2),
+            (K::TYPE_PARAM_LIST, 1),
+        ],
+    );
+    let ann_decl = root
+        .descendants()
+        .find(|n| n.kind() == K::ANNOTATION_DECL)
+        .unwrap();
     assert_eq!(count_kind(&ann_decl, K::METHOD_DECL), 3);
 }
 
 #[test]
 fn missing_type_declaration_names_and_extends_recovery() {
     let cases: &[(&str, D, &[(K, usize)])] = &[
-        ("interface 42 { void f(); }", D::JExpectedIdent,
-            &[(K::INTERFACE_DECL, 1), (K::ERROR, 1), (K::METHOD_DECL, 1)]),
-        ("class { int x; }", D::JExpectedIdent, &[(K::CLASS_DECL, 1), (K::FIELD_DECL, 1)]),
-        ("enum { A, B }", D::JExpectedIdent, &[(K::ENUM_DECL, 1), (K::ENUM_CONSTANT, 2)]),
-        ("@interface { int v(); }", D::JExpectedIdent,
-            &[(K::ANNOTATION_DECL, 1), (K::METHOD_DECL, 1)]),
-        ("class A extends { int x; }", D::JExpectedExtendsImplements,
-            &[(K::CLASS_DECL, 1), (K::SUPER_CLASS, 1), (K::FIELD_DECL, 1)]),
+        (
+            "interface 42 { void f(); }",
+            D::JExpectedIdent,
+            &[(K::INTERFACE_DECL, 1), (K::ERROR, 1), (K::METHOD_DECL, 1)],
+        ),
+        (
+            "class { int x; }",
+            D::JExpectedIdent,
+            &[(K::CLASS_DECL, 1), (K::FIELD_DECL, 1)],
+        ),
+        (
+            "enum { A, B }",
+            D::JExpectedIdent,
+            &[(K::ENUM_DECL, 1), (K::ENUM_CONSTANT, 2)],
+        ),
+        (
+            "@interface { int v(); }",
+            D::JExpectedIdent,
+            &[(K::ANNOTATION_DECL, 1), (K::METHOD_DECL, 1)],
+        ),
+        (
+            "class A extends { int x; }",
+            D::JExpectedExtendsImplements,
+            &[(K::CLASS_DECL, 1), (K::SUPER_CLASS, 1), (K::FIELD_DECL, 1)],
+        ),
     ];
     for &(src, diag, counts) in cases {
         let res = parse_full(src);
@@ -220,13 +300,28 @@ enum Color implements Runnable {
 }";
     let res = parse_full(valid);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
-    assert_counts(&res.cst(), &[
-        (K::ENUM_DECL, 1), (K::IMPLEMENTS_LIST, 1), (K::ENUM_BODY, 1),
-        (K::ENUM_CONSTANT, 3), (K::CONSTRUCTOR_DECL, 1), (K::FIELD_DECL, 1), (K::METHOD_DECL, 2),
-    ]);
+    assert_counts(
+        &res.cst(),
+        &[
+            (K::ENUM_DECL, 1),
+            (K::IMPLEMENTS_LIST, 1),
+            (K::ENUM_BODY, 1),
+            (K::ENUM_CONSTANT, 3),
+            (K::CONSTRUCTOR_DECL, 1),
+            (K::FIELD_DECL, 1),
+            (K::METHOD_DECL, 2),
+        ],
+    );
 
     let ext = parse_full("enum E extends X {}");
-    assert_eq!(err_kinds(&ext), [D::JExpectedLBrace, D::JEnumWithExtendsClause, D::JExpectedRBrace]);
+    assert_eq!(
+        err_kinds(&ext),
+        [
+            D::JExpectedLBrace,
+            D::JEnumWithExtendsClause,
+            D::JExpectedRBrace
+        ]
+    );
     assert_eq!(count_kind(&ext.cst(), K::ENUM_DECL), 1);
 
     let after_semi = parse_full("enum E { A; B, C; }");
@@ -235,7 +330,10 @@ enum Color implements Runnable {
 
     let member_first = parse_full("enum E { int x; }");
     assert_eq!(err_kinds(&member_first), [D::JUnexpectedInEnumBody]);
-    assert_counts(&member_first.cst(), &[(K::ENUM_DECL, 1), (K::FIELD_DECL, 1)]);
+    assert_counts(
+        &member_first.cst(),
+        &[(K::ENUM_DECL, 1), (K::FIELD_DECL, 1)],
+    );
 }
 
 #[test]
@@ -248,16 +346,30 @@ record Pair<T>(@Deprecated int x, int arr[], T @A ... rest) implements Runnable 
     let res = parse_full(valid);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
     let root = res.cst();
-    assert_counts(&root, &[
-        (K::RECORD_DECL, 1), (K::TYPE_PARAM_LIST, 1), (K::RECORD_COMPONENT, 3),
-        (K::DIMENSIONS, 1), (K::IMPLEMENTS_LIST, 1), (K::CONSTRUCTOR_DECL, 1), (K::METHOD_DECL, 1),
-    ]);
-    let compact = root.descendants().find(|n| n.kind() == K::CONSTRUCTOR_DECL).unwrap();
+    assert_counts(
+        &root,
+        &[
+            (K::RECORD_DECL, 1),
+            (K::TYPE_PARAM_LIST, 1),
+            (K::RECORD_COMPONENT, 3),
+            (K::DIMENSIONS, 1),
+            (K::IMPLEMENTS_LIST, 1),
+            (K::CONSTRUCTOR_DECL, 1),
+            (K::METHOD_DECL, 1),
+        ],
+    );
+    let compact = root
+        .descendants()
+        .find(|n| n.kind() == K::CONSTRUCTOR_DECL)
+        .unwrap();
     assert!(compact.children().all(|c| c.kind() != K::PARAM_LIST));
     assert!(compact.children().any(|c| c.kind() == K::BLOCK));
 
     let no_lparen = parse_full("record R {}");
-    assert_eq!(err_kinds(&no_lparen), [D::JExpectedLParen, D::JUnexpectedInRecordComponent]);
+    assert_eq!(
+        err_kinds(&no_lparen),
+        [D::JExpectedLParen, D::JUnexpectedInRecordComponent]
+    );
     assert_counts(&no_lparen.cst(), &[(K::RECORD_DECL, 1), (K::CLASS_BODY, 1)]);
 
     let dangling_ann = parse_full("record R(int x) { @A }");
@@ -282,20 +394,35 @@ class Fields {
 }";
     let res = parse_full(valid);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
-    assert_counts(&res.cst(), &[(K::FIELD_DECL, 2), (K::DECLARATOR, 5), (K::DIMENSIONS, 2)]);
+    assert_counts(
+        &res.cst(),
+        &[(K::FIELD_DECL, 2), (K::DECLARATOR, 5), (K::DIMENSIONS, 2)],
+    );
 
     // Regression: `int a @A [0];` must NOT emit an empty DIMENSIONS node holding only `@A`.
     let reg = parse_full("class C { int a @A [0]; }");
     let reg_root = reg.cst();
-    assert_counts(&reg_root, &[(K::DIMENSIONS, 0), (K::FIELD_DECL, 1), (K::ANNOTATION, 1)]);
-    let ann = reg_root.descendants().find(|n| n.kind() == K::ANNOTATION).unwrap();
+    assert_counts(
+        &reg_root,
+        &[(K::DIMENSIONS, 0), (K::FIELD_DECL, 1), (K::ANNOTATION, 1)],
+    );
+    let ann = reg_root
+        .descendants()
+        .find(|n| n.kind() == K::ANNOTATION)
+        .unwrap();
     assert_eq!(ann.parent().map(|p| p.kind()), Some(K::ERROR));
-    assert_eq!(err_kinds(&reg), [D::JUnexpectedInFieldDeclaration, D::JExpectedSemicolon]);
+    assert_eq!(
+        err_kinds(&reg),
+        [D::JUnexpectedInFieldDeclaration, D::JExpectedSemicolon]
+    );
 
     // Regression: valid `@A []` followed by `@B [0]` keeps `@A []` in DIMENSIONS and `@B` outside.
     let mixed = parse_full("class C { int a @A []; int b @A [] @B [0]; }");
     let mixed_root = mixed.cst();
-    let dims: Vec<_> = mixed_root.descendants().filter(|n| n.kind() == K::DIMENSIONS).collect();
+    let dims: Vec<_> = mixed_root
+        .descendants()
+        .filter(|n| n.kind() == K::DIMENSIONS)
+        .collect();
     assert_eq!(dims.len(), 2, "{mixed_root:#?}");
     for dim in &dims {
         let has_brackets = dim.children_with_tokens().any(|e| e.kind() == K::L_BRACKET)
@@ -303,7 +430,70 @@ class Fields {
         assert!(has_brackets, "DIMENSIONS missing brackets: {dim:#?}");
         assert_eq!(node_texts(dim, K::ANNOTATION), ["@A"]);
     }
-    assert_eq!(err_kinds(&mixed), [D::JUnexpectedInFieldDeclaration, D::JExpectedSemicolon]);
+    assert_eq!(
+        err_kinds(&mixed),
+        [D::JUnexpectedInFieldDeclaration, D::JExpectedSemicolon]
+    );
+
+    // Ordinary-type sibling regression: `int @A [0] x;` and `int @A [0]` must
+    // not emit an empty DIMENSIONS node containing `@A`.
+    let ord_field = parse_full("class C { int @A [0] x; }");
+    let ord_field_root = ord_field.cst();
+    assert_counts(
+        &ord_field_root,
+        &[(K::DIMENSIONS, 0), (K::ARRAY_TYPE, 0), (K::ANNOTATION, 1)],
+    );
+    let ord_ann = ord_field_root
+        .descendants()
+        .find(|n| n.kind() == K::ANNOTATION)
+        .unwrap();
+    assert_eq!(ord_ann.parent().map(|p| p.kind()), Some(K::ERROR));
+    assert!(err_kinds(&ord_field).contains(&D::JUnexpectedInFieldDeclaration));
+
+    let ord_ty = parse_java_type_raw("int @A [0]");
+    assert_eq!(ord_ty.cst().text().to_string(), "int @A [0]");
+    assert_counts(
+        &ord_ty.cst(),
+        &[
+            (K::DIMENSIONS, 0),
+            (K::ARRAY_TYPE, 0),
+            (K::PRIMITIVE_TYPE, 1),
+        ],
+    );
+
+    let ord_mixed = parse_java_type_raw("int @A [] @B [0]");
+    let ord_mixed_root = ord_mixed.cst();
+    assert_eq!(ord_mixed_root.text().to_string(), "int @A [] @B [0]");
+    assert_counts(&ord_mixed_root, &[(K::ARRAY_TYPE, 1), (K::DIMENSIONS, 1)]);
+    let ord_dim = ord_mixed_root
+        .descendants()
+        .find(|n| n.kind() == K::DIMENSIONS)
+        .unwrap();
+    assert!(
+        ord_dim
+            .children_with_tokens()
+            .any(|e| e.kind() == K::L_BRACKET)
+    );
+    assert!(
+        ord_dim
+            .children_with_tokens()
+            .any(|e| e.kind() == K::R_BRACKET)
+    );
+    assert_eq!(node_texts(&ord_dim, K::ANNOTATION), ["@A"]);
+
+    // Linear-scaling read check for repeated annotated extra dimensions.
+    let extra_dims_src = |n: usize| format!("class C {{ int a {}; }}", "@A [] ".repeat(n));
+    let (res_16, reads_16) = measure_kind_reads(|| parse_full(&extra_dims_src(16)));
+    let (res_64, reads_64) = measure_kind_reads(|| parse_full(&extra_dims_src(64)));
+    assert_eq!(err_kinds(&res_16), []);
+    assert_eq!(err_kinds(&res_64), []);
+    assert_counts(&res_16.cst(), &[(K::DIMENSIONS, 1), (K::ANNOTATION, 16)]);
+    assert_counts(&res_64.cst(), &[(K::DIMENSIONS, 1), (K::ANNOTATION, 64)]);
+    assert!(reads_64 > reads_16);
+    assert!(
+        reads_64 <= reads_16 * 5,
+        "repeated annotated extra dims scaled super-linearly: N=16 took {reads_16}, N=64 took {reads_64}"
+    );
 
     let missing_ty = parse_full("class C { x = 1; }");
     assert_eq!(err_kinds(&missing_ty), [D::JMissingTypeInDeclaration]);
@@ -326,9 +516,15 @@ interface Api {
 }";
     let res = parse_full(valid);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
-    assert_counts(&res.cst(), &[
-        (K::METHOD_DECL, 7), (K::TYPE_PARAM_LIST, 1), (K::THROWS_LIST, 1), (K::DIMENSIONS, 2),
-    ]);
+    assert_counts(
+        &res.cst(),
+        &[
+            (K::METHOD_DECL, 7),
+            (K::TYPE_PARAM_LIST, 1),
+            (K::THROWS_LIST, 1),
+            (K::DIMENSIONS, 2),
+        ],
+    );
 
     let missing_body = parse_full("class C { void f(); }");
     assert_eq!(err_kinds(&missing_body), [D::JIllegalMethodBody]);
@@ -342,17 +538,29 @@ interface Api {
     // Missing `{` recovery via `opening_brace_missing`: keyword and speculative expression body.
     let kw_body = parse_full("class C { void f() return; } int after; }");
     assert_eq!(err_kinds(&kw_body), [D::JUnexpectedInMethodDeclaration]);
-    assert_counts(&kw_body.cst(), &[
-        (K::METHOD_DECL, 1), (K::BLOCK, 1), (K::RETURN_STMT, 1), (K::FIELD_DECL, 1),
-    ]);
+    assert_counts(
+        &kw_body.cst(),
+        &[
+            (K::METHOD_DECL, 1),
+            (K::BLOCK, 1),
+            (K::RETURN_STMT, 1),
+            (K::FIELD_DECL, 1),
+        ],
+    );
 
     let expr_body = parse_full("class C { void f() x = 1; } int after; }");
     assert_eq!(err_kinds(&expr_body), [D::JUnexpectedInMethodDeclaration]);
-    assert_counts(&expr_body.cst(), &[(K::METHOD_DECL, 1), (K::BLOCK, 1), (K::FIELD_DECL, 1)]);
+    assert_counts(
+        &expr_body.cst(),
+        &[(K::METHOD_DECL, 1), (K::BLOCK, 1), (K::FIELD_DECL, 1)],
+    );
 
     // Balanced closing brace means no missing body brace; reports missing body instead.
     let no_body = parse_full("class C { void f() ) }");
-    assert_eq!(err_kinds(&no_body), [D::JUnexpectedInMethodDeclaration, D::JIllegalMethodBody]);
+    assert_eq!(
+        err_kinds(&no_body),
+        [D::JUnexpectedInMethodDeclaration, D::JIllegalMethodBody]
+    );
     assert_counts(&no_body.cst(), &[(K::METHOD_DECL, 1), (K::BLOCK, 0)]);
 }
 
@@ -372,10 +580,16 @@ class Outer {
 }";
     let res = parse_full(valid);
     assert_eq!(err_kinds(&res), [], "{:?}", res.errors);
-    assert_counts(&res.cst(), &[
-        (K::INITIALIZER_BLOCK, 2), (K::CONSTRUCTOR_DECL, 3),
-        (K::METHOD_DECL, 2), (K::PARAM, 8), (K::DIMENSIONS, 1),
-    ]);
+    assert_counts(
+        &res.cst(),
+        &[
+            (K::INITIALIZER_BLOCK, 2),
+            (K::CONSTRUCTOR_DECL, 3),
+            (K::METHOD_DECL, 2),
+            (K::PARAM, 8),
+            (K::DIMENSIONS, 1),
+        ],
+    );
 
     let bad_recv = parse_full("class C { void m(C a.b) {} }");
     assert_eq!(err_kinds(&bad_recv), [D::WrongReceiverName]);
@@ -384,17 +598,30 @@ class Outer {
     let kw_fields = parse_full("class C { int assert; int enum; int this; }");
     assert_eq!(
         err_kinds(&kw_fields),
-        [D::JAssertAsIdentifier, D::JEnumAsIdentifier, D::JThisAsIdentifier]
+        [
+            D::JAssertAsIdentifier,
+            D::JEnumAsIdentifier,
+            D::JThisAsIdentifier
+        ]
     );
     assert_eq!(count_kind(&kw_fields.cst(), K::FIELD_DECL), 3);
-    assert_eq!(node_texts(&kw_fields.cst(), K::NAME), ["C", "assert", "enum", "this"]);
+    assert_eq!(
+        node_texts(&kw_fields.cst(), K::NAME),
+        ["C", "assert", "enum", "this"]
+    );
 
     let kw_params = parse_full("class C { void f(int assert, int enum) {} }");
-    assert_eq!(err_kinds(&kw_params), [D::JAssertAsIdentifier, D::JEnumAsIdentifier]);
+    assert_eq!(
+        err_kinds(&kw_params),
+        [D::JAssertAsIdentifier, D::JEnumAsIdentifier]
+    );
     assert_eq!(count_kind(&kw_params.cst(), K::PARAM), 2);
 
     let bad_ctor_ann = parse_full("class C { <T> @A C() {} }");
-    assert_eq!(err_kinds(&bad_ctor_ann), [D::JUnexpectedInMethodDeclaration]);
+    assert_eq!(
+        err_kinds(&bad_ctor_ann),
+        [D::JUnexpectedInMethodDeclaration]
+    );
     assert_eq!(count_kind(&bad_ctor_ann.cst(), K::CONSTRUCTOR_DECL), 1);
 }
 
@@ -426,14 +653,23 @@ fn module_info_full_directives_and_entry_points() {
     assert_eq!(typed_root.text().to_string(), src);
 
     for root in [by_path.cst(), typed_root] {
-        assert_counts(&root, &[
-            (K::MODULE_DECL, 1), (K::MODULE_BODY, 1), (K::MODULE_DIRECTIVE, 13), (K::ANNOTATION, 1),
-        ]);
+        assert_counts(
+            &root,
+            &[
+                (K::MODULE_DECL, 1),
+                (K::MODULE_BODY, 1),
+                (K::MODULE_DIRECTIVE, 13),
+                (K::ANNOTATION, 1),
+            ],
+        );
     }
 
     let dup_mods =
         parse_module("module m { requires static static a; requires transitive transitive b; }");
-    assert_eq!(err_kinds(&dup_mods), [D::JDuplicateModifier, D::JDuplicateModifier]);
+    assert_eq!(
+        err_kinds(&dup_mods),
+        [D::JDuplicateModifier, D::JDuplicateModifier]
+    );
     assert_eq!(count_kind(&dup_mods.cst(), K::MODULE_DIRECTIVE), 2);
 
     let semi_before = parse_module("; module m {}");
@@ -447,29 +683,72 @@ fn module_info_full_directives_and_entry_points() {
         ParseMode::Diet,
     );
     assert_eq!(err_kinds(&fallback), []);
-    assert_counts(&fallback.cst(), &[(K::CLASS_DECL, 1), (K::BLOCK, 1), (K::BLOCK_STUB, 0)]);
+    assert_counts(
+        &fallback.cst(),
+        &[(K::CLASS_DECL, 1), (K::BLOCK, 1), (K::BLOCK_STUB, 0)],
+    );
 
     // Misplaced module declaration in an ordinary compilation unit builds the same MODULE_DECL tree.
     let misplaced = parse_full("module m { requires a; }");
     assert_eq!(err_kinds(&misplaced), []);
-    assert_counts(&misplaced.cst(), &[(K::MODULE_DECL, 1), (K::MODULE_DIRECTIVE, 1)]);
+    assert_counts(
+        &misplaced.cst(),
+        &[(K::MODULE_DECL, 1), (K::MODULE_DIRECTIVE, 1)],
+    );
 }
 
 #[test]
 fn module_info_missing_module_keyword_after_open_recovery() {
     let cases: &[(&str, D, &[(K, usize)], &[&str])] = &[
-        ("open m { requires a; }", D::JUnexpectedInDeclaration,
-            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 1), (K::MODULE_DIRECTIVE, 1)], &["m", "a"]),
-        ("open { requires a; }", D::JUnexpectedInDeclaration,
-            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 1), (K::MODULE_DIRECTIVE, 1)], &["a"]),
-        ("open;", D::JUnexpectedInDeclaration,
-            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0), (K::ERROR, 1)], &[]),
-        ("open", D::JPrematureEOF, &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0)], &[]),
-        ("open modul com.example { requires a; }", D::JUnexpectedInDeclaration,
-            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 1), (K::MODULE_DIRECTIVE, 1), (K::ERROR, 1)],
-            &["com", "example", "a"]),
-        ("open com.example;", D::JUnexpectedInDeclaration,
-            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0)], &["com", "example"]),
+        (
+            "open m { requires a; }",
+            D::JUnexpectedInDeclaration,
+            &[
+                (K::MODULE_DECL, 1),
+                (K::MODULE_BODY, 1),
+                (K::MODULE_DIRECTIVE, 1),
+            ],
+            &["m", "a"],
+        ),
+        (
+            "open { requires a; }",
+            D::JUnexpectedInDeclaration,
+            &[
+                (K::MODULE_DECL, 1),
+                (K::MODULE_BODY, 1),
+                (K::MODULE_DIRECTIVE, 1),
+            ],
+            &["a"],
+        ),
+        (
+            "open;",
+            D::JUnexpectedInDeclaration,
+            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0), (K::ERROR, 1)],
+            &[],
+        ),
+        (
+            "open",
+            D::JPrematureEOF,
+            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0)],
+            &[],
+        ),
+        (
+            "open modul com.example { requires a; }",
+            D::JUnexpectedInDeclaration,
+            &[
+                (K::MODULE_DECL, 1),
+                (K::MODULE_BODY, 1),
+                (K::MODULE_DIRECTIVE, 1),
+                (K::ERROR, 1),
+            ],
+            &["com", "example", "a"],
+        ),
+        (
+            "open com.example;",
+            D::JUnexpectedInDeclaration,
+            &[(K::MODULE_DECL, 1), (K::MODULE_BODY, 0)],
+            &["com", "example"],
+        ),
     ];
     for &(src, diag, counts, names) in cases {
         let res = parse_module(src);
@@ -494,15 +773,50 @@ fn module_info_directive_errors_trailing_tokens_and_trailing_dot_regression() {
         assert_eq!(count_kind(&res.cst(), K::MODULE_DIRECTIVE), 1, "{src}");
     }
 
+    // Target-list comma preservation: trailing dot before `,` emits only
+    // JExpectedMemberName and preserves the following target as NAME_REF.
+    for (src, expected_names) in [
+        ("module m { exports a to b., c; }", &["a", "b", "c"][..]),
+        ("module m { provides S with A., B; }", &["S", "A", "B"][..]),
+    ] {
+        let res = parse_module(src);
+        assert_eq!(err_kinds(&res), [D::JExpectedMemberName], "{src}");
+        let root = res.cst();
+        assert_eq!(count_kind(&root, K::MODULE_DIRECTIVE), 1, "{src}");
+        let directive = root
+            .descendants()
+            .find(|n| n.kind() == K::MODULE_DIRECTIVE)
+            .unwrap();
+        assert_eq!(node_texts(&directive, K::NAME_REF), expected_names, "{src}");
+    }
+
     let cases: &[(&str, D, &[(K, usize)])] = &[
-        ("module m { bogus foo; requires a; }", D::JExpectedModuleDirective,
-            &[(K::MODULE_BODY, 1), (K::ERROR, 1)]),
+        (
+            "module m { bogus foo; requires a; }",
+            D::JExpectedModuleDirective,
+            &[(K::MODULE_BODY, 1), (K::ERROR, 1)],
+        ),
         ("module m { 123 }", D::JUnexpectedInModule, &[(K::ERROR, 1)]),
-        ("module m {} trailing tokens", D::JUnexpectedInModule,
-            &[(K::MODULE_DECL, 1), (K::ERROR, 1)]),
-        ("module m { requires ; }", D::JExpectedIdent, &[(K::MODULE_DIRECTIVE, 1)]),
-        ("module m { provides a.Svc; }", D::JExpectedIdent, &[(K::MODULE_DIRECTIVE, 1)]),
-        ("module m { uses a b; }", D::JExpectedDot, &[(K::MODULE_DIRECTIVE, 1)]),
+        (
+            "module m {} trailing tokens",
+            D::JUnexpectedInModule,
+            &[(K::MODULE_DECL, 1), (K::ERROR, 1)],
+        ),
+        (
+            "module m { requires ; }",
+            D::JExpectedIdent,
+            &[(K::MODULE_DIRECTIVE, 1)],
+        ),
+        (
+            "module m { provides a.Svc; }",
+            D::JExpectedIdent,
+            &[(K::MODULE_DIRECTIVE, 1)],
+        ),
+        (
+            "module m { uses a b; }",
+            D::JExpectedDot,
+            &[(K::MODULE_DIRECTIVE, 1)],
+        ),
     ];
     for &(src, diag, counts) in cases {
         let res = parse_module(src);
@@ -515,18 +829,34 @@ fn module_info_directive_errors_trailing_tokens_and_trailing_dot_regression() {
 fn recovery_resync_across_type_decls_body_open_members_and_statements() {
     let cases: &[(&str, D, &[(K, usize)])] = &[
         // ResyncStops::TYPE_DECLARATIONS skips junk up to `class`.
-        ("int garbage 123 class Ok {}", D::JUnexpectedInDeclaration, &[(K::CLASS_DECL, 1)]),
+        (
+            "int garbage 123 class Ok {}",
+            D::JUnexpectedInDeclaration,
+            &[(K::CLASS_DECL, 1)],
+        ),
         // ResyncStops::BODY_OPEN skips non-member tokens (including identifiers) until `{`.
-        ("class Broken junk { int ok; }", D::JExpectedLBrace,
-            &[(K::CLASS_DECL, 1), (K::FIELD_DECL, 1)]),
+        (
+            "class Broken junk { int ok; }",
+            D::JExpectedLBrace,
+            &[(K::CLASS_DECL, 1), (K::FIELD_DECL, 1)],
+        ),
         // ResyncStops::MEMBERS skips junk inside class body until next member starter.
-        ("class C { int x = 1 2 3 void kept() {} }", D::JExpectedSemicolon,
-            &[(K::FIELD_DECL, 1), (K::METHOD_DECL, 1)]),
+        (
+            "class C { int x = 1 2 3 void kept() {} }",
+            D::JExpectedSemicolon,
+            &[(K::FIELD_DECL, 1), (K::METHOD_DECL, 1)],
+        ),
         // ResyncStops::STATEMENTS skips junk until next statement keyword or past `;`.
-        ("class C { void f() { int x = 1 2 3 return; } }", D::JExpectedSemicolon,
-            &[(K::LOCAL_VAR_DECL, 1), (K::RETURN_STMT, 1), (K::ERROR, 1)]),
-        ("class C { void f() { int x = 1 2; return; } }", D::JExpectedSemicolon,
-            &[(K::LOCAL_VAR_DECL, 1), (K::RETURN_STMT, 1), (K::ERROR, 1)]),
+        (
+            "class C { void f() { int x = 1 2 3 return; } }",
+            D::JExpectedSemicolon,
+            &[(K::LOCAL_VAR_DECL, 1), (K::RETURN_STMT, 1), (K::ERROR, 1)],
+        ),
+        (
+            "class C { void f() { int x = 1 2; return; } }",
+            D::JExpectedSemicolon,
+            &[(K::LOCAL_VAR_DECL, 1), (K::RETURN_STMT, 1), (K::ERROR, 1)],
+        ),
     ];
     for &(src, diag, counts) in cases {
         let res = parse_full(src);

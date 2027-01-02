@@ -1107,13 +1107,15 @@ The edit sequence covers:
   counts and per-code check executions on `tests/counting/` against
   `counts.txt`.
 - **Property tests on CI (`REQ-9441`):**
-- Java and Kotlin lexer lossless property tests
-  (`prop_lossless_with_error_any_ascii` in
+- Java and Kotlin lexer lossless property tests over arbitrary UTF-8
+  mixed with ASCII delimiters (`prop_lossless_with_error_any_ascii` in
   `tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs`
   and `prop_kt_lossless_with_error_any_ascii` in
-  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`).
+  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`),
+  paired with fixture-identifying losslessness checks in
+  `tests/crates/vlie-gold/src/lex_parse.rs` (`REQ-8931`).
 - Java and Kotlin parser lossless/no-panic property tests over arbitrary
-  ASCII and token soup
+  UTF-8 mixed with ASCII delimiters and canonical token soup
   (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`).
 - Class-file reader panic-freedom property tests over arbitrary and
   mutated bytes

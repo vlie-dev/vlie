@@ -178,8 +178,9 @@ comment (`REQ-8053`).
 explicit cross-crate conversion layers between lexer, parser, and AST
 consumers, while hex-aligned per-language ranges prevent collisions and
 make Kotlin node membership (`is_kotlin_node`) a single O(1) range
-comparison. Adding a `SyntaxKind` variant for any language recompiles every crate matching on `SyntaxKind`, and each language is
-bounded by its reserved hex block.
+comparison. Adding a `SyntaxKind` variant for any language recompiles
+every crate matching on `SyntaxKind`, and each language is bounded by
+its reserved hex block.
 
 Every Kotlin composite `SyntaxKind` (and Kotlin keyword) carries a `KT_`
 prefix because unprefixed Kotlin grammar names collide with Java

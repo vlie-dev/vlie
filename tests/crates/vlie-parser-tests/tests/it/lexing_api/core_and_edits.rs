@@ -41,9 +41,13 @@ fn counters_track_full_and_incremental_lexes_separately() {
     assert!(!kt_out.tokens.is_empty());
 
     // Build a multi-token cache and perform a single-token incremental edit:
-    // `TOKENS_LEXED` advances by the re-lexed token, never a full-file count.
+    // the edit stays on the incremental splice path (re-lexing strictly fewer
+    // tokens than the full file) and advances `TOKENS_LEXED` by at least the
+    // spliced token count. Exact `FILES_LEXED` equality is not asserted because
+    // global work counters are shared across parallel tests in the same binary.
     let src = "int alpha = 1; int beta = 2; int gamma = 3; int delta = 4;";
     let mut cache = TokenCache::new(Language::Java, Arc::from(src));
+    let total_tokens = cache.tokens().len();
     let new_src = src.replace("beta", "bexx");
     let pos = src.find("beta").unwrap() as u32;
     let tok_before = TOKENS_LEXED.get();
@@ -56,8 +60,22 @@ fn counters_track_full_and_incremental_lexes_separately() {
             new_len: 4,
         }],
     );
-    assert!(matches!(res, EditResult::Replaced { .. }));
-    assert!(TOKENS_LEXED.get() >= tok_before + 1);
+    let EditResult::Replaced {
+        old_range,
+        new_range,
+    } = res
+    else {
+        panic!("expected incremental EditResult::Replaced, got {res:?}");
+    };
+    let relexed_tokens = cache
+        .offsets()
+        .iter()
+        .filter(|&&off| off >= new_range.start && off < new_range.end)
+        .count();
+    assert!(!new_range.is_empty() && (new_range.len() as usize) < src.len());
+    assert!((old_range.len() as usize) < src.len());
+    assert!(relexed_tokens > 0 && relexed_tokens < total_tokens);
+    assert!(TOKENS_LEXED.get() >= tok_before + relexed_tokens as u64);
 }
 
 #[test]
@@ -94,7 +112,13 @@ fn apply_edits_handles_empty_unsorted_adjacent_insert_delete_and_utf8() {
     let utf8 = "aé🦀z";
     let start = utf8.find('🦀').unwrap() as u32;
     let end = start + '🦀'.len_utf8() as u32;
-    let replaced = apply_edits(utf8, &[TextEdit::new(TextRange::new(start.into(), end.into()), "中")]);
+    let replaced = apply_edits(
+        utf8,
+        &[TextEdit::new(
+            TextRange::new(start.into(), end.into()),
+            "中",
+        )],
+    );
     assert_eq!(replaced, "aé中z");
 }
 
@@ -178,10 +202,7 @@ fn float_literal_hex_and_decimal_edge_cases() {
         double_literal_value("0x10000000000000001p0"),
         Some((1u128 << 64) as f64)
     );
-    assert_eq!(
-        double_literal_value("0x1.00000000000000001p0"),
-        Some(1.0)
-    );
+    assert_eq!(double_literal_value("0x1.00000000000000001p0"), Some(1.0));
 
     // Tie-to-even rounding UP when kept LSB is odd (vs down when even).
     assert_eq!(
@@ -236,7 +257,15 @@ fn float_literal_hex_and_decimal_edge_cases() {
     assert_eq!(float_literal_value("1e-50f"), Some(0.0f32));
 
     // Invalid inputs return None.
-    for bad in ["", "abc", "0x1.5", "0x1g.0p0", "0x1.gp0", "0x1.2.3p0", "0x.p0"] {
+    for bad in [
+        "",
+        "abc",
+        "0x1.5",
+        "0x1g.0p0",
+        "0x1.gp0",
+        "0x1.2.3p0",
+        "0x.p0",
+    ] {
         assert_eq!(double_literal_value(bad), None, "double: {bad:?}");
         assert_eq!(float_literal_value(bad), None, "float: {bad:?}");
     }
@@ -322,7 +351,11 @@ fn java_literal_whitespace_indent_text_block_and_escapes() {
         ' ', '\u{1680}', '\u{2000}', '\u{2006}', '\u{2008}', '\u{200A}', '\u{2028}', '\u{2029}',
         '\u{205F}', '\u{3000}',
     ] {
-        assert!(is_white(ch), "expected Java whitespace: U+{:04X}", ch as u32);
+        assert!(
+            is_white(ch),
+            "expected Java whitespace: U+{:04X}",
+            ch as u32
+        );
     }
     for ch in ['\u{00A0}', '\u{2007}', '\u{202F}', '\u{FEFF}', 'a', '0'] {
         assert!(!is_white(ch), "not Java whitespace: U+{:04X}", ch as u32);

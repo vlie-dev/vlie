@@ -152,7 +152,10 @@ impl KtDriver<'_, '_> {
             SyntaxKind::KT_DOT_EXPR
         };
         let mut lhs = m.complete(self.p, kind);
-        if self.p.at(SyntaxKind::LT) && types::try_parse_type_arguments(self.p) {
+        if !self.p.at_newline_boundary()
+            && self.p.at(SyntaxKind::LT)
+            && types::try_parse_type_arguments(self.p)
+        {
             let m_inner = lhs.precede(self.p);
             types::parse_type_arg_list(self.p);
             lhs = m_inner.complete(self.p, SyntaxKind::KT_CALL_EXPR);

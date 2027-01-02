@@ -94,8 +94,7 @@ fn rebuild_cp(snap: &TokenSnapshot, cp: &[u8]) -> Option<Arc<TokenSnapshot>> {
 fn assert_matches_fresh_lex(cache: &TokenCache, expected_source: &str) {
     let lang = cache.language();
     assert_eq!(cache.source(), expected_source, "{lang:?}");
-    let Some(lexed) = token_stream_in_range(lang, expected_source, 0..expected_source.len())
-    else {
+    let Some(lexed) = token_stream_in_range(lang, expected_source, 0..expected_source.len()) else {
         assert!(cache.tokens().is_empty() && cache.offsets().is_empty());
         assert!(cache.diagnostics().is_empty());
         return;
@@ -112,7 +111,11 @@ fn assert_matches_fresh_lex(cache: &TokenCache, expected_source: &str) {
         .collect();
     assert_eq!(cache.tokens(), lexed.tokens.as_slice(), "{lang:?}");
     assert_eq!(cache.offsets(), offsets.as_slice(), "{lang:?}");
-    assert_eq!(cache.diagnostics(), lexed.diagnostics.as_slice(), "{lang:?}");
+    assert_eq!(
+        cache.diagnostics(),
+        lexed.diagnostics.as_slice(),
+        "{lang:?}"
+    );
 }
 
 fn edit_once(lang: Language, old: &str, new: &str, edit: &Edit) -> EditResult {
@@ -215,9 +218,15 @@ fn rebase_diagnostic_rejects_range_and_context_bounds_errors() {
 #[test]
 fn edit_of_converts_replacement_insertion_and_deletion() {
     let ins = TextEdit::new(TextRange::empty(TextSize::from(7)), "abc");
-    assert_eq!(Edit::of(&TextEdit::new(range(4, 9), "hello!")), Some(ed(4, 9, 4, 6)));
+    assert_eq!(
+        Edit::of(&TextEdit::new(range(4, 9), "hello!")),
+        Some(ed(4, 9, 4, 6))
+    );
     assert_eq!(Edit::of(&ins), Some(ed(7, 7, 7, 3)));
-    assert_eq!(Edit::of(&TextEdit::new(range(2, 8), "")), Some(ed(2, 8, 2, 0)));
+    assert_eq!(
+        Edit::of(&TextEdit::new(range(2, 8), "")),
+        Some(ed(2, 8, 2, 0))
+    );
 }
 
 #[test]
@@ -240,7 +249,10 @@ fn from_snapshot_and_token_at_offset_cover_multibyte_and_bounds() {
         assert_eq!(snap.token_at_offset(off), Some((2, &ident)));
     }
     assert_eq!(cache.token_at_offset(5), Some((2, &ident)));
-    assert_eq!(snap.token_at_offset(8), Some((3, &Token::new(SyntaxKind::SEMICOLON, 1))));
+    assert_eq!(
+        snap.token_at_offset(8),
+        Some((3, &Token::new(SyntaxKind::SEMICOLON, 1)))
+    );
     assert_eq!(snap.token_at_offset(snap.byte_range().end), None);
     assert_eq!(snap.token_at_offset(snap.byte_range().end + 10), None);
 }
@@ -281,8 +293,32 @@ fn from_raw_parts_rejects_structural_and_language_mismatches() {
     assert!(raw(Java, "ab", &one_tok, &[1], &[], &cp).is_none());
     // offsets[last] + len != source.len() and checked_add overflow
     assert!(raw(Java, "a;x", base.tokens(), base.offsets(), &[], &cp).is_none());
-    let ov_toks = [Token::new(SyntaxKind::IDENT, 1), Token::new(SyntaxKind::SEMICOLON, 2)];
+    let ov_toks = [
+        Token::new(SyntaxKind::IDENT, 1),
+        Token::new(SyntaxKind::SEMICOLON, 2),
+    ];
     assert!(raw(Java, "a;", &ov_toks, &[0, u32::MAX], &[], &cp).is_none());
+
+    // Malformed interior spans: zero-length token, interior gap, overlapping/non-monotonic
+    // offset, and non-UTF-8 char boundary split inside a multi-byte character.
+    let zero_mid = [
+        Token::new(SyntaxKind::IDENT, 1),
+        Token::new(SyntaxKind::WHITESPACE, 0),
+        Token::new(SyntaxKind::SEMICOLON, 1),
+    ];
+    assert!(raw(Java, "a;", &zero_mid, &[0, 1, 1], &[], &cp).is_none());
+    let gap_mid = [
+        Token::new(SyntaxKind::IDENT, 1),
+        Token::new(SyntaxKind::IDENT, 1),
+        Token::new(SyntaxKind::SEMICOLON, 1),
+    ];
+    assert!(raw(Java, "ab;x", &gap_mid, &[0, 2, 3], &[], &cp).is_none());
+    assert!(raw(Java, "a;", &gap_mid[..2], &[0, 0], &[], &cp).is_none());
+    let split_utf8 = [
+        Token::new(SyntaxKind::IDENT, 1),
+        Token::new(SyntaxKind::IDENT, 1),
+    ];
+    assert!(raw(Java, "é", &split_utf8, &[0, 1], &[], &cp).is_none());
 
     // Unsupported languages accept empty parts + [1, 0, 0, 0, 0], reject non-empty tokens/diags.
     let one_diag = [Diagnostic::new(DiagnosticKind::JIllegalChar, range(0, 1))];
@@ -389,11 +425,35 @@ fn string_and_template_outer_whitespace_vs_inner_boundary() {
     let cases = [
         // Pure outer horizontal whitespace adjacent to string/template stays incremental.
         (Java, j_old, j_new, ed(q1, q1, q1, 1), Trivial),
-        (Java, j_new, "class A { String s =  \"hi\"; int x = 1; }", ed(q2, q2, q2, 1), Trivial),
-        (Kotlin, kt_out, "val s = \"hi $x\"  ; val a = 1; val b = 2", ed(aq, aq, aq, 1), Trivial),
+        (
+            Java,
+            j_new,
+            "class A { String s =  \"hi\"; int x = 1; }",
+            ed(q2, q2, q2, 1),
+            Trivial,
+        ),
+        (
+            Kotlin,
+            kt_out,
+            "val s = \"hi $x\"  ; val a = 1; val b = 2",
+            ed(aq, aq, aq, 1),
+            Trivial,
+        ),
         // Newline at outer boundary or whitespace between two template tokens falls back.
-        (Java, j_old, "class A { String s =\n\"hi\"; int x = 1; }", ed(q1, q1, q1, 1), FallbackFullLex),
-        (Kotlin, kt_mid, "val s = \"hi $x\" ; val a = 1; val b = 2", ed(dol, dol, dol, 1), FallbackFullLex),
+        (
+            Java,
+            j_old,
+            "class A { String s =\n\"hi\"; int x = 1; }",
+            ed(q1, q1, q1, 1),
+            FallbackFullLex,
+        ),
+        (
+            Kotlin,
+            kt_mid,
+            "val s = \"hi $x\" ; val a = 1; val b = 2",
+            ed(dol, dol, dol, 1),
+            FallbackFullLex,
+        ),
     ];
     for (lang, old, new, edit, expected) in &cases {
         assert_eq!(edit_once(*lang, old, new, edit), *expected);
@@ -404,11 +464,17 @@ fn string_and_template_outer_whitespace_vs_inner_boundary() {
 fn single_token_attaches_to_prev_and_comment_kind_transitions() {
     let ws = "class A { int a; }";
     let a = ws.find("a;").expect("ident") as u32;
-    assert_eq!(edit_once(Java, ws, "class A { int  a; }", &ed(a, a, a, 1)), Trivial);
+    assert_eq!(
+        edit_once(Java, ws, "class A { int  a; }", &ed(a, a, a, 1)),
+        Trivial
+    );
 
     let lc = "class A { // hi\n int x; }";
     let nl = lc.find('\n').expect("newline") as u32;
-    assert_eq!(edit_once(Java, lc, "class A { // hi!\n int x; }", &ed(nl, nl, nl, 1)), Trivial);
+    assert_eq!(
+        edit_once(Java, lc, "class A { // hi!\n int x; }", &ed(nl, nl, nl, 1)),
+        Trivial
+    );
 
     let block = "class A { /* hi */ int x; }";
     let doc = "class A { /** hi */ int x; }";
@@ -420,11 +486,17 @@ fn single_token_attaches_to_prev_and_comment_kind_transitions() {
             .iter()
             .position(|t| t.kind == SyntaxKind::BLOCK_COMMENT)
             .expect("comment");
-        assert_eq!(cache.edit(Arc::from(doc), &[ed(star, star, star, 1)]), Trivial);
+        assert_eq!(
+            cache.edit(Arc::from(doc), &[ed(star, star, star, 1)]),
+            Trivial
+        );
         assert_eq!(cache.tokens()[idx].kind, SyntaxKind::DOC_COMMENT);
         assert_matches_fresh_lex(&cache, doc);
 
-        assert_eq!(cache.edit(Arc::from(block), &[ed(star, star + 1, star, 0)]), Trivial);
+        assert_eq!(
+            cache.edit(Arc::from(block), &[ed(star, star + 1, star, 0)]),
+            Trivial
+        );
         assert_eq!(cache.tokens()[idx].kind, SyntaxKind::BLOCK_COMMENT);
         assert_matches_fresh_lex(&cache, block);
     }
@@ -456,10 +528,30 @@ fn single_token_guards_for_kotlin_and_java_escapes() {
     let j_plain = "class A { int foo = 1; int y = 2; }";
     let mid_o = (j_plain.find("foo").expect("foo") + 1) as u32;
     let splice_cases = [
-        (Kotlin, "val `foo` = 1; val b = 2;", "val `bar` = 1; val b = 2;", ed(5, 8, 5, 3)),
-        (Kotlin, "val foo = 1; val b = 2;", "val f$o = 1; val b = 2;", ed(5, 6, 5, 1)),
-        (Java, j_esc, "class A { int \\u0061bd = 1; int y = 2; }", ed(c_pos, c_pos + 1, c_pos, 1)),
-        (Java, j_plain, "class A { int f\\u006fo = 1; int y = 2; }", ed(mid_o, mid_o + 1, mid_o, 6)),
+        (
+            Kotlin,
+            "val `foo` = 1; val b = 2;",
+            "val `bar` = 1; val b = 2;",
+            ed(5, 8, 5, 3),
+        ),
+        (
+            Kotlin,
+            "val foo = 1; val b = 2;",
+            "val f$o = 1; val b = 2;",
+            ed(5, 6, 5, 1),
+        ),
+        (
+            Java,
+            j_esc,
+            "class A { int \\u0061bd = 1; int y = 2; }",
+            ed(c_pos, c_pos + 1, c_pos, 1),
+        ),
+        (
+            Java,
+            j_plain,
+            "class A { int f\\u006fo = 1; int y = 2; }",
+            ed(mid_o, mid_o + 1, mid_o, 6),
+        ),
     ];
     for (lang, old, new, edit) in &splice_cases {
         assert_spliced_from_zero(&edit_once(*lang, old, new, edit));
@@ -482,9 +574,19 @@ fn single_token_diagnostics_and_checkpoint_shifting() {
     let base_cp = base.encode_checkpoints().expect("checkpoints");
 
     // 1. Overlapping diagnostic bypasses fast path (splices from byte 0).
-    let overlap_diags = [Diagnostic::new(DiagnosticKind::JIllegalChar, range(foo, foo + 3))];
-    let overlap_snap = raw(Java, base_src, base.tokens(), base.offsets(), &overlap_diags, &base_cp)
-        .expect("overlapping diagnostic snapshot");
+    let overlap_diags = [Diagnostic::new(
+        DiagnosticKind::JIllegalChar,
+        range(foo, foo + 3),
+    )];
+    let overlap_snap = raw(
+        Java,
+        base_src,
+        base.tokens(),
+        base.offsets(),
+        &overlap_diags,
+        &base_cp,
+    )
+    .expect("overlapping diagnostic snapshot");
     let mut overlap_cache = TokenCache::from_snapshot(overlap_snap);
     assert_spliced_from_zero(
         &overlap_cache.edit(Arc::from(edited_src), std::slice::from_ref(&foo_edit)),
@@ -494,11 +596,23 @@ fn single_token_diagnostics_and_checkpoint_shifting() {
     // 2. Prefix diagnostic stays unshifted; suffix diagnostic (with full context) rebases.
     let prefix_diag = Diagnostic::new(DiagnosticKind::JEmptyCharLiteral, range(0, 5));
     let bar = base_src.find("bar").expect("bar") as u32;
-    let suffix_diag =
-        full_context_diag(range(bar, bar + 3), bar, bar + 1, bar + 2, range(bar, bar + 3));
+    let suffix_diag = full_context_diag(
+        range(bar, bar + 3),
+        bar,
+        bar + 1,
+        bar + 2,
+        range(bar, bar + 3),
+    );
     let diags = [prefix_diag.clone(), suffix_diag.clone()];
-    let diag_snap = raw(Java, base_src, base.tokens(), base.offsets(), &diags, &base_cp)
-        .expect("prefix+suffix diagnostic snapshot");
+    let diag_snap = raw(
+        Java,
+        base_src,
+        base.tokens(),
+        base.offsets(),
+        &diags,
+        &base_cp,
+    )
+    .expect("prefix+suffix diagnostic snapshot");
     let mut diag_cache = TokenCache::from_snapshot(diag_snap);
     assert_eq!(
         diag_cache.edit(Arc::from(edited_src), &[foo_edit]),
@@ -523,7 +637,10 @@ fn single_token_diagnostics_and_checkpoint_shifting() {
     assert_eq!(before_cps.len(), 3);
     assert_eq!(before_cps[1].token_index, CHECKPOINT_INTERVAL);
     assert_eq!(
-        cp_cache.edit(Arc::from(cp_new.as_str()), &[ed(cp_pos, cp_pos + 3, cp_pos, 6)]),
+        cp_cache.edit(
+            Arc::from(cp_new.as_str()),
+            &[ed(cp_pos, cp_pos + 3, cp_pos, 6)]
+        ),
         Replaced {
             old_range: cp_pos..(cp_pos + 3),
             new_range: cp_pos..(cp_pos + 6),
@@ -575,7 +692,9 @@ fn kotlin_script_snapshot_and_incremental_edits() {
 
     let encoded = kts_snap.encode_checkpoints().expect("kts checkpoints");
     assert_eq!(
-        rebuild_cp(&kts_snap, &encoded).expect("decode kts").as_ref(),
+        rebuild_cp(&kts_snap, &encoded)
+            .expect("decode kts")
+            .as_ref(),
         kts_snap.as_ref()
     );
 
@@ -623,7 +742,10 @@ fn normalize_edits_rejects_invalid_inputs_and_sorts_valid_batches() {
         ("abcd", "axcz", vec![ed(1, 2, 1, 1)]),                     // suffix mismatch
     ];
     for (old, new, edits) in &invalid {
-        assert!(normalize_edits(old, new, edits).is_none(), "{old:?} -> {new:?}");
+        assert!(
+            normalize_edits(old, new, edits).is_none(),
+            "{old:?} -> {new:?}"
+        );
     }
 
     assert_eq!(

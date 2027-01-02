@@ -211,6 +211,15 @@ impl<'t> Parser<'t> {
         self.refuel();
     }
 
+    /// The absolute meaningful-token end of the parser's current view.
+    ///
+    /// Forward-scan memos include this end in their key so a scan under a
+    /// temporary [`Self::enter_token_limit`] view cannot leak into the
+    /// enclosing view after [`Self::leave_token_limit`].
+    pub fn token_view_end(&self) -> usize {
+        self.source.end()
+    }
+
     // === Navigation ===
 
     /// Kind of current meaningful token. Returns EOF at end.

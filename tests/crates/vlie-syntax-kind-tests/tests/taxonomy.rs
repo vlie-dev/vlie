@@ -129,7 +129,10 @@ fn ordering_and_hashing_agree_with_discriminants() {
         assert_ne!(a, b);
     }
     for kind in &kinds {
-        assert_eq!(hash_of(kind), hash_of(&SyntaxKind::from_raw(*kind as u16).unwrap()));
+        assert_eq!(
+            hash_of(kind),
+            hash_of(&SyntaxKind::from_raw(*kind as u16).unwrap())
+        );
         seen_hashes.insert(hash_of(kind));
     }
     assert_eq!(seen_hashes.len(), kinds.len());

@@ -89,32 +89,7 @@ pub(crate) fn parse_name_ref(p: &mut Parser, diag: DiagnosticKind) -> bool {
 }
 
 /// Parse optional C-style array dimensions after a name, including annotations:
-/// `name[]`, `name @A []`, `name @A [] @B []`
+/// `name[]`, `name @A []`, `name @A [] @B []`.
 pub(crate) fn parse_extra_dims(p: &mut Parser) {
-    // Only start a DIMENSIONS node when at least one `[]` (or annotated `[]`) follows,
-    // matching `Dimensions = ('[' ']')*` — all the bracket pairs share one node.
-    if crate::lookahead::dimensions_end(p, 0) == 0 {
-        return;
-    }
-    let m = p.start();
-    loop {
-        if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-            p.bump();
-            p.bump();
-        } else if p.at(SyntaxKind::AT) && crate::lookahead::dimensions_end(p, 0) > 0 {
-            // Annotations before `[]`
-            while p.at(SyntaxKind::AT) {
-                parse_annotation(p);
-            }
-            if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump();
-                p.bump();
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-    m.complete(p, SyntaxKind::DIMENSIONS);
+    crate::types::parse_dimensions(p);
 }

@@ -52,7 +52,12 @@ pub fn run(
 /// # Panics
 /// Panics if token lengths do not reconstruct the source or a nonsynthetic
 /// token is empty.
-pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> String {
+pub fn lexer_section(
+    content: &str,
+    language: Language,
+    label: Option<&str>,
+    fixture: &str,
+) -> String {
     let lex = match language {
         Language::Java => vlie_parse_queries::token_stream(content),
         Language::Kotlin | Language::KotlinScript => {
@@ -60,7 +65,7 @@ pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> 
         }
         _ => return format_header("Lexer", label),
     };
-    let mut output = format_lexer_section(&lex, content, label);
+    let mut output = format_lexer_section(&lex, content, label, label.unwrap_or(fixture));
     if !lex.diagnostics.is_empty() {
         output.push_str(&format_header("Lexer diagnostics", label));
         for diagnostic in &lex.diagnostics {
@@ -191,7 +196,7 @@ fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>,
     let cst = parse.tree().syntax().clone();
     (
         diags,
-        format_lexer_section(&lex, content, label),
+        format_lexer_section(&lex, content, label, label.unwrap_or(path)),
         format_cst_section(&cst, label),
     )
 }
@@ -226,16 +231,20 @@ fn run_kotlin(
     diags.extend_from_slice(&analysis_diags);
     (
         diags,
-        format_lexer_section(&lex, content, label),
+        format_lexer_section(&lex, content, label, label.unwrap_or(path)),
         format_cst_section(&root, label),
     )
 }
 
 /// One aligned row per token. A section is checked for losslessness as it is
 /// written (REQ-8931).
-fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> String {
+fn format_lexer_section(
+    lex: &LexOutput,
+    content: &str,
+    label: Option<&str>,
+    fixture: &str,
+) -> String {
     let mut s = format_header("Lexer", label);
-    let fixture = label.unwrap_or("<input>");
     let mut offset = 0usize;
     for token in &lex.tokens {
         let len = token.len as usize;
@@ -243,7 +252,15 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
             len > 0,
             "the lexer must advance at byte {offset} ({fixture})"
         );
-        let text = content[offset..offset + len]
+        let end = offset
+            .checked_add(len)
+            .filter(|&end| end <= content.len() && content.is_char_boundary(end))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the lexer produced an out-of-bounds or non-UTF-8-boundary token at byte {offset}..+{len} ({fixture})"
+                )
+            });
+        let text = content[offset..end]
             .replace('\n', "\\n")
             .replace('\r', "\\r")
             .replace('\t', "\\t");
@@ -253,7 +270,7 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
             token.len,
             text
         ));
-        offset += len;
+        offset = end;
     }
     assert_eq!(
         offset,

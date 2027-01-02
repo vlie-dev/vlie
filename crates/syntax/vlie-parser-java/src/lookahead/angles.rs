@@ -64,10 +64,11 @@ fn angle_at(p: &Parser, at: usize, tokens: TypeArgs) -> Option<Angle> {
     if p.nth(at) != SyntaxKind::LT {
         return None;
     }
-    let key = (p.current_pos() + at, tokens);
+    let view_end = p.token_view_end();
+    let key = (p.current_pos() + at, view_end, tokens);
     let mut memo = p.scans.angles.0.borrow_mut();
     if !memo.contains_key(&key) {
-        scan_angles(p, at, tokens, &mut memo);
+        scan_angles(p, at, view_end, tokens, &mut memo);
     }
     memo.get(&key).copied()
 }
@@ -76,8 +77,9 @@ fn angle_at(p: &Parser, at: usize, tokens: TypeArgs) -> Option<Angle> {
 fn scan_angles(
     p: &Parser,
     at: usize,
+    view_end: usize,
     tokens: TypeArgs,
-    memo: &mut FxHashMap<(usize, TypeArgs), Angle>,
+    memo: &mut FxHashMap<(usize, usize, TypeArgs), Angle>,
 ) {
     let start = p.current_pos();
     let mut open = Vec::new();
@@ -87,7 +89,7 @@ fn scan_angles(
         let kind = p.nth(next);
         let mut resolve = |opened: usize, close: Option<(usize, bool)>| {
             memo.insert(
-                (start + opened, tokens),
+                (start + opened, view_end, tokens),
                 Angle {
                     close,
                     adjacent_names: last_adjacent_names.is_some_and(|names| names > opened),

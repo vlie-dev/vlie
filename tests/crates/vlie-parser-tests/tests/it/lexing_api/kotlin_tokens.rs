@@ -74,12 +74,49 @@ fn hard_and_soft_keywords() {
     }
 
     for text in [
-        "abstract", "actual", "annotation", "by", "catch", "companion", "const", "constructor",
-        "crossinline", "data", "delegate", "dynamic", "enum", "expect", "external", "field",
-        "file", "final", "finally", "get", "import", "infix", "init", "inline", "inner",
-        "internal", "lateinit", "noinline", "open", "operator", "out", "override", "private",
-        "protected", "public", "reified", "sealed", "set", "suspend", "tailrec", "value",
-        "vararg", "where",
+        "abstract",
+        "actual",
+        "annotation",
+        "by",
+        "catch",
+        "companion",
+        "const",
+        "constructor",
+        "crossinline",
+        "data",
+        "delegate",
+        "dynamic",
+        "enum",
+        "expect",
+        "external",
+        "field",
+        "file",
+        "final",
+        "finally",
+        "get",
+        "import",
+        "infix",
+        "init",
+        "inline",
+        "inner",
+        "internal",
+        "lateinit",
+        "noinline",
+        "open",
+        "operator",
+        "out",
+        "override",
+        "private",
+        "protected",
+        "public",
+        "reified",
+        "sealed",
+        "set",
+        "suspend",
+        "tailrec",
+        "value",
+        "vararg",
+        "where",
     ] {
         assert_eq!(kotlin_keyword(text), None, "soft keyword: {text}");
         assert_single(text, K::IDENT, &[]);
@@ -88,9 +125,21 @@ fn hard_and_soft_keywords() {
     assert_eq!(kotlin_keyword(""), None);
 
     assert_single("as?", K::KT_AS_SAFE_KW, &[]);
-    assert_lex("as ?", &[(K::KT_AS_KW, "as"), (K::WHITESPACE, " "), (K::QUESTION, "?")], &[]);
+    assert_lex(
+        "as ?",
+        &[
+            (K::KT_AS_KW, "as"),
+            (K::WHITESPACE, " "),
+            (K::QUESTION, "?"),
+        ],
+        &[],
+    );
     assert_lex("as?x", &[(K::KT_AS_SAFE_KW, "as?"), (K::IDENT, "x")], &[]);
-    assert_lex("as??", &[(K::KT_AS_SAFE_KW, "as?"), (K::QUESTION, "?")], &[]);
+    assert_lex(
+        "as??",
+        &[(K::KT_AS_SAFE_KW, "as?"), (K::QUESTION, "?")],
+        &[],
+    );
 }
 
 #[test]
@@ -106,32 +155,68 @@ fn shebang_only_at_file_start() {
         ],
         &[],
     );
-    assert_lex("#!/bin/sh\r\n", &[(K::SHEBANG, "#!/bin/sh"), (K::NEWLINE, "\r\n")], &[]);
+    assert_lex(
+        "#!/bin/sh\r\n",
+        &[(K::SHEBANG, "#!/bin/sh"), (K::NEWLINE, "\r\n")],
+        &[],
+    );
     assert_single("#!", K::SHEBANG, &[]);
     assert_single("#", K::HASH, &[]);
-    assert_lex(" #!", &[(K::WHITESPACE, " "), (K::HASH, "#"), (K::BANG, "!")], &[]);
-    assert_lex("\n#!", &[(K::NEWLINE, "\n"), (K::HASH, "#"), (K::BANG, "!")], &[]);
+    assert_lex(
+        " #!",
+        &[(K::WHITESPACE, " "), (K::HASH, "#"), (K::BANG, "!")],
+        &[],
+    );
+    assert_lex(
+        "\n#!",
+        &[(K::NEWLINE, "\n"), (K::HASH, "#"), (K::BANG, "!")],
+        &[],
+    );
 }
 
 #[test]
 fn line_block_and_doc_comments() {
-    assert_lex("// line\nx", &[(K::LINE_COMMENT, "// line"), (K::NEWLINE, "\n"), (K::IDENT, "x")], &[]);
-    assert_lex("// crlf\r\n", &[(K::LINE_COMMENT, "// crlf"), (K::NEWLINE, "\r\n")], &[]);
+    assert_lex(
+        "// line\nx",
+        &[
+            (K::LINE_COMMENT, "// line"),
+            (K::NEWLINE, "\n"),
+            (K::IDENT, "x"),
+        ],
+        &[],
+    );
+    assert_lex(
+        "// crlf\r\n",
+        &[(K::LINE_COMMENT, "// crlf"), (K::NEWLINE, "\r\n")],
+        &[],
+    );
     assert_single("// eof", K::LINE_COMMENT, &[]);
     assert_single("/* block */", K::BLOCK_COMMENT, &[]);
     assert_single("/** doc */", K::DOC_COMMENT, &[]);
     assert_single("/**/", K::BLOCK_COMMENT, &[]);
     assert_single("/***/", K::DOC_COMMENT, &[]);
     assert_single("/* outer /* inner */ tail */", K::BLOCK_COMMENT, &[]);
-    assert_single("/* /* */", K::BLOCK_COMMENT, &[D::KUnterminatedBlockComment]);
-    assert_single("/** unterminated", K::DOC_COMMENT, &[D::KUnterminatedBlockComment]);
+    assert_single(
+        "/* /* */",
+        K::BLOCK_COMMENT,
+        &[D::KUnterminatedBlockComment],
+    );
+    assert_single(
+        "/** unterminated",
+        K::DOC_COMMENT,
+        &[D::KUnterminatedBlockComment],
+    );
     assert_single("/*", K::BLOCK_COMMENT, &[D::KUnterminatedBlockComment]);
 }
 
 #[test]
 fn whitespace_newlines_and_illegal_characters() {
     assert_single(" \t\u{000C}", K::WHITESPACE, &[]);
-    assert_lex("\n\r\r\n", &[(K::NEWLINE, "\n"), (K::NEWLINE, "\r"), (K::NEWLINE, "\r\n")], &[]);
+    assert_lex(
+        "\n\r\r\n",
+        &[(K::NEWLINE, "\n"), (K::NEWLINE, "\r"), (K::NEWLINE, "\r\n")],
+        &[],
+    );
     for illegal in ["\u{000B}", "\u{0085}", "\0"] {
         assert_single(illegal, K::ERROR, &[D::KIllegalChar]);
     }
@@ -158,8 +243,11 @@ fn bare_dollar_runs_and_interpolation_prefix() {
     assert_lex(
         r#"$$ "a""#,
         &[
-            (K::ERROR, "$"), (K::ERROR, "$"), (K::WHITESPACE, " "),
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "a"),
+            (K::ERROR, "$"),
+            (K::ERROR, "$"),
+            (K::WHITESPACE, " "),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "a"),
             (K::STRING_TEMPLATE_END, "\""),
         ],
         &[D::KUnexpectedChar, D::KUnexpectedChar],
@@ -167,16 +255,20 @@ fn bare_dollar_runs_and_interpolation_prefix() {
     assert_lex(
         r#"$"a""#,
         &[
-            (K::INTERPOLATION_PREFIX, "$"), (K::STRING_TEMPLATE_START, "\""),
-            (K::STRING_TEMPLATE_PART, "a"), (K::STRING_TEMPLATE_END, "\""),
+            (K::INTERPOLATION_PREFIX, "$"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "a"),
+            (K::STRING_TEMPLATE_END, "\""),
         ],
         &[],
     );
     assert_lex(
         r#"$$$"""a""""#,
         &[
-            (K::INTERPOLATION_PREFIX, "$$$"), (K::STRING_TEMPLATE_START, "\"\"\""),
-            (K::STRING_TEMPLATE_PART, "a"), (K::STRING_TEMPLATE_END, "\"\"\""),
+            (K::INTERPOLATION_PREFIX, "$$$"),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "a"),
+            (K::STRING_TEMPLATE_END, "\"\"\""),
         ],
         &[],
     );
@@ -246,12 +338,35 @@ fn kotlin_operators_and_punctuation() {
 #[test]
 fn valid_numeric_literals_and_member_dot() {
     let groups: &[(K, &[&str])] = &[
-        (K::INT_LITERAL, &["0", "42", "1_000__000", "0xFF", "0X1A_2B", "0b1010", "0B11_00"]),
+        (
+            K::INT_LITERAL,
+            &[
+                "0",
+                "42",
+                "1_000__000",
+                "0xFF",
+                "0X1A_2B",
+                "0b1010",
+                "0B11_00",
+            ],
+        ),
         (K::LONG_LITERAL, &["0L", "42L", "0x1L", "0b1L"]),
-        (K::UINT_LITERAL, &["0u", "42U", "1_u", "1_U", "0x1u", "0b1u"]),
-        (K::ULONG_LITERAL, &["0uL", "42UL", "1_uL", "1_UL", "0x1UL", "0b1uL"]),
-        (K::DOUBLE_LITERAL, &["0.5", "1.5", ".5", ".5e+2", "1e10", "0e0"]),
-        (K::FLOAT_LITERAL, &["1.5f", "1.5F", ".5E-2f", "1f", "0F", "1_0.2_3e1_2F"]),
+        (
+            K::UINT_LITERAL,
+            &["0u", "42U", "1_u", "1_U", "0x1u", "0b1u"],
+        ),
+        (
+            K::ULONG_LITERAL,
+            &["0uL", "42UL", "1_uL", "1_UL", "0x1UL", "0b1uL"],
+        ),
+        (
+            K::DOUBLE_LITERAL,
+            &["0.5", "1.5", ".5", ".5e+2", "1e10", "0e0"],
+        ),
+        (
+            K::FLOAT_LITERAL,
+            &["1.5f", "1.5F", ".5E-2f", "1f", "0F", "1_0.2_3e1_2F"],
+        ),
     ];
     for &(kind, inputs) in groups {
         for &text in inputs {
@@ -262,30 +377,61 @@ fn valid_numeric_literals_and_member_dot() {
     assert_lex(
         "1.toString()",
         &[
-            (K::INT_LITERAL, "1"), (K::DOT, "."), (K::IDENT, "toString"),
-            (K::L_PAREN, "("), (K::R_PAREN, ")"),
+            (K::INT_LITERAL, "1"),
+            (K::DOT, "."),
+            (K::IDENT, "toString"),
+            (K::L_PAREN, "("),
+            (K::R_PAREN, ")"),
         ],
         &[],
     );
-    assert_lex("1..5", &[(K::INT_LITERAL, "1"), (K::RANGE, ".."), (K::INT_LITERAL, "5")], &[]);
-    assert_lex("1._5", &[(K::INT_LITERAL, "1"), (K::DOT, "."), (K::IDENT, "_5")], &[]);
+    assert_lex(
+        "1..5",
+        &[
+            (K::INT_LITERAL, "1"),
+            (K::RANGE, ".."),
+            (K::INT_LITERAL, "5"),
+        ],
+        &[],
+    );
+    assert_lex(
+        "1._5",
+        &[(K::INT_LITERAL, "1"), (K::DOT, "."), (K::IDENT, "_5")],
+        &[],
+    );
 }
 
 #[test]
 fn numeric_literal_diagnostics() {
     let groups: &[(K, D, &[&str])] = &[
-        (K::INT_LITERAL, D::KLeadingZeroInDecimalLiteral, &["00", "0123", "0_1"]),
-        (K::LONG_LITERAL, D::KWrongLongSuffix, &["1l", "0x1l", "0b1l"]),
+        (
+            K::INT_LITERAL,
+            D::KLeadingZeroInDecimalLiteral,
+            &["00", "0123", "0_1"],
+        ),
+        (
+            K::LONG_LITERAL,
+            D::KWrongLongSuffix,
+            &["1l", "0x1l", "0b1l"],
+        ),
         (K::ULONG_LITERAL, D::KWrongLongSuffix, &["1ul", "1_ul"]),
         (K::INT_LITERAL, D::KInvalidNumericLiteral, &["0x", "0b"]),
         (K::LONG_LITERAL, D::KInvalidNumericLiteral, &["0bL"]),
-        (K::INT_LITERAL, D::KNumericUnderscoreSequence, &["1_", "0_", "0x_1", "0x1_", "0b_1", "0b1_"]),
+        (
+            K::INT_LITERAL,
+            D::KNumericUnderscoreSequence,
+            &["1_", "0_", "0x_1", "0x1_", "0b_1", "0b1_"],
+        ),
         (K::LONG_LITERAL, D::KNumericUnderscoreSequence, &["1_L"]),
         (K::INT_LITERAL, D::KIllegalBinaryDigit, &["0b2"]),
         (K::LONG_LITERAL, D::KIllegalBinaryDigit, &["0b109L"]),
         (K::DOUBLE_LITERAL, D::KExpectedDigit, &["1e", "1e+", "1e_"]),
         (K::FLOAT_LITERAL, D::KExpectedDigit, &["1.0E-f"]),
-        (K::DOUBLE_LITERAL, D::KMalformedFpLit, &["1_.5", "1.5_", "1_e2", "1e_2", ".5_"]),
+        (
+            K::DOUBLE_LITERAL,
+            D::KMalformedFpLit,
+            &["1_.5", "1.5_", "1_e2", "1e_2", ".5_"],
+        ),
         (K::FLOAT_LITERAL, D::KMalformedFpLit, &["1_f"]),
     ];
     for &(kind, diag, inputs) in groups {
@@ -293,12 +439,23 @@ fn numeric_literal_diagnostics() {
             assert_single(text, kind, &[diag]);
         }
     }
-    assert_lex("0xG", &[(K::INT_LITERAL, "0x"), (K::IDENT, "G")], &[D::KExpectedHexDigit]);
+    assert_lex(
+        "0xG",
+        &[(K::INT_LITERAL, "0x"), (K::IDENT, "G")],
+        &[D::KExpectedHexDigit],
+    );
 }
 
 #[test]
 fn strings_templates_and_multi_dollar_interpolation() {
-    assert_lex(r#""""#, &[(K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_END, "\"")], &[]);
+    assert_lex(
+        r#""""#,
+        &[
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_END, "\""),
+        ],
+        &[],
+    );
     assert_lex(
         r#""\t\b\n\r\'\"\\\$\u0041""#,
         &[
@@ -311,9 +468,12 @@ fn strings_templates_and_multi_dollar_interpolation() {
     assert_lex(
         r#""hi $name $`my var` $100 $``""#,
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "hi "),
-            (K::STRING_REF, "$name"), (K::STRING_TEMPLATE_PART, " "),
-            (K::STRING_REF, "$`my var`"), (K::STRING_TEMPLATE_PART, " $100 $``"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "hi "),
+            (K::STRING_REF, "$name"),
+            (K::STRING_TEMPLATE_PART, " "),
+            (K::STRING_REF, "$`my var`"),
+            (K::STRING_TEMPLATE_PART, " $100 $``"),
             (K::STRING_TEMPLATE_END, "\""),
         ],
         &[],
@@ -321,31 +481,48 @@ fn strings_templates_and_multi_dollar_interpolation() {
     assert_lex(
         r#"$$"$a $$b $$$c $${x}""#,
         &[
-            (K::INTERPOLATION_PREFIX, "$$"), (K::STRING_TEMPLATE_START, "\""),
-            (K::STRING_TEMPLATE_PART, "$a "), (K::STRING_REF, "$$b"),
-            (K::STRING_TEMPLATE_PART, " $"), (K::STRING_REF, "$$c"),
-            (K::STRING_TEMPLATE_PART, " "), (K::TEMPLATE_ENTRY_START, "$${"),
-            (K::IDENT, "x"), (K::TEMPLATE_ENTRY_END, "}"), (K::STRING_TEMPLATE_END, "\""),
+            (K::INTERPOLATION_PREFIX, "$$"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "$a "),
+            (K::STRING_REF, "$$b"),
+            (K::STRING_TEMPLATE_PART, " $"),
+            (K::STRING_REF, "$$c"),
+            (K::STRING_TEMPLATE_PART, " "),
+            (K::TEMPLATE_ENTRY_START, "$${"),
+            (K::IDENT, "x"),
+            (K::TEMPLATE_ENTRY_END, "}"),
+            (K::STRING_TEMPLATE_END, "\""),
         ],
         &[],
     );
     assert_lex(
         r#""${"a$b"}""#,
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::TEMPLATE_ENTRY_START, "${"),
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "a"),
-            (K::STRING_REF, "$b"), (K::STRING_TEMPLATE_END, "\""),
-            (K::TEMPLATE_ENTRY_END, "}"), (K::STRING_TEMPLATE_END, "\""),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::TEMPLATE_ENTRY_START, "${"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "a"),
+            (K::STRING_REF, "$b"),
+            (K::STRING_TEMPLATE_END, "\""),
+            (K::TEMPLATE_ENTRY_END, "}"),
+            (K::STRING_TEMPLATE_END, "\""),
         ],
         &[],
     );
     assert_lex(
         r#""${ { a } }""#,
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::TEMPLATE_ENTRY_START, "${"),
-            (K::WHITESPACE, " "), (K::L_BRACE, "{"), (K::WHITESPACE, " "),
-            (K::IDENT, "a"), (K::WHITESPACE, " "), (K::R_BRACE, "}"),
-            (K::WHITESPACE, " "), (K::TEMPLATE_ENTRY_END, "}"), (K::STRING_TEMPLATE_END, "\""),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::TEMPLATE_ENTRY_START, "${"),
+            (K::WHITESPACE, " "),
+            (K::L_BRACE, "{"),
+            (K::WHITESPACE, " "),
+            (K::IDENT, "a"),
+            (K::WHITESPACE, " "),
+            (K::R_BRACE, "}"),
+            (K::WHITESPACE, " "),
+            (K::TEMPLATE_ENTRY_END, "}"),
+            (K::STRING_TEMPLATE_END, "\""),
         ],
         &[],
     );
@@ -356,7 +533,8 @@ fn raw_multiline_strings_and_extra_quotes() {
     assert_lex(
         r#""""a\q""b""""#,
         &[
-            (K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, r#"a\q""b"#),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, r#"a\q""b"#),
             (K::STRING_TEMPLATE_END, "\"\"\""),
         ],
         &[],
@@ -364,7 +542,8 @@ fn raw_multiline_strings_and_extra_quotes() {
     assert_lex(
         r#"""""a"""""#,
         &[
-            (K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, "\"a\""),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "\"a\""),
             (K::STRING_TEMPLATE_END, "\"\"\""),
         ],
         &[],
@@ -373,7 +552,8 @@ fn raw_multiline_strings_and_extra_quotes() {
     assert_lex(
         &nine_quotes,
         &[
-            (K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, "\"\"\""),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "\"\"\""),
             (K::STRING_TEMPLATE_END, "\"\"\""),
         ],
         &[],
@@ -381,8 +561,10 @@ fn raw_multiline_strings_and_extra_quotes() {
     assert_lex(
         r#"$$"""$a $$b""""#,
         &[
-            (K::INTERPOLATION_PREFIX, "$$"), (K::STRING_TEMPLATE_START, "\"\"\""),
-            (K::STRING_TEMPLATE_PART, "$a "), (K::STRING_REF, "$$b"),
+            (K::INTERPOLATION_PREFIX, "$$"),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "$a "),
+            (K::STRING_REF, "$$b"),
             (K::STRING_TEMPLATE_END, "\"\"\""),
         ],
         &[],
@@ -394,44 +576,62 @@ fn unterminated_string_and_interpolation_contexts() {
     assert_lex(
         "\"abc\nx",
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "abc"),
-            (K::STRING_TEMPLATE_END, "\n"), (K::IDENT, "x"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "abc"),
+            (K::STRING_TEMPLATE_END, "\n"),
+            (K::IDENT, "x"),
         ],
         &[D::KUnterminatedString],
     );
     assert_lex(
         "\"abc\r\n",
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "abc"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "abc"),
             (K::STRING_TEMPLATE_END, "\r\n"),
         ],
         &[D::KUnterminatedString],
     );
     assert_lex(
         "\"unclosed",
-        &[(K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "unclosed")],
+        &[
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "unclosed"),
+        ],
         &[D::KUnterminatedString],
     );
     assert_lex(
         "\"\"\"unclosed",
-        &[(K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, "unclosed")],
+        &[
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "unclosed"),
+        ],
         &[D::KUnterminatedMultilineString],
     );
     assert_lex(
         "\"\"\"\"",
-        &[(K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, "\"")],
+        &[
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "\""),
+        ],
         &[D::KUnterminatedMultilineString],
     );
     assert_lex(
         "\"${x",
-        &[(K::STRING_TEMPLATE_START, "\""), (K::TEMPLATE_ENTRY_START, "${"), (K::IDENT, "x")],
+        &[
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::TEMPLATE_ENTRY_START, "${"),
+            (K::IDENT, "x"),
+        ],
         &[D::KUnterminatedInterpolation],
     );
     assert_lex(
         "\"${\"\"\"unclosed",
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::TEMPLATE_ENTRY_START, "${"),
-            (K::STRING_TEMPLATE_START, "\"\"\""), (K::STRING_TEMPLATE_PART, "unclosed"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::TEMPLATE_ENTRY_START, "${"),
+            (K::STRING_TEMPLATE_START, "\"\"\""),
+            (K::STRING_TEMPLATE_PART, "unclosed"),
         ],
         &[D::KUnterminatedMultilineString],
     );
@@ -459,14 +659,18 @@ fn string_escape_diagnostics() {
     assert_lex(
         "\"\\\n",
         &[
-            (K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "\\"),
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "\\"),
             (K::STRING_TEMPLATE_END, "\n"),
         ],
         &[D::KInvalidEscape, D::KUnterminatedString],
     );
     assert_lex(
         "\"\\",
-        &[(K::STRING_TEMPLATE_START, "\""), (K::STRING_TEMPLATE_PART, "\\")],
+        &[
+            (K::STRING_TEMPLATE_START, "\""),
+            (K::STRING_TEMPLATE_PART, "\\"),
+        ],
         &[D::KUnterminatedString],
     );
 }
@@ -474,7 +678,16 @@ fn string_escape_diagnostics() {
 #[test]
 fn character_literals_and_diagnostics() {
     for input in [
-        "'a'", r"'\n'", r"'\r'", r"'\t'", r"'\b'", r"'\\'", r"'\''", r#"'\"'"#, r"'\$'", r"'\u0041'",
+        "'a'",
+        r"'\n'",
+        r"'\r'",
+        r"'\t'",
+        r"'\b'",
+        r"'\\'",
+        r"'\''",
+        r#"'\"'"#,
+        r"'\$'",
+        r"'\u0041'",
     ] {
         assert_single(input, K::CHAR_LITERAL, &[]);
     }
@@ -496,8 +709,16 @@ fn character_literals_and_diagnostics() {
     ] {
         assert_single(input, K::CHAR_LITERAL, &[diag]);
     }
-    assert_lex("'\n", &[(K::CHAR_LITERAL, "'"), (K::NEWLINE, "\n")], &[D::KUnterminatedString]);
-    assert_lex("'ab\n", &[(K::CHAR_LITERAL, "'ab"), (K::NEWLINE, "\n")], &[D::KUnterminatedString]);
+    assert_lex(
+        "'\n",
+        &[(K::CHAR_LITERAL, "'"), (K::NEWLINE, "\n")],
+        &[D::KUnterminatedString],
+    );
+    assert_lex(
+        "'ab\n",
+        &[(K::CHAR_LITERAL, "'ab"), (K::NEWLINE, "\n")],
+        &[D::KUnterminatedString],
+    );
 }
 
 #[test]
@@ -508,12 +729,19 @@ fn backtick_identifiers_and_diagnostics() {
     assert_lex(
         "`a\nb`c`",
         &[
-            (K::ERROR, "`"), (K::IDENT, "a"), (K::NEWLINE, "\n"),
-            (K::IDENT, "b"), (K::IDENT, "`c`"),
+            (K::ERROR, "`"),
+            (K::IDENT, "a"),
+            (K::NEWLINE, "\n"),
+            (K::IDENT, "b"),
+            (K::IDENT, "`c`"),
         ],
         &[D::KNewlineInBacktickIdentifier],
     );
-    assert_lex("`abc", &[(K::ERROR, "`"), (K::IDENT, "abc")], &[D::KUnterminatedBacktickIdentifier]);
+    assert_lex(
+        "`abc",
+        &[(K::ERROR, "`"), (K::IDENT, "abc")],
+        &[D::KUnterminatedBacktickIdentifier],
+    );
     assert_lex(
         "`abc\n",
         &[(K::ERROR, "`"), (K::IDENT, "abc"), (K::NEWLINE, "\n")],
@@ -524,10 +752,19 @@ fn backtick_identifiers_and_diagnostics() {
 #[test]
 fn literal_identifier_and_template_helpers() {
     for (input, expected) in [
-        ("foo", "foo"), ("`when`", "when"), ("`a b`", "a b"), ("``", ""),
-        ("`unclosed", "`unclosed"), ("unopened`", "unopened`"), ("`", "`"),
+        ("foo", "foo"),
+        ("`when`", "when"),
+        ("`a b`", "a b"),
+        ("``", ""),
+        ("`unclosed", "`unclosed"),
+        ("unopened`", "unopened`"),
+        ("`", "`"),
     ] {
-        assert_eq!(identifier_name(input), expected, "identifier_name({input:?})");
+        assert_eq!(
+            identifier_name(input),
+            expected,
+            "identifier_name({input:?})"
+        );
     }
 
     assert_eq!(
@@ -538,22 +775,55 @@ fn literal_identifier_and_template_helpers() {
         kotlin_template_part_value(r#"\t\b\n\r\'\"\\\$\u0041"#, false),
         "\t\u{0008}\n\r'\"\\$A".into()
     );
-    for verbatim in ["plain text", "", r"\u", r"\u12", r"\u123G", r"\", r"abc\", r"\q", "😀"] {
-        assert_eq!(kotlin_template_part_value(verbatim, false), verbatim.into(), "{verbatim:?}");
+    for verbatim in [
+        "plain text",
+        "",
+        r"\u",
+        r"\u12",
+        r"\u123G",
+        r"\",
+        r"abc\",
+        r"\q",
+        "😀",
+    ] {
+        assert_eq!(
+            kotlin_template_part_value(verbatim, false),
+            verbatim.into(),
+            "{verbatim:?}"
+        );
     }
-    assert_eq!(kotlin_template_part_value(r"\u12\n", false), "\\u12\n".into());
+    assert_eq!(
+        kotlin_template_part_value(r"\u12\n", false),
+        "\\u12\n".into()
+    );
     assert_eq!(kotlin_template_part_value(r"😀\n", false), "😀\n".into());
-    assert_eq!(kotlin_template_part_value(r"\uD800", false), JvmString::from_units(&[0xD800]));
+    assert_eq!(
+        kotlin_template_part_value(r"\uD800", false),
+        JvmString::from_units(&[0xD800])
+    );
 
     for (input, expected) in [
-        (r"'\t'", 0x09), (r"'\b'", 0x08), (r"'\n'", 0x0A), (r"'\r'", 0x0D),
-        (r"'\''", 0x27), (r#"'\"'"#, 0x22), (r"'\$'", 0x24), (r"'\u0041'", 0x0041),
-        (r"'\uD800'", 0xD800), ("'z'", b'z' as u16), ("'ab'", b'a' as u16), ("'😀'", 0xD83D),
+        (r"'\t'", 0x09),
+        (r"'\b'", 0x08),
+        (r"'\n'", 0x0A),
+        (r"'\r'", 0x0D),
+        (r"'\''", 0x27),
+        (r#"'\"'"#, 0x22),
+        (r"'\$'", 0x24),
+        (r"'\u0041'", 0x0041),
+        (r"'\uD800'", 0xD800),
+        ("'z'", b'z' as u16),
+        ("'ab'", b'a' as u16),
+        ("'😀'", 0xD83D),
     ] {
         assert_eq!(kotlin_char_value(input), expected, "char value: {input}");
     }
     for backslash in [r"'\\'", r"'\q'", r"'\u12'", r"'\uZZZZ'", r"'\'"] {
-        assert_eq!(kotlin_char_value(backslash), 0x5C, "char value: {backslash}");
+        assert_eq!(
+            kotlin_char_value(backslash),
+            0x5C,
+            "char value: {backslash}"
+        );
     }
     for empty in ["''", "'", ""] {
         assert_eq!(kotlin_char_value(empty), 0, "char value: {empty:?}");
@@ -566,20 +836,46 @@ fn literal_identifier_and_template_helpers() {
         assert_eq!(kotlin_integer_value(seven), Some(7), "{seven}");
     }
     for (input, expected) in [
-        ("42", 42), ("0123", 123), ("0XFF_AA", 0xFFAA), ("0B1100_0011", 0b1100_0011),
-        ("0XFFu", 0xFF), ("0B10UL", 2), ("18446744073709551615UL", u64::MAX),
+        ("42", 42),
+        ("0123", 123),
+        ("0XFF_AA", 0xFFAA),
+        ("0B1100_0011", 0b1100_0011),
+        ("0XFFu", 0xFF),
+        ("0B10UL", 2),
+        ("18446744073709551615UL", u64::MAX),
     ] {
-        assert_eq!(kotlin_integer_value(input), Some(expected), "int value: {input}");
+        assert_eq!(
+            kotlin_integer_value(input),
+            Some(expected),
+            "int value: {input}"
+        );
     }
-    for invalid in ["", "0x", "0X", "0b", "0B", "0b2", "0xG", "uL", "18446744073709551616u"] {
-        assert_eq!(kotlin_integer_value(invalid), None, "invalid int: {invalid}");
+    for invalid in [
+        "",
+        "0x",
+        "0X",
+        "0b",
+        "0B",
+        "0b2",
+        "0xG",
+        "uL",
+        "18446744073709551616u",
+    ] {
+        assert_eq!(
+            kotlin_integer_value(invalid),
+            None,
+            "invalid int: {invalid}"
+        );
     }
 
     for raw in ["\"\"\"", "$\"\"\"", "$$\"\"\""] {
         assert!(kotlin_template_is_raw(raw), "expected raw: {raw}");
     }
     for non_raw in ["\"", "$$\"", "\"\"", ""] {
-        assert!(!kotlin_template_is_raw(non_raw), "expected non-raw: {non_raw}");
+        assert!(
+            !kotlin_template_is_raw(non_raw),
+            "expected non-raw: {non_raw}"
+        );
     }
     assert_eq!(kotlin_string_ref_name("$foo"), "foo");
     assert_eq!(kotlin_string_ref_name("$$$foo"), "foo");
@@ -596,9 +892,18 @@ fn lex_with_panics_on_stalled_dispatch() {
 fn lex_with_recovers_on_stall_and_tracks_mode() {
     let stalled = lex_with("ab", |_, _| (K::IDENT, None), false);
     assert_eq!(stalled.tokens.len(), 2);
-    assert!(stalled.tokens.iter().all(|t| t.kind == K::ERROR && t.len == 1));
+    assert!(
+        stalled
+            .tokens
+            .iter()
+            .all(|t| t.kind == K::ERROR && t.len == 1)
+    );
     assert_eq!(
-        stalled.diagnostics.iter().map(|d| d.kind).collect::<Vec<_>>(),
+        stalled
+            .diagnostics
+            .iter()
+            .map(|d| d.kind)
+            .collect::<Vec<_>>(),
         vec![D::KUnexpectedChar, D::KUnexpectedChar]
     );
 

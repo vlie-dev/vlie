@@ -332,15 +332,15 @@ the script host. `\n` and bare `\r` record the next line start, while
 Internal positions stay UTF-8 byte offsets; `vlie-lsp` converts at its
 boundary via `PositionCodec`.
 
-| Method                                                     | Behavior                                                      |
-| ---------------------------------------------------------- | ------------------------------------------------------------- |
-| `line_col(offset) -> (u32, u32)`                           | Binary search to 0-indexed `(line, byte_col)`                 |
-| `scalar_line_col(source, offset) -> (u32, u32)`            | 0-indexed `(line, scalar_col)` for byte offset                |
-| `scalar_offset(source, line, col) -> Option<u32>`          | Scalar `(line, col)` to byte offset (`None` if out of bounds) |
-| `line_count -> u32`                                        | Total line count (`>= 1`)                                     |
-| `line_start(line) -> u32`                                  | Starting byte offset of `line`                                |
-| `to_utf16_col(source, line, byte_col) -> u32`              | Byte column to UTF-16 code units                              |
-| `from_utf16_col_checked(source, line, col) -> Option<u32>` | Checked UTF-16 code units to byte column                      |
+| Method                                                     | Behavior                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `line_col(offset) -> (u32, u32)`                           | Binary search to 0-indexed `(line, byte_col)`                                |
+| `scalar_line_col(source, offset) -> Option<(u32, u32)>`    | Checked 0-indexed `(line, scalar_col)` (`None` if out of bounds or mid-char) |
+| `scalar_offset(source, line, col) -> Option<u32>`          | Scalar `(line, col)` to byte offset (`None` if out of bounds)                |
+| `line_count -> u32`                                        | Total line count (`>= 1`)                                                    |
+| `line_start(line) -> u32`                                  | Starting byte offset of `line`                                               |
+| `to_utf16_col(source, line, byte_col) -> u32`              | Byte column to UTF-16 code units                                             |
+| `from_utf16_col_checked(source, line, col) -> Option<u32>` | Checked UTF-16 code units to byte column                                     |
 
 ### Lexer diagnostics
 
