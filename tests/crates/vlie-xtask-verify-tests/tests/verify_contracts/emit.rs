@@ -76,23 +76,27 @@ fn table_uses_the_same_grammar_slots_and_token_methods_as_ast() {
         .unwrap();
     let kinds =
         Kinds::parse("    IDENT = 0x0001,\n    A = 0x0002,\n    B = 0x0003,\n    C = 0x0004,\n");
-    let plan = Ast::plan(&grammar, &kinds, Language::Java).unwrap();
-    let sources = plan.sources("grammar.ungram", "java");
-    assert!(sources.ast.contains("fn ident_token("));
-    assert!(
-        sources
-            .table
-            .contains("use vlie_parse_queries::ast::java::*;")
-    );
-    assert!(sources.table.contains("name: \"A\""));
-    assert!(sources.table.contains("name: \"B\""));
-    assert!(sources.table.contains("B::cast(n.clone()).map(|n| n.x())"));
-    assert!(
-        sources
-            .table
-            .contains("all(B::cast(n.clone()).map(|n| n.items()))")
-    );
-    assert!(sources.table.contains("A::cast(n.clone())?.ident_token()"));
+    for (language, module) in [(Language::Java, "java"), (Language::Kotlin, "kotlin")] {
+        let plan = Ast::plan(&grammar, &kinds, language).unwrap();
+        let sources = plan.sources("grammar.ungram", module);
+        assert!(sources.ast.contains("fn ident_token("), "{module}");
+        assert!(
+            sources
+                .table
+                .contains(&format!("use vlie_ast_{module}::*;")),
+            "{module}"
+        );
+        assert!(sources.table.contains("use vlie_syntax::parser::AstNode;"));
+        assert!(sources.table.contains("name: \"A\""));
+        assert!(sources.table.contains("name: \"B\""));
+        assert!(sources.table.contains("B::cast(n.clone()).map(|n| n.x())"));
+        assert!(
+            sources
+                .table
+                .contains("all(B::cast(n.clone()).map(|n| n.items()))")
+        );
+        assert!(sources.table.contains("A::cast(n.clone())?.ident_token()"));
+    }
 }
 
 #[test]

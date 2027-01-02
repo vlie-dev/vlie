@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 69 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 72 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -308,7 +308,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 180 member crates grouped in ten
-directories under `crates/<group>/`, and 69 test crates under
+directories under `crates/<group>/`, and 72 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -562,6 +562,8 @@ the companion test boundaries.
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | `vlie-agent-setup-tests`                         | Tests of agent configuration patching, adapters, commands, and skill installation.                                    |
 | `vlie-analysis-tests`                            | Public Java and Kotlin semantic and HIR analysis, module, diagnostic, and analysis-driver contract tests.             |
+| `vlie-ast-java-tests`                            | Public contract tests for vlie-ast-java.                                                                              |
+| `vlie-ast-kotlin-tests`                          | Public contract tests for vlie-ast-kotlin.                                                                            |
 | `vlie-bench-tests`                               | Compiler-backed benchmark workload and result contract tests.                                                         |
 | `vlie-bench-harness-tests`                       | Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests.    |
 | `vlie-bench-interactive-tests`                   | Public interactive LSP budget and sampling contract tests.                                                            |
@@ -573,6 +575,7 @@ the companion test boundaries.
 | `vlie-corpus-tests`                              | Source-conformance and real-project corpus reader, catalog, comparison, and report contract tests.                    |
 | `vlie-declaration-tests`                         | Public declaration indexing, visibility, type projection, Kotlin facade, and declaration provider tests.              |
 | `vlie-diagnostics-tests`                         | Public diagnostic model, configuration, and compiler key tests.                                                       |
+| `vlie-documentation-comment-tests`               | Public contract tests for vlie-documentation-comment.                                                                 |
 | `vlie-extension-abi-tests`                       | Versioned extension data model and host interface contract tests.                                                     |
 | `vlie-extension-starlark-tests`                  | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                    |
 | `vlie-extension-wasm-tests`                      | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.            |
@@ -597,7 +600,7 @@ the companion test boundaries.
 | `vlie-mcp-tests`                                 | Model Context Protocol message and request isolation contract tests.                                                  |
 | `vlie-name-resolution-tests`                     | Name resolution, completion, constants, source indexing, and statement flow contract tests.                           |
 | `vlie-oracle-tests`                              | Conformance oracle CLI, compiler fixture parsing, verdict hashing, and type-record format tests.                      |
-| `vlie-parser-tests`                              | Lexer, syntax, Java and Kotlin parser, AST, incremental parse, and syntax-check tests.                                |
+| `vlie-parser-tests`                              | Lexer, syntax, Java and Kotlin parser, incremental parse, and syntax-check tests.                                     |
 | `vlie-project-tests`                             | Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests.                       |
 | `vlie-release-check-tests`                       | Public release policy and HTTP transport tests.                                                                       |
 | `vlie-runtime-tests`                             | Public runtime scheduler, cancellation, confined filesystem, and telemetry tests.                                     |
@@ -939,7 +942,7 @@ projects. The local benchmarks measure performance on other workspaces
 ### Workspace lints and Rust hygiene
 
 Every workspace crate (the root `vlie` package, all 180 crates grouped
-under `crates/`, and all 69 test crates under `tests/crates/`) inherits
+under `crates/`, and all 72 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

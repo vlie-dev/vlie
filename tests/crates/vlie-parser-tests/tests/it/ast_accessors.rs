@@ -11,6 +11,7 @@ mod grammar;
 mod java;
 mod kotlin;
 mod snippets;
+mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hint::black_box;
@@ -20,40 +21,14 @@ use rowan::NodeOrToken;
 use vlie_parse_queries::ast::java::make as java_make;
 use vlie_parse_queries::ast::kotlin::{labels, make as kotlin_make};
 use vlie_parse_queries::{
-    AstNode, ParseMode, SyntaxNode, SyntaxToken, lexer, parse_java, parse_java_module,
-    parse_kotlin, parse_kotlin_script,
+    AstNode, ParseMode, SyntaxNode, lexer, parse_java, parse_java_module, parse_kotlin,
+    parse_kotlin_script,
 };
 use vlie_syntax_kind::SyntaxKind;
 
 use grammar::{TreeGrammar, is_token};
 
-/// An accessor: its method, what it reads as the grammar names it, and a call
-/// of it on a node.
-type Accessor<T> = (&'static str, &'static str, fn(&SyntaxNode) -> T);
-
-/// The accessors of a node type.
-struct Node {
-    /// The node's name in the grammar.
-    name: &'static str,
-    /// The accessors of children, each with the name of its slot.
-    children: &'static [Accessor<Vec<SyntaxNode>>],
-    /// The accessors of tokens, each with its token.
-    tokens: &'static [Accessor<Option<SyntaxToken>>],
-}
-
-/// What an accessor of one child returned.
-fn one<N: AstNode>(child: Option<Option<N>>) -> Vec<SyntaxNode> {
-    all(child)
-}
-
-/// What an accessor of a list returned.
-fn all<N: AstNode>(children: Option<impl IntoIterator<Item = N>>) -> Vec<SyntaxNode> {
-    children
-        .into_iter()
-        .flatten()
-        .map(|child| child.syntax().clone())
-        .collect()
-}
+use types::{Node, all, one};
 
 #[derive(Copy, Clone)]
 enum Language {

@@ -25,7 +25,7 @@ pub(super) enum Mode {
 
 /// A problem in a reference, at a character index relative to the
 /// reference's start, which javac can put one before it.
-pub type Problem = (DiagnosticKind, isize);
+pub(super) type Problem = (DiagnosticKind, isize);
 
 /// One parsed parameter in a reference's parameter list, with character
 /// indices relative to the reference's start.
@@ -159,8 +159,7 @@ pub(super) fn parse_reference(sig: &[char], mode: Mode) -> Result<ParsedReferenc
 
 /// The significant tokens of `text`, each with the character index it
 /// starts at.
-/// Lex a documentation reference, retaining Unicode character offsets.
-pub fn tokens(text: &str) -> Vec<(SyntaxKind, usize)> {
+fn tokens(text: &str) -> Vec<(SyntaxKind, usize)> {
     let mut byte_offset = 0usize;
     let mut char_offset = 0usize;
     let mut out = Vec::new();
@@ -180,8 +179,7 @@ fn text(sig: &[char], start: usize, end: usize) -> String {
 }
 
 /// A qualified module name.
-/// Validate the module-name slice of a documentation reference.
-pub fn check_module(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
+fn check_module(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
     let tokens = tokens(&text(sig, start, end));
     let mut i = 0;
     loop {

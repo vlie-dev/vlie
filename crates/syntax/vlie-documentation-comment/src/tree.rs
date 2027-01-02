@@ -41,6 +41,8 @@ pub enum BlockTagKind {
         param_name: SmolStr,
         /// Range of the parameter name, including `<>` when present.
         param_range: TextRange,
+        /// Exact source span of the identifier, excluding angle brackets.
+        name_range: TextRange,
     },
     /// `@throws`, `@exception`, `@provides`, `@uses`, or `@see` with a
     /// reference (`None` when `}` immediately follows a block reference tag,

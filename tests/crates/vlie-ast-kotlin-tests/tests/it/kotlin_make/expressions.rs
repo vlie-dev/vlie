@@ -1,314 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_parse_queries::ast::kotlin::make::*;
-use vlie_parse_queries::ast::kotlin::*;
-use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
-use vlie_syntax_kind::SyntaxKind;
-
-fn round_trip(node: &impl AstNode, before: &str, after: &str, expected: &str) {
-    let syntax = node.syntax();
-    let printed = syntax.text().to_string();
-    assert_eq!(printed, expected);
-    let source = format!("{before}{printed}{after}");
-    for parse in [parse_kotlin, parse_kotlin_script] {
-        let parsed = parse(&source, ParseMode::Full);
-        assert!(
-            parsed.errors().is_empty(),
-            "{source}: {:?}",
-            parsed.errors()
-        );
-        let root = parsed.tree();
-        assert!(
-            root.syntax()
-                .descendants()
-                .all(|n| n.kind() != SyntaxKind::ERROR)
-        );
-        let reparsed = root
-            .syntax()
-            .descendants()
-            .find(|candidate| {
-                candidate.kind() == syntax.kind()
-                    && usize::from(candidate.text_range().start()) == before.len()
-                    && usize::from(candidate.text_range().len()) == printed.len()
-            })
-            .unwrap_or_else(|| panic!("missing {:?} in {:#?}", syntax.kind(), root.syntax()));
-        assert_eq!(
-            syntax.green(),
-            reparsed.green(),
-            "{source}\nbuilt: {syntax:#?}\nparsed: {reparsed:#?}"
-        );
-    }
-}
-
-fn id(text: &str) -> Identifier {
-    text.parse().expect("valid identifier in test input")
-}
-
-fn expr(text: &str) -> KtExpr {
-    let parse = parse_kotlin(&format!("val x={text}"), ParseMode::Full);
-    assert!(parse.errors().is_empty(), "{text}: {:?}", parse.errors());
-    parse
-        .tree()
-        .syntax()
-        .descendants()
-        .find_map(KtExpr::cast)
-        .expect("test source contains the requested node")
-}
-
-fn simple(text: &str) -> KtType {
-    KtType::KtUserType(simple_type(&id(text)))
-}
-
-#[test]
-fn names_quote_hard_keywords_and_keep_soft_keywords() {
-    for (input, spelling) in [
-        ("when", "`when`"),
-        ("total cost", "`total cost`"),
-        ("cost$", "`cost$`"),
-        ("2nd", "`2nd`"),
-        ("Δ2", "Δ2"),
-        ("open", "open"),
-        ("__", "`__`"),
-    ] {
-        let ident = id(input);
-        round_trip(&name(&ident), "fun f(", ": Int) {}", spelling);
-        round_trip(&name_ref(&ident), "val x=", "", spelling);
-        round_trip(&name_expr(&ident), "val x=", "", spelling);
-    }
-    for bad in [
-        "", "a`b", "a\nb", "a\rb", "a/b", "a.b", "a[b", "a:b", "a<b", "a;b", "a\\b", "a\0b",
-    ] {
-        assert_eq!(bad.parse::<Identifier>(), Err(InvalidIdentifier), "{bad:?}");
-    }
-}
-
-#[test]
-fn types_preserve_segments_projections_and_function_type_grouping() {
-    let int = simple("Int");
-    let text = simple("String");
-    round_trip(
-        &simple_type(&id("suspend")),
-        "typealias X=",
-        "",
-        "`suspend`",
-    );
-    let nullable = KtType::KtNullableType(nullable_type(&text));
-    round_trip(&nullable, "typealias X=", "", "String?");
-    let definitely = definitely_non_null_type(&simple("T"), &simple("Any"));
-    round_trip(&definitely, "fun <T> f(t:", ")=t", "T & Any");
-    let projections = [
-        type_projection(Projection::Invariant(&int)),
-        type_projection(Projection::In(&int)),
-        type_projection(Projection::Out(&nullable)),
-        type_projection(Projection::Star),
-    ];
-    let first = id("outer");
-    let inner = id("Inner");
-    let generic = user_type(
-        TypeSegment {
-            name: &first,
-            arguments: &[],
-        },
-        &[TypeSegment {
-            name: &inner,
-            arguments: &projections,
-        }],
-    );
-    round_trip(
-        &generic,
-        "typealias X=",
-        "",
-        "outer.Inner<Int, in Int, out String?, *>",
-    );
-    let param = FunctionTypeParameter {
-        name: Some(&id("n")),
-        type_: &int,
-    };
-    let suspended = KtType::KtFunctionType(function_type(FunctionType {
-        suspend: true,
-        receiver: Some(&nullable),
-        parameters: &[param],
-        result: &int,
-    }));
-    round_trip(
-        &suspended,
-        "typealias X=",
-        "",
-        "suspend String?.(n: Int) -> Int",
-    );
-    let parsed = parse_kotlin(
-        "typealias X = /* keep */ suspend () -> Int",
-        ParseMode::Full,
-    );
-    let with_comment = parsed
-        .tree()
-        .syntax()
-        .descendants()
-        .find_map(KtType::cast)
-        .expect("test source contains the requested node");
-    round_trip(
-        &nullable_type(&with_comment),
-        "typealias X=",
-        "",
-        "(/* keep */ suspend () -> Int)?",
-    );
-    let plain = KtType::KtFunctionType(function_type(FunctionType {
-        suspend: false,
-        receiver: None,
-        parameters: &[FunctionTypeParameter {
-            name: None,
-            type_: &int,
-        }],
-        result: &text,
-    }));
-    round_trip(&plain, "typealias X=", "", "(Int) -> String");
-    round_trip(
-        &nullable_type(&plain),
-        "typealias X=",
-        "",
-        "((Int) -> String)?",
-    );
-    round_trip(
-        &nullable_type(&suspended),
-        "typealias X=",
-        "",
-        "(suspend String?.(n: Int) -> Int)?",
-    );
-    round_trip(
-        &function_type(FunctionType {
-            suspend: true,
-            receiver: Some(&plain),
-            parameters: &[],
-            result: &int,
-        }),
-        "typealias X=",
-        "",
-        "suspend ((Int) -> String).() -> Int",
-    );
-}
-
-#[test]
-fn declarations_preserve_parameters_receivers_and_bodies() {
-    let int = simple("Int");
-    let one = expr("1");
-    let property = property(Binding::Val, &id("count"), Some(&int), Some(&one));
-    round_trip(&property, "class Owner {", "}", "val count: Int = 1");
-    round_trip(&property, "fun scope(){", "}", "val count: Int = 1");
-    round_trip(
-        &self::property(Binding::Var, &id("n"), Some(&int), None),
-        "fun scope(){",
-        "}",
-        "var n: Int",
-    );
-    let component = destructuring_component(Some(&id("a")), Some(&int));
-    let ignored = destructuring_component(None, None);
-    round_trip(
-        &destructuring_property(Binding::Val, &component, &[ignored], &expr("pair")),
-        "fun scope(){",
-        "}",
-        "val (a: Int, _) = pair",
-    );
-
-    let param = parameter(&id("n"), &int, Some(&one));
-    round_trip(&param, "fun scope(", ") {}", "n: Int = 1");
-    let type_params = [type_parameter(&id("T"), Some(&simple("Any")))];
-    let modifiers =
-        modifiers(&["private", "inline"]).expect("test source contains the requested node");
-    assert!(self::modifiers(&["arbitrary"]).is_none());
-    assert!(self::modifiers(&[]).is_none());
-    let function = function(Function {
-        modifiers: Some(&modifiers),
-        name: &id("extend"),
-        type_parameters: &type_params,
-        receiver: Some(&KtType::KtNullableType(nullable_type(&simple("String")))),
-        parameters: &[param],
-        return_type: Some(&int),
-        body: FunctionBody::Expression(&expr("n")),
-    });
-    round_trip(
-        &function,
-        "",
-        "",
-        "private inline fun <T: Any> String?.extend(n: Int = 1): Int = n",
-    );
-
-    let receiver = KtType::KtNullableType(nullable_type(&KtType::KtFunctionType(function_type(
-        FunctionType {
-            suspend: true,
-            receiver: None,
-            parameters: &[],
-            result: &int,
-        },
-    ))));
-    round_trip(
-        &self::function(Function {
-            modifiers: None,
-            name: &id("invokeOrZero"),
-            type_parameters: &[],
-            receiver: Some(&receiver),
-            parameters: &[],
-            return_type: None,
-            body: FunctionBody::Expression(&one),
-        }),
-        "",
-        "",
-        "fun (suspend () -> Int)?.invokeOrZero() = 1",
-    );
-
-    let block = block(&[KtStatement::KtDeclaration(KtDeclaration::KtPropertyDecl(
-        property.clone(),
-    ))]);
-    round_trip(&block, "fun scope()", "", "{ val count: Int = 1 }");
-    let block_function = self::function(Function {
-        modifiers: None,
-        name: &id("scope"),
-        type_parameters: &[],
-        receiver: None,
-        parameters: &[],
-        return_type: None,
-        body: FunctionBody::Block(&block),
-    });
-    round_trip(
-        &block_function,
-        "",
-        "",
-        "fun scope() { val count: Int = 1 }",
-    );
-
-    let members = [
-        KtDeclaration::KtPropertyDecl(property),
-        KtDeclaration::KtFunDecl(block_function),
-    ];
-    round_trip(
-        &class(ClassKind::Class, &id("Owner"), &members),
-        "",
-        "",
-        "class Owner { val count: Int = 1; fun scope() { val count: Int = 1 } }",
-    );
-    round_trip(
-        &class(ClassKind::Interface, &id("Owner"), &[]),
-        "",
-        "",
-        "interface Owner {}",
-    );
-    round_trip(
-        &object(&id("Singleton"), &members[..1]),
-        "",
-        "",
-        "object Singleton { val count: Int = 1 }",
-    );
-    round_trip(
-        &typealias(
-            &id("Identity"),
-            &[type_parameter(&id("T"), None)],
-            &simple("T"),
-        ),
-        "",
-        "",
-        "typealias Identity<T> = T",
-    );
-}
+use super::*;
 
 #[test]
 fn expressions_preserve_labels_calls_when_entries_and_template_escapes() {
@@ -574,25 +267,6 @@ fn when_entry_arrows_are_separate_from_types_and_guards() {
 }
 
 #[test]
-fn interface_function_can_omit_its_body() {
-    let signature = function(Function {
-        modifiers: None,
-        name: &id("get"),
-        type_parameters: &[],
-        receiver: None,
-        parameters: &[],
-        return_type: Some(&simple("Int")),
-        body: FunctionBody::None,
-    });
-    let container = class(
-        ClassKind::Interface,
-        &id("Readable"),
-        &[KtDeclaration::KtFunDecl(signature)],
-    );
-    round_trip(&container, "", "", "interface Readable { fun get(): Int }");
-}
-
-#[test]
 fn operand_grouping_matches_kotlin_precedence_and_associativity() {
     use ExpressionContext::*;
     use SyntaxKind::*;
@@ -738,13 +412,13 @@ fn round_trip_operand(node: &KtExpr, before: &str, after: &str, expected: &str) 
         for event in operand.syntax().preorder_with_tokens() {
             match event {
                 WalkEvent::Enter(NodeOrToken::Node(node)) => {
-                    builder.start_node(vlie_parse_queries::VlieLang::kind_to_raw(node.kind()));
+                    builder.start_node(vlie_syntax::parser::VlieLang::kind_to_raw(node.kind()));
                 }
                 WalkEvent::Enter(NodeOrToken::Token(token)) => {
                     if !leading || !token.kind().is_trivia() {
                         leading = false;
                         builder.token(
-                            vlie_parse_queries::VlieLang::kind_to_raw(token.kind()),
+                            vlie_syntax::parser::VlieLang::kind_to_raw(token.kind()),
                             token.text(),
                         );
                     }
@@ -754,9 +428,128 @@ fn round_trip_operand(node: &KtExpr, before: &str, after: &str, expected: &str) 
             }
         }
         assert_eq!(
-            vlie_parse_queries::SyntaxNode::new_root(builder.finish()).green(),
+            vlie_syntax::parser::SyntaxNode::new_root(builder.finish()).green(),
             node.syntax().green(),
             "{source}"
         );
+    }
+}
+
+#[test]
+fn newline_annotation_does_not_absorb_following_infix_operator() {
+    let operand = expr("@Ann\nx");
+    let grouped = parenthesize_if_needed(&operand, ExpressionContext::InfixLeft(SyntaxKind::PLUS));
+    assert_eq!(grouped.syntax().text().to_string(), "(@Ann\nx)");
+    round_trip(&grouped, "val result=", " + 1", "(@Ann\nx)");
+    assert_eq!(
+        parenthesize_if_needed(&operand, ExpressionContext::Delimited).syntax(),
+        operand.syntax()
+    );
+}
+
+#[test]
+fn operand_context_boundaries_and_empty_expression_forms() {
+    use SyntaxKind::*;
+    let grouped = expr("(a+b)");
+    assert_eq!(
+        parenthesize_if_needed(&grouped, ExpressionContext::Postfix).syntax(),
+        grouped.syntax()
+    );
+    for (source, operator, expected) in [
+        ("+a", PLUS, "(+a)"),
+        ("!a", BANG, "(!a)"),
+        ("a+b", PLUS, "(a+b)"),
+    ] {
+        let operand = expr(source);
+        let result = parenthesize_if_needed(&operand, ExpressionContext::Prefix(operator));
+        assert_eq!(result.syntax().text().to_string(), expected);
+    }
+    for source in ["-a", "@A a", "l@ a", "a in b", "a is B"] {
+        assert!(
+            matches!(
+                parenthesize_if_needed(&expr(source), ExpressionContext::Postfix),
+                KtExpr::KtParenExpr(_)
+            ),
+            "{source}"
+        );
+    }
+    assert!(matches!(
+        parenthesize_if_needed(&expr("a is B"), ExpressionContext::InfixLeft(LT)),
+        KtExpr::KtParenExpr(_)
+    ));
+    for context in [
+        ExpressionContext::InfixLeft(AT),
+        ExpressionContext::InfixRight(AT),
+    ] {
+        assert!(matches!(
+            parenthesize_if_needed(&expr("a"), context),
+            KtExpr::KtParenExpr(_)
+        ));
+    }
+    round_trip(&lambda_parameter(&id("x"), None), "val f={", "-> x}", "x");
+    round_trip(&return_to(&id("f"), None), "val f=f@{", "}", "return@f");
+    round_trip(&when_expr(None, &[]), "val x=", "", "when {}");
+    round_trip(
+        &string_template(&[TemplateEntry::Literal("\u{0001}")]),
+        "val x=",
+        "",
+        "\"\\u0001\"",
+    );
+    let entry = when_entry(WhenBranch::Else, None, WhenBody::Expression(&expr("@A x")));
+    round_trip(&entry, "val x=when {", "}", "else -> (@A x)");
+}
+
+#[test]
+fn mixed_binary_precedences_preserve_both_operand_slots() {
+    use SyntaxKind::*;
+    // Kotlin's ordinary binary precedences, weakest first. Every operator
+    // in the table associates to the left.
+    let rows: &[&[(SyntaxKind, &str)]] = &[
+        &[(PIPE_PIPE, "||")],
+        &[(AMP_AMP, "&&")],
+        &[(EQ_EQ, "=="), (BANG_EQ, "!=")],
+        &[(LT, "<"), (GT, ">")],
+        &[(RANGE, "..")],
+        &[(PLUS, "+"), (MINUS, "-")],
+        &[(STAR, "*"), (SLASH, "/"), (PERCENT, "%")],
+    ];
+    for (inner_power, inner_group) in rows.iter().enumerate() {
+        for (_, inner) in *inner_group {
+            let operand = expr(&format!("a {inner} b"));
+            let printed = operand.syntax().text().to_string();
+            for (outer_power, outer_group) in rows.iter().enumerate() {
+                for (outer_kind, outer) in *outer_group {
+                    let left =
+                        parenthesize_if_needed(&operand, ExpressionContext::InfixLeft(*outer_kind));
+                    let left_expected =
+                        if inner_power < outer_power || (*inner == "<" && *outer_kind == GT) {
+                            format!("({printed})")
+                        } else {
+                            printed.clone()
+                        };
+                    round_trip_operand(&left, "val x=", &format!(" {outer} c"), &left_expected);
+                    let right = parenthesize_if_needed(
+                        &operand,
+                        ExpressionContext::InfixRight(*outer_kind),
+                    );
+                    let right_expected = if inner_power <= outer_power {
+                        format!("({printed})")
+                    } else {
+                        printed.clone()
+                    };
+                    round_trip_operand(&right, &format!("val x=c {outer} "), "", &right_expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn greater_than_does_not_close_a_speculative_type_argument_list() {
+    for source in ["a < b", "a < pkg.B"] {
+        let operand = expr(source);
+        let grouped =
+            parenthesize_if_needed(&operand, ExpressionContext::InfixLeft(SyntaxKind::GT));
+        round_trip_operand(&grouped, "val x=", " > c", &format!("({source})"));
     }
 }

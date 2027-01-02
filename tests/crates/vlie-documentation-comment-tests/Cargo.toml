@@ -1,0 +1,25 @@
+[package]
+name = "vlie-documentation-comment-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-documentation-comment."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-documentation-comment = { path = "../../../crates/syntax/vlie-documentation-comment" }
+vlie-parser-java = { path = "../../../crates/syntax/vlie-parser-java" }
+vlie-syntax = { path = "../../../crates/syntax/vlie-syntax" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

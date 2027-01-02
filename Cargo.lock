@@ -5119,6 +5119,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-ast-java-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-ast-java",
+ "vlie-core",
+ "vlie-syntax",
+ "vlie-syntax-kind",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-ast-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -5128,6 +5140,17 @@ dependencies = [
  "vlie-parser-kotlin",
  "vlie-syntax",
  "vlie-syntax-kind",
+]
+
+[[package]]
+name = "vlie-ast-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-ast-kotlin",
+ "vlie-syntax",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5733,6 +5756,19 @@ dependencies = [
  "vlie-parser-java",
  "vlie-syntax",
  "vlie-syntax-kind",
+]
+
+[[package]]
+name = "vlie-documentation-comment-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "vlie-diagnostics",
+ "vlie-documentation-comment",
+ "vlie-parser-java",
+ "vlie-syntax",
+ "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -8683,7 +8719,6 @@ dependencies = [
  "vlie-ast-kotlin",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-documentation-comment",
  "vlie-lexing",
  "vlie-parse-queries",
  "vlie-parser-java",

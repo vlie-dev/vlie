@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_ast_java::make::*;
+use vlie_ast_java::*;
 use vlie_core::JavaVersion;
-use vlie_parse_queries::ast::java::make::*;
-use vlie_parse_queries::ast::java::*;
-use vlie_parse_queries::{AstNode, ParseMode, parse_java};
+use vlie_syntax::parser::{AstNode, ParseMode};
 use vlie_syntax_kind::SyntaxKind;
 
 fn id(text: &str) -> Identifier {
@@ -540,7 +540,8 @@ fn constructor_lists_annotations_and_interface_members() {
         parameters: &ctor_params,
         throws: &throws,
         body: &ctor_body,
-    });
+    })
+    .unwrap();
     round_trip(&ctor, "class C{", "}");
 }
 
@@ -554,3 +555,146 @@ fn modifier_lists() {
     ];
     round_trip(&modifier_list(&mods), "class C{", " void f(){}}");
 }
+
+#[test]
+fn primitive_keywords_and_wildcard_bounds_round_trip() {
+    for (primitive, spelling) in [
+        (Primitive::Boolean, "boolean"),
+        (Primitive::Byte, "byte"),
+        (Primitive::Short, "short"),
+        (Primitive::Char, "char"),
+        (Primitive::Int, "int"),
+        (Primitive::Long, "long"),
+        (Primitive::Float, "float"),
+        (Primitive::Double, "double"),
+    ] {
+        let ty = primitive_type(primitive);
+        assert_eq!(ty.syntax().text().to_string(), spelling);
+        round_trip(&ty, "class C{", " field;}");
+    }
+    let bound = class("Number");
+    for (wild, spelling) in [
+        (Wildcard::Unbounded, "?"),
+        (Wildcard::Super(&bound), "? super Number"),
+        (Wildcard::Extends(&bound), "? extends Number"),
+    ] {
+        let ty = wildcard(wild);
+        assert_eq!(ty.syntax().text().to_string(), spelling);
+        round_trip(&ty, "class C{List<", "> field;}");
+    }
+    let array = array_type(&bound, std::num::NonZeroUsize::new(3).unwrap());
+    assert_eq!(array.syntax().text().to_string(), "Number[][][]");
+    round_trip(&array, "class C{", " field;}");
+    round_trip(&return_statement(None), "class C{void f(){", "}}");
+    assert_eq!(
+        Identifier::new("class", JavaVersion::LATEST, NameContext::Ordinary),
+        Err(InvalidIdentifier)
+    );
+}
+
+#[test]
+fn every_modifier_retains_keyword_and_order() {
+    let marker = annotation(&id("A"), &[], None);
+    let mods = [
+        Modifier::Public,
+        Modifier::Protected,
+        Modifier::Private,
+        Modifier::Static,
+        Modifier::Final,
+        Modifier::Abstract,
+        Modifier::Default,
+        Modifier::Native,
+        Modifier::Synchronized,
+        Modifier::Strictfp,
+        Modifier::Annotation(&marker),
+    ];
+    let list = modifier_list(&mods);
+    assert_eq!(
+        list.syntax().text().to_string(),
+        concat!(
+            "public protected private static final abstract default native ",
+            "synchronized strictfp @A"
+        )
+    );
+    let kinds: Vec<_> = list
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| !token.kind().is_trivia())
+        .map(|token| token.kind())
+        .collect();
+    use SyntaxKind::*;
+    assert_eq!(
+        kinds,
+        [
+            PUBLIC_KW,
+            PROTECTED_KW,
+            PRIVATE_KW,
+            STATIC_KW,
+            FINAL_KW,
+            ABSTRACT_KW,
+            DEFAULT_KW,
+            NATIVE_KW,
+            SYNCHRONIZED_KW,
+            STRICTFP_KW,
+            AT,
+            IDENT
+        ]
+    );
+    for modifier in [
+        Modifier::Public,
+        Modifier::Protected,
+        Modifier::Private,
+        Modifier::Static,
+        Modifier::Final,
+        Modifier::Synchronized,
+        Modifier::Strictfp,
+    ] {
+        round_trip(&modifier_list(&[modifier]), "class C{", " void f(){}}");
+    }
+    for modifier in [Modifier::Abstract, Modifier::Native] {
+        round_trip(&modifier_list(&[modifier]), "class C{", " void f();}");
+    }
+    round_trip(
+        &modifier_list(&[Modifier::Default]),
+        "interface C{",
+        " void f(){}}",
+    );
+    assert!(modifier_list(&[]).syntax().text().is_empty());
+}
+
+#[test]
+fn unary_token_boundaries_and_delimited_expressions_preserve_operands() {
+    use SyntaxKind::*;
+    for (source, operator, grouped, prefix) in [
+        ("+a", PLUS, true, "+"),
+        ("++a", PLUS, true, "+"),
+        ("-a", MINUS, true, "-"),
+        ("--a", MINUS, true, "-"),
+        ("-a", PLUS, false, "+"),
+        ("+a", MINUS, false, "-"),
+        ("!a", BANG, false, "!"),
+    ] {
+        operand_round_trip(
+            source,
+            ExpressionContext::Prefix(operator),
+            grouped,
+            prefix,
+            "",
+        );
+    }
+    for source in [
+        "a?b:c",
+        "a=b",
+        "x->x",
+        "this::run",
+        "switch(i){default->1;}",
+    ] {
+        let operand = expr(source);
+        let grouped = parenthesize_if_needed(&operand, ExpressionContext::Delimited);
+        assert_eq!(grouped.syntax(), operand.syntax());
+        round_trip(&grouped, "class C{Object x=f(", ");}");
+    }
+}
+
+mod boundaries;

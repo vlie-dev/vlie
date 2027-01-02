@@ -119,9 +119,6 @@ pub enum DeclarationKind {
 pub struct DeclarationKinds(u16);
 
 impl DeclarationKinds {
-    /// The empty set of declaration kinds.
-    pub const EMPTY: Self = Self(0);
-
     /// All type declarations (`class`, `interface`, `enum`, `record`,
     /// `@interface`).
     pub const TYPES: Self = Self(
@@ -172,11 +169,6 @@ impl DeclarationKinds {
     /// Returns whether `self` contains `kind`.
     pub const fn contains(self, kind: DeclarationKind) -> bool {
         (self.0 & (kind as u16)) != 0
-    }
-
-    /// Returns whether `self` contains no declaration kinds.
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
     }
 }
 

@@ -335,7 +335,10 @@ category `-Xdoclint`, off by default, because javac 25 reports
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/crates/vlie-parser-tests/tests/it/documentation_comments.rs,
+  [tests/crates/vlie-documentation-comment-tests/tests/it/attachment.rs,
+  tests/crates/vlie-documentation-comment-tests/tests/it/doc_markdown.rs,
+  tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments.rs,
+  tests/crates/vlie-documentation-comment-tests/tests/it/documentation_comments/recovery.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Under `-Xdoclint`, a Markdown documentation comment, a run of `///`

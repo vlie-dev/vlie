@@ -1096,7 +1096,8 @@ The edit sequence covers:
   gold directory below `tests/layers/`, `tests/diagnostics/`,
   `tests/pipeline/` or `tests/projects/`, when a table is malformed or
   has no rows, and when a crate in the test's `REQUIRED` list has no
-  section (`REQ-9464`). The parser has tests of its own.
+  section (`REQ-9464`). The parser, Java and Kotlin typed ASTs, and
+  documentation comment reader have separate companion test crates.
 - **Javac counterpart and position alignment
   (`tests/crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies
   against committed Java verdicts that every targeted Java code's

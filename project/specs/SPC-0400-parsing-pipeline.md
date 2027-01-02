@@ -37,7 +37,7 @@ outputs.
 | `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/syntax/vlie-parse-queries/src/parser/`                                                                                        |
 | `SPC-0440` | Parser error recovery and budgets                   | `crates/syntax/vlie-syntax/src/parser/core.rs`, `parser/java/recovery.rs`                                                             |
 | `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/syntax/vlie-syntax/src/parser/tree_sink.rs`, `vlie-syntax-kind/src/syntax_kind/`                                              |
-| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/syntax/vlie-ast-java/src/`                                                                                                    |
+| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/syntax/vlie-ast-java/src/`, `crates/syntax/vlie-ast-kotlin/src/`                                                              |
 | `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/syntax/vlie-parse-queries/src/queries.rs`                                                                                     |
 | `SPC-0480` | CST validator (syntax analysis)                     | `crates/syntax/vlie-syntax/src/analysis/`, `crates/syntax/vlie-syntax-check-java/src/`, `crates/syntax/vlie-syntax-check-kotlin/src/` |
 | `SPC-0490` | Language-version gates in the CST validator         | `crates/syntax/vlie-syntax-check-java/src/version_gates.rs`, `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`            |

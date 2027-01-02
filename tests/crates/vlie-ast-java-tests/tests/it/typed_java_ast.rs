@@ -296,3 +296,103 @@ fn java_parse_entry_points_return_source_file() {
     assert_eq!(expr.syntax().kind(), SyntaxKind::SOURCE_FILE);
     assert!(expr.syntax().children().any(|c| Expr::can_cast(c.kind())));
 }
+
+#[test]
+fn record_components_belong_to_their_own_header() {
+    let parsed = parse_java(
+        "record Outer(int first, String second) { record Inner(long third) {} } record Empty() {}",
+        vlie_syntax::parser::ParseMode::Full,
+    );
+    assert!(parsed.ok(), "{:?}", parsed.errors());
+    let records: Vec<_> = parsed
+        .tree()
+        .syntax()
+        .descendants()
+        .filter_map(RecordDecl::cast)
+        .collect();
+    let components = |record: &RecordDecl| {
+        record
+            .components()
+            .map(|node| node.text().to_string().trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(components(&records[0]), ["int first", "String second"]);
+    assert_eq!(components(&records[1]), ["long third"]);
+    assert!(components(&records[2]).is_empty());
+    assert!(
+        RecordDecl::cast(make_node(SyntaxKind::RECORD_DECL))
+            .unwrap()
+            .components()
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn method_result_distinguishes_annotated_void_and_value_types() {
+    let parsed = parse_java(
+        concat!(
+            "class C { void a() {} <T> @A void b() {} int c() { return 1; } ",
+            "T d() { return null; } <T> @A T[] e() { return null; } }"
+        ),
+        vlie_syntax::parser::ParseMode::Full,
+    );
+    assert!(parsed.ok(), "{:?}", parsed.errors());
+    let methods: Vec<_> = parsed
+        .tree()
+        .syntax()
+        .descendants()
+        .filter_map(MethodDecl::cast)
+        .collect();
+    assert_eq!(
+        methods
+            .iter()
+            .map(MethodDecl::returns_void)
+            .collect::<Vec<_>>(),
+        [true, true, false, false, false]
+    );
+    assert_eq!(
+        methods
+            .iter()
+            .map(|method| modifier_annotations(method.syntax()).count())
+            .collect::<Vec<_>>(),
+        [0, 1, 0, 0, 1]
+    );
+}
+
+#[test]
+fn recovered_method_without_result_is_not_void() {
+    let method = MethodDecl::cast(make_node(SyntaxKind::METHOD_DECL)).unwrap();
+    assert!(!method.returns_void());
+    assert!(method.void_token().is_none());
+}
+
+#[test]
+fn constructor_invocation_statement_selects_only_direct_calls() {
+    use vlie_syntax::parser::ParseMode;
+    let root = parse_java(
+        "class C { C() { f(); { super(); } this(); super(); } void f() {} }",
+        ParseMode::Full,
+    )
+    .tree();
+    let block = root.syntax().descendants().find_map(Block::cast).unwrap();
+    let statements: Vec<_> = block
+        .syntax()
+        .children()
+        .filter_map(ExprStmt::cast)
+        .collect();
+    assert_eq!(statements.len(), 3);
+    assert!(statements[0].constructor_invocation().is_none());
+    let call = statements[0]
+        .syntax()
+        .children()
+        .find_map(CallExpr::cast)
+        .unwrap();
+    assert!(call.constructor_invocation_keyword().is_none());
+    assert_eq!(
+        block.explicit_constructor_invocation().unwrap().syntax(),
+        statements[1].syntax()
+    );
+    let empty = Block::cast(make_node(SyntaxKind::BLOCK)).unwrap();
+    assert!(empty.explicit_constructor_invocation().is_none());
+}

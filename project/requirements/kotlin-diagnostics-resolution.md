@@ -60,8 +60,8 @@ value's type nests it.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedLabel_return_label_targets.kt,
-  tests/crates/vlie-parser-tests/tests/it/kotlin_label_targets.rs]
+  [tests/crates/vlie-ast-kotlin-tests/tests/it/kotlin_label_targets.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedLabel_return_label_targets.kt]
 
 When a Kotlin labeled return names a label that matches no explicit
 label, no implicit label of a function literal or an anonymous function

@@ -207,7 +207,7 @@ impl Scanner<'_> {
             '{' => {
                 self.inline_tag_or_brace(value_nodes);
             }
-            _ => self.next(),
+            _ => self.plain(),
         }
     }
 

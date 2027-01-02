@@ -114,22 +114,14 @@ fn block_item(tag: &BlockTag) -> Option<DocItem<'_>> {
         BlockTagKind::Param {
             type_parameter,
             param_name,
-            param_range,
-        } => {
-            // The range of a type parameter's name holds its `<>` too.
-            let range = if *type_parameter {
-                let end = param_range.end() - TextSize::of('>');
-                TextRange::new(end - TextSize::of(param_name.as_str()), end)
-            } else {
-                *param_range
-            };
-            Some(DocItem::Param {
-                tag_at,
-                type_parameter: *type_parameter,
-                name: param_name,
-                range,
-            })
-        }
+            name_range,
+            ..
+        } => Some(DocItem::Param {
+            tag_at,
+            type_parameter: *type_parameter,
+            name: param_name,
+            range: *name_range,
+        }),
         BlockTagKind::Reference(Some(reference)) => {
             let kind = match tag.name.as_str() {
                 "see" => ReferenceTag::See,

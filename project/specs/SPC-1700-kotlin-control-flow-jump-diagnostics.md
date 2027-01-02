@@ -81,7 +81,10 @@ jumps crossing non-inline lambdas. It defines ten error codes
   `K19008` at the shadowing inner definition in this theme and never
   emit an error at label reference sites, because Kotlin accepts nested
   same-name labels and binds every reference deterministically to the
-  innermost enclosing construct.
+  innermost enclosing construct. Implicit call labels follow an argument
+  through enclosing expressions up to its call, stopping at nested
+  function and class-body boundaries. The callee and the receiver of an
+  infix call do not acquire that call's implicit label.
 
 ## Behaviour
 

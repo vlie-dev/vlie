@@ -5,8 +5,8 @@
 //!
 //! Source: crates/syntax/vlie-parse-queries/src/grammar/kotlin.ungram
 
-use vlie_parse_queries::AstNode;
-use vlie_parse_queries::ast::kotlin::*;
+use vlie_ast_kotlin::*;
+use vlie_syntax::parser::AstNode;
 
 use super::{Node, all, one};
 

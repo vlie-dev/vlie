@@ -1,0 +1,23 @@
+[package]
+name = "vlie-ast-kotlin-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-ast-kotlin."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+vlie-ast-kotlin = { path = "../../../crates/syntax/vlie-ast-kotlin" }
+vlie-syntax = { path = "../../../crates/syntax/vlie-syntax" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

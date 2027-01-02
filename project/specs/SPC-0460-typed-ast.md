@@ -27,15 +27,16 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | `cargo xtask codegen` generates `ast/java/generated.rs` and `ast/kotlin/generated.rs` from `java.ungram` and `kotlin.ungram` with `rustfmt` normalization and CI drift checks (`REQ-9462`) |
-| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parse-queries` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                         |
-| Related specs  | `SPC-0110` (Salsa database), `SPC-0400` (parsing pipeline), `SPC-0450` (TreeSink and lossless CST), `SPC-0470` (parse queries)                                                             |
+| Aspect         | Current state                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | `cargo xtask codegen` generates `vlie-ast-java/src/generated.rs` and `vlie-ast-kotlin/src/generated.rs` from `java.ungram` and `kotlin.ungram` with `rustfmt` normalization and CI drift checks (`REQ-9462`) |
+| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parse-queries` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                                           |
+| Related specs  | `SPC-0110` (Salsa database), `SPC-0400` (parsing pipeline), `SPC-0450` (TreeSink and lossless CST), `SPC-0470` (parse queries)                                                                               |
 
 ## Scope
 
-`crates/syntax/vlie-ast-java/src/` provides generated typed navigation
+`crates/syntax/vlie-ast-java/src/` and
+`crates/syntax/vlie-ast-kotlin/src/` provide generated typed navigation
 over Vlie's untyped `SyntaxNode` CST (`SPC-0450`) and Java and Kotlin
 constructors for new typed fragments. A consumer that wants the child in
 a named slot reads it through these wrappers. One that has to see what
@@ -57,23 +58,22 @@ accessors and traits are public API for user customizations.
   - `crates/syntax/vlie-ast-java/src/lib.rs` re-exports `generated::*`,
     exports `make`, and provides hand-written navigation helpers on
     generated types: `modifier_annotations`, `AnnotatedDeclarations`,
-    `RecordDecl::components`,
-    `MethodDecl::annotations_after_type_params`,
-    `MethodDecl::returns_void`,
+    `RecordDecl::components`, `MethodDecl::returns_void`,
     `CallExpr::constructor_invocation_keyword`,
     `ExprStmt::constructor_invocation`, and
     `Block::explicit_constructor_invocation`.
   - `crates/syntax/vlie-ast-kotlin/src/lib.rs` re-exports `generated::*`
     and exports `labels` and `make`.
-- **Parse entry point roots**: all Java parse entry points in
-  `crates/syntax/vlie-syntax/src/parser/mod.rs` (`parse_java`,
+- **Parse entry point roots**: all Java typed parse entry points in
+  `crates/syntax/vlie-ast-java/src/lib.rs` (`parse_java`,
   `parse_java_at`, `parse_java_module`, `parse_java_type`,
   `parse_java_type_params`, and `parse_java_expr`) complete their root
-  as `SOURCE_FILE` and return `Parse<ast::java::SourceFile>`. All Kotlin
-  parse entry points (`parse_kotlin`, `parse_kotlin_script`,
-  `parse_kotlin_type`, and `parse_kotlin_expr`) complete their root as
-  `KT_SOURCE_FILE` and return `Parse<ast::kotlin::KtSourceFile>`.
-  Callers receive the generated typed root directly from `Parse::tree`.
+  as `SOURCE_FILE` and return `Parse<SourceFile>`. All Kotlin typed
+  parse entry points in `crates/syntax/vlie-ast-kotlin/src/lib.rs`
+  (`parse_kotlin`, `parse_kotlin_script`, `parse_kotlin_type`, and
+  `parse_kotlin_expr`) complete their root as `KT_SOURCE_FILE` and
+  return `Parse<KtSourceFile>`. Callers receive the generated typed root
+  directly from `Parse::tree`.
 - **Wrapper shape**: each concrete CST node kind becomes a newtype
   struct over `SyntaxNode` implementing `AstNode`; each pure grouping
   alternation becomes an enum whose `AstNode::cast` tries variants in
@@ -124,10 +124,10 @@ pub enum Item {
   casting boilerplate across CST consumers, and committing both
   generated files to the repository keeps normal builds and CI
   independent of codegen. The trade-off is maintaining large generated
-  files (such as `ast/java/generated.rs`, over 4,000 lines), running
-  `cargo xtask codegen` after `.ungram` edits, and reviewing generated
-  diffs alongside grammar changes. Revisit checked-in codegen if
-  generated files drift frequently enough that build-time generation
+  files (such as `vlie-ast-java/src/generated.rs`, over 4,000 lines),
+  running `cargo xtask codegen` after `.ungram` edits, and reviewing
+  generated diffs alongside grammar changes. Revisit checked-in codegen
+  if generated files drift frequently enough that build-time generation
   becomes cheaper than catching drift, or if Rust gains compile-time
   accessor generation without build-script overhead slowing every build.
 - **Determinism (`REQ-8055`)**:
@@ -179,15 +179,25 @@ anything. On the snippets and the fixtures under `tests/layers/cst`,
 with one token left out or cut off at a token, no accessor panics and no
 two accessors of a node return the same child.
 
+The `vlie-ast-java-tests` and `vlie-ast-kotlin-tests` companions also
+check casts over every declared syntax kind and exercise the shared
+generated accessor tables on empty nodes and nodes whose children are
+wrapped in `ERROR`. Their focused public-API tests cover Java annotation
+ownership and Kotlin return-label resolution in memory. The Java
+annotation traversal counter is available with `test-utils`.
+
+A method returns `void` only when its result type or direct token
+contains the `void` keyword. A recovered method without a result has no
+known void result.
+
 ### Java CST construction
 
-`vlie_parse_queries::ast::java::make` constructs typed Java CST
-fragments for structural edits (`REQ-8359`). It uses
-`rowan::GreenNodeBuilder` directly and assigns new single-space trivia
-to the same innermost node as the parser. Reused children retain
-internal trivia and receive new leading layout. Callers supply children
-valid in their destination grammar slots. The formatter normalizes the
-enclosing edit after insertion.
+`vlie_ast_java::make` constructs typed Java CST fragments for structural
+edits (`REQ-8359`). It uses `rowan::GreenNodeBuilder` directly and
+assigns new single-space trivia to the same innermost node as the
+parser. Reused children retain internal trivia and receive new leading
+layout. Callers supply children valid in their destination grammar
+slots. The formatter normalizes the enclosing edit after insertion.
 
 - `Identifier::new` validates a source identifier with Java's lexer and
   the target release. The name context distinguishes ordinary names,
@@ -212,9 +222,10 @@ enclosing edit after insertion.
   tree, including token boundaries for unary signs and lambdas in
   assignment and conditional branches. Reference casts group leading
   unary signs and pre-increment/decrement, and accept lambdas and method
-  references directly. Postfix receivers group switch expressions. A
-  following infix operator cannot enter an expression-bodied lambda at
-  the right edge of a cast, conditional, binary, or unary operand.
+  references directly. Postfix receivers group switch expressions and
+  postfix increments or decrements. A following infix operator cannot
+  enter an expression-bodied lambda at the right edge of a cast,
+  conditional, binary, or unary operand.
 - `local_variable`, `expression_statement`, `return_statement`, and
   `block` construct statements. `parameter`, `vararg_parameter`,
   `type_parameter`, `method`, `constructor`, `annotation_element`,
@@ -223,25 +234,25 @@ enclosing edit after insertion.
   keywords and annotations. Methods accept modifiers, type parameters, a
   result type or `void`, parameters, thrown types, and a block or
   bodyless signature. Constructors accept modifiers, type parameters,
-  class name, parameters, thrown types, and a block. Interfaces accept
+  class name, parameters, thrown types, and a block. The class name is
+  validated in the type-name context for its release. Interfaces accept
   method, constant, and nested type members.
 
-The Java constructor integration tests print fragments in minimal
-enclosing contexts and reparse in full mode, requiring identical green
-trees and no parse errors or `ERROR` nodes.
+The Java constructor unit tests in `vlie-ast-java-tests` print fragments
+in minimal enclosing contexts and reparse in full mode, requiring
+identical green trees and no parse errors or `ERROR` nodes.
 
 ### Kotlin CST construction
 
-`vlie_parse_queries::ast::kotlin::make` builds typed fragments for
-Kotlin source and scripts (`REQ-8359`). Constructors use
-`rowan::GreenNodeBuilder` directly. They accept checked identifiers,
-typed syntactic fields, and existing typed children. Reused children
-must be valid in their destination grammar slots. Construction retains
-internal child trivia and replaces leading layout. New layout uses
-single spaces. Blocks, class bodies, lambda bodies, and `when`
-expressions use explicit semicolons between entries where a single space
-cannot separate Kotlin statements. The formatter sets final layout after
-insertion.
+`vlie_ast_kotlin::make` builds typed fragments for Kotlin source and
+scripts (`REQ-8359`). Constructors use `rowan::GreenNodeBuilder`
+directly. They accept checked identifiers, typed syntactic fields, and
+existing typed children. Reused children must be valid in their
+destination grammar slots. Construction retains internal child trivia
+and replaces leading layout. New layout uses single spaces. Blocks,
+class bodies, lambda bodies, and `when` expressions use explicit
+semicolons between entries where a single space cannot separate Kotlin
+statements. The formatter sets final layout after insertion.
 
 - `Identifier` takes an unescaped name. It quotes hard keywords and
   names that need backticks, and refuses empty names and characters
@@ -256,7 +267,11 @@ insertion.
   uses the Kotlin parser's infix binding powers, the operand position,
   and prefix and postfix syntax to preserve the operand tree. It groups
   a left operand when its rightmost conditional branch, jump value, or
-  expression body can absorb the following operator.
+  expression body can absorb the following operator. A less-than
+  comparison is grouped before a greater-than comparison to avoid
+  completing a speculative type-argument list. An annotation separated
+  from its operand by a line break also takes a full expression and
+  requires this grouping.
 - `property` and `destructuring_property` build `val` and `var`
   declarations. `parameter` accepts a default value. `function` accepts
   modifiers, type parameters, a receiver, parameters, a return type, and
@@ -279,9 +294,10 @@ insertion.
   characters, and uses braces when a literal suffix could extend a
   reference.
 
-The constructor integration tests reparse printed fragments in full mode
-in Kotlin source and script contexts. They compare the green tree,
-including token kinds and trivia, and require a parse free of errors.
+The constructor unit tests in `vlie-ast-kotlin-tests` reparse printed
+fragments in full mode in Kotlin source and script contexts. They
+compare the green tree, including token kinds and trivia, and require a
+parse free of errors.
 
 ### Child accessors
 
