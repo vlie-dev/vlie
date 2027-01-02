@@ -15,11 +15,14 @@ workspace = true
 vlie-test-support = { path = "../vlie-test-support" }
 inventory = "0.3"
 rustc-hash = { workspace = true }
+salsa = "0.28"
 smol_str = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
 vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }

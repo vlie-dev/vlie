@@ -630,9 +630,16 @@ file.
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions_kotlin.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/lowering_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs,
-  tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs]
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_declarations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs]
 
 Full unit-test coverage is independent of gold fixtures: contributors
 MUST NOT delete, omit, or convert a unit test solely because a gold
@@ -669,9 +676,16 @@ fast in isolation.
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_application.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/smart_cast_invalidation.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/when_facts.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions_kotlin.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/lowering_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_declarations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
   tests/crates/vlie-xtask-core-tests/tests/filesystem_helpers.rs,
   tests/crates/vlie-xtask-core-tests/tests/it/main.rs,
   tests/crates/vlie-xtask-editor-checks-tests/tests/editor_checks_api.rs,
@@ -739,6 +753,10 @@ over-invalidation.
   tests/crates/vlie-gold/src/type_records.rs,
   tests/crates/vlie-gold/src/type_records/corpus.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_declarations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
