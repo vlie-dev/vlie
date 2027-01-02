@@ -392,7 +392,7 @@ fn declared_method_throws<'db>(
                 tr,
                 &class_names,
                 owner,
-                None,
+                Some((class_names.as_slice(), owner)),
             ),
         };
         let ty = vlie_inference_context::context::canonicalize_type_in_view(db, ctx.view, ty);

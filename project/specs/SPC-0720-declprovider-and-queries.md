@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5721,
@@ -981,12 +981,20 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   inferred, and an unchecked creation's type is raw.
 - **Lexical signature scope chain:** Types in signatures of local or
   anonymous class members resolve innermost-first
-  (`supertypes::body_class_scope_name` /
-  `resolve_body_class_signature_type`) across the local class itself,
+  (`supertypes::body_class_lexical_name` /
+  `resolve_body_class_type_with_params`) across the local class itself,
   enclosing local/anonymous classes and their inherited member types,
   enclosing method type parameters, and enclosing named classes via
-  `LocalTypeLookup`. A name written in a body names a local class from
-  its declaration to the end of the innermost block that holds the
+  `LocalTypeLookup`. The lexical lookup leaves import and Kotlin alias
+  expansion to the written-type resolver, preserving alias arguments and
+  function types. Kotlin's `TypeParameterScope` stops outer type
+  variables at non-inner classes while retaining member classifiers.
+  Fields, methods, constructors and method bounds use the member scope,
+  and local class type-parameter bounds use the header scope. Both pass
+  the appropriate lexical class to enclosing-instance type resolution,
+  retaining the nearest enclosing instance's arguments (JLS 8.1.3,
+  6.5.5.1). A name written in a body names a local class from its
+  declaration to the end of the innermost block that holds the
   declaration (`BodySites::local_class_scope_in_body`), in both
   languages.
 - **Layering trade-off:** Direct supertype edges and inherited nested

@@ -6841,3 +6841,295 @@ fn capture_cycle_invalidation_clears_oscillating_member_write_only() {
         "constant member write must keep its proven type across a 2-cycle: {settled:?}"
     );
 }
+
+#[test]
+fn anonymous_class_preserves_enclosing_type_arguments_of_member_classes() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    let (sf, _) = db.add_java(
+        r#"interface Cursor<E> {
+                E next();
+            }
+            class Container<T> {
+                class Entry {
+                    T value;
+                }
+
+                Cursor<Entry> entries;
+                Entry[] slots;
+
+                Cursor<T> fromCursor() {
+                    return new Cursor<T>() {
+                        final Cursor<Entry> cursor = entries;
+
+                        public T next() {
+                            return cursor.next().value;
+                        }
+                    };
+                }
+
+                Cursor<T> fromArray() {
+                    return new Cursor<T>() {
+                        final Entry[] array = slots;
+
+                        public T next() {
+                            return array[0].value;
+                        }
+                    };
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let diags = type_diagnostics(db.db(), sf);
+    assert!(
+        diags.is_empty(),
+        "JLS 8.1.3 and 6.5.5.1: Entry in both anonymous classes captures Container<T>, got {diags:?}"
+    );
+}
+
+#[test]
+fn object_expression_preserves_enclosing_type_arguments_of_inner_classes() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"interface Reader<T> {
+                fun read(): T
+            }
+            class Container<T> {
+                inner class Cell(val value: T)
+
+                fun reader(cell: Cell): Reader<T> = object : Reader<T> {
+                    val current: Cell = cell
+
+                    override fun read(): T = current.value
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let diags = type_diagnostics(db.db(), sf);
+    assert!(
+        diags.is_empty(),
+        "object member signature loses enclosing arguments: {diags:?}"
+    );
+}
+
+#[test]
+fn body_class_signatures_keep_kotlin_alias_expansions() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"class Left
+            class Right
+            class Duo<A, B>(val first: A, val second: B)
+            typealias Swapped<A, B> = Duo<B, A>
+            typealias Handler = (Left) -> Right
+            interface Marker
+            class Owner {
+                typealias TextPair = Duo<Right, Left>
+                fun make(): Marker = object : Marker {
+                    fun read(pair: Swapped<Left, Right>, handler: Handler): Right {
+                        val local: Swapped<Left, Right> = pair
+                        val callback: Handler = handler
+                        val text: Right = local.first
+                        return callback(local.second)
+                    }
+                    fun member(pair: TextPair): Right {
+                        val local: TextPair = pair
+                        return local.first
+                    }
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let fim = vlie_name_resolution::file_import_map(db, sf);
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut checked = 0;
+    for func in file_functions(db, sf) {
+        let Some(class) = vlie_hir_queries::inner_class_type_id(db, func) else {
+            continue;
+        };
+        let Some(vlie_item_tree::MemberItem::Method(method)) =
+            vlie_hir_queries::inner_member_item(db, func)
+        else {
+            continue;
+        };
+        if !matches!(method.name.as_str(), "read" | "member") {
+            continue;
+        }
+        let printer = vlie_type_display::TypePrinter::new(db);
+        let resolve = |ty: &vlie_item_tree::TypeRef| {
+            vlie_type_hierarchy::supertypes::resolve_body_class_member_type(
+                db, view, &fim, class, ty,
+            )
+        };
+        let pair = resolve(&method.params[0].type_ref);
+        let TypeKind::Applied { args, .. } = pair.kind(db) else {
+            panic!("alias must resolve to a parameterized class: {pair:?}");
+        };
+        assert_eq!(args.len(), 2, "both alias arguments must be retained");
+        assert!(
+            matches!(&args[0], vlie_type_model::TypeArg::Invariant(ty) if printer.display_type(*ty) == "Right")
+        );
+        assert!(
+            matches!(&args[1], vlie_type_model::TypeArg::Invariant(ty) if printer.display_type(*ty) == "Left")
+        );
+        if method.name.as_str() == "read" {
+            let handler = resolve(&method.params[1].type_ref);
+            assert!(
+                matches!(handler.kind(db), TypeKind::Function { .. }),
+                "function alias lost its function type: {handler:?}"
+            );
+        }
+        let result = inference(db, func);
+        let body = function_body(db, func);
+        let binding = |name| {
+            result
+                .binding_types
+                .iter()
+                .find_map(|(id, ty)| (body.body.bindings[id].name.as_str() == name).then_some(*ty))
+                .expect("expected the local binding")
+        };
+        assert_eq!(
+            printer.display_type(binding("local")),
+            printer.display_type(pair)
+        );
+        if method.name.as_str() == "read" {
+            assert!(matches!(
+                binding("callback").kind(db),
+                TypeKind::Function { .. }
+            ));
+        }
+        let mut fields = 0;
+        for (expr, ty) in result.expr_types.iter() {
+            if let vlie_hir_queries::Expr::FieldAccess { name, .. } = &body.body.exprs[expr] {
+                match name.as_str() {
+                    "first" => assert_eq!(printer.display_type(ty), "Right"),
+                    "second" => assert_eq!(printer.display_type(ty), "Left"),
+                    _ => continue,
+                }
+                fields += 1;
+            }
+        }
+        assert!(fields > 0, "alias member accesses must be attributed");
+        checked += 1;
+    }
+    assert_eq!(checked, 2, "both alias member signatures must be analyzed");
+    let diags = type_diagnostics(db, sf);
+    assert!(
+        diags.is_empty(),
+        "alias signatures and bodies must type-check: {diags:?}"
+    );
+}
+
+#[test]
+fn body_class_signatures_respect_kotlin_non_inner_capture_boundary() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"package sample
+            class T
+            class Duo<A, B>(val first: A, val second: B)
+            class Outer<T> {
+                class Nested {
+                    fun make() = object {
+                        fun read(pair: Duo<T, T>): sample.T {
+                            val local: Duo<T, T> = pair
+                            return local.first
+                        }
+                    }
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let fim = vlie_name_resolution::file_import_map(db, sf);
+    let view = vlie_declaration_index::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut checked = false;
+    for func in file_functions(db, sf) {
+        let Some(class) = vlie_hir_queries::inner_class_type_id(db, func) else {
+            continue;
+        };
+        let Some(vlie_item_tree::MemberItem::Method(method)) =
+            vlie_hir_queries::inner_member_item(db, func)
+        else {
+            continue;
+        };
+        if method.name.as_str() != "read" {
+            continue;
+        }
+        let ty = vlie_type_hierarchy::supertypes::resolve_body_class_member_type(
+            db,
+            view,
+            &fim,
+            class,
+            &method.params[0].type_ref,
+        );
+        let TypeKind::Applied { args, .. } = ty.kind(db) else {
+            panic!("expected Duo<T,T>: {ty:?}");
+        };
+        assert_eq!(args.len(), 2);
+        for arg in args.iter() {
+            assert!(
+                matches!(arg, vlie_type_model::TypeArg::Invariant(ty) if matches!(ty.kind(db), TypeKind::Applied { base, .. } if base.fqn(db).class_path.last().is_some_and(|name| name.as_str() == "T"))),
+                "the file's T must be a classifier: {arg:?}"
+            );
+        }
+        checked = true;
+    }
+    assert!(checked, "read must be analyzed");
+    let diags = type_diagnostics(db, sf);
+    assert!(
+        diags.is_empty(),
+        "the nested class cannot capture Outer.T: {diags:?}"
+    );
+}
+
+#[test]
+fn body_class_array_creations_keep_inherited_member_component_types() {
+    let (mut db, sf) = TestDb::single_java(
+        r#"class Token {}
+            class Parent<T> {
+                class Cell { T item; }
+            }
+            class Use {
+                Object make() {
+                    return new Parent<Token>() {
+                        Cell current;
+                        Token read() {
+                            Cell[] sized = new Cell[1];
+                            Cell[] initialized = new Cell[] { current };
+                            return initialized[0].item;
+                        }
+                    };
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let mut arrays = 0;
+    for func in file_functions(db, sf) {
+        let body = function_body(db, func);
+        let inferred = inference(db, func);
+        for (expr, ty) in inferred.expr_types.iter() {
+            if !matches!(
+                body.body.exprs[expr],
+                vlie_hir_queries::Expr::ArrayNew { .. } | vlie_hir_queries::Expr::ArrayInit { .. }
+            ) {
+                continue;
+            }
+            let TypeKind::Array(component) = ty.kind(db) else {
+                panic!("array has no array type: {ty:?}");
+            };
+            let TypeKind::Applied {
+                outer: Some(outer), ..
+            } = component.kind(db)
+            else {
+                panic!("array component lost its enclosing type: {component:?}");
+            };
+            let TypeKind::Applied { args, .. } = outer.kind(db) else {
+                panic!("missing parameterized enclosing class: {outer:?}");
+            };
+            assert!(
+                matches!(&args[..], [vlie_type_model::TypeArg::Invariant(arg)] if matches!(arg.kind(db), TypeKind::Applied { base, .. } if base.fqn(db).class_path.last().is_some_and(|name| name.as_str() == "Token"))),
+                "wrong outer arguments: {args:?}"
+            );
+            arrays += 1;
+        }
+    }
+    assert!(arrays >= 2, "both array creation shapes must be attributed");
+}

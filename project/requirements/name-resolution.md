@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: name-resolution
-revised: 2026-12-29
+revised: 2027-01-02
 ---
 
 # Name Resolution requirements
@@ -36,15 +36,26 @@ NOT shadow an inherited overload that genuinely matches the call.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_nested_cursor.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_body_class_construction_scope.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
 
 A simple type name written inside a nested class MUST resolve against
 that class's own nested types, then each lexically enclosing class's
 nested types working outward, before import and package resolution (JLS
 6.5.5).
+
+A simple name of an inner class MUST retain the arguments of the
+enclosing instance that declares or inherits it, including in local and
+anonymous class signatures, nested type arguments and lambda bodies (JLS
+8.1.3, 6.5.5.1).
 
 ## REQ-2326
 

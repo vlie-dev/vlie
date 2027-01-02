@@ -819,7 +819,12 @@ pub fn post_expr<'db>(
                     );
                 }
             }
-            let ty = array_creation_type(ctx, element_type, dimensions.len());
+            let ty = array_creation_type(
+                ctx,
+                element_type,
+                dimensions.len(),
+                ctx.expr_position(expr_id),
+            );
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
 
@@ -851,7 +856,7 @@ pub fn post_expr<'db>(
             });
             let component_known = element_type.is_some() || expected_elem.is_some();
             let elem = if let Some(et) = element_type {
-                resolve_type_ref_with_owner(ctx.db, ctx.fim(), et, enclosing_owner_type_id(ctx))
+                vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, et, ctx.expr_position(expr_id))
             } else if let Some(expected) = expected_elem {
                 expected
             } else {
@@ -1705,18 +1710,11 @@ pub(super) fn array_creation_type<'db>(
     ctx: &InferenceContext<'db>,
     element_type: &vlie_item_tree::TypeRef,
     dimensions: usize,
+    at: Option<rowan::TextSize>,
 ) -> Type<'db> {
-    // `new Owner.Nested[]{…}`'s element type must resolve through
-    // the enclosing class the same way every other type-reference
-    // position does (JLS §6.5.5) — `resolve_type_ref_impl` carries
-    // no owner and can never see a nested type declared on the
-    // enclosing class, so two same-named nested classes in
-    // different files (e.g. two unrelated test fixtures each
-    // declaring their own nested `Animal`) minted distinct
-    // `TypeId`s for what printed as the same array type, firing a
-    // spurious J08001 at the array's own declaration site.
-    let owner = enclosing_owner_type_id(ctx);
-    let mut ty = resolve_type_ref_with_owner(ctx.db, ctx.fim(), element_type, owner);
+    let mut ty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+        ctx, element_type, at,
+    );
     // One array layer per size expression (`new String[n][2]` is
     // rank 2); lowering already folded each unsized `[]` into the
     // element type, so `new int[]{…}` adds none.

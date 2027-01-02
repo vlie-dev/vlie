@@ -1,0 +1,29 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"6cb3cff4165a18d7",
+"files":["TypeMismatch_anonymous_inner_cursor.java"],
+"records":[
+["15:16-25:10","e","a(java.lang.Object,java.util.Iterator<'T>)"],
+["15:16-25:10","t","t('T)"],
+["15:16-25:10","s","f(;;:void)"],
+["15:16-25:10","x","java.util.Iterator<'T>"],
+["16:43-48","e","java.util.List<Store.Cell{Store<'T>}>"],
+["16:43-59","e","java.util.Iterator<Store.Cell{Store<'T>}>"],
+["16:43-59","s","f(;;java.util.Iterator<Store.Cell{Store<'T>}>)"],
+["16:43-59","x","java.util.Iterator<Store.Cell{Store<'T>}>"],
+["19:24-30","e","java.util.Iterator<Store.Cell{Store<'T>}>"],
+["19:24-40","e",":boolean"],
+["19:24-40","s","f(;;:boolean)"],
+["19:24-40","x",":boolean"],
+["23:24-30","e","java.util.Iterator<Store.Cell{Store<'T>}>"],
+["23:24-37","e","Store.Cell{Store<'T>}"],
+["23:24-37","s","f(;;Store.Cell{Store<'T>})"],
+["23:24-42","e","'T"],
+["23:24-42","x","'T"]
+],
+"known_differences":[
+["15:16-25:10","t",["t('T)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["15:16-25:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."]
+]
+}

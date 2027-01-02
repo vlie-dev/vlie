@@ -2,7 +2,7 @@
 id: SPC-1420
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5812,
@@ -139,25 +139,27 @@ of an expression-resource `try (r)` (REQ-5106) fires `J23001` at the
 raise site when neither an enclosing handler nor the enclosing
 declaration's `throws` covers it (REQ-5100).
 
-A `throws` type variable of the callee's class is substituted from the
-receiver's type argument (enclosing class for unqualified calls, created
-type for creations), leaving `? super` wildcards unknown (REQ-5630). A
-type variable of a class enclosing the callee's inner class is
-substituted from that type's enclosing type, so `step.run()` on a
-`Task<IOException>.Step` throws `IOException` (REQ-5889). An unbounded
-`throws` type variable defaults to `RuntimeException` (JLS 18.4); one
-bounded by a lambda body or method reference propagates the checked type
-to the call (JLS 18.2.5). Lambda bodies are checked against their target
-function type's `throws` clause (JLS 11.2.3), with `void` lambdas
-selecting `Runnable` over throwing `Callable` overloads where applicable
-(REQ-5812). A `finally` block is checked against handlers enclosing its
-`try` statement, never its own `try`'s `catch` clauses (REQ-5109).
-Precise rethrow of a `Throwable` or multi-catch parameter accounts for
-nested handlers and earlier `catch` clauses (REQ-5713, JLS 11.2.2). The
-pass is skipped when `java.lang.Throwable` cannot be resolved. A
-`throw`, a call or a creation whose operand recovery left missing has an
-Error value and raises nothing (`REQ-5352`), and every other raise site
-of a body that failed to parse is judged as in a complete one.
+A source member's `throws` names resolve in its declaring class scope,
+including unqualified nested exception types. A `throws` type variable
+of the callee's class is substituted from the receiver's type argument
+(enclosing class for unqualified calls, created type for creations),
+leaving `? super` wildcards unknown (REQ-5630). A type variable of a
+class enclosing the callee's inner class is substituted from that type's
+enclosing type, so `step.run()` on a `Task<IOException>.Step` throws
+`IOException` (REQ-5889). An unbounded `throws` type variable defaults
+to `RuntimeException` (JLS 18.4); one bounded by a lambda body or method
+reference propagates the checked type to the call (JLS 18.2.5). Lambda
+bodies are checked against their target function type's `throws` clause
+(JLS 11.2.3), with `void` lambdas selecting `Runnable` over throwing
+`Callable` overloads where applicable (REQ-5812). A `finally` block is
+checked against handlers enclosing its `try` statement, never its own
+`try`'s `catch` clauses (REQ-5109). Precise rethrow of a `Throwable` or
+multi-catch parameter accounts for nested handlers and earlier `catch`
+clauses (REQ-5713, JLS 11.2.2). The pass is skipped when
+`java.lang.Throwable` cannot be resolved. A `throw`, a call or a
+creation whose operand recovery left missing has an Error value and
+raises nothing (`REQ-5352`), and every other raise site of a body that
+failed to parse is judged as in a complete one.
 
 - Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
   `stage = Flow`)
@@ -368,6 +370,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J23001` | `unchecked-throw`                                          | near miss: a `throw` of a `RuntimeException` subclass                                                                                                                                                                                                                           |
 | `J23001` | `precise-rethrow`                                          | near miss: rethrowing a `Throwable` or multi-catch parameter throws only what the try block can throw                                                                                                                                                                           |
 | `J23001` | `throws-resolved-in-declaring-file`                        | near miss: a callee's `throws` type resolves in its own file's imports to an unchecked type                                                                                                                                                                                     |
+| `J23001` | `nested-throws-type`                                       | a non-generic method of a generic class throws an unqualified nested exception type; near miss: a caller declares that type                                                                                                                                                     |
 | `J23001` | `throws-variable-defaults-to-runtime-exception`            | near miss: a call leaves a type variable its `throws` clause names unbounded, so it resolves to `RuntimeException` (JLS 18.4)                                                                                                                                                   |
 | `J23001` | `diamond-of-a-class-file-thrown-parameter`                 | near miss: `call(new ScopedValue.CallableOp<>() { .. })`, whose class parameter `X` a member of the class file throws, so the diamond infers `RuntimeException` as javac does                                                                                                   |
 | `J23001` | `diamond-of-a-source-thrown-parameter`                     | the same diamond of an interface the compilation itself declares, whose `X` takes no `throws` bound (JLS 18.1.3) and resolves to `Exception`; near miss: explicit type arguments                                                                                                |

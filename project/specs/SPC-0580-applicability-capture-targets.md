@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-2430,
@@ -337,7 +337,14 @@ fixed.
   walk the same declaration-backed scope chain across inner methods,
   constructors, and generic properties/accessors (including enclosing
   generic property getters around nested local classes and object
-  expressions).
+  expressions). Compound types written in local and anonymous class
+  bodies, including inside lambdas, use the innermost lexical class to
+  resolve enclosing-instance arguments of their member types. Typed
+  array creations and initializers and parameterized class creations use
+  this same written-type resolver. Local class diamond constructors and
+  constructor references resolve parameter types through member
+  signature scope and class bounds through header scope before applying
+  inferred substitutions.
 - `MethodTypeParamsDecl` (covering top-level functions and properties as
   well as class methods, constructors, and generic properties) and
   `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with
@@ -443,9 +450,12 @@ fixed.
   member, local, and anonymous classes substitute supertype arguments
   uniformly (`REQ-5868`). `Scope::Body` member signatures resolve a
   generic method's own type parameters first and then fall back to
-  `body_class_signature_type_name` (the local class's own type
-  parameters and members, sibling local classes, and captured enclosing
-  type variables), while shared receiver substitution
+  `body_class_signature_name` (the local class's own type parameters and
+  members, sibling local classes, and captured enclosing type
+  variables). The shared body-class member signature resolver supplies
+  its lexical class to enclosing-instance type resolution for
+  unqualified inner-class names, including within generic method
+  parameters, bounds and returns. Shared receiver substitution
   (`substitute_type_params`) replaces only type parameters owned by the
   declaring class `owner`, leaving captured enclosing method and class
   type parameters untouched.

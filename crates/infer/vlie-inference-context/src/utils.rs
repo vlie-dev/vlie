@@ -259,7 +259,7 @@ pub fn body_class_signature_type_name<'db>(
     class: TypeId<'db>,
     name: &str,
 ) -> Option<crate::context::BodyTypeName<'db>> {
-    vlie_type_hierarchy::supertypes::body_class_signature_name(
+    vlie_type_hierarchy::supertypes::body_class_lexical_name(
         ctx.db,
         ctx.view,
         ctx.fim(),
@@ -853,94 +853,24 @@ pub fn in_scope_type_param_names<'db>(
 }
 
 /// A type in the signature of `ctx.func`, a member of an anonymous or local
-/// class, as its scopes name it (JLS 6.3): a method's own type parameters
-/// `own` first, then the class's own type parameters and member types,
-/// inherited ones included, and those of the classes around it in the body
-/// (`resolve::inner_signature_type_name`), then the type parameters of the
-/// declaring top-level function, method, constructor, or property, then the
-/// enclosing class's, which a static declaring context shuts out (JLS 8.1.3).
+/// class. The shared body-class signature resolver reads the member's own
+/// type parameters before the class's lexical scopes (JLS 6.3, 6.4.1).
 /// A field passes no `own`.
 pub fn resolve_inner_signature_type<'db>(
     ctx: &InferenceContext<'db>,
     own: Option<(&[(&str, u16)], TypeId<'db>)>,
     type_ref: &vlie_item_tree::TypeRef,
 ) -> Type<'db> {
-    use vlie_item_tree::{MemberItem, Modifiers};
-    let owner = crate::utils::enclosing_owner_type_id(ctx);
-    let (declaring_type_params, static_context): (Box<[vlie_item_tree::TypeParam]>, bool) = ctx
-        .db
-        .lookup_file(ctx.func.file(ctx.db))
-        .map(|sf| {
-            let tree = ctx.declarations(sf);
-            if let Some(member) = ctx.func.class_member(ctx.db, tree) {
-                match member {
-                    MemberItem::Method(m) => (
-                        m.type_params.clone(),
-                        m.modifiers.contains(Modifiers::STATIC),
-                    ),
-                    MemberItem::Constructor(c) => (c.type_params.clone(), false),
-                    MemberItem::Property(p) => (
-                        p.type_params.clone(),
-                        p.modifiers.contains(Modifiers::STATIC),
-                    ),
-                    MemberItem::Field(f) => {
-                        (Box::default(), f.modifiers.contains(Modifiers::STATIC))
-                    }
-                    MemberItem::Initializer(i) => (Box::default(), i.is_static),
-                    _ => (Box::default(), false),
-                }
-            } else if let Some(f) = ctx.func.function_item(ctx.db, tree) {
-                (f.type_params.clone(), false)
-            } else if let Some(p) = ctx.func.property_item(ctx.db, tree) {
-                (p.type_params.clone(), false)
-            } else {
-                (Box::default(), false)
-            }
-        })
-        .unwrap_or_else(|| (Box::default(), false));
-    let declaring_names: Vec<(&str, u16)> = declaring_type_params
-        .iter()
-        .enumerate()
-        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
-        .collect();
-    let declaring_owner = (!declaring_names.is_empty())
-        .then(|| crate::utils::declaring_method_type_param_owner(ctx))
-        .flatten();
-    let cls_tp = owner
-        .filter(|_| !static_context)
-        .map(|o| vlie_hir_queries::class_type_params(ctx.db, ctx.view, o))
-        .unwrap_or_default();
-    let cls_names: Vec<(&str, u16)> = cls_tp
-        .iter()
-        .enumerate()
-        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
-        .collect();
-    // Preserve JLS 6.4.1 precedence: inner member (`own`) > inner class and
-    // declaring function/constructor/property (`class_scope`) > enclosing
-    // class (`enclosing`), without dropping enclosing class type parameters
-    // when the declaring member is itself generic.
-    let class_scope = |name: &str| {
-        crate::utils::inner_signature_type_name(ctx, name).or_else(|| {
-            let decl_owner = declaring_owner?;
-            declaring_names.iter().find_map(|&(n, index)| {
-                (n == name).then_some(
-                    vlie_type_hierarchy::type_resolve::BodyTypeName::TypeVariable {
-                        owner: decl_owner,
-                        index,
-                    },
-                )
-            })
-        })
+    let Some(class) = innermost_class(ctx) else {
+        return Type::new_error(ctx.db);
     };
-    let own = own.filter(|(names, _)| !names.is_empty());
-    let enclosing = owner.map(|o| (cls_names.as_slice(), o));
-    crate::context::resolve_type_ref_with_optional_type_params_scoped(
+    vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
         ctx.db,
+        ctx.view,
         ctx.fim(),
+        class,
         type_ref,
         own,
-        enclosing,
-        Some(&class_scope),
     )
 }
 

@@ -1,0 +1,22 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"8f4ed822204e54f4",
+"files":["TypeMismatch_anonymous_inner_member_negative.java"],
+"records":[
+["9:16-15:10","e","a(java.lang.Object,java.util.function.Supplier<java.lang.Integer>)"],
+["9:16-15:10","t","t(java.lang.Integer)"],
+["9:16-15:10","s","f(;;:void)"],
+["9:16-15:10","x","java.util.function.Supplier<java.lang.Integer>"],
+["10:28-32","e","Store.Cell{Store<'T>}"],
+["10:28-32","x","Store.Cell{Store<'T>}"],
+["13:24-31","e","Store.Cell{Store<'T>}"],
+["13:24-36","e",":error"],
+["13:24-36","x","java.lang.Integer"]
+],
+"known_differences":[
+["9:16-15:10","t",["t(java.lang.Integer)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
+["9:16-15:10","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
+["13:24-36","e",[":error"],["'T"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

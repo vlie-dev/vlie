@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rustc_hash::FxHashSet;
+use super::reclaim::retire_checkout_claims;
 use std::time::Duration;
 use vlie_store::reclaim::*;
 use vlie_store::test_utils::{
@@ -311,17 +311,6 @@ fn a_scheduled_pass_recovers_after_a_failure() {
     assert_eq!(store.run_if_due(|| Ok(())).unwrap(), Some(()));
 }
 
-/// The value the claim tests store: one byte per part, and the first byte of
-/// the id of the checkout that claims it.
-fn retire(stored: &[u8], holders: &FxHashSet<CheckoutId>) -> Result<Option<Vec<u8>>, StoreError> {
-    let left: Vec<u8> = stored
-        .iter()
-        .copied()
-        .filter(|claim| holders.iter().any(|holder| holder[0] == *claim))
-        .collect();
-    Ok((!left.is_empty()).then_some(left))
-}
-
 fn numbered_file(index: u32) -> FileReference {
     let mut content = [0u8; 16];
     content[..4].copy_from_slice(&index.to_be_bytes());
@@ -341,7 +330,7 @@ fn reclaim_bounds_step_batch_and_transaction_size_across_many_candidates() {
     let populate = || {
         let fixture = Fixture::new();
         let store = &fixture.store;
-        store.retire_claims_with(Table::Usage, retire);
+        store.retire_claims_with(Table::Usage, retire_checkout_claims);
 
         let mut live_files = Vec::new();
         for c in 0u32..12 {
@@ -357,11 +346,11 @@ fn reclaim_bounds_step_batch_and_transaction_size_across_many_candidates() {
         let main = fixture.checkout("main");
         let linked = fixture.checkout("linked");
         let reducible = numbered_file(500);
-        let claims = [main.id()[0], linked.id()[0]];
+        let claims = [main.id(), linked.id()];
         assert_ne!(claims[0], claims[1]);
         let usage_key = path_key(&reducible.identity, &reducible.content);
         store
-            .write(|w| w.put_raw(Table::Usage, &usage_key, &claims))
+            .write(|w| w.put_raw(Table::Usage, &usage_key, claims.as_flattened()))
             .unwrap();
         store.reference_exactly(&main, &[reducible]).unwrap();
         store.reference_exactly(&linked, &[reducible]).unwrap();
@@ -535,7 +524,7 @@ fn reclaim_bounds_step_batch_and_transaction_size_across_many_candidates() {
     }
     assert_eq!(
         store.get_with(Table::Usage, &usage_key, <[u8]>::to_vec),
-        Some(claims[..1].to_vec())
+        Some(claims[0].to_vec())
     );
     for entry in &stale_files {
         assert_eq!(fixture.holds(*entry), [false, false]);
@@ -567,7 +556,7 @@ fn reclaim_bounds_step_batch_and_transaction_size_across_many_candidates() {
         fixture2
             .store
             .get_with(Table::Usage, &usage_key2, <[u8]>::to_vec),
-        Some(claims2[..1].to_vec())
+        Some(claims2[0].to_vec())
     );
     for entry in &stale2 {
         assert_eq!(fixture2.holds(*entry), [false, false]);

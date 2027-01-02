@@ -9,7 +9,8 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_context::context::{
-    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
+    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
+    resolve_type_ref_with_type_params,
 };
 
 use vlie_inference_context::state::{Candidate, CandidateResult};
@@ -297,7 +298,9 @@ pub fn member_signature_direct<'db>(
     };
     let fim = declaring.as_deref().unwrap_or_else(|| ctx.fim());
     let resolve_ref = |r: &vlie_item_tree::TypeRef| -> Type<'db> {
-        let ty = if cls_param_names.is_empty() {
+        let ty = if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
+            resolve_type_ref_with_owner(ctx.db, fim, r, Some(tid))
+        } else if cls_param_names.is_empty() {
             resolve_type_ref_impl(ctx.db, fim, r)
         } else {
             resolve_type_ref_with_type_params(ctx.db, fim, r, &cls_param_names, tid, None)

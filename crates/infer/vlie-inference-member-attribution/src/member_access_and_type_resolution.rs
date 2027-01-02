@@ -25,7 +25,6 @@ use vlie_inference_type_attribution::member_type_projection::Narrower;
 use vlie_inference_type_attribution::member_type_projection::QualifierOutcome;
 use vlie_inference_type_attribution::member_type_projection::WildcardProjector;
 use vlie_inference_type_attribution::member_type_projection::body_class_signature_type_name;
-use vlie_inference_type_attribution::member_type_projection::body_is_static;
 use vlie_inference_type_attribution::member_type_projection::body_value_member;
 use vlie_inference_type_attribution::member_type_projection::check_top_level_visible_at;
 use vlie_inference_type_attribution::member_type_projection::context_classifier;
@@ -1895,20 +1894,7 @@ pub fn resolve_new_class_type<'db>(
     {
         bare_class_type_in_body(ctx, tid, Nullability::NotNull)
     } else {
-        // The enclosing method's type parameters and local classes shadow
-        // enclosing/imported types (JLS 6.4.1): `new Builder<E>()` and
-        // `new ArrayList<LocalRecord>()` resolve through method+local scope.
-        let in_method = resolve_in_method_scope(ctx, type_ref, true, at);
-        if matches!(in_method.kind(ctx.db), TypeKind::Error) {
-            vlie_inference_context::context::resolve_type_ref_with_owner(
-                ctx.db,
-                ctx.fim(),
-                type_ref,
-                enclosing_owner_type_id(ctx),
-            )
-        } else {
-            in_method
-        }
+        resolve_type_ref_in_body_scope(ctx, type_ref, at)
     }
 }
 
@@ -2147,6 +2133,14 @@ pub fn resolve_type_ref_in_body_scope_depth<'db>(
             *nullable,
         );
     }
+    // Compound types inside a body class use the same lexical class as
+    // simple names, including member types inherited by that body class.
+    if ctx.func.inner_class(ctx.db).is_some() {
+        let resolved = resolve_with_inner_frames(ctx, type_ref, at, &inner_frames);
+        if !matches!(resolved.kind(ctx.db), TypeKind::Error) {
+            return resolved;
+        }
+    }
     // A local class named inside type arguments is in scope as much as a bare
     // one (JLS 6.3).
     let resolved = if mentions_local_class(ctx, type_ref, at) {
@@ -2176,38 +2170,7 @@ pub fn resolve_with_inner_frames<'db>(
     at: Option<rowan::TextSize>,
     inner_frames: &[(Box<[vlie_item_tree::TypeParam]>, TypeId<'db>)],
 ) -> Type<'db> {
-    let outermost = std::iter::successors(Some(ctx.func), |f| {
-        f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
-    })
-    .last()
-    .unwrap_or(ctx.func);
-    let declaring_tp =
-        vlie_type_hierarchy::declared_bounds::function_type_params(ctx.db, outermost);
-    let declaring_names: Vec<(&str, u16)> = declaring_tp
-        .as_ref()
-        .map(|(params, _)| {
-            params
-                .iter()
-                .enumerate()
-                .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let static_context = body_is_static(ctx, outermost);
-    let owner = enclosing_owner_type_id(ctx);
-    let cls_tp = owner
-        .filter(|_| !static_context)
-        .map(|o| vlie_hir_queries::class_type_params(ctx.db, ctx.view, o))
-        .unwrap_or_default();
-    let cls_names: Vec<(&str, u16)> = cls_tp
-        .iter()
-        .enumerate()
-        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
-        .collect();
-    let enclosing = declaring_tp
-        .as_ref()
-        .map(|(_, decl_owner)| (declaring_names.as_slice(), *decl_owner))
-        .or_else(|| owner.map(|o| (cls_names.as_slice(), o)));
+    let enclosing = innermost_class(ctx).map(|class| (&[][..], class));
     let scoped = |name: &str| {
         if let Some(tid) = local_class_type_id(ctx, name, at) {
             return Some(vlie_inference_context::context::BodyTypeName::Class(tid));

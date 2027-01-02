@@ -633,7 +633,7 @@ pub fn body_class_signature_type_name<'db>(
     class: TypeId<'db>,
     name: &str,
 ) -> Option<vlie_inference_context::context::BodyTypeName<'db>> {
-    vlie_type_hierarchy::supertypes::body_class_signature_name(
+    vlie_type_hierarchy::supertypes::body_class_lexical_name(
         ctx.db,
         ctx.view,
         ctx.fim(),

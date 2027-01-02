@@ -4,9 +4,7 @@
 pub(super) use vlie_hir_queries::{BinaryOp, ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 pub(super) use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-pub(super) use vlie_inference_context::context::{
-    Expected, InferenceContext, resolve_type_ref_with_owner,
-};
+pub(super) use vlie_inference_context::context::{Expected, InferenceContext};
 pub(super) use vlie_type_relations::SubtypeChecker;
 
 use super::post::{
@@ -30,7 +28,6 @@ pub(super) use vlie_inference_flow_attribution::smart_cast_invalidation::clear_n
 pub(super) use vlie_inference_member_attribution::member_access_and_type_resolution::enclosing_superclass_type;
 pub(super) use vlie_inference_receiver_lookup::call_site::AnonymousDiamond;
 pub(super) use vlie_inference_receiver_lookup::operand_types::strip_nullable_infer;
-pub(super) use vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id;
 pub(super) use vlie_inference_type_lookup::body_scope_type_lookup::enclosing_class_type_with_identity_args;
 
 // ── Expressions ──────────────────────────────────────────────────────────
@@ -448,7 +445,12 @@ fn eval_one_counted<'db>(
             // array type the context expects, as when the creation is the
             // one argument of a varargs `E...` whose `E` is itself an array.
             if let Some(init) = *initializer {
-                let ty = array_creation_type(ctx, element_type, dimensions.len());
+                let ty = array_creation_type(
+                    ctx,
+                    element_type,
+                    dimensions.len(),
+                    ctx.expr_position(expr_id),
+                );
                 sched_child_with_expected(stack, init, Expected::Type(InferTy::Resolved(ty)));
             }
             for &dim in dimensions.iter().rev() {

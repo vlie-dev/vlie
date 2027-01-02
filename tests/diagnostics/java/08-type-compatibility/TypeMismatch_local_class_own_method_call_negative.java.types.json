@@ -72,10 +72,8 @@
 "known_differences":[
 ["26:36-40","e",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
 ["26:36-40","x",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
-["33:29-34","x",["java.util.List<'E>"],["java.util.List<:error>"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["34:23-29","e",["Box<'E>{Typed<'C>}"],["Box<'E>"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
 ["34:23-29","s",["f(;;Box<'E>{Typed<'C>})"],["f(;;Box<'E>)"],3799,"Both structural type sets agree after excluding the differing lexical enclosing-instance type; preserve the attributed outer type and local declaration identity."],
-["36:34-50","x",["java.util.Iterator<'E>"],["java.util.Iterator<:error>"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
 ["47:30-54","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }
