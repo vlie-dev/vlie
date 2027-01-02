@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/named_arguments.rs`.
 
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn call_and_placeholder<'db>(
     db: &'db dyn vlie_salsa::Db,

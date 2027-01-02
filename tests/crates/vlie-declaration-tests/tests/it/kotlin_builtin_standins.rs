@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use vlie_declaration_index::decl_provider::{

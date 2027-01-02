@@ -20,4 +20,4 @@ class UnusedLocalVariable_unicode_ranges {
   (count: 3)
 J50002    UnusedLocalVariable                  Local variable 's' is never read. Remove it, or use its value.  7:16..7:17    "s"
 J50002    UnusedLocalVariable                  Local variable 'late' is never read. Remove it, or use its value.  7:29..7:33    "late"
-J50002    UnusedLocalVariable                  Local variable '\u0061b' is never read. Remove it, or use its value.  13:13..13:20  "\u0061b"
+J50002    UnusedLocalVariable                  Local variable 'ab' is never read. Remove it, or use its value.  13:13..13:20  "\u0061b"

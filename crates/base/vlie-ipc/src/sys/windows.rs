@@ -35,6 +35,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
 
 use super::{CONNECT_RETRY_DELAY, LocalAddress, LocalListener};
+use crate::wire::admit;
 use crate::{EndpointState, Error};
 
 pub trait PipeIo: AsyncRead + AsyncWrite + Send + Unpin {}
@@ -125,14 +126,16 @@ impl LocalAddress for Address {
                 result => break result?,
             }
         };
-        self.verify_server(&client).map_err(Error::Peer)?;
+        let server = server_user(&client);
+        let client = admit(client, server, &self.sid).map_err(Error::Peer)?;
         Ok(Box::new(client))
     }
 
     async fn probe(&self) -> io::Result<EndpointState> {
         match self.open() {
             Ok(client) => {
-                self.verify_server(&client)?;
+                let server = server_user(&client);
+                admit(client, server, &self.sid)?;
                 Ok(EndpointState::Live)
             }
             Err(error) if pipe_busy(&error) => Ok(EndpointState::Live),
@@ -148,15 +151,16 @@ impl Address {
             .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
             .open(&self.path)
     }
+}
 
-    fn verify_server(&self, client: &NamedPipeClient) -> io::Result<()> {
-        let mut pid = 0;
-        // SAFETY: The live pipe handle is borrowed and pid points to writable storage.
-        if unsafe { GetNamedPipeServerProcessId(client.as_raw_handle(), &mut pid) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        verify_peer(pid, &self.sid)
+/// The SID of the user whose process serves `client`.
+fn server_user(client: &NamedPipeClient) -> io::Result<String> {
+    let mut pid = 0;
+    // SAFETY: The live pipe handle is borrowed and pid points to writable storage.
+    if unsafe { GetNamedPipeServerProcessId(client.as_raw_handle(), &mut pid) } == 0 {
+        return Err(io::Error::last_os_error());
     }
+    user_of(pid)
 }
 
 /// The address of a pipe a user named. It holds no run directory.
@@ -194,7 +198,7 @@ fn pipe_busy(error: &io::Error) -> bool {
         == Some(ERROR_PIPE_BUSY)
 }
 
-pub fn user_descriptor(sid: &str) -> io::Result<SecurityDescriptor> {
+fn user_descriptor(sid: &str) -> io::Result<SecurityDescriptor> {
     sddl(&format!("D:P(A;;GA;;;{sid})"))
 }
 
@@ -210,7 +214,7 @@ fn wide(path: &Path) -> io::Result<U16CString> {
 
 /// The user's local application data directory, from the profile rather than from
 /// `LOCALAPPDATA`, which a caller can set to anything.
-pub fn local_app_data() -> io::Result<PathBuf> {
+fn local_app_data() -> io::Result<PathBuf> {
     let mut text = null_mut();
     // SAFETY: the folder ID is a constant, a null token stands for the current user, and text is an
     // out pointer.
@@ -335,9 +339,8 @@ impl LocalListener for Listener {
 
     async fn accept(&self) -> Result<Stream, Error> {
         let pipe = self.pipe.accept().await?;
-        pipe.client_process_id()
-            .and_then(|pid| verify_peer(pid, &self.sid))
-            .map_err(Error::Peer)?;
+        let client = pipe.client_process_id().and_then(user_of);
+        let pipe = admit(pipe, client, &self.sid).map_err(Error::Peer)?;
         Ok(Box::new(pipe))
     }
 
@@ -347,7 +350,8 @@ impl LocalListener for Listener {
     }
 }
 
-fn verify_peer(pid: u32, expected: &str) -> io::Result<()> {
+/// The SID of the user who runs the process `pid`.
+fn user_of(pid: u32) -> io::Result<String> {
     // SAFETY: OpenProcess takes only values and returns a new handle or NULL.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
@@ -355,13 +359,7 @@ fn verify_peer(pid: u32, expected: &str) -> io::Result<()> {
     }
     // SAFETY: The non-null handle just returned by OpenProcess is owned by this function.
     let process = unsafe { OwnedHandle::from_raw_handle(handle) };
-    if process_sid(process.as_raw_handle())? == expected {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        ErrorKind::PermissionDenied,
-        "IPC peer SID differs",
-    ))
+    process_sid(process.as_raw_handle())
 }
 
 fn process_sid(process: HANDLE) -> io::Result<String> {

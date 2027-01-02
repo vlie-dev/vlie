@@ -9,9 +9,11 @@ mod local;
 mod remote;
 
 mod address_and_token;
-mod frame_work_contract;
+mod directories;
+mod error_contract;
 mod jsonrpc_envelope;
 mod jsonrpc_frame;
+mod loopback;
 mod public_endpoint_handshake;
 mod raw_handshake_contract;
 mod unix_endpoint_permissions;

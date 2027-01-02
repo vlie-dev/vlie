@@ -12,9 +12,8 @@ use vlie_declaration_index::{
 use vlie_declaration_types::{InlineParamKind, ItemLoc, SupertypeTypeArg};
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 use vlie_item_tree::queries::{file_header, item_tree};
-use vlie_salsa::{
-    Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId,
-};
+use vlie_salsa::{Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use super::{decl_for, decl_for_in};
 

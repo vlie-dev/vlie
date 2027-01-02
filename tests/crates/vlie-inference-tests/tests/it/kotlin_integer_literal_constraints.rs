@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{
     InferVarFlavour, InferVarId, IntegerConstant, Nullability, PrimitiveType, Type, TypeArg,
     TypeKind,

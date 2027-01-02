@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use vlie_ide_symbol_queries::usages::{UsageIndex, file_usages};
 use vlie_item_tree::persist::{CheckoutStore, PerFileIndex, load, persist};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
+use vlie_test_mocks::database_with_logs;
 
 /// The sources of the build: a library, and a Java and a Kotlin user of it.
 const SOURCES: &[(&str, &str)] = &[
@@ -139,7 +140,7 @@ struct Session {
 
 fn session(root: &Path) -> Session {
     let log = Arc::new(Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(log.clone());
+    let mut db = database_with_logs(log.clone());
     let mut vfs = vlie_vfs::Vfs::new();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, root);
     assert_eq!(report.model_warning, None);
@@ -230,6 +231,14 @@ fn synced_worktrees_open_one_store_and_read_what_a_cold_start_computes() {
     );
 }
 
+/// Whether some process has the store at `dir` open. An open store shares the
+/// lock that a recovery takes alone.
+fn store_is_open(dir: &std::path::Path) -> bool {
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    std::fs::File::open(dir.join(format).join("recovery.lock"))
+        .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+}
+
 /// Worktree and configuration churn through `WorkspaceSession` bounds open
 /// workspace store environments to live sessions and releases workspace and
 /// library session leases on hibernation, reload, and drop.
@@ -256,14 +265,14 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
 
     let main_store = workspace_store_path(&main);
     session.check(request(&main), |_| {}).unwrap();
-    let main_weak = std::sync::Arc::downgrade(
-        vlie_store::Store::live_reader(&main_store)
-            .expect("live session holds its workspace store open")
-            .store(),
+    assert!(
+        store_is_open(&main_store),
+        "live session holds its workspace store open"
     );
+    let main_weak = std::sync::Arc::downgrade(&vlie_store::Store::shared(&main_store).unwrap());
     let lib_cache_dir = vlie_library_index::default_cache_dir(None);
     assert!(
-        vlie_store::Store::live_reader(&lib_cache_dir).is_some(),
+        store_is_open(&lib_cache_dir),
         "live session holds a session lease on the shared library store"
     );
 
@@ -274,7 +283,7 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
         "hibernated session must retire its workspace store handle"
     );
     assert!(
-        vlie_store::Store::live_reader(&main_store).is_none(),
+        !store_is_open(&main_store),
         "hibernated session must retire its workspace store"
     );
 
@@ -290,13 +299,13 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
         let current_store = workspace_store_path(&linked);
         session.check(request(&linked), |_| {}).unwrap();
         assert!(
-            vlie_store::Store::live_reader(&current_store).is_some(),
+            store_is_open(&current_store),
             "active salted workspace store for Java {version} must be open"
         );
         for old_store in &seen_stores {
             if old_store != &current_store {
                 assert!(
-                    vlie_store::Store::live_reader(old_store).is_none(),
+                    !store_is_open(old_store),
                     "replaced workspace store {} must retire on config churn",
                     old_store.display()
                 );
@@ -308,7 +317,7 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
     drop(session);
     for store_dir in &seen_stores {
         assert!(
-            vlie_store::Store::live_reader(store_dir).is_none(),
+            !store_is_open(store_dir),
             "dropping the session must retire workspace store {}",
             store_dir.display()
         );

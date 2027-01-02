@@ -288,7 +288,7 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
             .map(|d| d.code())
             .collect::<Vec<_>>()
     );
-    out.retain(|d| vlie_salsa::check_enabled(db, file_id, d.kind));
+    out.retain(|d| vlie_parse_queries::queries::check_enabled(db, file, d.kind));
     // Suppression belongs to the file's own result, which every consumer and
     // gold fixture reads.
     if !out.is_empty() {

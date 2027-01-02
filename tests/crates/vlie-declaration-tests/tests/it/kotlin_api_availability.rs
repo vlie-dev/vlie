@@ -11,7 +11,7 @@ use vlie_declaration_index::{
 };
 use vlie_item_tree::item_tree::{Annotation, AnnotationArgument, Item, Name};
 use vlie_item_tree::queries::item_tree;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn src_ann(
     qualifier: Option<&[&str]>,

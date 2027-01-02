@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/switch_labels.rs`.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn add_object_stub(db: &mut TestDb) {
     db.add_java("package java.lang; public class Object {}");

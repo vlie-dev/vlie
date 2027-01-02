@@ -17,6 +17,17 @@ use crate::{CHECKSUM_LEN, Db, Store, StoreError, Table, sys};
 pub(crate) type RawEntry<'txn> = (&'txn [u8], &'txn [u8]);
 
 impl Store {
+    /// Run `f` inside [`sys::try_read`]. A mapping fault marks the store
+    /// corrupt.
+    ///
+    /// # Safety
+    ///
+    /// The contract of [`sys::try_read`] holds for `f`.
+    unsafe fn try_mapped<R>(&self, f: impl FnOnce() -> R) -> Result<R, StoreError> {
+        // SAFETY: the caller upholds the same contract.
+        unsafe { sys::try_read(f) }.map_err(|sys::Faulted| self.corrupt_map())
+    }
+
     /// Look up `key` in `db` inside a `sigsetjmp`-guarded frame so a `SIGBUS`
     /// during LMDB's B-tree traversal aborts immediately instead of resuming
     /// LMDB on a zeroed page.
@@ -29,12 +40,7 @@ impl Store {
         // SAFETY: `Database::<Bytes, Bytes>::get` borrows `key` without
         // allocation and calls `mdb_get`, which uses a stack cursor and holds
         // no locks or heap resources across a `SIGBUS` jump.
-        let result = unsafe { sys::try_read(|| db.get(txn, key)) };
-        match result {
-            Ok(Ok(value)) => Ok(value),
-            Ok(Err(error)) => Err(error.into()),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        Ok(unsafe { self.try_mapped(|| db.get(txn, key)) }??)
     }
 
     /// Look up `key` in `db` and copy its bytes out of the mapped pages inside
@@ -59,12 +65,7 @@ impl Store {
         key: &[u8],
     ) -> Result<bool, StoreError> {
         // SAFETY: same as `db_get`.
-        let result = unsafe { sys::try_read(|| db.get(txn, key).map(|value| value.is_some())) };
-        match result {
-            Ok(Ok(exists)) => Ok(exists),
-            Ok(Err(error)) => Err(error.into()),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        Ok(unsafe { self.try_mapped(|| db.get(txn, key).map(|value| value.is_some())) }??)
     }
 
     /// Check whether `key` in `db` equals `expected`, running both the lookup
@@ -78,13 +79,7 @@ impl Store {
     ) -> Result<bool, StoreError> {
         // SAFETY: `db.get` and slice equality hold no locks, allocations, or
         // destructors across a `SIGBUS` jump.
-        let result =
-            unsafe { sys::try_read(|| db.get(txn, key).map(|value| value == Some(expected))) };
-        match result {
-            Ok(Ok(matches)) => Ok(matches),
-            Ok(Err(error)) => Err(error.into()),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        Ok(unsafe { self.try_mapped(|| db.get(txn, key).map(|value| value == Some(expected))) }??)
     }
 
     /// Read a leading little-endian `u64` stored under `key` in `db`, running
@@ -97,18 +92,13 @@ impl Store {
     ) -> Result<Option<u64>, StoreError> {
         // SAFETY: `db.get` and reading 8 bytes hold no locks, allocations, or
         // destructors across a `SIGBUS` jump.
-        let result = unsafe {
-            sys::try_read(|| {
+        Ok(unsafe {
+            self.try_mapped(|| {
                 db.get(txn, key).map(|value| {
                     value.and_then(|bytes| Some(u64::from_le_bytes(*bytes.first_chunk()?)))
                 })
             })
-        };
-        match result {
-            Ok(Ok(value)) => Ok(value),
-            Ok(Err(error)) => Err(error.into()),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        }??)
     }
 
     /// Look up `key` in `table`, copy its payload out of the map inside
@@ -159,8 +149,10 @@ impl Store {
             .range(txn, &(start, Bound::Unbounded))?)
     }
 
-    /// A range cursor over entries of `db` with keys starting with `prefix`
-    /// and strictly greater than `after` (when given).
+    /// A range cursor over entries of `db` from the first key starting with
+    /// `prefix`, or from the first one strictly greater than `after` when that
+    /// is given. [`Store::step_prefix_range`] ends it after the last key with
+    /// the prefix.
     pub(crate) fn prefix_range_cursor<'txn>(
         &self,
         db: Db<'_>,
@@ -173,12 +165,7 @@ impl Store {
             Some(key) => Bound::Excluded(key),
             None => Bound::Included(prefix),
         };
-        let end_buf = prefix_exclusive_end(prefix);
-        let end = match end_buf.as_deref() {
-            Some(upper) => Bound::Excluded(upper),
-            None => Bound::Unbounded,
-        };
-        Ok(db.range(txn, &(start, end))?)
+        Ok(db.range(txn, &(start, Bound::Unbounded))?)
     }
 
     /// Read the record of `db` from the B-tree inside `try_read`. LMDB does
@@ -188,10 +175,8 @@ impl Store {
         // SAFETY: `Database::stat` calls `mdb_stat`, which searches with a
         // stack cursor and holds no locks or heap resources across a `SIGBUS`
         // jump, and it returns plain numbers.
-        match unsafe { sys::try_read(|| db.stat(txn).map(|_| ())) } {
-            Ok(loaded) => Ok(loaded?),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        unsafe { self.try_mapped(|| db.stat(txn).map(|_| ())) }??;
+        Ok(())
     }
 
     /// Advance an open `RoPrefix<Bytes, Bytes>` iterator one step inside
@@ -204,12 +189,7 @@ impl Store {
         // SAFETY: `RoPrefix::<Bytes, Bytes>::next` only calls `mdb_cursor_get`
         // and `slice::starts_with` with no locks, allocations, or destructors
         // across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| iter.next()) } {
-            Ok(Some(Ok(item))) => Ok(Some(item)),
-            Ok(Some(Err(error))) => Err(error.into()),
-            Ok(None) => Ok(None),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        Ok(unsafe { self.try_mapped(|| iter.next()) }?.transpose()?)
     }
 
     /// Advance an open `RoRange<Bytes, DecodeIgnore>` iterator one step inside
@@ -221,29 +201,28 @@ impl Store {
         // SAFETY: `RoRange::<Bytes, DecodeIgnore>::next` only calls
         // `mdb_cursor_get` and slice comparisons with no locks, allocations,
         // or destructors across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| iter.next()) } {
-            Ok(Some(Ok((key, ())))) => Ok(Some(key)),
-            Ok(Some(Err(error))) => Err(error.into()),
-            Ok(None) => Ok(None),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        let entry = unsafe { self.try_mapped(|| iter.next()) }?.transpose()?;
+        Ok(entry.map(|(key, ())| key))
     }
 
     /// Advance an open `RoRange<Bytes, Bytes>` iterator one step inside
-    /// `try_read`.
+    /// `try_read`, or end it at the first key without `prefix`.
     pub(crate) fn step_prefix_range<'txn>(
         &self,
         iter: &mut heed::RoRange<'txn, Bytes, Bytes>,
+        prefix: &[u8],
     ) -> Result<Option<RawEntry<'txn>>, StoreError> {
         // SAFETY: `RoRange::<Bytes, Bytes>::next` only calls `mdb_cursor_get`
         // and slice comparisons with no locks, allocations, or destructors
-        // across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| iter.next()) } {
-            Ok(Some(Ok(item))) => Ok(Some(item)),
-            Ok(Some(Err(error))) => Err(error.into()),
-            Ok(None) => Ok(None),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        // across a `SIGBUS` jump, and comparing the key only reads memory.
+        let (entry, inside) = unsafe {
+            self.try_mapped(|| {
+                let entry = iter.next().transpose();
+                let inside = matches!(&entry, Ok(Some((key, _))) if key.starts_with(prefix));
+                (entry, inside)
+            })
+        }?;
+        Ok(entry?.filter(|_| inside))
     }
 
     /// Copy a mapped byte slice into a heap buffer inside `try_read` so later
@@ -252,78 +231,54 @@ impl Store {
         let mut copy = vec![0u8; bytes.len()];
         // SAFETY: `copy_from_slice` performs only memory reads/writes with no
         // locks, allocations, or destructors across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| copy.copy_from_slice(bytes)) } {
-            Ok(()) => Ok(copy),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        unsafe { self.try_mapped(|| copy.copy_from_slice(bytes)) }?;
+        Ok(copy)
     }
 
     /// Compare a mapped byte slice against `expected` inside `try_read`.
     pub(crate) fn mapped_eq(&self, bytes: &[u8], expected: &[u8]) -> Result<bool, StoreError> {
         // SAFETY: slice equality performs only memory reads with no locks,
         // allocations, or destructors across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| bytes == expected) } {
-            Ok(matches) => Ok(matches),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        unsafe { self.try_mapped(|| bytes == expected) }
     }
 
     /// Copy the trailing 16 bytes of a mapped slice inside `try_read`.
     pub(crate) fn last_chunk_16(&self, bytes: &[u8]) -> Result<Option<[u8; 16]>, StoreError> {
         // SAFETY: reading 16 bytes performs only memory reads with no locks,
         // allocations, or destructors across a `SIGBUS` jump.
-        match unsafe { sys::try_read(|| bytes.last_chunk::<16>().copied()) } {
-            Ok(chunk) => Ok(chunk),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
-        }
+        unsafe { self.try_mapped(|| bytes.last_chunk::<16>().copied()) }
     }
 
     /// Read a leading little-endian `u64` from a mapped slice inside `try_read`.
     pub(crate) fn read_u64_le(&self, bytes: &[u8]) -> Result<Option<u64>, StoreError> {
         // SAFETY: reading 8 bytes performs only memory reads with no locks,
         // allocations, or destructors across a `SIGBUS` jump.
-        match unsafe {
-            sys::try_read(|| {
+        unsafe {
+            self.try_mapped(|| {
                 bytes
                     .first_chunk::<8>()
                     .map(|chunk| u64::from_le_bytes(*chunk))
             })
-        } {
-            Ok(value) => Ok(value),
-            Err(sys::Faulted) => Err(self.corrupt_map()),
         }
     }
 }
 
-/// Smallest key lexicographically greater than every key starting with
-/// `prefix`, or `None` when `prefix` consists solely of `0xff` bytes.
-fn prefix_exclusive_end(prefix: &[u8]) -> Option<Vec<u8>> {
-    let mut end = prefix.to_vec();
-    while let Some(last) = end.pop() {
-        if last < u8::MAX {
-            end.push(last + 1);
-            return Some(end);
-        }
-    }
-    None
-}
-
+/// A copy of the payload of a stored value, or `None` when its pages are lost
+/// or its checksum doesn't match.
 pub(crate) fn unframe_copy(framed: &[u8]) -> Option<Vec<u8>> {
     if !sys::readable(framed) {
         return None;
     }
-    let (checksum, payload) = framed.split_at_checked(CHECKSUM_LEN)?;
+    let (checksum, payload) = framed.split_first_chunk::<CHECKSUM_LEN>()?;
     let mut copy = vec![0u8; payload.len()];
     // SAFETY: reading the 8-byte checksum and copying `payload` into a
     // pre-allocated buffer hold no locks, allocations, or destructors.
     let expected = unsafe {
         sys::try_read(|| {
-            let expected = u64::from_le_bytes(checksum.try_into().ok()?);
             copy.copy_from_slice(payload);
-            Some(expected)
+            u64::from_le_bytes(*checksum)
         })
     }
-    .ok()
-    .flatten()?;
+    .ok()?;
     (xxhash_rust::xxh3::xxh3_64(&copy) == expected).then_some(copy)
 }

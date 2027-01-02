@@ -195,14 +195,7 @@ mod cases {
 
     #[test]
     fn examples_pair_and_tally_count_unjudged_diagnostics_separately() {
-        let key_map = KeyMap::from_entries(
-            &[
-                ("illegal.argument.for.option", &["J33001"]),
-                ("cant.resolve", &["J01001"]),
-            ],
-            &[],
-            &["V99999"],
-        );
+        let key_map = KeyMap::from_descriptors();
         let example = Example {
             name: "OptionRejected".into(),
             root: PathBuf::new(),
@@ -226,7 +219,7 @@ mod cases {
                 ".vlie/project.json".into(),
                 0,
                 0,
-                "J33001".into(),
+                "J33010".into(),
                 Level::Error,
             ),
             // Unrelated line-0 diagnostic stays vlie_only, not unjudged.
@@ -236,13 +229,13 @@ mod cases {
             ToolDiagnostic::new("src/A.java".into(), 5, 3, "J01001".into(), Level::Error),
             ToolDiagnostic::new("src/B.java".into(), 1, 1, "J01002".into(), Level::Warning),
             // Vlie-only counterpart stays in no_counterpart.
-            ToolDiagnostic::new("src/A.java".into(), 3, 1, "V99999".into(), Level::Warning),
+            ToolDiagnostic::new("src/A.java".into(), 3, 1, "J50002".into(), Level::Warning),
         ];
 
         let unjudged_report = pair(&example, &compiler, &vlie, &key_map, false);
         assert_eq!(unjudged_report.unjudged, ["J01001", "J01001", "J01002"]);
         assert_eq!(unjudged_report.vlie_only, ["J01001"]);
-        assert_eq!(unjudged_report.no_counterpart, ["V99999"]);
+        assert_eq!(unjudged_report.no_counterpart, ["J50002"]);
 
         let tallied = tally_report(
             "27.0.1.1",

@@ -74,12 +74,13 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 flowchart TD
  TOML[".vlie.toml [lint] (vlie-sync-dispatch)"] --> DC["DiagnosticsConfig (Salsa input)"]
  CLI["CLI --min-severity (vlie check)"] --> DC
- BUILD["Build javac args (vlie-salsa::JavacOptions)"] --> GATE["vlie_salsa::check_enabled(db, file, kind)"]
+ BUILD["Build javac args (vlie-salsa::JavacOptions)"] --> GATE["vlie-salsa per-file check decision"]
+ PACKAGE["Declared Java package (parse queries)"] --> GATE
  DC --> GATE
  GATE -->|"false: check skipped (0 executions)"| SKIP["No work / no diagnostic"]
  GATE -->|"true"| STAGE["Existing stage queries (parser, resolve, infer, cfg, analysis)"]
  STAGE --> SUPP["Suppression & composition (vlie-analysis::all_diagnostics)"]
- SUPP --> SEV["SeverityOverrides::resolve at diagnostic_level (vlie-diagnostics, vlie-salsa)"]
+ SUPP --> SEV["SeverityOverrides::decide_in at diagnostic_level (vlie-diagnostics, vlie-salsa)"]
  DC --> SEV
  SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie_ide_code_actions::code_actions)"]
 ```
@@ -220,24 +221,24 @@ javadoc = "off"
 - `[lint].severity` sets the fallback severity for configurable
   diagnostics not matched by a rule, category, or group override, and
   accepts `"error"`, `"warning"`, `"information"`, or `"hint"`.
-- `vlie_diagnostics::SeverityOverrides::resolve_in` (and `resolve` for
-  written files) and `vlie_salsa::check_enabled` evaluate rules in
-  order: the generated-source rule (a configurable diagnostic in a
-  generated file is off unless `[lint].generated` is on), the
-  `[lint].exclude` rule, the matching `[[lint.overrides]]` settings (a
-  rule, then a category, then a group by specificity, the later entry
-  winning within each), per-code disable, per-code override,
-  per-category disable, per-category override, `[lint.groups]`
-  (language-scoped or `xlint:` group first, then tier group, then broad
-  group; when two groups of the same tier both contain a code and
-  disagree, the more severe level wins and `"off"` loses to any level),
-  `[lint].enabled = false` (for `Counterpart::VlieOnly` only),
-  `[lint].severity`, then the level before configuration.
-  `SeverityOverrides::resolve` delegates default-enabled, hidden `-XD*`,
-  and `-Xdoclint` gating to `vlie_salsa::check_enabled`, assuming every
-  diagnostic reaching it passed that gate. A descriptor's default state
-  is its `default = off` field in `kind.rs`, which a unit test holds to
-  `javac` 25's default lint categories.
+- `vlie_diagnostics::SeverityOverrides::decide_in` and
+  `vlie_salsa::check_enabled` evaluate rules in order: the
+  generated-source rule (a configurable diagnostic in a generated file
+  is off unless `[lint].generated` is on), the `[lint].exclude` rule,
+  the matching `[[lint.overrides]]` settings (a rule, then a category,
+  then a group by specificity, the later entry winning within each),
+  per-code disable, per-code override, per-category disable,
+  per-category override, `[lint.groups]` (language-scoped or `xlint:`
+  group first, then tier group, then broad group; when two groups of the
+  same tier both contain a code and disagree, the more severe level wins
+  and `"off"` loses to any level), `[lint].enabled = false` (for
+  `Counterpart::VlieOnly` only), `[lint].severity`, then the level
+  before configuration. `SeverityOverrides::decide_in` delegates
+  default-enabled, hidden `-XD*`, and `-Xdoclint` gating to the per-file
+  check decision in `vlie-salsa`, assuming every diagnostic reaching it
+  passed that gate. A descriptor's default state is its `default = off`
+  field in `kind.rs`, which a unit test holds to `javac` 25's default
+  lint categories.
 
 ### Built-in diagnostic groups
 
@@ -381,7 +382,8 @@ purity and collection roles stay in the domain tables that own them.
 Disabled checks are skipped structurally before running (`REQ-7420`,
 `REQ-3915`):
 
-- `vlie_salsa::check_enabled(db, file_id, kind)` and
+- `vlie_salsa::check_enabled(db, file_id, kind)`,
+  `check_enabled_in_package(db, file_id, kind, package)` and
   `compilation_level(db, files, kind, javac, versions)` (which applies
   no generated-source rule and returns the level the check's findings
   are reported at, or `None` where it is off) combine
@@ -396,6 +398,23 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
   `vlie_salsa::diagnostic_level(db, file_id, kind)`, which reads the
   file's `LanguageVersions` only for a `LevelRule::Gated` descriptor, so
   the fixed-level descriptors record no extra dependency.
+- Syntax, semantic and HIR dispatch and final diagnostic delivery use
+  `vlie_parse_queries::queries::check_enabled(db, file, kind)`. This
+  source gate supplies the declared Java package lazily from a tracked
+  projection of the diet CST. Salsa resolves configuration before the
+  compiler's `-Xdoclint` group and package selectors. It reads the
+  package only if an enabled group has effective package selectors and
+  the compiler decides inclusion. The lower-level `check_enabled` serves
+  package-independent checks. If effective selectors need a package and
+  package context is unavailable, those selectors cannot establish
+  inclusion. An unnamed Java package has the known empty name. A
+  semantic visitor whose codes are all off in that package is neither
+  constructed nor dispatched. The same decision controls each code's
+  delivery, including a code emitted by a visitor with several codes.
+  `doclint_package_gate.rs` asserts actual semantic visit counts,
+  per-code executions and delivery; `diagnostic_policy_contract.rs`
+  verifies package, compiler and configuration precedence through
+  Salsa's public gate.
 - A check of a whole compilation runs when its code is on in the bucket
   of any file it speaks for, so it is off when every file is excluded or
   overridden to `"off"`. `CheckedFiles` names those files:
@@ -544,18 +563,19 @@ precedence:
    `path` follows `javac`'s `Options.isLintSet("path")`, staying off by
    default and enabling only on `-Xlint:path` or `-Xlint` / `-Xlint:all`
    without `-Xlint:-path`
-   (`crates/base/vlie-compiler-options/src/javac_options.rs`). Multiple
-   `-Xlint:` flags accumulate order-independently as a set
+   (`crates/base/vlie-compiler-options/src/javac_options/lint.rs`).
+   Multiple `-Xlint:` flags accumulate order-independently as a set
    (`-Xlint:all -Xlint:-serial` equals `-Xlint:-serial,all`; an explicit
    `<category>` overrides `-<category>`), and `synchronization` is
    accepted as an alias for `identity` (`LINT_ALIASES`).
 3. **Hidden `-XD*` options**: `HiddenOptions` parses only the `-XD`
    flags that change what `javac` 25 reports (`-XDforcePreview`,
-   `-XDfind=mode(,mode)*` supporting `all` and `-mode`,
-   `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`,
-   `-XDrawDiagnostics` and `-XDprocess.packages`) and ignores every
-   other `-XD` flag, as most do not affect diagnostics and `javac`
-   rejects none. `-XD` options follow two paths: lint-gating options
+   `-XDfind=mode(,mode)*` supporting `all` and `-mode`, whose last
+   occurrence counts, `-XDuseBeforeDeclarationWarning`,
+   `-XDwarnOnAccessToMembers`, `-XDrawDiagnostics` and
+   `-XDprocess.packages`) and ignores every other `-XD` flag, as most do
+   not affect diagnostics and `javac` rejects none. `-XD` options follow
+   two paths: lint-gating options
    (`-XDfind=diamond|local|lambda|method`,
    `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`) flow
    through `check_enabled` beneath `.vlie.toml` overrides, whereas
@@ -574,16 +594,24 @@ precedence:
 6. **`-Xdoclint` (`REQ-1293`)**: Enables the doclint `syntax` group
    (`J28001`–`J28018`), `missing` group (`J28019`–`J28022`) and
    `reference` group (`J28023`–`J28033`) only where the compilation's
-   `-Xdoclint` options enable that group for all access levels
-   (`SPC-1828`). In `DoclintOptions::enables_everywhere`
-   (`crates/base/vlie-compiler-options/src/javac_options.rs`), entries
-   are evaluated in order matching `javac`'s `Arguments.getDocLintOpts`
-   / `Messages.Options.isEnabled`, where a later entry for the same name
-   replaces an earlier one, and bare `-Xdoclint` alongside
-   `-Xdoclint:none` enables doclint. Groups enabled only for a subset of
-   access levels stay off because doclint checks inspect every
-   declaration's comment regardless of visibility, avoiding false
-   positives on private members.
+   `-Xdoclint` options enable that group for all access levels in the
+   declared package (`SPC-1828`). In
+   `DoclintOptions::enables_at_all_access_levels`
+   (`crates/base/vlie-compiler-options/src/javac_options/lint.rs`),
+   entries are evaluated in order matching `javac`'s
+   `Arguments.getDocLintOpts` / `Messages.Options.isEnabled`, where a
+   later entry for the same name replaces an earlier one, and bare
+   `-Xdoclint` alongside `-Xdoclint:none` enables doclint. Groups
+   enabled only for a subset of access levels stay off because doclint
+   checks inspect every declaration's comment regardless of visibility.
+   `-Xdoclint/package:` selects packages like javac's `MatchingUtils`
+   whole-package regexes: dots are literal, a descendant wildcard
+   requires a nonempty suffix, `*` includes the unnamed package, and `$`
+   is an end anchor. Thus `p$` selects `p` and `p$.*` selects none.
+   Exclusions take precedence. With only exclusions, all other packages
+   are included. The shared package-aware check uses the semantic Java
+   package name after Unicode escape translation and removal of
+   identifier-ignorable characters.
 7. **Revisit conditions**: If users report that build `-Xlint` or
    `-nowarn` options hide warnings they expect Vlie to report in the IDE
    and require widespread `[lint.rules]` overrides, revert those build
@@ -643,7 +671,6 @@ precedence:
   which kotlinc reports only under `-Wextra` and so are off by default
   and run for a file whose module's `kotlin_compiler_args` carry
   `-Wextra` (`DiagnosticKind::kotlinc_extra_warning`,
-  `vlie_diagnostics::kotlinc_extra_warnings`,
   `KotlincOptions::extra_warnings`), and `K32002 KEmptyRange`
   (`SPC-1932`), which kotlinc reports only through its experimental
   checkers and so is off by default and runs for a file whose module's
@@ -719,7 +746,7 @@ precedence:
   diagnostic, a lint or a compiler warning, is off in a generated file
   (`vlie_salsa::is_generated`, `SPC-0150`) unless `.vlie.toml` sets
   `[lint].generated = true` (`REQ-7423`, `SPC-0770`).
-  `SeverityOverrides::resolve_in` applies the rule, `check_enabled`
+  `SeverityOverrides::decide_in` applies the rule, `check_enabled`
   through it, and `vlie_core::SourceOrigin::unconfigured_level` applies
   it where no configuration is installed; both come before the per-code,
   per-category and compiler-option tiers, so the check does not execute

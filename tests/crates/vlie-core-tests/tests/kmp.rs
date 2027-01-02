@@ -4,83 +4,9 @@
 use vlie_test_support as _;
 
 use vlie_core::{
-    Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, SourceSetKind, classify_source_set,
+    KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, TargetPlatform,
     kotlin_default_named_import,
 };
-
-#[test]
-fn common_main_is_common() {
-    let s = classify_source_set("/p/src/commonMain/kotlin/Foo.kt").unwrap();
-    assert_eq!(s.name, "commonMain");
-    assert_eq!(s.kind, SourceSetKind::Common);
-    assert_eq!(s.compilation, Some(Compilation::Main));
-}
-
-#[test]
-fn common_test_is_common() {
-    let s = classify_source_set("/p/src/commonTest/kotlin/FooTest.kt").unwrap();
-    assert_eq!(s.kind, SourceSetKind::Common);
-    assert_eq!(s.compilation, Some(Compilation::Test));
-}
-
-#[test]
-fn platform_source_sets() {
-    for (path, name) in [
-        ("/p/src/jvmMain/kotlin/A.kt", "jvmMain"),
-        ("/p/src/iosTest/kotlin/A.kt", "iosTest"),
-        ("/p/src/linuxX64Main/kotlin/A.kt", "linuxX64Main"),
-        ("/p/src/androidMain/kotlin/A.kt", "androidMain"),
-        ("/p/src/jsMain/kotlin/A.kt", "jsMain"),
-    ] {
-        let s = classify_source_set(path).unwrap();
-        assert_eq!(s.name, name);
-        assert_eq!(s.kind, SourceSetKind::Platform, "{path}");
-    }
-}
-
-#[test]
-fn compilation_suffix() {
-    assert_eq!(
-        classify_source_set("/p/src/jvmMain/kotlin/A.kt")
-            .unwrap()
-            .compilation,
-        Some(Compilation::Main)
-    );
-    assert_eq!(
-        classify_source_set("/p/src/jvmTest/kotlin/A.kt")
-            .unwrap()
-            .compilation,
-        Some(Compilation::Test)
-    );
-}
-
-#[test]
-fn custom_source_set_without_suffix() {
-    let s = classify_source_set("/p/src/desktopIntegration/kotlin/A.kt").unwrap();
-    assert_eq!(s.kind, SourceSetKind::Platform);
-    assert_eq!(s.compilation, None);
-}
-
-#[test]
-fn nested_src_takes_innermost() {
-    // A module's own `src` wins over an ancestor `src`.
-    let s = classify_source_set("/repo/src/app/src/jvmMain/kotlin/A.kt").unwrap();
-    assert_eq!(s.name, "jvmMain");
-}
-
-#[test]
-fn no_src_component() {
-    assert!(classify_source_set("/p/commonMain/kotlin/A.kt").is_none());
-    assert!(classify_source_set("Foo.kt").is_none());
-}
-
-#[test]
-fn file_directly_under_src_is_not_a_source_set() {
-    // A flat `src/File.kt` — the segment after `src` is the file, not a
-    // source-set directory, so there is no source set to classify.
-    assert!(classify_source_set("/p/src/File.kt").is_none());
-    assert!(classify_source_set("src/File0.kt").is_none());
-}
 
 /// The lookup is a binary search, which finds a name only in a sorted
 /// table.
@@ -89,9 +15,120 @@ fn every_default_named_import_is_found() {
     for pair in KOTLIN_DEFAULT_NAMED_IMPORTS.windows(2) {
         assert!(pair[0].0 < pair[1].0, "{pair:?}");
     }
+    for &(name, package) in KOTLIN_DEFAULT_NAMED_IMPORTS {
+        assert_eq!(kotlin_default_named_import(name), Some(package), "{name}");
+    }
+    for (name, package) in [
+        ("Annotation", "kotlin"),
+        ("List", "kotlin.collections"),
+        ("Retention", "kotlin.annotation"),
+        ("IntRange", "kotlin.ranges"),
+        ("UnsafeVariance", "kotlin"),
+    ] {
+        assert_eq!(kotlin_default_named_import(name), Some(package), "{name}");
+    }
+}
+
+/// A function, a type alias and a class that only a star import brings have
+/// no import of their own.
+#[test]
+fn a_name_without_a_default_import_of_its_own_has_no_package() {
+    for name in [
+        "",
+        "Ljst",
+        "list",
+        "Lis",
+        "Lists",
+        "ArrayList",
+        "println",
+        "Regex",
+        "ULong",
+        "zzz",
+    ] {
+        assert_eq!(kotlin_default_named_import(name), None, "{name:?}");
+    }
+}
+
+/// Kotlin imports the packages of the Java platform where there is one, after
+/// its own.
+#[test]
+fn only_a_jvm_target_imports_the_java_packages_by_default() {
+    let common = [
+        "kotlin",
+        "kotlin.collections",
+        "kotlin.annotation",
+        "kotlin.comparisons",
+        "kotlin.io",
+        "kotlin.ranges",
+        "kotlin.sequences",
+        "kotlin.text",
+    ];
+    let jvm: Vec<_> = common
+        .into_iter()
+        .chain(["java.lang", "kotlin.jvm"])
+        .collect();
+    for platform in [TargetPlatform::Jvm, TargetPlatform::Android] {
+        assert!(platform.uses_jvm(), "{platform:?}");
+        assert_eq!(platform.kotlin_imports(), jvm, "{platform:?}");
+    }
+    for platform in [
+        TargetPlatform::Common,
+        TargetPlatform::Js,
+        TargetPlatform::Native,
+        TargetPlatform::Wasm,
+    ] {
+        assert!(!platform.uses_jvm(), "{platform:?}");
+        assert_eq!(platform.kotlin_imports(), common, "{platform:?}");
+    }
+}
+
+/// The words of `.vlie/project.json`, which a build tool's answer fills.
+#[test]
+fn a_platform_and_a_visibility_have_their_words_in_the_project_model() {
+    for (platform, word) in [
+        (TargetPlatform::Common, "common"),
+        (TargetPlatform::Jvm, "jvm"),
+        (TargetPlatform::Android, "android"),
+        (TargetPlatform::Js, "js"),
+        (TargetPlatform::Native, "native"),
+        (TargetPlatform::Wasm, "wasm"),
+    ] {
+        let word = serde_json::Value::from(word);
+        assert_eq!(serde_json::to_value(platform).unwrap(), word);
+        assert_eq!(
+            serde_json::from_value::<TargetPlatform>(word).unwrap(),
+            platform
+        );
+    }
+    for (visibility, word) in [
+        (
+            KmpMetadataVisibility::ResolvedPlatforms,
+            "resolved-platforms",
+        ),
+        (KmpMetadataVisibility::AllPlatforms, "all-platforms"),
+    ] {
+        let word = serde_json::Value::from(word);
+        assert_eq!(serde_json::to_value(visibility).unwrap(), word);
+        assert_eq!(
+            serde_json::from_value::<KmpMetadataVisibility>(word).unwrap(),
+            visibility
+        );
+    }
+    for word in ["JVM", "jvm ", "ios", ""] {
+        assert!(
+            serde_json::from_value::<TargetPlatform>(word.into()).is_err(),
+            "{word:?}"
+        );
+    }
+}
+
+/// A project that says nothing is a JVM project, and a build that says
+/// nothing demands a library on every platform.
+#[test]
+fn an_unstated_platform_is_the_jvm() {
+    assert_eq!(TargetPlatform::default(), TargetPlatform::Jvm);
     assert_eq!(
-        kotlin_default_named_import("List"),
-        Some("kotlin.collections")
+        KmpMetadataVisibility::default(),
+        KmpMetadataVisibility::AllPlatforms
     );
-    assert_eq!(kotlin_default_named_import("Ljst"), None);
 }

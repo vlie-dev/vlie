@@ -20,7 +20,8 @@ workspace = true
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 zip = { workspace = true }
 
 [dev-dependencies]

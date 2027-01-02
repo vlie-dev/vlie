@@ -5,7 +5,7 @@
 
 use crate::infer_compat::supertypes::*;
 use crate::prelude::*;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// A class file `name` extending `superclass`, both internal names, at
 /// version 52, with no members.

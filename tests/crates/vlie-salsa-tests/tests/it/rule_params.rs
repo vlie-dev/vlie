@@ -9,8 +9,9 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{DiagnosticKind, RuleParamValue};
 
-use vlie_salsa::{Db, DiagnosticsConfig, SourceFile, TestDb, check_enabled};
+use vlie_salsa::{Db, DiagnosticsConfig, SourceFile, check_enabled};
 use vlie_salsa::{rule_params, rule_params_for_code};
+use vlie_test_mocks::TestDb;
 
 #[salsa::tracked(returns(clone))]
 fn probe_builtin_check_and_params(db: &dyn Db, source: SourceFile) -> Option<SmolStr> {
@@ -275,4 +276,35 @@ fn rule_params_accessor_respects_workspace_folder_selection() {
         .get_str("pattern"),
         Some("^A")
     );
+}
+
+/// A rule whose table names no parameter, a rule without a table and a file
+/// before any configuration read alike: as empty parameters. The answer
+/// follows the configuration once there is one.
+#[test]
+fn a_rule_without_parameters_reads_empty_ones() {
+    let mut db = TestDb::new();
+    let (_, held) = db.add_file_at("/ws/A.java", "class A {}", Language::Java);
+    let unheld = vlie_core::FileId::new(99);
+    let read = |db: &TestDb, code| {
+        [held, unheld].map(|file| {
+            let params = rule_params_for_code(db.db(), file, code);
+            assert_eq!(params.is_empty(), params.get("max").is_none(), "{code}");
+            params.get_int("max")
+        })
+    };
+    assert_eq!(read(&db, "J60998"), [None, None]);
+
+    let config = crate::support::default_config(db.db());
+    config.set_rule_params(db.db_mut()).to(BTreeMap::from([
+        (
+            SmolStr::new("J60998"),
+            BTreeMap::from([(SmolStr::new("max"), RuleParamValue::Int(120))]),
+        ),
+        (SmolStr::new("J60999"), BTreeMap::new()),
+    ]));
+    db.db_mut().set_diagnostics_config(config);
+    assert_eq!(read(&db, "J60998"), [Some(120), Some(120)]);
+    assert_eq!(read(&db, "J60999"), [None, None]);
+    assert_eq!(read(&db, "J60997"), [None, None]);
 }

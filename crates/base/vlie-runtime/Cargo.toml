@@ -16,8 +16,6 @@ hashlink = "0.12"
 parking_lot = { workspace = true }
 rayon = "1"
 rustc-hash = { workspace = true }
-smol_str = { workspace = true }
-thiserror = "2"
 tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
 tracing = { workspace = true }
 vlie-compiler-options = { path = "../vlie-compiler-options" }
@@ -26,7 +24,6 @@ vlie-diagnostics = { path = "../vlie-diagnostics" }
 xxhash-rust = { workspace = true }
 
 [features]
-test-utils = []
 ## Count and attribute allocations. Off by default: the counters cost about
 ## 2.7% on paths entered tens of millions of times per run.
 alloc-stats = []
@@ -46,7 +43,3 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
-
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

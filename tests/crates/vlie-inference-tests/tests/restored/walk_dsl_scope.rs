@@ -4,7 +4,7 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/dsl_scope.rs`.
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn dsl_marker_hides_outer_member_extension_operator_and_property() {

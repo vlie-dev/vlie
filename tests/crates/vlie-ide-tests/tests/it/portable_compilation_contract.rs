@@ -9,8 +9,9 @@ use std::sync::Arc;
 use vlie_ide_invalidation::portable::portable;
 use vlie_salsa::{
     ClassOutputDirectory, Compilation, CompilationId, KotlinPluginConfig, KotlincOptions,
-    ModuleAssignments, PatchArchive, PlatformArchive, TestDb,
+    ModuleAssignments, PatchArchive, PlatformArchive,
 };
+use vlie_test_mocks::TestDb;
 
 /// A compilation whose every path is below `root`, spelled as a build
 /// tool on Windows does.

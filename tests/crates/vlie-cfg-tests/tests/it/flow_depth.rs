@@ -11,7 +11,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
 use vlie_hir_queries::{BodyWithSourceMap, Expr, WalkStep, function_body, walk_body};
 use vlie_runtime::depth;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn deeply_nested_java_capture_is_reported_on_the_default_stack() {

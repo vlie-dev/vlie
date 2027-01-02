@@ -9,10 +9,12 @@ use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_core::Language;
 
-use vlie_salsa::{Compilation, FqName, TestDb, TypeId};
+use vlie_salsa::{Compilation, FqName, TypeId};
 use vlie_salsa::{
-    CompilationId, Db, DeclOrigin, FileCompilations, FileId, declaring_file, same_declaring_file,
+    CompilationId, Db, DeclOrigin, FileCompilations, FileId, Workspace, declaring_file,
+    physical_views, same_declaring_file,
 };
+use vlie_test_mocks::TestDb;
 
 fn id(name: &str) -> CompilationId {
     CompilationId {
@@ -224,4 +226,98 @@ fn decl_origin_in_declaring_file_rewrites_every_source_variant() {
         DeclOrigin::Bytecode
     );
     assert_eq!(DeclOrigin::Error.in_declaring_file(db), DeclOrigin::Error);
+}
+
+/// Source sets that refine each other in a circle have no least refined one,
+/// so each view of their file declares what it holds.
+#[test]
+fn views_that_refine_each_other_in_a_circle_each_declare_the_file() {
+    let (fixture, files, _) = views(
+        &["a", "b", "common"],
+        &[("a", &["b"]), ("b", &["a"]), ("common", &[])],
+    );
+    for &file in &files {
+        assert_eq!(declaring_file(fixture.db(), file), file, "{file:?}");
+    }
+}
+
+/// A view that refines several unrelated ones is declared by the first of
+/// them in workspace order.
+#[test]
+fn a_view_of_two_unrelated_sets_is_declared_by_the_first() {
+    let edges: &[(&str, &[&str])] = &[("left", &[]), ("right", &[]), ("both", &["left", "right"])];
+    for order in [["both", "left", "right"], ["both", "right", "left"]] {
+        let (fixture, files, _) = views(&order, edges);
+        assert_eq!(declaring_file(fixture.db(), files[0]), files[1]);
+    }
+}
+
+/// The views of a file are those the workspace lists: none is shared before
+/// the workspace is known, and a listed file the database doesn't hold is
+/// nobody's view.
+#[test]
+fn a_file_is_shared_only_among_the_files_of_the_workspace() {
+    let mut fixture = TestDb::new();
+    let mut add = |path: &str| fixture.add_file_at(path, "class A", Language::Kotlin).1;
+    let [first, other, second, unlisted] = ["A.kt", "B.kt", "A.kt", "A.kt"].map(&mut add);
+    let nameless = ["", ""].map(&mut add);
+    let unheld = FileId::new(99);
+    let table = FileCompilations::new(
+        fixture.db(),
+        BTreeMap::from([(first, id("common")), (second, id("jvm"))]),
+        sets(DIAMOND),
+    );
+    fixture.db_mut().set_file_compilations(table);
+    let of = |fixture: &TestDb, file| physical_views(fixture.db(), file).to_vec();
+    assert_eq!(of(&fixture, first), [first]);
+    assert_eq!(declaring_file(fixture.db(), second), second);
+
+    let listed = [second, other, unheld, first, nameless[0], nameless[1]];
+    let workspace = Workspace::new(fixture.db(), Arc::from(listed));
+    fixture.db_mut().set_workspace_handle(workspace);
+    for (file, expected) in [
+        (first, &[second, first][..]),
+        (second, &[second, first]),
+        // A file outside the workspace still sees the views of its path.
+        (unlisted, &[second, first]),
+        (other, &[other]),
+        (unheld, &[unheld]),
+        (nameless[0], &[nameless[0]]),
+    ] {
+        assert_eq!(of(&fixture, file), expected, "{file:?}");
+    }
+    assert_eq!(declaring_file(fixture.db(), second), first);
+}
+
+/// An edit of a shared file's text leaves the index of views and the
+/// declaring files as they are, and a move of one view builds both again.
+#[test]
+fn only_a_move_of_a_file_changes_what_views_it_has() {
+    let logs = Arc::new(Mutex::new(None));
+    let mut fixture = TestDb::with_logs(Arc::clone(&logs));
+    let files = ["A.kt", "A.kt"].map(|path| fixture.add_file_at(path, "", Language::Kotlin));
+    let ids = files.map(|(_, id)| id);
+    fixture.seal_workspace();
+    let table = FileCompilations::new(
+        fixture.db(),
+        BTreeMap::from([(ids[0], id("common")), (ids[1], id("jvm"))]),
+        sets(DIAMOND),
+    );
+    fixture.db_mut().set_file_compilations(table);
+    // The declaring file of each view, and which shared queries ran for it.
+    let read = |fixture: &TestDb| {
+        *logs.lock() = Some(Vec::new());
+        let declared = ids.map(|file| declaring_file(fixture.db(), file));
+        let ran: Vec<String> = logs.lock().take().unwrap();
+        let count = |query| ran.iter().filter(|event| event.contains(query)).count();
+        (
+            declared,
+            [count("shared_sources"), count("declaring_files")],
+        )
+    };
+    assert_eq!(read(&fixture), ([ids[0], ids[0]], [1, 1]));
+    fixture.set_file_text(files[1].0, "class Edited");
+    assert_eq!(read(&fixture), ([ids[0], ids[0]], [0, 0]));
+    files[1].0.set_path(fixture.db_mut()).to("B.kt".into());
+    assert_eq!(read(&fixture), (ids, [1, 1]));
 }

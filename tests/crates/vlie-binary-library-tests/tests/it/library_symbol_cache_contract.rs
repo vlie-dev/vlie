@@ -134,7 +134,9 @@ fn an_index_is_cached_by_archive_content() {
     .unwrap();
     zip.write_all(b"class").unwrap();
     zip.finish().unwrap();
-    let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+        .unwrap()
+        .as_bytes();
     let _lease = vlie_library_index::open_stub_cache();
     assert!(read_archive_symbols(&hash, None, None).is_none());
 
@@ -204,5 +206,10 @@ fn retiring_an_archive_drops_its_symbol_indexes() {
     assert!(!present(1));
     write(1, Some(delayed));
     assert!(!present(1));
-    assert!(!store.write(|w| w.archive_retired(&[1; 16])).unwrap());
+    // No marker of its retirement is left.
+    assert!(
+        store
+            .write(|w| w.archive_publishable(None, &[1; 16]))
+            .unwrap()
+    );
 }

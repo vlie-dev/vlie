@@ -9,11 +9,11 @@ fn strict_check_reports_injected_arena_violation_in_each_language() {
     for (mut db, file, path) in [
         {
             let (db, file) =
-                vlie_salsa::TestDb::single_java("class A { int broken() { return 1; } }");
+                vlie_test_mocks::TestDb::single_java("class A { int broken() { return 1; } }");
             (db, file, "A.java")
         },
         {
-            let (db, file) = vlie_salsa::TestDb::single_kotlin("fun broken(): Int = 1");
+            let (db, file) = vlie_test_mocks::TestDb::single_kotlin("fun broken(): Int = 1");
             (db, file, "B.kt")
         },
     ] {

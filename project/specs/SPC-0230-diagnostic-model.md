@@ -209,9 +209,9 @@ Each table entry specifies, in this order:
   (`SuppressionTool::Vlie`) and foreign-tool suppression names
   (`ErrorProne`, `NullAway`, `CheckerFramework`, `Pmd`, `SpotBugs`,
   `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`,
-  `Semgrep`, `DeepSource`, `Checkstyle`) indexed lazily in
-  `SuppressionIndex`
-  (`crates/base/vlie-diagnostics/src/diagnostics/suppression_index.rs`).
+  `Semgrep`, `DeepSource`, `Checkstyle`), each of which takes its tool's
+  other spellings (`SuppressionName` in
+  `crates/base/vlie-diagnostics/src/diagnostics/suppression.rs`).
 - Optional `params = ["name": Bool | Int | String | List, ...]`
   (`params`, default `&[]`), declaring the `RuleParamSpec` schema of
   typed per-rule parameters accepted in `[lint.rules."<code>"]`.
@@ -222,10 +222,12 @@ Each table entry specifies, in this order:
 Additional metadata is derived statically in
 `crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs`:
 
-- `category` uses the descriptor’s explicit `theme` when present.
-  Otherwise `Category::from_mm` maps the original `MM` digits to a
-  compiler rule, advisory or internal theme. `Category::Custom(SmolStr)`
-  carries custom category names outside the built-in numeric bands.
+- `category` uses the descriptor’s explicit `theme` when present, as
+  `DiagnosticIdentity` assigns the current theme without renaming the
+  code. Otherwise it is the compiler-rule, advisory or internal theme
+  that the original `MM` digits name, which the table looks up at
+  compile time. `Category::Custom(SmolStr)` carries custom category
+  names outside the built-in numeric bands.
 - `language`: derived from the leading `J` (Java) or `K` (Kotlin) code
   prefix. Java and Kotlin codes are never shared (REQ-3402).
 - `default_severity`: calls `level_rule.base`, the level with no
@@ -244,18 +246,19 @@ Additional metadata is derived statically in
 - A suppression matches the exact Vlie code of a diagnostic configurable
   at `base`. Java `@SuppressWarnings` also matches `javac_lint` through
   `suppressed_by_lint_or_code` (with `"synchronization"` as an alias for
-  `"identity"` and exceptions for `"text-blocks"` and `"always"`,
-  REQ-3434), `"all"` for configurable `Counterpart::VlieOnly`
-  diagnostics, and declared suppression names and tool forms via
-  `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress` also matches names
-  in `Counterpart::Kotlinc` ignoring ASCII case through
-  `suppressed_by_kotlinc_or_code` (`REQ-3427`), kotlinc's severity names
-  `"warnings"` and `"infos"` in lower case, `"all"` for configurable
+  `"identity"` and exceptions for `"text-blocks"`, `"always"` and an
+  option such as `"-Xdoclint"`, REQ-3434), `"all"` for configurable
   `Counterpart::VlieOnly` diagnostics, and declared suppression names
-  and tool forms case-sensitively. For a diagnostic not configurable at
-  `base`, `suppressed_by_kotlinc_or_code` matches only the kotlinc names
-  of the invisible-access errors `K04002`, `K04003`, and `K04004`, of
-  `K13005` (`KAbstractMemberNotImplemented`) and of `K15001`
+  and tool forms via `SuppressionName::matches_annotation` (`REQ-7140`).
+  Kotlin `@Suppress` also matches names in `Counterpart::Kotlinc`
+  ignoring ASCII case through `suppressed_by_kotlinc_or_code`
+  (`REQ-3427`), kotlinc's severity names `"warnings"` and `"infos"` in
+  lower case, `"all"` for configurable `Counterpart::VlieOnly`
+  diagnostics, and declared suppression names and tool forms
+  case-sensitively. For a diagnostic not configurable at `base`,
+  `suppressed_by_kotlinc_or_code` matches only the kotlinc names of the
+  invisible-access errors `K04002`, `K04003`, and `K04004`, of `K13005`
+  (`KAbstractMemberNotImplemented`) and of `K15001`
   (`KOptInUsageError`). `// noinspection` matches Vlie codes and
   declared `Vlie` or `AndroidLint` names through `suppressed_by_comment`
   (`REQ-1268`), and `@SuppressLint` and XML `tools:ignore` match Vlie
@@ -319,10 +322,10 @@ is declared
 `Severity` (`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`)
 defines the four LSP `DiagnosticSeverity` levels in severity order:
 `Error`, `Warning`, `Information`, and `Hint` (REQ-3424).
-`SeverityOverrides::resolve_in(kind, base, origin)` resolves the
+`SeverityOverrides::decide_in(kind, base, origin)` resolves the
 effective severity of a diagnostic whose level before configuration is
-`base`, in a file of `SourceOrigin::Written` or `Generated` (`resolve`
-is the written case): a diagnostic not configurable at `base` resolves
+`base`, in a file of `SourceOrigin::Written` or `Generated`, and the
+tier that decided it: a diagnostic not configurable at `base` resolves
 to `base` in every file; a configurable one is `None` in a generated
 file unless `[lint].generated` is on, and in a file `[lint].exclude`
 selects; otherwise the tiers apply in precedence order: the file's
@@ -339,7 +342,8 @@ selects).
 
 Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in
-`tests/crates/vlie-diagnostics-tests/tests/it/model.rs` records exactly:
+`tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs` records
+exactly:
 
 | Language | `Error`   | `Warning` | `Information`              | `Hint`                 |
 | -------- | --------- | --------- | -------------------------- | ---------------------- |

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use vlie_core::Language;
 use vlie_ide_navigation_targets::navigation_ext::definition;
 use vlie_ide_symbol_queries::navigation::*;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
     let start = text.match_indices(needle).nth(nth).unwrap().0;
@@ -1096,7 +1096,7 @@ mod alias_editor_tests {
     #[test]
     fn alias_uses_keep_the_expanded_class_editor_requests() {
         let text = "package q\nopen class Row\nclass Sub : Row()\ntypealias Rows = Row\nval r: Rows? = null\n";
-        let mut fixture = vlie_salsa::TestDb::new();
+        let mut fixture = vlie_test_mocks::TestDb::new();
         let (file, _) = fixture.add_kotlin(text);
         fixture.seal_workspace();
         let db = fixture.db();

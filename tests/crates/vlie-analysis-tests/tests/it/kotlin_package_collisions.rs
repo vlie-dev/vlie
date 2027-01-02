@@ -9,7 +9,7 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::{CompilationScope, FileAstId};
 use vlie_salsa::Db;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn package_collision_counts_match_pairwise_visibility_and_modifiers() {

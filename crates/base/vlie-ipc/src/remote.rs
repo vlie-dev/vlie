@@ -46,15 +46,6 @@ impl Listener {
             token,
         })
     }
-
-    /// The port of a TCP listener, which tells which one `tcp://host:0` took.
-    #[must_use]
-    pub fn port(&self) -> Option<u16> {
-        match &self.socket {
-            Socket::Tcp(socket) => socket.local_addr().ok().map(|address| address.port()),
-            Socket::Local(_) => None,
-        }
-    }
 }
 
 /// Open a channel to the daemon listening at `address`, and agree on a protocol version.

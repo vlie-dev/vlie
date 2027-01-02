@@ -5,7 +5,7 @@
 //! function types (`Function1<Bundle, Unit>`).
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn infer_java_diagnostics(java_source: &str) -> Vec<DiagnosticKind> {
     let mut db = TestDb::new();

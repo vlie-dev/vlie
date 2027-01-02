@@ -19,7 +19,7 @@ fn parenthesized_selector_returns_none_on_reversed_parens() {
     let malformed = SyntaxNode::new_root(builder.finish());
     assert!(parenthesized_selector(&malformed, malformed.text_range()).is_none());
 
-    let (db, file) = vlie_salsa::TestDb::single_java(
+    let (db, file) = vlie_test_mocks::TestDb::single_java(
         "class A { void f(int x) { switch (x) { default: break; } } }",
     );
     let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();

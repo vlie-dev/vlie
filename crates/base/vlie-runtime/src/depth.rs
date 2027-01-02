@@ -102,42 +102,47 @@ pub fn enter_native() -> Option<NativeDepthGuard> {
 /// nested Salsa query stacks; the reservation is virtual and committed as the
 /// stack grows, on Linux and macOS alike, so it costs address space, not
 /// memory.
-pub const DEFAULT_STACK_MIB: usize = 256;
+const DEFAULT_STACK_MIB: usize = 256;
 
 /// The smallest stack, in MiB, `VLIE_STACK_SIZE` may set as the lower bound
 /// for configuring worker thread stack headroom.
-pub const MIN_STACK_MIB: usize = 64;
+const MIN_STACK_MIB: usize = 64;
 
 /// The largest stack, in MiB, `VLIE_STACK_SIZE` may set, past which the
 /// size in bytes could overflow and the operating system refuses to create
 /// the thread.
-pub const MAX_STACK_MIB: usize = 4096;
+const MAX_STACK_MIB: usize = 4096;
 
 /// Resolved stack size and any warning from an out-of-range `VLIE_STACK_SIZE`.
-pub struct StackConfig {
-    pub bytes: usize,
-    pub warning: Option<String>,
+struct StackConfig {
+    bytes: usize,
+    warning: Option<String>,
 }
 
-/// Resolve a stack-size setting and any warning.
-pub fn parse_stack_config(value: Option<&OsStr>) -> StackConfig {
-    let value = value.map(OsStr::to_string_lossy);
-    let value = value.as_deref();
-    match stack_mib(value) {
-        Some(mib) => StackConfig {
-            bytes: mib * 1024 * 1024,
+/// Resolve the value of `VLIE_STACK_SIZE`. A missing one keeps the default.
+fn parse_stack_config(value: Option<&OsStr>) -> StackConfig {
+    let default = DEFAULT_STACK_MIB * 1024 * 1024;
+    let Some(value) = value.map(OsStr::to_string_lossy) else {
+        return StackConfig {
+            bytes: default,
             warning: None,
-        },
-        None => {
-            let raw = value.unwrap_or_default();
-            StackConfig {
-                bytes: DEFAULT_STACK_MIB * 1024 * 1024,
-                warning: Some(format!(
-                    "Ignoring VLIE_STACK_SIZE={raw}, which isn't a whole number of MiB from \
-                     {MIN_STACK_MIB} to {MAX_STACK_MIB}; using {DEFAULT_STACK_MIB}"
-                )),
-            }
-        }
+        };
+    };
+    let bytes = value
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|mib| (MIN_STACK_MIB..=MAX_STACK_MIB).contains(mib))
+        // 4096 MiB in bytes is past `usize` on a 32-bit target.
+        .and_then(|mib| mib.checked_mul(1024 * 1024));
+    StackConfig {
+        bytes: bytes.unwrap_or(default),
+        warning: bytes.is_none().then(|| {
+            format!(
+                "Ignoring VLIE_STACK_SIZE={value}, which isn't a whole number of MiB from \
+                 {MIN_STACK_MIB} to {MAX_STACK_MIB}; using {DEFAULT_STACK_MIB}"
+            )
+        }),
     }
 }
 
@@ -149,33 +154,17 @@ fn stack_config() -> &'static StackConfig {
 /// The stack, in bytes, of every thread that runs analysis: the command
 /// line's worker, the analysis pool and the language server's threads.
 /// `VLIE_STACK_SIZE` sets it in MiB, for a machine whose address space or a
-/// file whose nesting needs another size; a value that isn't a whole number
-/// from [`MIN_STACK_MIB`] to [`MAX_STACK_MIB`] is ignored and falls back to
-/// [`DEFAULT_STACK_MIB`], recording the message in [`stack_size_warning`] for the engine
-/// to report after installing its subscriber.
+/// file whose nesting needs another size. The default is 256 MiB, and a value
+/// that isn't a whole number from 64 to 4096 is ignored, which
+/// [`stack_size_warning`] says for the engine to report after installing its
+/// subscriber.
 pub fn stack_size() -> usize {
     stack_config().bytes
 }
 
-/// Warning recorded when `VLIE_STACK_SIZE` held an invalid or out-of-range
-/// value and fell back to [`DEFAULT_STACK_MIB`].
+/// What [`stack_size`] says about a `VLIE_STACK_SIZE` that it ignored.
 pub fn stack_size_warning() -> Option<&'static str> {
     stack_config().warning.as_deref()
-}
-
-/// The stack in MiB that the value of `VLIE_STACK_SIZE` sets, or `None` for
-/// a value it ignores. A returned size always fits in `usize` as bytes.
-pub fn stack_mib(value: Option<&str>) -> Option<usize> {
-    let Some(value) = value else {
-        return Some(DEFAULT_STACK_MIB);
-    };
-    value
-        .trim()
-        .parse::<usize>()
-        .ok()
-        .filter(|mib| (MIN_STACK_MIB..=MAX_STACK_MIB).contains(mib))
-        // 4096 MiB in bytes is past `usize` on a 32-bit target.
-        .filter(|mib| mib.checked_mul(1024 * 1024).is_some())
 }
 
 /// How deep the current thread is, for tests and tracing.

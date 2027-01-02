@@ -15,16 +15,22 @@ use semver::Version;
 use serde_json::{Value, json};
 use vlie_analysis::{CostKey, CostLedger};
 use vlie_compiler_options::{JavacOptions, PathProbe};
+use vlie_config::{ConfigError, ConfigSource, FileConfigSource, USER_CONFIG_FILE_NAME, UserConfig};
 use vlie_core::{ContentHash, OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
 use vlie_extension_abi::{
     Access, CallError, ClassDecl, ClassKind, ExtensionHost, Modality, PluginFailure, PluginOutput,
 };
-use vlie_release_check::{Clock, ReleaseTransport, SystemClock, UreqReleaseTransport, check_with};
+use vlie_release_check::{
+    Clock, FileReleaseStateStore, ReleaseStateStore, ReleaseTransport, SystemClock,
+    UreqReleaseTransport, check_with_store,
+};
 use vlie_runtime::OsPathProbe;
 use vlie_salsa::{PersistedReader, TextLoad, TextLoader};
+use vlie_store::{ExtentFile, StoreError, publish_extent};
 use vlie_test_mocks::{
-    FakeClock, MemoryCostLedger, MemoryPersistedReader, MemoryTextLoader, MockEvalHost,
-    MockExtensionHost, MockPathProbe, MockProcessRunner, MockReleaseTransport,
+    FakeClock, MemoryConfigSource, MemoryCostLedger, MemoryExtentFile, MemoryPersistedReader,
+    MemoryReleaseStateStore, MemoryTextLoader, MockEvalHost, MockExtensionHost, MockPathProbe,
+    MockProcessRunner, MockReleaseTransport,
 };
 
 /// Shared contract for [`TextLoader`]: matching hash loads text, mismatched
@@ -538,13 +544,13 @@ fn release_transport_contract_holds_for_mock_and_ureq_adapter() {
     assert_eq!(mock.recorded_urls().len(), 1);
 
     // Deterministic release-check policy over mock transport + fake clock.
-    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryReleaseStateStore::default();
     let policy_transport = MockReleaseTransport::new(Some(payload.clone()));
     let clock = FakeClock::new(100_000);
     let current = Version::parse("1.0.0").unwrap();
     let mut delivered = Vec::new();
-    check_with(
-        dir.path(),
+    check_with_store(
+        &store,
         &policy_transport,
         &clock,
         &current,
@@ -559,8 +565,8 @@ fn release_transport_contract_holds_for_mock_and_ureq_adapter() {
     assert_eq!(policy_transport.recorded_urls().len(), 1);
     // Within one day, no second lookup or duplicate notice occurs.
     clock.advance(60);
-    check_with(
-        dir.path(),
+    check_with_store(
+        &store,
         &policy_transport,
         &clock,
         &current,
@@ -586,9 +592,179 @@ fn release_transport_contract_holds_for_mock_and_ureq_adapter() {
         stream.flush().expect("flush response");
     });
     let url = format!("http://{addr}/releases");
-    let real_transport = UreqReleaseTransport::with_proxy(None);
+    let real_transport = UreqReleaseTransport::new(None);
     assert_release_transport_contract(&real_transport, &url, &payload);
     server.join().expect("server thread finished");
+}
+
+/// A configuration source reports UTF-8 bytes, missing files, and input
+/// failures distinctly, so the real user loader makes the same decisions
+/// with either implementation.
+fn assert_config_source_contract(source: &dyn ConfigSource, root: &Path) {
+    use std::io::ErrorKind;
+
+    let dir = root.join("valid");
+    let path = dir.join("vlie").join(USER_CONFIG_FILE_NAME);
+    assert_eq!(
+        source.read_to_string(&path).unwrap(),
+        "release_check = false\n"
+    );
+    let config_at = |dir: &Path| {
+        vlie_config::load_from(
+            |name| (name == "XDG_CONFIG_HOME").then(|| dir.into()),
+            source,
+        )
+    };
+    assert_eq!(config_at(&dir).unwrap().release_check, Some(false));
+
+    let absent = root.join("missing");
+    let path = absent.join("vlie").join(USER_CONFIG_FILE_NAME);
+    assert_eq!(
+        source.read_to_string(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    assert_eq!(config_at(&absent).unwrap(), UserConfig::default());
+
+    let invalid = root.join("invalid");
+    let path = invalid.join("vlie").join(USER_CONFIG_FILE_NAME);
+    assert_eq!(
+        source.read_to_string(&path).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert!(
+        matches!(config_at(&invalid), Err(ConfigError::Io { path: p, source })
+        if p == path && source.kind() == ErrorKind::InvalidData)
+    );
+
+    let unreadable = root.join("unreadable");
+    let path = unreadable.join("vlie").join(USER_CONFIG_FILE_NAME);
+    assert_ne!(
+        source.read_to_string(&path).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    assert!(
+        matches!(config_at(&unreadable), Err(ConfigError::Io { path: p, source })
+        if p == path && source.kind() != ErrorKind::NotFound)
+    );
+}
+
+#[test]
+fn config_source_contract_holds_for_mock_and_disk_adapter() {
+    let root = tempfile::tempdir().unwrap();
+    let path = |name: &str| {
+        root.path()
+            .join(name)
+            .join("vlie")
+            .join(USER_CONFIG_FILE_NAME)
+    };
+    let mut memory = MemoryConfigSource::default();
+    memory.insert(path("valid"), b"release_check = false\n");
+    memory.insert(path("invalid"), &[0xff]);
+    memory.refuse(path("unreadable"), std::io::ErrorKind::PermissionDenied);
+    assert_config_source_contract(&memory, root.path());
+
+    for (name, bytes) in [
+        ("valid", &b"release_check = false\n"[..]),
+        ("invalid", &[0xff]),
+    ] {
+        let file = path(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+    }
+    std::fs::create_dir_all(path("unreadable")).unwrap();
+    assert_config_source_contract(&FileConfigSource, root.path());
+}
+
+/// Both stores acquire an initially empty session, exclude competitors, and
+/// publish complete replacements that persist across sessions. The release
+/// policy must use the persisted attempt and notice on the next check.
+fn assert_release_state_contract(store: &impl ReleaseStateStore) {
+    store
+        .with_lock(|state| {
+            assert_eq!(state.read(), None);
+            assert!(
+                store
+                    .with_lock(|_| panic!("a competing session ran"))
+                    .is_none()
+            );
+            state.replace(b"old state").unwrap();
+            assert_eq!(state.read().as_deref(), Some(&b"old state"[..]));
+            state.replace(b"replacement").unwrap();
+            assert_eq!(state.read().as_deref(), Some(&b"replacement"[..]));
+        })
+        .unwrap();
+    store
+        .with_lock(|state| {
+            assert_eq!(state.read().as_deref(), Some(&b"replacement"[..]));
+        })
+        .unwrap();
+
+    let transport = MockReleaseTransport::new(Some(
+        br#"[{"tag_name":"v2.0.0","draft":false,"prerelease":false}]"#.to_vec(),
+    ));
+    let clock = FakeClock::new(100_000);
+    let current = Version::parse("1.0.0").unwrap();
+    let mut delivered = Vec::new();
+    check_with_store(
+        store,
+        &transport,
+        &clock,
+        &current,
+        Path::new("vlie"),
+        |notice| {
+            delivered.push(notice);
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(delivered.len(), 1);
+    assert!(delivered[0].contains("2.0.0"));
+    clock.advance(60);
+    check_with_store(
+        store,
+        &transport,
+        &clock,
+        &current,
+        Path::new("vlie"),
+        |_| panic!("duplicate notice within same day"),
+    )
+    .unwrap();
+    assert_eq!(transport.recorded_urls().len(), 1);
+}
+
+#[test]
+fn release_state_contract_holds_for_mock_and_disk_adapter() {
+    assert_release_state_contract(&MemoryReleaseStateStore::default());
+    let dir = tempfile::tempdir().unwrap();
+    let store = FileReleaseStateStore::new(dir.path());
+    assert_release_state_contract(&store);
+
+    fn assert_unavailable_store(store: &impl ReleaseStateStore) {
+        assert!(
+            store
+                .with_lock(|_| panic!("unavailable store was opened"))
+                .is_none()
+        );
+    }
+    let unavailable = MemoryReleaseStateStore::unavailable();
+    assert_unavailable_store(&unavailable);
+    let file = dir.path().join("not-a-directory");
+    std::fs::write(&file, "").unwrap();
+    assert_unavailable_store(&FileReleaseStateStore::new(&file));
+
+    fn assert_failed_publication(store: &impl ReleaseStateStore) {
+        store
+            .with_lock(|state| {
+                assert!(state.read().is_none());
+                assert_eq!(state.replace(b"new state"), None);
+                assert!(state.read().is_none());
+            })
+            .unwrap();
+    }
+    assert_failed_publication(&MemoryReleaseStateStore::default().rejecting_writes_after(0));
+    let blocked = tempfile::tempdir().unwrap();
+    std::fs::create_dir(blocked.path().join("release-check.json")).unwrap();
+    assert_failed_publication(&FileReleaseStateStore::new(blocked.path()));
 }
 
 fn assert_path_probe_contract(root: &Path, probe: &dyn PathProbe) {
@@ -1203,4 +1379,89 @@ fn inference_walk_contract_holds_for_mock_and_real_worklist() {
             );
         },
     );
+}
+
+/// Both backing files reserve before publication, retain the previous extent
+/// after a failed commit, and trim only after a successful commit.
+fn assert_extent_file_contract(file: &impl ExtentFile) {
+    file.set_length(16).unwrap();
+    let value = publish_extent(file, 16, 64, || {
+        assert_eq!(file.length().unwrap(), 64);
+        Ok((42, 32))
+    })
+    .unwrap();
+    assert_eq!(value, 42);
+    assert_eq!(file.length().unwrap(), 32);
+    let failed = publish_extent(file, 32, 128, || -> Result<((), u64), StoreError> {
+        assert_eq!(file.length().unwrap(), 128);
+        Err(StoreError::Io(std::io::ErrorKind::Interrupted.into()))
+    });
+    assert!(
+        matches!(failed, Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::Interrupted)
+    );
+    assert_eq!(file.length().unwrap(), 128);
+    publish_extent(file, 32, 128, || Ok(((), 48))).unwrap();
+    assert_eq!(file.length().unwrap(), 48);
+    file.set_length(15).unwrap();
+    assert!(matches!(
+        publish_extent(file, 48, 128, || -> Result<((), u64), StoreError> {
+            panic!("a truncated store cannot publish")
+        }),
+        Err(StoreError::Corrupt { table: "data.mdb" })
+    ));
+    assert_eq!(file.length().unwrap(), 15);
+}
+
+#[test]
+fn extent_publication_contract_holds_for_memory_and_file() {
+    assert_extent_file_contract(&MemoryExtentFile::new(0));
+    assert_extent_file_contract(&tempfile::tempfile().unwrap());
+}
+
+#[test]
+fn extent_publication_reservation_failure_stops_commit_and_trim_failure_keeps_it() {
+    let mock = MemoryExtentFile::new(16);
+    mock.refuse_resize();
+    assert!(matches!(
+        publish_extent(&mock, 16, 64, || -> Result<((), u64), StoreError> { panic!("reservation failed") }),
+        Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied
+    ));
+    assert_eq!(mock.length().unwrap(), 16);
+    let mock = MemoryExtentFile::new(16);
+    let result = publish_extent(&mock, 16, 64, || {
+        mock.refuse_resize();
+        Ok((42, 32))
+    })
+    .unwrap();
+    assert_eq!(result, 42);
+    assert_eq!(mock.length().unwrap(), 64);
+}
+
+#[test]
+fn extent_publication_metadata_failure_after_commit_keeps_success() {
+    let mock = MemoryExtentFile::new(16);
+    let value = publish_extent(&mock, 16, 64, || {
+        mock.refuse_metadata();
+        Ok((42, 32))
+    })
+    .unwrap();
+    assert_eq!(value, 42);
+    assert!(matches!(
+        publish_extent(&mock, 32, 64, || -> Result<((), u64), StoreError> { panic!("the prior extent is unknown") }),
+        Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied
+    ));
+}
+
+#[test]
+fn extent_publication_rejects_an_impossible_or_missing_committed_extent() {
+    for (end, physical) in [(15, 64), (65, 64), (32, 31)] {
+        let file = MemoryExtentFile::new(16);
+        assert!(matches!(
+            publish_extent(&file, 16, 64, || {
+                file.set_length(physical).unwrap();
+                Ok(((), end))
+            }),
+            Err(StoreError::Corrupt { table: "data.mdb" })
+        ));
+    }
 }

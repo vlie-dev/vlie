@@ -60,7 +60,7 @@ async fn deep_workspace_round_trips_all_messages() {
     let status = child.wait().unwrap();
     drop(listener);
     #[cfg(unix)]
-    std::fs::remove_file(endpoint.socket_path()).unwrap();
+    std::fs::remove_file(super::directories::socket_of(&endpoint)).unwrap();
     result.unwrap();
     assert!(status.success());
 }
@@ -201,6 +201,6 @@ async fn dead_unix_listener_leaves_a_stale_endpoint() {
 
     assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Stale);
     assert!(endpoint.bind().is_err());
-    std::fs::remove_file(endpoint.socket_path()).unwrap();
+    std::fs::remove_file(super::directories::socket_of(&endpoint)).unwrap();
     assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Absent);
 }

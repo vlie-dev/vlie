@@ -9,9 +9,8 @@ use std::collections::BTreeMap;
 use rowan::TextSize;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{
-    Compilation, CompilationId, FileCompilations, ModuleAssignments, SourceFile, TestDb,
-};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments, SourceFile};
+use vlie_test_mocks::TestDb;
 
 use {
     vlie_ide_declaration_rendering::hover, vlie_ide_navigation_targets::navigation_ext::definition,
@@ -97,7 +96,7 @@ fn an_internal_member_of_another_module_hovers_and_navigates() {
         ),
     ]);
     let table = FileCompilations::new(db.db(), by_file, compilations);
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+    db.db_mut().set_file_compilations(table);
     let modules = ModuleAssignments::new(
         db.db(),
         BTreeMap::from([(lib_id, "lib".into()), (user_id, "app".into())]),

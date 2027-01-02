@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod occurrence {
-    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_salsa::{DeclOrigin, FqName, TypeId};
+    use vlie_test_mocks::TestDb;
 
     use vlie_inference_constraints::InferenceSession;
     use vlie_inference_constraints_java::JavaPolicy;
@@ -156,7 +157,8 @@ mod occurrence {
 }
 
 mod compound {
-    use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+    use vlie_test_mocks::TestDb;
     use vlie_type_model::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
     use vlie_inference_constraints::InferenceSession;

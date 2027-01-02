@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::TargetVersions;
-use vlie_salsa::{LanguageVersions, TestDb};
+use vlie_salsa::LanguageVersions;
+use vlie_test_mocks::TestDb;
 
 use vlie_analysis_hir_java::java::jdk_methods::*;
 use vlie_core::{JavaVersion, KotlinVersion, Language};

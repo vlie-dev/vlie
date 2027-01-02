@@ -9,7 +9,8 @@ use text_size::{TextRange, TextSize};
 use vlie_core::{Undecodable, UndecodableSequence};
 use vlie_parse_queries::TextEdit;
 use vlie_parse_queries::queries::{edit_open_document, full_cst};
-use vlie_salsa::{Db, FileId, Language, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
+use vlie_salsa::{Db, FileId, Language, SourceFile, VfsChange, apply_vfs_changes};
+use vlie_test_mocks::database_with_validation_count;
 
 #[salsa::tracked(returns(copy))]
 fn parses_without_errors(db: &dyn Db, file: SourceFile) -> bool {
@@ -23,7 +24,7 @@ fn successive_ranged_edits_keep_unrelated_disk_memos_on_the_fast_path() {
         (Language::Kotlin, "class A { val n = 1 } // �"),
     ] {
         let validated = Arc::new(AtomicUsize::new(0));
-        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        let mut db = database_with_validation_count(validated.clone());
         let saved = FileId::new(1);
         let open = FileId::new(2);
         let create = |id| {

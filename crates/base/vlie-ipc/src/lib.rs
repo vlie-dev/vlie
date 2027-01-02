@@ -12,66 +12,101 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A deep workspace can exchange every message family. | error path that no source file can reach | REQ-0769 | `tests/it/local.rs::deep_workspace_round_trips_all_messages` |
-//! | Unix rejects a peer before sending any bytes. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::rejected_peer_gets_no_answer` |
-//! | The Windows descriptor grants access to the named SID only. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_transport_contract.rs::pipe_dacl_has_only_the_owner_ace` |
-//! | Leaving a Unix socket behind does not make it live. | error path that no source file can reach | REQ-0771 | `tests/it/local.rs::dead_unix_listener_leaves_a_stale_endpoint` |
-//! | A build mismatch ends the connection after an explicit refusal. | error path that no source file can reach | REQ-0768 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::mismatched_build_receives_only_a_refusal` |
-//! | Overlapping version ranges meet at the highest common one; disjoint ones are refused with both. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::overlapping_version_ranges_meet_at_the_highest_common_version` |
-//! | A version the client didn't offer is rejected. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::a_version_that_was_not_offered_is_rejected` |
-//! | A TCP connection without the token, or with a wrong one, gets no answer. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::a_connection_without_the_token_gets_no_answer` |
-//! | No TCP address is bound without a token. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::tcp_is_never_bound_without_a_token` |
-//! | An addressed socket admits a client of another build. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::an_address_admits_a_client_of_another_build` |
-//! | The frame prefix is a four-byte network-order payload length. | a pure data structure or algorithm | — | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::cancellation_has_a_big_endian_length_prefix` |
-//! | Oversized, truncated, and trailing data fail decoding. | error path that no source file can reach | — | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::rejects_oversized_truncated_and_trailing_frames` |
-//! | Build IDs cannot change path components. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::build_id_cannot_change_endpoint_components` |
-//! | A client of a daemon that left finds the endpoint unserved. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::a_closed_listener_leaves_the_endpoint_unserved` |
-//! | A retiring daemon leaves its successor's socket in place. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::closing_keeps_a_successors_socket` |
-//! | The runtime directory rejects broad permissions and symlinks. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::runtime_directory_rejects_broad_permissions_and_symlinks` |
-//! | An overlong directory is refused rather than truncated. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::a_directory_too_long_for_a_socket_is_refused` |
-//! | Callers with different environments meet at one address. | error path that no source file can reach | REQ-0761 | `tests/it/local.rs::callers_with_other_environments_reach_one_endpoint` |
-//! | The Windows run directory admits its user, and one open to others is refused. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_endpoint_permissions.rs::the_run_directory_is_private_and_one_open_to_others_is_refused` |
-//! | The runtime directory rejects a writable, non-sticky ancestor. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::runtime_directory_rejects_an_untrusted_ancestor` |
-//! | A full Linux backlog stays live and connection attempts retry. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::full_backlog_is_live_and_connect_retries` |
-//! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::protocol_refusal_reaches_both_peers` |
-//! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | — | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::silent_client_does_not_delay_a_second_handshake` |
-//! | A message is cut from the stream with work linear in its bytes, wherever the stream is split. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/frame_work_contract.rs::framing_work_is_linear_across_chunk_boundaries` |
-//! | Fragmented and coalesced frames scan and parse each header once. | a pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-ipc-tests/tests/it/frame_work_contract.rs::fragmented_frames_scan_and_parse_each_header_once` |
-//! | A header that breaks the framing or a limit ends the stream. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_broken_header_ends_the_stream` |
-//! | A declared length reserves no memory ahead of the body. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/frame_work_contract.rs::a_declared_length_allocates_nothing_ahead_of_the_body` |
-//! | The header limit holds at every split of the delimiter. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/frame_work_contract.rs::the_longest_header_is_found_at_every_split_of_its_delimiter` |
-//! | A content type other than UTF-8 is recognized. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_content_type_may_only_name_utf8` |
+//! | A header that breaks the framing or a limit ends the stream for good. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_broken_header_ends_the_stream` |
+//! | Header fields are found by name, in any case and order. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_header_is_read_by_field_name_in_any_case_and_order` |
+//! | A body may be 64 MiB long and no longer. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_body_may_be_as_long_as_the_limit_and_no_longer` |
+//! | A charset other than UTF-8 is recognized. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_content_type_may_only_name_utf8` |
+//! | Each header byte is consumed once and the body is left untouched. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::fragmented_headers_consume_each_byte_once_and_leave_the_body` |
+//! | Messages with any bodies come back in order from any chunks. | a property over generated input | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::any_messages_split_anywhere_come_back_in_order` |
+//! | A stream of any bytes gives the same messages and the same end, whole or in pieces. | a property over generated input | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_stream_of_any_bytes_ends_alike_whole_and_in_pieces` |
+//! | An overlong header stops the scan at its limit. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::an_overlong_header_stops_consuming_input_at_its_limit` |
+//! | The header limit holds at every split of the delimiter. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::the_longest_header_is_found_at_every_split_of_its_delimiter` |
+//! | A header is dropped once it is read, so a long body never makes the decoder read it again. | a pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_header_is_dropped_as_soon_as_it_is_read` |
+//! | What follows several messages moves to the front of the buffer once for all of them. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/frame_memory.rs::the_rest_moves_to_the_front_once_for_all_messages_before_it` |
+//! | A declared length reserves no memory ahead of the body. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/frame_memory.rs::a_declared_length_allocates_nothing_ahead_of_the_body` |
+//! | A buffer is no larger than its message, and a large one is released after it. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/frame_memory.rs::a_buffer_is_no_larger_than_its_message_and_is_released_after_it` |
+//! | A buffer that isn't read grows by doubling. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/frame_memory.rs::a_buffer_that_isnt_read_grows_by_doubling` |
+//! | A stream may end only between messages. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs::a_stream_may_end_only_between_messages` |
 //! | A valid envelope leaves its payloads untouched. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::valid_messages_keep_their_members_as_written` |
-//! | Text that is no JSON is a parse error. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::text_that_is_no_json_is_a_parse_error_without_an_id` |
-//! | An invalid request is answered with the ID it has. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_invalid_request_is_answered_with_the_id_it_has` |
-//! | An invalid response ends the request it names. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_invalid_response_fails_the_request_it_names` |
-//! | A peer's report of an unreadable message isn't answered. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_error_without_a_request_is_a_report` |
-//! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::client_times_out_without_a_handshake_reply` |
-//! | Any bytes decode to messages or to an error. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::any_bytes_are_messages_or_an_error` |
+//! | The members of a message alone decide its kind. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::each_kind_of_message_gives_its_payload` |
+//! | The order and spacing of members change nothing. | a property over generated input | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::any_order_and_spacing_of_members_reads_alike` |
+//! | A request ID is a string or a signed 32-bit integer. | a pure data structure or algorithm | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::a_request_id_is_a_string_or_a_32_bit_integer` |
+//! | Text that is no JSON is a parse error. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::text_that_is_no_json_is_a_parse_error_without_an_id` |
+//! | An invalid request is answered with the ID it has. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_invalid_request_is_answered_with_the_id_it_has` |
+//! | An invalid response ends the request it names. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_invalid_response_fails_the_request_it_names` |
+//! | A member that is repeated is refused. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::a_repeated_member_is_refused_and_a_repeated_unknown_one_is_not` |
+//! | A peer's report of an unreadable message isn't answered. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::an_error_without_a_request_is_a_report` |
+//! | A payload rejected later is answered as its envelope would be. | error path that no source file can reach | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::a_later_rejection_names_what_the_envelope_holds` |
+//! | A payload of any depth is left unread. | error path that no source file can reach | REQ-9889 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::a_payload_of_any_depth_is_left_as_it_is` |
+//! | A damaged message gives a message or an answer that is itself a message. | a property over generated input | REQ-9810 | `tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs::any_damage_to_a_message_gives_a_message_or_an_answer` |
+//! | A peer that is another user gets no byte. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_peer_that_is_another_user_gets_no_byte` |
+//! | A peer the system can't name gets no byte. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_peer_the_system_cannot_name_gets_no_byte` |
+//! | Two version ranges meet at the highest version both hold. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::the_common_version_of_any_two_ranges_is_the_highest_that_both_hold` |
+//! | A client is admitted at the highest common version. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_listener_admits_a_client_at_the_highest_common_version` |
+//! | A client of another build receives only a refusal. | error path that no source file can reach | REQ-0768 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_client_of_another_build_receives_only_a_refusal` |
+//! | Disjoint versions are refused with both ranges, on both sides. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::disjoint_versions_are_refused_with_both_ranges` |
+//! | A client without the token gets no answer, whatever else its Hello says. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_client_without_the_token_gets_no_answer` |
+//! | A malformed Hello gets no answer. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_listener_answers_no_malformed_hello` |
+//! | A client takes only a version it offered. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_client_says_its_hello_and_takes_only_a_version_it_offered` |
+//! | Either handshake frame holds at most 4 KiB. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_hello_of_4_kib_is_the_longest_on_either_side` |
+//! | A message that arrives with the handshake survives admission. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::a_long_message_behind_the_handshake_survives_admission` |
+//! | Any bytes decode to messages or to an error. | a property over generated input | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::any_bytes_are_messages_or_an_error` |
+//! | Each message has its layout behind a four-byte length in network order. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::each_message_has_its_layout_behind_a_big_endian_length` |
+//! | A channel ends at a frame boundary and fails inside a frame. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::a_channel_ends_at_a_frame_boundary_and_fails_inside_a_frame` |
+//! | A payload is one whole message. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::a_payload_is_one_whole_message` |
+//! | A message holds at most 8 MiB in either direction. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::a_message_of_8_mib_is_the_longest_sent` |
+//! | The halves of a channel run at once. | concurrency or cancellation | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::both_directions_of_a_split_channel_run_at_once` |
+//! | Messages cross a transport of any size whole and in order. | a property over generated input | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::any_messages_cross_a_transport_of_any_size_in_order` |
+//! | Only an endpoint without a daemon counts as unserved. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/error_contract.rs::only_an_endpoint_without_a_daemon_is_unserved` |
 //! | Address forms parse and print, and malformed names and ports fail. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::the_address_forms_parse_and_print` |
-//! | Invalid host syntax, bracketed non-IPv6 hosts, NUL paths, and directory-form socket paths fail early. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::address_syntax_rejects_malformed_hosts_and_nul_paths` |
-//! | Tokens are trimmed, compared in full, hidden from debug output, and invalid token files fail. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::a_token_is_trimmed_hidden_and_compared_whole` |
-//! | A TCP client with the token can exchange messages. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::a_connection_with_the_token_exchanges_messages` |
-//! | A Windows addressed pipe admits a different build and keeps a live listener exclusive. | concurrency or cancellation | REQ-6222 | `tests/it/remote.rs::a_named_pipe_address_admits_a_client_of_another_build` |
-//! | A Windows runtime directory comes from the user's profile and is private. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_transport_contract.rs::the_platforms_run_directory_is_the_profiles_and_private` |
-//! | Named Unix sockets retry a full listen queue before checking the peer. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::addressed_socket_retries_a_full_backlog` |
-//! | A competing named Unix listener cannot remove a stale or live socket while the path lock is held, even through an alias. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::addressed_socket_replacement_is_serialized_by_path` |
-//! | Explicit Unix listener lock files cannot be symlinks or accessible by group or others, and the parent must be trusted. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::named_socket_refuses_unsafe_lock_files_and_ancestors` |
-//! | Named Unix sockets cannot claim local endpoint or sidecar names even through an alias, before startup or after a crash. | error path that no source file can reach | REQ-0768 | `tests/it/remote.rs::explicit_listeners_cannot_claim_a_generated_local_endpoint` |
-//! | Explicit pipe names cannot claim the generated SID and build digest namespace, including case aliases and custom runtime directories. | error path that no source file can reach | REQ-0768 | `tests/it/remote.rs::generated_pipe_names_are_reserved_at_the_shared_bind_boundary` |
-//! | Both constructed and parsed addresses reject malformed paths, nonlocal pipes and malformed hosts before transport access. | error path that no source file can reach | REQ-0770 | `tests/it/remote.rs::constructed_addresses_obey_the_same_syntax_as_parsed_addresses` |
-//! | Version range intersection is inclusive, symmetric and chooses the highest common version. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::version_ranges_share_their_highest_common_version` |
-//! | The 4 KiB Hello limit is enforced before admission, and an immediately following message survives admission. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs::hello_limit_is_enforced_before_admission` |
-//! | Both client handshake frames are bounded, and a larger coalesced application message survives admission. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/wire_admission_contract.rs::clients_bound_both_handshake_frames` |
-//! | TCP tokens exceeding the handshake budget are refused before listening or connecting. | error path that no source file can reach | REQ-0770 | `tests/it/remote.rs::oversized_tokens_are_rejected_before_io` |
-//! | Token files and trimmed token lengths are bounded independently. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::token_file_contents_have_a_bounded_size` |
+//! | Invalid hosts, NUL bytes and directory-form paths fail early. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::address_syntax_rejects_malformed_hosts_and_nul_paths` |
+//! | Any text is refused or is an address that prints as itself. | a property over generated input | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::any_text_is_refused_or_is_an_address_that_prints_as_itself` |
+//! | Names of local sockets and their sidecar files are reserved, and similar names aren't. | error path that no source file can reach | REQ-0768 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::only_the_names_of_local_sockets_are_reserved` |
+//! | Names of local pipes are reserved, and similar names aren't. | error path that no source file can reach | REQ-0768 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::only_the_names_of_local_pipes_are_reserved` |
+//! | A token is trimmed, compared in full and hidden from debug output. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::a_token_is_trimmed_hidden_and_compared_whole` |
+//! | The size of a token file and that of its token are bounded independently. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::token_file_contents_have_a_bounded_size` |
+//! | Only a regular file holds a token, and a FIFO doesn't block the start. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs::only_a_regular_file_holds_a_token` |
+//! | A constructed address obeys the syntax of a parsed one before the transport is used. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::constructed_addresses_obey_the_same_syntax_as_parsed_addresses` |
+//! | No TCP address is bound without a token. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::tcp_is_never_bound_without_a_token` |
+//! | A TCP connection without the token gets no answer, and one with it exchanges messages. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::a_connection_without_the_token_gets_no_answer` |
+//! | A token too long for the handshake is refused before listening or connecting. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::oversized_tokens_are_rejected_before_io` |
+//! | A token is neither sent to a socket nor asked for there. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::a_token_is_neither_sent_to_a_socket_nor_asked_for_there` |
+//! | An addressed socket admits a client of another build and leaves live sockets and other files in place. | error path that no source file can reach | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::an_address_admits_a_client_of_another_build` |
+//! | An addressed listener can't claim a local endpoint, also through an alias or after a crash. | error path that no source file can reach | REQ-0768 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::explicit_listeners_cannot_claim_a_generated_local_endpoint` |
+//! | A Windows addressed pipe admits a different build and keeps a live listener exclusive. | concurrency or cancellation | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/remote.rs::a_named_pipe_address_admits_a_client_of_another_build` |
+//! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::silent_client_does_not_delay_a_second_handshake` |
+//! | The time of a handshake starts when the peer is accepted. | concurrency or cancellation | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::the_time_of_a_handshake_starts_when_the_peer_is_accepted` |
+//! | A client waits five seconds for an answer. | concurrency or cancellation | REQ-6222 | `tests/crates/vlie-ipc-tests/tests/it/raw_handshake_contract.rs::a_client_waits_five_seconds_for_an_answer` |
+//! | Build IDs can't change path components. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::build_id_cannot_change_endpoint_components` |
+//! | Peers of one user pass the credential check of the real system. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::a_client_of_the_same_user_and_build_exchanges_messages` |
+//! | A client of a daemon that left finds the endpoint unserved. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::a_closed_listener_leaves_the_endpoint_unserved` |
+//! | A retiring daemon leaves its successor's socket in place. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs::closing_keeps_a_successors_socket` |
+//! | A probe tells an absent, a live and a stale endpoint from a foreign file. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::a_probe_tells_what_lies_at_the_endpoint` |
+//! | Only a stale socket is removed. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::only_a_stale_socket_is_removed` |
+//! | A full Linux queue is live, and a local client waits for its place. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::full_backlog_is_live_and_connect_retries` |
+//! | A client of an addressed socket waits for its place before it checks the peer. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::addressed_socket_retries_a_full_backlog` |
+//! | A client gives up on a queue that stays full. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_transport_contract.rs::a_client_gives_up_on_a_queue_that_stays_full` |
+//! | The runtime directory rejects broad permissions and symlinks. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::runtime_directory_rejects_broad_permissions_and_symlinks` |
+//! | Only mode 0700 is private, and no directory is repaired. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::only_a_private_directory_of_the_user_is_used` |
+//! | The runtime directory rejects a writable, non-sticky ancestor. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::runtime_directory_rejects_an_untrusted_ancestor` |
+//! | A directory too long for a socket is refused rather than truncated. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::a_directory_too_long_for_a_socket_is_refused` |
+//! | The platform's directory is the user's own. | error path that no source file can reach | REQ-0761 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::the_platforms_directory_is_the_users_own` |
+//! | The replacement of an addressed socket is serialized by its path, also through an alias. | concurrency or cancellation | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::addressed_socket_replacement_is_serialized_by_path` |
+//! | The lock file of an addressed socket is private and no symlink, and its parent is trusted. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs::named_socket_refuses_unsafe_lock_files_and_ancestors` |
+//! | The Windows pipe grants access to its user only. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_transport_contract.rs::pipe_dacl_has_only_the_owner_ace` |
+//! | The Windows run directory comes from the user's profile and is private. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_transport_contract.rs::the_platforms_run_directory_is_the_profiles_and_private` |
+//! | The Windows run directory admits its user, and one open to others is refused. | error path that no source file can reach | REQ-0770 | `tests/crates/vlie-ipc-tests/tests/it/windows_endpoint_permissions.rs::the_run_directory_is_private_and_one_open_to_others_is_refused` |
+//! | A deep workspace can exchange every message family. | error path that no source file can reach | REQ-0769 | `tests/crates/vlie-ipc-tests/tests/it/local.rs::deep_workspace_round_trips_all_messages` |
+//! | Callers with different environments meet at one address. | error path that no source file can reach | REQ-0761 | `tests/crates/vlie-ipc-tests/tests/it/local.rs::callers_with_other_environments_reach_one_endpoint` |
+//! | A process that ended leaves a stale socket. | error path that no source file can reach | REQ-0771 | `tests/crates/vlie-ipc-tests/tests/it/local.rs::dead_unix_listener_leaves_a_stale_endpoint` |
 //!
-//! The transport tests exercise kernel peer checks, permissions, stale and
-//! busy endpoints, malformed frames and handshake deadlines. Native failures
-//! in socket allocation, DNS, Win32 credential and security descriptor APIs,
-//! and resource exhaustion propagate as transport or peer errors; forcing
-//! those APIs to fail portably requires platform fault injection. The
-//! platform-specific tests run on the operating systems that own the APIs.
+//! The decisions about a peer and its frames run in memory; the adapters of the operating system
+//! run over real sockets and pipes, each on its own system. Left out is what needs a system that
+//! fails or changes meanwhile: errors of socket, lock, DNS, credential and security descriptor
+//! calls, which propagate as they are, and a socket that goes between the two calls of a probe.
+//! Which of the two Unix run directories is used depends on the machine, so a machine checks the
+//! one it has. The adapters ask for the peer's user with that of the test alone, as another one
+//! takes privileges.
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -86,18 +121,14 @@ mod address;
 pub mod jsonrpc;
 mod remote;
 mod sys;
-/// Wire-level framing and version negotiation on a peer-verified stream.
+/// What a channel decides on any stream of bytes: whose peer is admitted, at which version, and how
+/// messages are framed.
+///
+/// Each transport opens a stream, passes the user at its other end through [`admit`](wire::admit),
+/// and leaves the rest to [`Channel::connect`] and [`Channel::accept`], so local endpoints and
+/// addresses follow one protocol. None of it depends on a transport or on the versions this build
+/// speaks, which is why a caller with a stream of its own can use it as it is.
 pub mod wire;
-
-/// Raw handshake and native socket operations used to exercise transport invariants.
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    pub use crate::sys::{Address, LocalAddress, LocalListener};
-    #[cfg(unix)]
-    pub use crate::sys::{connect_to_path, listen_at_path};
-    #[cfg(windows)]
-    pub use crate::sys::{local_app_data, user_descriptor};
-}
 
 use sys::{LocalAddress as _, LocalListener as _};
 
@@ -109,7 +140,7 @@ pub use wire::{Channel, Message, Receiver, Refusal, Sender, StreamKind, VersionR
 pub const IPC_PROTOCOL_VERSION: u32 = 9;
 
 /// The oldest wire version this build speaks.
-pub const MIN_IPC_PROTOCOL_VERSION: u32 = 9;
+const MIN_IPC_PROTOCOL_VERSION: u32 = 9;
 
 /// Names the directory that holds the run directory, in place of the
 /// platform's. Callers that set it have a daemon of their own.
@@ -131,7 +162,7 @@ pub const TOKEN_FILE_VAR: &str = "VLIE_DAEMON_TOKEN_FILE";
 pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
 
 /// The range this build offers in its handshake.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange {
+const SUPPORTED_VERSIONS: VersionRange = VersionRange {
     min: MIN_IPC_PROTOCOL_VERSION,
     max: IPC_PROTOCOL_VERSION,
 };
@@ -141,7 +172,7 @@ pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
 
 /// Leave time for a local exchange while bounding resources held by silent peers.
-pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A build-specific address for the current user, independent of the workspace.
 #[derive(Debug)]
@@ -188,12 +219,6 @@ impl Endpoint {
         })
     }
 
-    /// The Unix socket path, including the private run directory.
-    #[cfg(unix)]
-    pub fn socket_path(&self) -> &Path {
-        self.address.path()
-    }
-
     /// Create the user's private run directory if it is missing, and check that nobody else can
     /// write to it.
     ///
@@ -223,7 +248,7 @@ impl Endpoint {
     pub async fn remove_stale(&self) -> io::Result<()> {
         #[cfg(unix)]
         if self.probe().await? == EndpointState::Stale {
-            std::fs::remove_file(self.socket_path())?;
+            std::fs::remove_file(self.address.path())?;
         }
         Ok(())
     }
@@ -250,20 +275,6 @@ impl Endpoint {
         self.address.probe().await
     }
 
-    /// The build ID used in the handshake.
-    pub fn build_id(&self) -> &str {
-        &self.build_id
-    }
-
-    /// Connect to the native stream before sending a handshake.
-    ///
-    /// # Errors
-    ///
-    /// Propagates transport and peer-verification errors.
-    pub async fn connect_stream(&self) -> Result<Box<dyn Stream>, Error> {
-        Ok(Box::new(self.address.connect().await?))
-    }
-
     /// Open a local channel, verify the peer user, and complete the build handshake.
     ///
     /// # Errors
@@ -272,7 +283,7 @@ impl Endpoint {
     /// refused, or the connection and handshake do not complete before the deadline.
     pub async fn connect(&self) -> Result<Channel, Error> {
         timeout(HANDSHAKE_TIMEOUT, async {
-            let stream = self.connect_stream().await?;
+            let stream = Box::new(self.address.connect().await?);
             let hello = wire::Hello::new(&self.build_id, SUPPORTED_VERSIONS, "");
             Channel::connect(stream, &hello).await
         })
@@ -314,6 +325,19 @@ enum Socket {
 }
 
 impl Listener {
+    /// The socket address assigned to a TCP listener, including the actual
+    /// port when the requested address named port zero. Local IPC listeners
+    /// do not have a TCP address.
+    ///
+    /// # Errors
+    /// Returns an operating-system error if the bound address cannot be read.
+    pub fn tcp_address(&self) -> io::Result<Option<std::net::SocketAddr>> {
+        match &self.socket {
+            Socket::Tcp(socket) => socket.local_addr().map(Some),
+            Socket::Local(_) => Ok(None),
+        }
+    }
+
     /// Accept and verify one peer. The caller can run its handshake in a separate task.
     ///
     /// # Errors
@@ -321,21 +345,6 @@ impl Listener {
     /// Returns [`Error::Peer`] for a rejected connection or [`Error::Io`] when the listener fails.
     /// The caller can continue accepting after a peer rejection.
     pub async fn accept(&self) -> Result<Incoming, Error> {
-        let stream = self.accept_stream().await?;
-        Ok(Incoming {
-            stream,
-            build_id: self.build_id.clone(),
-            token: self.token.clone(),
-            deadline: Instant::now() + HANDSHAKE_TIMEOUT,
-        })
-    }
-
-    /// Accept a stream and verify its peer before reading a handshake.
-    ///
-    /// # Errors
-    ///
-    /// Propagates transport and peer-verification errors.
-    pub async fn accept_stream(&self) -> Result<Box<dyn Stream>, Error> {
         let stream: Box<dyn Stream> = match &self.socket {
             Socket::Local(socket) => Box::new(socket.accept().await?),
             Socket::Tcp(socket) => {
@@ -344,7 +353,12 @@ impl Listener {
                 Box::new(stream)
             }
         };
-        Ok(stream)
+        Ok(Incoming {
+            stream,
+            build_id: self.build_id.clone(),
+            token: self.token.clone(),
+            deadline: Instant::now() + HANDSHAKE_TIMEOUT,
+        })
     }
 
     /// Stop listening and remove the endpoint, unless another listener has taken its place.

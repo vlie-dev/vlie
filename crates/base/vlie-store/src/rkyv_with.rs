@@ -7,7 +7,7 @@
 use rkyv::rancor::{Fallible, Source};
 use rkyv::with::{ArchiveWith, DeserializeWith, SerializeWith};
 use rkyv::{Archive, Archived, Place};
-use text_size::{TextRange, TextSize};
+use text_size::TextRange;
 use vlie_core::FileId;
 
 /// Checked persisted file identifier in the valid non-reserved namespace.
@@ -92,9 +92,6 @@ coordinate!(
     |id: FileId| StoredFileId(id.index()),
     FileId::from
 );
-coordinate!(TextSize, u32, (), u32::from, |v: &Archived<u32>| {
-    TextSize::new(v.to_native())
-});
 coordinate!(
     TextRange,
     Range,

@@ -58,8 +58,8 @@ supplied. Windows falls back to `LOCALAPPDATA`, then
 `USERPROFILE/.cache`. Other platforms use `HOME/.cache`. Empty and
 relative environment paths are ignored. The final fallback is
 `std::env::temp_dir()`. Vlie appends `vlie/stubs` to the chosen user
-cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
-(`STORE_FORMAT_VERSION = 3`).
+cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-4`
+(`STORE_FORMAT_VERSION = 4`).
 
 | Surface                                                                   | Owning module                    | Role                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -3,7 +3,7 @@
 
 use vlie_analysis_inheritance_kotlin::semantic::inheritance::super_calls::ARITY_LOOKUPS;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn super_defaults_bucket_each_candidate_once() {

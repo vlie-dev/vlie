@@ -191,6 +191,7 @@ version.
   tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_evaluation.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
   tests/crates/vlie-core-tests/tests/versions.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs,
   tests/crates/vlie-gold-tests/tests/it/header.rs,
   tests/crates/vlie-gold-tests/tests/it/writer_and_decoding.rs,
   tests/crates/vlie-core-tests/tests/version.rs,

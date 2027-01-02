@@ -17,7 +17,7 @@ fn a_descriptor_edit_recomputes_only_the_files_that_read_it() {
     use parking_lot::Mutex;
 
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     db.add_file_at(
         "d/module-info.java",
         "module d { requires z; }\n",
@@ -114,7 +114,7 @@ fn a_module_path_edit_reads_its_modules_again_and_changes_visibility() {
     let module_path: Vec<PathBuf> = jars.iter().map(|j| j.path.clone()).collect();
 
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     let (first, _) = db.add_file_at(
         "app/First.java",
         "import api.Api;\nclass First { Api a; }\n",
@@ -144,9 +144,9 @@ fn a_module_path_edit_reads_its_modules_again_and_changes_visibility() {
         BTreeMap::new(),
         Arc::default(),
     );
-    vlie_salsa::Db::set_compiler_options(db.db_mut(), opts);
+    db.db_mut().set_compiler_options(opts);
     db.seal_workspace();
-    let kinds = |db: &vlie_salsa::TestDb, file| {
+    let kinds = |db: &vlie_test_mocks::TestDb, file| {
         module_diagnostics(db.db(), file)
             .iter()
             .map(|d| d.kind)
@@ -195,7 +195,7 @@ fn a_patch_placement_edit_recomputes_the_compilations_module() {
         return;
     };
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     let (_, patched) = db.add_file_at(
         "patch/java/lang/Extra.java",
         "package java.lang;\nclass Extra {}\n",
@@ -215,9 +215,9 @@ fn a_patch_placement_edit_recomputes_the_compilations_module() {
         },
     )]);
     let placements = vlie_salsa::ModulePlacements::new(db.db(), placed);
-    vlie_salsa::Db::set_module_placements(db.db_mut(), placements);
+    db.db_mut().set_module_placements(placements);
     db.seal_workspace();
-    let kinds = |db: &vlie_salsa::TestDb| {
+    let kinds = |db: &vlie_test_mocks::TestDb| {
         module_diagnostics(db.db(), beside)
             .iter()
             .map(|d| d.kind)

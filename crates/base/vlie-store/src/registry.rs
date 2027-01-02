@@ -108,16 +108,6 @@ pub(crate) fn open_or_get(
     Ok(store)
 }
 
-/// Upgrade an already-live environment for `key` without opening or creating
-/// anything on disk.
-pub(crate) fn live_store(key: &Path) -> Option<Arc<Store>> {
-    let registry = REGISTRY.lock();
-    match registry.get(key) {
-        Some(Entry::Live(weak)) => weak.upgrade(),
-        Some(Entry::Busy | Entry::Closing) | None => None,
-    }
-}
-
 /// Snapshot all currently live environments in the registry.
 ///
 /// The registry lock is dropped before returning so callers never drop an

@@ -8,7 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use vlie_declaration_index::{ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view};
-use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations, Language, TestDb};
+use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations, Language};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::infer_compat::context::{

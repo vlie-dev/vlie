@@ -100,6 +100,20 @@ pub use vlie_syntax::structural;
 
 pub use lexer::java::token_stream;
 pub use lexer::kotlin_literal::{identifier_name, kotlin_string_ref_name};
+
+/// The semantic name of an identifier token, according to its syntax
+/// language. Source ranges and token text retain the original spelling.
+pub fn identifier_token_name(token: &SyntaxToken) -> smol_str::SmolStr {
+    if token
+        .parent()
+        .is_some_and(|node| node.kind().is_java_node())
+    {
+        smol_str::SmolStr::new(lexer::java::java_identifier_name(token.text()).as_ref())
+    } else {
+        smol_str::SmolStr::new(identifier_name(token.text()))
+    }
+}
+
 pub use lexer::{LexOutput, Token};
 pub use line_index::LineIndex;
 pub use parser::core::MAX_ERRORS_PER_FILE;

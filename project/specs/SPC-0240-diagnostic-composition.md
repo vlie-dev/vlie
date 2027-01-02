@@ -40,11 +40,12 @@ states:
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
 deduplication, unlimited per-file reporting, configuration and
-compiler-option gating (`vlie_salsa::check_enabled`), source suppression
-(`@SuppressWarnings`, Java `@Deprecated` and `@deprecated`, `@Suppress`,
-`@file:Suppress`, `// noinspection`, same-line markers, and Checkstyle
-ranges), multi-compilation view merging, and unit-level panic isolation
-are implemented across the crates listed above.
+compiler-option gating (`vlie_parse_queries::queries::check_enabled`),
+source suppression (`@SuppressWarnings`, Java `@Deprecated` and
+`@deprecated`, `@Suppress`, `@file:Suppress`, `// noinspection`,
+same-line markers, and Checkstyle ranges), multi-compilation view
+merging, and unit-level panic isolation are implemented across the
+crates listed above.
 
 ## Scope
 
@@ -258,7 +259,8 @@ and source-path-only requests before measuring a full parse.
 - Debug-asserts strict language separation (only `J*` codes for Java,
   only `K*` codes for Kotlin/KotlinScript).
 - **Configuration and option gating**: Retains diagnostics where
-  `vlie_salsa::check_enabled(db, file_id, d.kind)` holds, respecting
+  `vlie_parse_queries::queries::check_enabled(db, file, d.kind)` holds,
+  using the same package-aware decision as stage dispatch and respecting
   `.vlie.toml` `[lint.*]`, `--min-severity`, per-compilation `javac`
   options (`-Xlint`, `-XD*`, `-Xdoclint`, `-nowarn`), and
   per-compilation kotlinc arguments (`-Wextra`, which `-nowarn`
@@ -362,19 +364,23 @@ the file if there is no closing marker. Marker spellings and rule names
 are case-sensitive. Only line-comment tokens are interpreted. Compiler
 mirrors and non-configurable diagnostics stay visible under all markers.
 
-The Java category names `text-blocks` and `always` leave those warnings
-visible. A line ends at a line feed, a carriage return, or both.
+The Java category names `text-blocks` and `always`, and the name of an
+option such as `-Xdoclint`, leave those warnings visible. A line ends at
+a line feed, a carriage return, or both.
 
 Declared suppression names come from each descriptor's `suppress` field
-in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`SPC-0780`)
-and are resolved through a static `LazyLock` index (`SuppressionIndex`
-in `crates/base/vlie-diagnostics/src/diagnostics/suppression_index.rs`)
-built once from `DiagnosticKind::ALL`; files with no suppressions never
-touch it. Annotation matching supports exact declared names plus
-tool-specific forms: Checker Framework `checker` and `checker:key`, PMD
-`PMD` and `PMD.<Rule>`, SonarQube `java:S…`, `kotlin:S…`, `squid:S…`
-(aliased to `java:S…`), `javasecurity:S…`, and `javabugs:S…`, detekt
-1.x/2.x `RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
+in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`SPC-0780`).
+Each is a `SuppressionName` paired with its owning tool.
+`SuppressionSpelling` in
+`crates/base/vlie-diagnostics/src/diagnostics/suppression.rs` selects
+annotation, inspection, Android Lint or marker vocabulary and matches
+only the supplied descriptor's declared names. The diagnostic applies
+its code, compiler counterpart and configurability rules separately.
+Annotation matching supports exact declared names plus tool-specific
+forms: Checker Framework `checker` and `checker:key`, PMD `PMD` and
+`PMD.<Rule>`, SonarQube `java:S…`, `kotlin:S…`, `squid:S…` (aliased to
+`java:S…`), `javasecurity:S…`, and `javabugs:S…`, detekt 1.x/2.x
+`RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
 declared `detekt:<ruleset>:RuleName` (rejecting other rule sets), ktlint
 `ktlint:standard:<rule>`, diktat `<RULE_NAME>` and `diktat`, Eclipse
 warning tokens (`static-access`, `resource`, `restriction`), Checkstyle

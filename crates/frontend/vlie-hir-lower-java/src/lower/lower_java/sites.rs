@@ -490,5 +490,8 @@ fn name_ref_ident(node: &SyntaxNode) -> Option<(SmolStr, TextRange)> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    Some((SmolStr::new(token.text()), token.text_range()))
+    Some((
+        vlie_parse_queries::identifier_token_name(&token),
+        token.text_range(),
+    ))
 }

@@ -4,7 +4,7 @@
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::FunctionLoc;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_hierarchy::identity::{param_requires_identity, value_based_where_identity_expected};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 

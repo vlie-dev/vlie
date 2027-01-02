@@ -76,6 +76,35 @@ jobs:
       - run: |
           cargo test --locked -p vlie-tests --test it -- daemon:: engine:: lsp_process:: windows_engine::
 
+  base-filesystem:
+    name: Base filesystem (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - *checkout
+      - *toolchain
+      - run: >-
+          cargo test --locked -p vlie-core-tests --test paths --test cache_path_platforms
+          --test file_stamp_settling --test user_config_paths --test process
+      - run: cargo test --locked -p vlie-runtime-tests --test confined
+      - run: >-
+          cargo test --locked -p vlie-runtime-tests --test it -- atomic_files::
+          filesystem:: windows_filesystem:: publication:: jdk:: path_probe::
+      - run: cargo test --locked -p vlie-runtime-tests --test memory
+      - run: |
+          cargo test --locked -p vlie-config-tests --test it -- configuration::
+      - run: cargo test --locked -p vlie-store-tests --test it -- extent::mapped_publication_reserves_and_trims_after_close
+
   windows-lsp:
     name: LSP file operations (Windows)
     runs-on: windows-2025
@@ -85,10 +114,6 @@ jobs:
     steps: &lsp-steps
       - *checkout
       - *toolchain
-      - run: |
-          cargo test --locked -p vlie-core-tests --test paths
-      - run: |
-          cargo test --locked -p vlie-runtime-tests --test it -- filesystem_handle_contract:: publication_handle_contract:: windows_filesystem::
       - run: cargo test --locked -p vlie-vfs-tests --test confined_reader
       - run: cargo test --locked -p vlie-workspace-writes-tests --test confined_writer
       - run: cargo test --locked -p vlie-workspace-tests --test confined_archive_fingerprints

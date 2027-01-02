@@ -7,7 +7,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::prelude::*;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_salsa::{DeclOrigin, FqName};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 use vlie_type_model::PrimitiveType;
 

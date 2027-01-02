@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 
 use vlie_type_hierarchy::subtypes::workspace::{
     spellings_through_aliases, workspace_spelled_subtypes,

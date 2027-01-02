@@ -8,7 +8,8 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::Name;
 use vlie_item_tree::queries::item_tree;
 use vlie_name_resolution::{FileImportMap, ImportTarget, StarImportSource, file_import_map};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
+use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn java_single_type_import_resolves() {

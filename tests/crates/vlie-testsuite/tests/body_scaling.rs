@@ -29,7 +29,7 @@ use std::fmt::Write as _;
 
 use vlie_core::Language;
 use vlie_runtime::counters::WorkCount;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The statement count of the smaller body.
 const SMALL: usize = 100;

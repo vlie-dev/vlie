@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_analysis_symbols::body_classes::{body_class_at, body_class_members};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn non_property_constructor_param_does_not_shadow_body_property() {

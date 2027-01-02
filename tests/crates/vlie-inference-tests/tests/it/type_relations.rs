@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod primitives {
-    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_salsa::{DeclOrigin, FqName, TypeId};
+    use vlie_test_mocks::TestDb;
 
     use vlie_type_model::PrimitiveType;
     use vlie_type_relations::subtype_checker::primitives::{
@@ -83,7 +84,8 @@ mod primitives {
 
 mod functions {
     use vlie_declaration_index::ClassViewKey;
-    use vlie_salsa::{Db, TestDb};
+    use vlie_salsa::Db;
+    use vlie_test_mocks::TestDb;
     use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
     use vlie_type_relations::SubtypeChecker;
     use vlie_type_relations::subtype_checker::functions::{
@@ -229,7 +231,8 @@ mod functions {
 
 mod integer_literal {
     use vlie_declaration_index::ClassViewKey;
-    use vlie_salsa::{Db, TestDb};
+    use vlie_salsa::Db;
+    use vlie_test_mocks::TestDb;
     use vlie_type_model::{IntegerConstant, Nullability, PrimitiveType, Type, TypeKind};
     use vlie_type_relations::SubtypeChecker;
     use vlie_type_relations::subtype_checker::integer_literal::{

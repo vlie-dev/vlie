@@ -3,7 +3,7 @@
 
 use vlie_analysis_declarations_kotlin::semantic::CHAIN_VISITS;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn kotlin_bound_walk_visits_each_parameter_once() {

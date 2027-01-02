@@ -3,9 +3,10 @@
 
 use vlie::cli::OutputFormat;
 use vlie_core::ContentHash;
-use vlie_salsa::observe_draft_queries;
+use vlie_salsa::VlieDatabase;
+use vlie_test_mocks::QueryRecorder;
 use vlie_vfs::Vfs;
-use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure, Sources};
 use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions};
 use vlied_engine::WorkspaceSession;
 
@@ -124,8 +125,17 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
             .count()
     };
 
+    let recorder = QueryRecorder::new(std::sync::Arc::default());
+    let loaded = session
+        .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+        .expect("the session loads")
+        .loaded;
+    loaded.db = loaded
+        .db
+        .rebuild_into(VlieDatabase::with_event_hook(recorder.hook()));
+
     // Dry-run finds a fix, emits a diff, and leaves workspace inputs intact.
-    let (dry, drafts) = observe_draft_queries(|| run(&mut session, true, false));
+    let (dry, drafts) = recorder.observe_drafts(|| run(&mut session, true, false));
     let dry = dry.expect("dry-run succeeds");
     assert_eq!(drafts.len(), 1);
     assert_eq!(type_queries(&drafts[0]), 2);
@@ -165,7 +175,7 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
     assert_eq!(file.content.as_ref(), original);
     assert_eq!(file.hash, ContentHash::of(original));
 
-    let (fixed, drafts) = observe_draft_queries(|| run(&mut session, false, true));
+    let (fixed, drafts) = recorder.observe_drafts(|| run(&mut session, false, true));
     assert_eq!(fixed.expect("write succeeds").fixed_count, 1);
     assert_eq!(drafts.len(), 1);
     assert_eq!(type_queries(&drafts[0]), 2);
@@ -175,7 +185,7 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
             .contains("import p.Unused;")
     );
 
-    let (clean, drafts) = observe_draft_queries(|| run(&mut session, true, false));
+    let (clean, drafts) = recorder.observe_drafts(|| run(&mut session, true, false));
     let clean = clean.expect("check succeeds after fixing");
     assert_eq!(clean.files_changed, 0);
     assert_eq!(clean.fixed_count, 0);

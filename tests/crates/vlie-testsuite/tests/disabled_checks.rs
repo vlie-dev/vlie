@@ -26,7 +26,8 @@ use vlie_diagnostics::{
     DiagnosticGroup, DiagnosticKind, LevelTable, PathGlobs, PathLints, PathOverride, Severity, Tier,
 };
 use vlie_runtime::counters::check_executions;
-use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
+use vlie_salsa::{DiagnosticsConfig, LanguageVersions};
+use vlie_test_mocks::TestDb;
 
 /// The `java.util` types the declared-type advice reads, declared here so the
 /// result doesn't depend on the JDK a machine has.

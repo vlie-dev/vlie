@@ -4,7 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 /// Kotlin `const val`s initialized from public `const val`s in both parts of a
 /// `@file:JvmMultifileClass` library must fold to compile-time constants so

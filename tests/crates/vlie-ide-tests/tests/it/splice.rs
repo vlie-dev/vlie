@@ -10,8 +10,8 @@ use vlie_ide_edit::transaction::{Layout, RefactoringTransaction, Splice, Transac
 use vlie_parse_queries::ast::java::make as java;
 use vlie_parse_queries::ast::kotlin::make as kotlin;
 use vlie_parse_queries::{AstNode, SyntaxElement, SyntaxNode};
-use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 /// The first node of `kind` spelled `text`.
 fn node(root: &SyntaxNode, kind: SyntaxKind, text: &str) -> SyntaxNode {

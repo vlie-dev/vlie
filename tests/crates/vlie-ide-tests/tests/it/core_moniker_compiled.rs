@@ -6,7 +6,8 @@
 use std::path::Path;
 
 use vlie_hir_queries::MemberId;
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_hir_queries::DefKind;

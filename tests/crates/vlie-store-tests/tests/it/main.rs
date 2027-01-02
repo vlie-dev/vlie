@@ -5,15 +5,28 @@
 
 use vlie_test_support as _;
 
+mod support;
+
 mod archived_coordinates;
+mod archives;
+mod extent;
+mod leases;
+#[cfg(target_os = "linux")]
+mod lost_pages;
+mod maintenance;
+mod map_growth;
+mod old_locations;
+mod opening;
 mod processes;
+mod publishers;
 mod reclaim;
-mod reclaim_steps_contract;
+mod reclaim_schedule;
+mod reclaim_steps;
 mod references;
-mod store_behavior;
-mod store_internals_contract;
+mod retention;
+mod table;
 #[cfg(unix)]
-mod store_mapping_faults;
-mod store_observations;
-mod table_keys;
-mod writer_lock_contract;
+mod truncation_races;
+mod values;
+mod versions;
+mod writer_lock;

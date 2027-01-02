@@ -9,9 +9,8 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_item_tree::TypeRef;
-use vlie_salsa::{
-    ClasspathInput, FileId, JarEntry, ModuleAssignments, SourceFile, TestDb, VlieDatabase,
-};
+use vlie_salsa::{ClasspathInput, FileId, JarEntry, ModuleAssignments, SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 use vlie_workspace_type_index::{SourceCallable, source_callables_named, source_package_members};
 
 /// The names of the declarations `name` finds, each with its package and
@@ -53,7 +52,9 @@ fn workspace(files: &[(&str, &str, &str)]) -> (TestDb, Vec<SourceFile>) {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../vlie-binary-library-tests/tests/fixtures")
             .join(name);
-        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+        let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+            .unwrap()
+            .as_bytes();
         JarEntry::new(path, hash)
     });
     let classpath = ClasspathInput::new(db.db(), Arc::from(jars));

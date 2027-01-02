@@ -7,7 +7,7 @@ use vlie_declaration_visibility::module_imports::{
     module_import_packages, workspace_module_descriptors,
 };
 use vlie_salsa::Language;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn module_descriptor_edit_updates_packages_and_body_edit_backdates() {

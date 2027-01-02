@@ -3,8 +3,9 @@
 
 use smol_str::SmolStr;
 use vlie_declaration_resolution::resolve::member_shape::ParamKeys;
+use vlie_salsa::DeclOrigin;
 use vlie_salsa::TypeId;
-use vlie_salsa::{DeclOrigin, TestDb};
+use vlie_test_mocks::TestDb;
 
 // These tests resolve below inference, so resolution reads only written facts.
 

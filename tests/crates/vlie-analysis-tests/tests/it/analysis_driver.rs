@@ -6,8 +6,9 @@ use vlie_analysis::{
     DriverError, Jobs, Schedule, UnitReport, diagnostics_for, diagnostics_for_costed,
     diagnostics_for_streaming, diagnostics_resuming, forcing_totals,
 };
-use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
+use vlie_salsa::{AvailabilityLevel, SourceFile};
 use vlie_test_mocks::MemoryCostLedger as MemoryCosts;
+use vlie_test_mocks::TestDb;
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
     let mut db = TestDb::new();
@@ -476,7 +477,7 @@ fn priority_schedule_ignores_unknown_and_repeated_units() {
 mod cost_order {
     use std::time::Duration;
     use vlie_analysis::driver::{CostKey, CostLedger, order_by_cost};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     const fn ns(nanos: u64) -> Option<Duration> {
         Some(Duration::from_nanos(nanos))

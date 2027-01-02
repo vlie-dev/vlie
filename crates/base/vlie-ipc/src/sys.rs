@@ -26,8 +26,6 @@ pub use windows::{Address, Listener};
 pub use windows::{connect_to_path, listen_at_path};
 #[cfg(windows)]
 pub use windows::{connect_to_pipe, listen_at_pipe};
-#[cfg(all(windows, feature = "test-utils"))]
-pub use windows::{local_app_data, user_descriptor};
 
 /// The error for an address form the platform has no transport for.
 fn foreign(form: &str) -> io::Error {

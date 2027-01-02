@@ -161,8 +161,27 @@ fn kotlin_features_are_separate_from_javac_options() {
         header.kotlin_args,
         ["-XXLanguage:+ForbidParenthesizedLhsInAssignments"]
     );
-    for invalid in ["+Unknown", "ForbidParenthesizedLhsInAssignments", "-"] {
+    let split = FixtureHeader::parse("//! options: -XXLanguage +WhenGuards -Xname-based-destructuring complete -Werror -P plugin:example:flag=value\n").unwrap();
+    assert_eq!(split.options, ["-Werror"]);
+    assert_eq!(
+        split.kotlin_args,
+        [
+            "-XXLanguage",
+            "+WhenGuards",
+            "-Xname-based-destructuring",
+            "complete",
+            "-P",
+            "plugin:example:flag=value"
+        ]
+    );
+    for invalid in [
+        "+Unknown",
+        "ForbidParenthesizedLhsInAssignments",
+        "-",
+        "+WhenGuards=true",
+    ] {
         assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage:{invalid}")).is_err());
+        assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage {invalid}")).is_err());
     }
 }
 

@@ -9,7 +9,8 @@ use vlie_hir_queries::{
     DefKind, FunctionLoc, InferenceResult, file_functions, function_body, validate_body,
 };
 use vlie_inference_bodies::*;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
+use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{PrimitiveType, TypeKind};
 use vlie_type_views::kotlin_view;
 
@@ -2129,7 +2130,7 @@ fn unify_rejects_distinct_resolved_types() {
     // requires LocalRef resolution that Java HIR lowering defers to the
     // semantic layer).
     use vlie_type_model::PrimitiveType;
-    let db = vlie_salsa::TestDb::default();
+    let db = vlie_test_mocks::TestDb::default();
     let mut table = vlie_inference_context::table::InferenceTable::new(
         vlie_declaration_index::ClassViewKey::POOL,
     );

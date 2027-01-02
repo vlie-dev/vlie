@@ -48,5 +48,4 @@ zip = { workspace = true }
 tempfile = "3"
 vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 vlie-ide-text-search = { path = "../vlie-ide-text-search" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -5,7 +5,8 @@
 
 use crate::prelude::*;
 use vlie_hir_queries::FunctionLoc;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{CaptureBounds, Nullability};
 
 use crate::infer_compat::walk::captured_type::*;

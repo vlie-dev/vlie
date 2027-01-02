@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_core::{FileId, JavaVersion, Language, TargetVersions};
-use vlie_salsa::{ClasspathInput, LanguageVersions, SourceFile, TestDb};
+use vlie_salsa::{ClasspathInput, LanguageVersions, SourceFile};
+use vlie_test_mocks::TestDb;
 
 use super::{assert_changes, assert_refuses};
 use vlie_formatter::FormatOptions;

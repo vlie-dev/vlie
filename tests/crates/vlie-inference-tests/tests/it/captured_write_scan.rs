@@ -4,7 +4,7 @@
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::flow::{FlowPoint, flow_skeleton};
 use vlie_hir_queries::{Expr, HirNode, file_functions, function_body};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_hir_queries::{FunctionLoc, InnerClass};

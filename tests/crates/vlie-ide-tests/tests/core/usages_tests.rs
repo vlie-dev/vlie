@@ -14,6 +14,7 @@ use vlie_salsa::{AvailabilityLevel, Language, VlieDatabase, Workspace};
 
 use vlie_ide_symbol_queries::references::find_references;
 use vlie_ide_symbol_queries::usages::*;
+use vlie_test_mocks::database_with_logs;
 
 const LIB: &str = "package p;\npublic class Lib { public static int twice(int v) { return v; } }";
 const USER: &str = "package q;\nclass User { int f() { return p.Lib.twice(p.Lib.twice(1)); } }";
@@ -141,7 +142,7 @@ fn only_the_usage_list_computes_contexts() {
 /// usage list or a stored one.
 #[test]
 fn an_operator_counts_as_no_written_name() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let text = "package p\nclass V { operator fun plus(o: V) = o }\n\
                 fun f(a: V) { a + a\n a + a\n a.plus(a) }";
@@ -188,7 +189,7 @@ fn warm_find_references_runs_no_inference_and_stays_right() {
     vlie_item_tree::persist::persist(&cold, &store, &files, &indexes).unwrap();
 
     let logs = Arc::new(Mutex::new(None));
-    let mut warm = VlieDatabase::with_logs(logs.clone());
+    let mut warm = database_with_logs(logs.clone());
     let files = open(&mut warm, &texts);
     vlie_item_tree::persist::load(&mut warm, &store, &files, &indexes);
     *logs.lock() = Some(Vec::new());
@@ -459,7 +460,7 @@ fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
     use vlie_analysis::references::CONTEXT_BODIES;
 
     let logs = Arc::new(Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     let kotlin = "package q\nfun use() = p.Lib.twice(1)";
     let files = open(
         &mut db,
@@ -545,7 +546,7 @@ fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
 #[test]
 fn memo_flush_evicts_file_usages_and_confirmed_references() {
     let logs = Arc::new(Mutex::new(None));
-    let mut db = VlieDatabase::with_logs(logs.clone());
+    let mut db = database_with_logs(logs.clone());
     let files = open(
         &mut db,
         &[

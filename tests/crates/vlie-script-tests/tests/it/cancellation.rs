@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use salsa::Database as _;
 use vlie_core::{FileId, Language};
-use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 use vlie_script::{Analysis, CodeActionMode, Limits, Script, ScriptError, Snapshot};
+use vlie_test_mocks::TestDb;
 
 use crate::support::{ROOT, invocation, snapshot};
 

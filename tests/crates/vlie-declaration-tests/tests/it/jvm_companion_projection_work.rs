@@ -4,7 +4,7 @@
 //! Companion projection traversal work.
 
 use vlie_item_tree::item_tree::{ClassItem, Item, ItemTree, MemberItem, Modifiers};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn class<'a>(tree: &'a ItemTree, name: &str) -> &'a ClassItem {
     tree.items

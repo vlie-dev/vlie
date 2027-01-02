@@ -10,14 +10,16 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use vlie_core::FileId;
 use vlie_runtime::evaluation::{EvalMode, Verify};
-use vlie_salsa::{Db as _, TestDb, VlieDatabase};
+use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_script::{
     Analysis, Attached, CodeActionMode, Invocation, Limits, MAX_RESULT_CHARS, OverlayError,
     RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
 };
+use vlie_test_mocks::{QueryRecorder, TestDb};
 
 use crate::support::{
     OnePerFile, ROOT, eval, invocation, run_with, snapshot, test_staged_snapshot, text, workspace,
+    workspace_in,
 };
 
 const JAVA: &str = "class A { void f() {} void g() { f(); } }";
@@ -669,10 +671,11 @@ impl StagedTurns for Turns {
     }
 }
 
-/// The output of a dry run of `source` on a host with write turns, and the
-/// turns it took.
-fn in_turns(source: &str, ticks: u64) -> (RunOutput, usize) {
-    let db = workspace(&[("A.java", JAVA)]);
+/// The output of a dry run of `source` on a host with write turns, the
+/// turns it took, and the drafts of the workspace it made.
+fn in_turns(source: &str, ticks: u64) -> (RunOutput, usize, usize) {
+    let recorder = QueryRecorder::new(Arc::default());
+    let db = workspace_in(TestDb::with_recorder(&recorder), &[("A.java", JAVA)]);
     let analysis = Arc::new(Turns::default());
     let script = Script::text("inline", source).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
     let limits = Limits {
@@ -683,12 +686,14 @@ fn in_turns(source: &str, ticks: u64) -> (RunOutput, usize) {
         attached: Attached::Diagnostics,
         ..invocation(&script, limits)
     };
-    let output = vlie_script::run(invocation, &AtomicBool::new(false), &mut || Snapshot {
-        analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
-        ..snapshot(db.db())
+    let (output, drafts) = recorder.observe_drafts(|| {
+        vlie_script::run(invocation, &AtomicBool::new(false), &mut || Snapshot {
+            analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+            ..snapshot(db.db())
+        })
     });
     let taken = analysis.taken.load(Ordering::SeqCst);
-    (output, taken)
+    (output, taken, drafts.len())
 }
 
 /// Reads of one staging version are charged one by one, so a script that
@@ -702,7 +707,7 @@ def run():
         tx.check(['A.java'])
 run()
 ";
-    let (output, taken) = in_turns(source, 25_000);
+    let (output, taken, _) = in_turns(source, 25_000);
     assert_eq!(
         text(output),
         Err(ScriptError::Ticks {
@@ -731,11 +736,10 @@ fn each_read_of_staged_state_takes_one_turn() {
         // Finding the class, then reading its supertypes in one turn.
         ("ws.find('A').items[0].supertypes()", 2),
     ] {
-        let ((output, taken), drafts) =
-            vlie_salsa::observe_draft_queries(|| in_turns(&format!("{staged}{read}"), 1_000_000));
+        let (output, taken, drafts) = in_turns(&format!("{staged}{read}"), 1_000_000);
         assert!(output.result.is_ok(), "{read}: {:?}", output.result);
         assert_eq!(taken, turns, "{read}");
-        assert_eq!(drafts.len(), 1, "{read}");
+        assert_eq!(drafts, 1, "{read}");
     }
 }
 

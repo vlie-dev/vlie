@@ -16,7 +16,8 @@ use vlie_declarations_kotlin::{
     lookup_kotlin_classifier, type_alias_in_scope, type_alias_named, value_of_ambiguous_classifier,
 };
 use vlie_item_tree::{Name, TypeRef};
-use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, FileId, Language, TestDb};
+use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, FileId, Language};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 // Links `vlie_resolve`'s `DeclarationResolver` submission into this test binary.

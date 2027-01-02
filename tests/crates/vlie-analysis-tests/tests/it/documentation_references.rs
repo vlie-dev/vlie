@@ -4,8 +4,9 @@
 use vlie_analysis_documentation::documentation::{DocTarget, references, resolve_reference};
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{Db, TestDb};
+use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn malformed_javadoc_link_with_early_close_paren_yields_no_reference() {

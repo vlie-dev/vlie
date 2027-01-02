@@ -16,8 +16,9 @@ expect-test = "1"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["types"] }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model", features = ["test-utils"] }
 vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }
-vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views" }

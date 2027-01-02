@@ -12,6 +12,19 @@ mod cases {
     };
 
     #[test]
+    fn java_identifier_ignorable_characters_preserve_keyword_source_lengths() {
+        use vlie_lexing::lexer::java::token_stream;
+        for text in [r"cl\u200Bass", "cl\u{200b}ass", r"cl\u0061ss"] {
+            let output = token_stream(text);
+            assert_eq!(
+                output.tokens,
+                [Token::new(SyntaxKind::CLASS_KW, text.len() as u32)]
+            );
+            assert!(output.diagnostics.is_empty());
+        }
+    }
+
+    #[test]
     fn stalled_dispatch_consumes_one_decoded_character_in_original_bytes() {
         let input = r"a🦀\u0062;";
         let mut expected = ['a', '🦀', 'b', ';'].into_iter();

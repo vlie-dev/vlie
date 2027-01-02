@@ -156,7 +156,8 @@ int f(DayOfWeek day) {
 fn sealed_leaves_and_covers_follow_declaring_and_consuming_releases() {
     use std::collections::BTreeMap;
     use vlie_core::{JavaVersion, TargetVersions};
-    use vlie_salsa::{LanguageVersions, TestDb};
+    use vlie_salsa::LanguageVersions;
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let (_shape_sf, shape_file) = db.add_java(

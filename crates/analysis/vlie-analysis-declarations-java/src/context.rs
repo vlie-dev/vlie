@@ -595,7 +595,7 @@ fn ident_text(node: &SyntaxNode) -> Option<String> {
     node.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| t.text().to_string())
+        .map(|t| vlie_parse_queries::identifier_token_name(&t).to_string())
 }
 
 /// The expression `expr` is once its parentheses are taken off.

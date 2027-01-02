@@ -31,9 +31,10 @@ fn be_daemon(
     listen: Option<&vlied_transport::listen::Listen>,
 ) -> i32 {
     vlie_runtime::memory::set_purge(allocator::purge);
-    let config = vlie_sync_dispatch::config::DaemonConfig::effective(|warning| {
-        report(format_args!("{warning}"));
-    });
+    let config = vlie_sync_dispatch::config::DaemonConfig::effective(
+        |key| std::env::var_os(key),
+        |warning| report(format_args!("{warning}")),
+    );
     let log_notice = logging::init_daemon(verbose, log_format, config.log_level);
     if std::env::var_os("VLIE_PHASES").is_some() {
         vlie_runtime::phase_spans::enable();

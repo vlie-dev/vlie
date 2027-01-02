@@ -5,7 +5,7 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_analysis_hir_kotlin::hir::unused_imports::{NamedImport, is_imported};
 use vlie_analysis_semantic_context::semantic::SemanticContext;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn is_imported_requires_dot_separator_before_member_name() {

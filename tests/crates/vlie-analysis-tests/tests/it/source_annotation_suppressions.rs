@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_analysis_suppression::suppression::suppressions;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// An annotation argument that is a constant of another file follows an
 /// edit of that constant, in both languages.

@@ -14,7 +14,7 @@ fn anonymous_creations_are_indexed_once_per_context() {
         source.push_str("new Object() {};");
     }
     source.push_str("} }");
-    let (mut db, file) = vlie_salsa::TestDb::single_java(&source);
+    let (mut db, file) = vlie_test_mocks::TestDb::single_java(&source);
     db.seal_workspace();
     let cx = SemanticContext::new(db.db(), file);
     let classes = anonymous_classes(&cx);

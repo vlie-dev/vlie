@@ -13,6 +13,9 @@ use vlie_salsa::{
     SharedArtifacts, SharedContent, SourceFile, SourcePaths, compact_profile_of,
     is_source_path_file, is_test_source,
 };
+use vlie_test_mocks::MemoryPersistedReader;
+
+use crate::support::NoArtifacts;
 
 #[salsa::tracked(returns(copy))]
 fn path_for_trace_only(db: &dyn vlie_salsa::Db, file: SourceFile) -> usize {
@@ -24,7 +27,7 @@ fn path_for_trace_only(db: &dyn vlie_salsa::Db, file: SourceFile) -> usize {
 fn tracing_path_does_not_add_a_query_dependency() {
     use salsa::Setter as _;
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     let (file, _) = db.add_file_at("A.java", "class A {}", Language::Java);
     let length = path_for_trace_only(db.db(), file);
     assert_eq!(file.trace_path(db.db()), "A.java");
@@ -41,7 +44,7 @@ fn tracing_path_does_not_add_a_query_dependency() {
 /// default exists.
 #[test]
 fn a_compilation_of_no_build_module_reads_the_default_source_path() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let compilation = |module: &str| CompilationId {
         module: module.into(),
         name: "main".into(),
@@ -470,35 +473,12 @@ fn diagnostics_config_resolve_severity_global_default_severity() {
 
 #[test]
 fn persisted_and_shared_content_equality_and_guards() {
-    struct DummyReader(bool);
-    impl PersistedReader for DummyReader {
-        fn read_bytes(&self, _: &str, _: &[u8], _: &mut dyn FnMut(&[u8]) -> bool) -> bool {
-            false
-        }
-        fn identity(&self, _: &str, _: Option<&CompilationId>) -> [u8; 16] {
-            [0; 16]
-        }
-        fn is_corrupt(&self) -> bool {
-            self.0
-        }
-    }
-    struct DummyArtifacts;
-    impl SharedArtifacts for DummyArtifacts {
-        fn item_tree(&self, _: bool) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-            None
-        }
-        fn set_item_tree(&self, _: bool, _: Arc<dyn std::any::Any + Send + Sync>) {}
-        fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-            None
-        }
-        fn set_word_filter(&self, _: Arc<dyn std::any::Any + Send + Sync>) {}
-    }
-
     let hash = ContentHash::of("class A {}");
     let other_hash = ContentHash::of("class B {}");
-    let r1: Arc<dyn PersistedReader> = Arc::new(DummyReader(false));
-    let r2: Arc<dyn PersistedReader> = Arc::new(DummyReader(false));
-    let corrupt: Arc<dyn PersistedReader> = Arc::new(DummyReader(true));
+    let r1: Arc<dyn PersistedReader> = Arc::new(MemoryPersistedReader::new());
+    let r2: Arc<dyn PersistedReader> = Arc::new(MemoryPersistedReader::new());
+    let corrupt = Arc::new(MemoryPersistedReader::new());
+    corrupt.mark_corrupt();
 
     let p1 = Persisted {
         content_hash: hash,
@@ -547,8 +527,8 @@ fn persisted_and_shared_content_equality_and_guards() {
     assert!(!p1.has_table(0b10));
     assert!(!p_corrupt.has_table(0b01));
 
-    let a1: Arc<dyn SharedArtifacts> = Arc::new(DummyArtifacts);
-    let a2: Arc<dyn SharedArtifacts> = Arc::new(DummyArtifacts);
+    let a1: Arc<dyn SharedArtifacts> = Arc::new(NoArtifacts);
+    let a2: Arc<dyn SharedArtifacts> = Arc::new(NoArtifacts);
     let s1 = SharedContent {
         content_hash: hash,
         language: Language::Java,
@@ -610,7 +590,7 @@ fn class_output_directory_and_helper_queries() {
     assert_eq!(present.presence(), Some(true));
     assert_eq!(present.as_deref(), Some(Path::new("out")));
 
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, f_main) = db.add_java("class M {}");
     let (_, f_test) = db.add_java("class T {}");
     let main_id = CompilationId {
@@ -714,4 +694,29 @@ fn class_output_directory_and_helper_queries() {
     let mp = ModulePlacements::new(db.db(), BTreeMap::from([(f_main, placement.clone())]));
     assert_eq!(mp.placement_of(db.db(), f_main), Some(placement));
     assert_eq!(mp.placement_of(db.db(), f_test), None);
+}
+
+/// A debug dump of a file's handles names what they are keyed by and holds
+/// neither the store's reader nor the shared artifacts.
+#[test]
+fn a_handles_debug_form_names_its_key_alone() {
+    let content_hash = ContentHash::of("class A {}");
+    let persisted = Persisted {
+        content_hash,
+        tables_mask: 0b101,
+        reader: Arc::new(MemoryPersistedReader::new()),
+    };
+    assert_eq!(
+        format!("{persisted:?}"),
+        format!("Persisted {{ content_hash: {content_hash:?}, tables_mask: 5, .. }}")
+    );
+    let shared = SharedContent {
+        content_hash,
+        language: Language::Kotlin,
+        artifacts: Arc::new(NoArtifacts),
+    };
+    assert_eq!(
+        format!("{shared:?}"),
+        format!("SharedContent {{ content_hash: {content_hash:?}, language: Kotlin, .. }}")
+    );
 }

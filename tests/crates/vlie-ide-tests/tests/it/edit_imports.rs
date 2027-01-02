@@ -4,7 +4,7 @@
 //! Tests of the import block.
 
 use vlie_core::{AliasImports, StaticImports};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;

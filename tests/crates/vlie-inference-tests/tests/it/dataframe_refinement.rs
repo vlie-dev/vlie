@@ -12,8 +12,9 @@ use vlie_core::{FileId, Language};
 use vlie_hir_queries::Expr;
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, Db, DeclOrigin, FileCompilations, JarEntry,
-    KotlincOptions, TestDb, WellKnownType,
+    KotlincOptions, WellKnownType,
 };
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Type, TypeArg, TypeKind};
 
 fn configure(db: &mut TestDb, files: &[FileId], plugin: Option<&str>) {
@@ -40,8 +41,8 @@ fn configure(db: &mut TestDb, files: &[FileId], plugin: Option<&str>) {
 fn configure_classpath(fixture: &mut TestDb) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
-    let hash =
-        vlie_runtime::hash_archive(&path).expect("the stdlib-slice fixture archive is readable");
+    let hash = vlie_runtime::hash_classpath_entry_cached(&path)
+        .expect("the stdlib-slice fixture archive is readable");
     let classpath = ClasspathInput::new(
         fixture.db(),
         Arc::from([JarEntry::new(path, *hash.as_bytes())]),

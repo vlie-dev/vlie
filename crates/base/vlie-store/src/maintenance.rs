@@ -4,18 +4,18 @@
 //! Explicit cache maintenance, without opening a missing store.
 
 use std::collections::BTreeMap;
-use std::fs::{File, TryLockError};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use heed::types::{Bytes, DecodeIgnore};
 use heed::{CommitOrAbort, CompactionOption, EnvFlags, RoTxn};
 
-use crate::lease::RecoveryLease;
-use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
-use crate::open::{META_WRITER, environment_options};
+use crate::lease::{RecoveryLease, remove_environment};
+use crate::lock::{WRITE_LOCK_FILE, record_holder, refused};
+use crate::open::{META_WRITER, environment_options, fit_map};
 use crate::registry::{self, BusyGuard, InspectAccess};
-use crate::{Db, Env, META_USED, StoreError, Table, doubled_map_size, format_path, sys};
+use crate::{Db, Env, META_USED, StoreError, Table, format_path, sys};
 
 const LAST_COMPACTION: &[u8] = b"last-compaction";
 
@@ -84,17 +84,12 @@ fn lock(path: &Path, mode: LockMode) -> Result<File, StoreError> {
         .read(true)
         .write(matches!(mode, LockMode::Exclusive))
         .open(path)?;
-    let result = match mode {
+    let taken = match mode {
         LockMode::Exclusive => file.try_lock(),
         LockMode::Shared => file.try_lock_shared(),
     };
-    match result {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(StoreError::ReadOnly {
-            holder: read_holder(path),
-        }),
-        Err(TryLockError::Error(error)) => Err(error.into()),
-    }
+    taken.map_err(|error| refused(error, path))?;
+    Ok(file)
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +113,30 @@ fn environment(path: &Path, mode: OpenMode) -> Result<Env, StoreError> {
 
 fn corrupt_map() -> StoreError {
     StoreError::Corrupt { table: "data.mdb" }
+}
+
+/// Run `f` on an environment this process opened for one maintenance
+/// operation. It fails as corrupt when the data file is shorter than its
+/// latest commit, before or after `f`, or when `f` reads a lost page.
+fn guarded<R>(
+    path: &Path,
+    env: &Env,
+    f: impl FnOnce() -> Result<R, StoreError>,
+) -> Result<R, StoreError> {
+    let guard = sys::Guard::new(path, env, false)?;
+    let intact = || {
+        guard
+            .extent_intact(env)
+            .then_some(())
+            .ok_or_else(corrupt_map)
+    };
+    sys::guarded(guard.mapping(env), || {
+        intact()?;
+        let result = f()?;
+        intact()?;
+        Ok(result)
+    })
+    .unwrap_or_else(|sys::Faulted| Err(corrupt_map()))
 }
 
 fn meta_value(db: Db<'_>, txn: &RoTxn<'_>, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
@@ -205,12 +224,8 @@ fn read_metadata(
     Ok(())
 }
 
-fn counts(env: &Env, guard: &sys::Guard, status: &mut StoreStatus) -> Result<(), StoreError> {
-    let txn = env.read_txn()?;
-    if !guard.extent_intact(env) {
-        return Err(corrupt_map());
-    }
-    env.open_databases_and_commit(txn, |opener, txn| {
+fn counts(env: &Env, status: &mut StoreStatus) -> Result<(), StoreError> {
+    env.open_databases_and_commit(env.read_txn()?, |opener, txn| {
         let meta = opener.open_database::<Bytes, Bytes>(txn, Some("meta"))?;
         if let Some(meta) = meta {
             read_metadata(meta, txn, status)?;
@@ -227,16 +242,6 @@ fn counts(env: &Env, guard: &sys::Guard, status: &mut StoreStatus) -> Result<(),
         Ok::<_, StoreError>(CommitOrAbort::<_, ()>::Commit(()))
     })?;
     Ok(())
-}
-
-fn is_corruption(error: &StoreError) -> bool {
-    matches!(
-        error,
-        StoreError::Corrupt { .. }
-            | StoreError::Lmdb(heed::Error::Mdb(
-                heed::MdbError::Invalid | heed::MdbError::Corrupted
-            ))
-    )
 }
 
 fn live_counts(store: &crate::Store, status: &mut StoreStatus) -> Result<(), StoreError> {
@@ -257,7 +262,7 @@ fn report_corruption(
     status: &mut StoreStatus,
 ) -> Result<(), StoreError> {
     match result {
-        Err(error) if is_corruption(&error) => {
+        Err(error) if error.is_corruption() => {
             status.corrupt = true;
             status.tables.clear();
             status.writer_version = None;
@@ -266,26 +271,6 @@ fn report_corruption(
         }
         other => other,
     }
-}
-
-fn snapshot(
-    env: &Env,
-    guard: &sys::Guard,
-    mapping: sys::Mapping,
-    status: &mut StoreStatus,
-) -> Result<(), StoreError> {
-    let result = sys::guarded(mapping, || {
-        if !guard.extent_intact(env) {
-            return Err(corrupt_map());
-        }
-        counts(env, guard, status)?;
-        if !guard.extent_intact(env) {
-            return Err(corrupt_map());
-        }
-        Ok(())
-    })
-    .unwrap_or_else(|_| Err(corrupt_map()));
-    report_corruption(result, status)
 }
 
 fn collect_file_totals(path: &Path, status: &mut StoreStatus) -> Result<(), StoreError> {
@@ -314,71 +299,45 @@ pub fn inspect(dir: &Path) -> Result<StoreStatus, StoreError> {
         path: path.clone(),
         ..StoreStatus::default()
     };
-    if !path.join("data.mdb").try_exists()? {
+    let data = path.join("data.mdb");
+    if !data.try_exists()? {
         status.missing = true;
         return Ok(status);
     }
-    let key = path.canonicalize()?;
-    match registry::enter_inspect(key) {
+    let access = registry::enter_inspect(path.canonicalize()?);
+    let _lease = RecoveryLease::lock_existing_shared(&path)?;
+    // Another caller may have cleared the store before this took the lease.
+    if !data.try_exists()? {
+        status.missing = true;
+        return Ok(status);
+    }
+    drop(writer_lock(&path, LockMode::Shared)?);
+    collect_file_totals(&path, &mut status)?;
+    status.corrupt = path.join("corrupt").try_exists()? || data.metadata()?.len() == 0;
+    match &access {
         InspectAccess::Live(store) => {
-            let reader = store.reader_lease();
-            drop(store);
-            let _lease = RecoveryLease::lock_existing_shared(&path)?;
-            if !path.join("data.mdb").try_exists()? {
-                status.missing = true;
-                return Ok(status);
-            }
-            drop(writer_lock(&path, LockMode::Shared)?);
-            collect_file_totals(&path, &mut status)?;
-            status.corrupt =
-                path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
-            status.read_only = reader.store().is_read_only();
+            status.read_only = store.is_read_only();
             if status.corrupt {
-                reader.store().mark_corrupt("data.mdb");
+                store.mark_corrupt("data.mdb");
             }
-            status.corrupt |= reader.store().is_corrupt();
+            status.corrupt |= store.is_corrupt();
             if !status.corrupt {
-                let result = live_counts(reader.store(), &mut status);
-                if result.as_ref().is_err_and(is_corruption) {
-                    reader.store().mark_corrupt("data.mdb");
+                let result = live_counts(store, &mut status);
+                if result.as_ref().is_err_and(StoreError::is_corruption) {
+                    store.mark_corrupt("data.mdb");
                 }
                 report_corruption(result, &mut status)?;
             }
         }
+        // Holding the path's entry keeps `Store::shared` from opening it too.
         InspectAccess::Transient(_opening) => {
-            let _lease = RecoveryLease::lock_existing_shared(&path)?;
-            if !path.join("data.mdb").try_exists()? {
-                status.missing = true;
-                return Ok(status);
-            }
-            drop(writer_lock(&path, LockMode::Shared)?);
-            collect_file_totals(&path, &mut status)?;
-            status.corrupt =
-                path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
             if !status.corrupt {
-                // Serialize a transient environment against Store::shared for this path.
-                match environment(&path, OpenMode::ReadOnly) {
-                    Ok(env) => {
-                        let guard = sys::Guard::new(&path, &env)?;
-                        loop {
-                            let mapping = guard.mapping(&env);
-                            match snapshot(&env, &guard, mapping, &mut status) {
-                                Err(StoreError::Lmdb(heed::Error::Mdb(
-                                    heed::MdbError::MapResized,
-                                ))) => {
-                                    // SAFETY: this transient environment is not registered, and its failed transaction has ended.
-                                    unsafe { env.resize(0)? };
-                                }
-                                result => {
-                                    result?;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    Err(error) if is_corruption(&error) => status.corrupt = true,
-                    Err(error) => return Err(error),
-                }
+                let result = environment(&path, OpenMode::ReadOnly).and_then(|env| {
+                    fit_map(&env, usize::MAX, || {
+                        guarded(&path, &env, || counts(&env, &mut status))
+                    })
+                });
+                report_corruption(result, &mut status)?;
             }
         }
     }
@@ -418,60 +377,42 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
     let temporary = tempfile::tempdir_in(dir)?;
     let copy = temporary.path().join("data.mdb");
     {
-        let env = environment(&path, OpenMode::ReadOnly).map_err(|error| {
-            if is_corruption(&error) {
-                corrupt_map()
-            } else {
-                error
-            }
-        })?;
-        let guard = sys::Guard::new(&path, &env)?;
-        let mapping = guard.mapping(&env);
         let mut file = File::create(&copy)?;
-        let copied = sys::guarded(mapping, || {
-            if !guard.extent_intact(&env) {
-                return Err(StoreError::Corrupt { table: "data.mdb" });
-            }
-            env.copy_to_file(&mut file, CompactionOption::Enabled)?;
-            if !guard.extent_intact(&env) {
-                return Err(StoreError::Corrupt { table: "data.mdb" });
-            }
-            Ok(())
-        });
-        copied.unwrap_or(Err(StoreError::Corrupt { table: "data.mdb" }))?;
+        environment(&path, OpenMode::ReadOnly)
+            .and_then(|env| {
+                guarded(&path, &env, || {
+                    Ok(env.copy_to_file(&mut file, CompactionOption::Enabled)?)
+                })
+            })
+            .map_err(|error| {
+                if error.is_corruption() {
+                    corrupt_map()
+                } else {
+                    error
+                }
+            })?;
         file.sync_all()?;
     }
     {
         let env = environment(temporary.path(), OpenMode::ReadWrite)?;
-        loop {
-            let result = env.write_txn().and_then(|txn| {
-                env.create_databases_and_commit(txn, |opener, txn| {
-                    let meta = opener
-                        .database_options()
-                        .types::<Bytes, Bytes>()
-                        .name("meta")
-                        .create(txn)?;
-                    let now = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map_or(0, |d| d.as_nanos() as u64);
-                    meta.put(txn, LAST_COMPACTION, &now.to_le_bytes())?;
-                    Ok::<_, heed::Error>(CommitOrAbort::<_, ()>::Commit(()))
-                })
-            });
-            match result {
-                Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
-                    let size = doubled_map_size(env.info().map_size)?;
-                    // SAFETY: the failed transaction has ended and the temporary
-                    // environment has no other users.
-                    unsafe { env.resize(size)? };
-                }
-                other => {
-                    other?;
-                    break;
-                }
-            }
-        }
+        let guard = sys::Guard::new(temporary.path(), &env, true)?;
+        fit_map(&env, usize::MAX, || {
+            sys::guarded(guard.mapping(&env), || {
+                guard.publish(&env, || record_compaction(&env))
+            })
+            .unwrap_or_else(|sys::Faulted| Err(corrupt_map()))
+        })?;
         env.force_sync()?;
+        let end = sys::guarded(guard.mapping(&env), || guard.committed_extent(&env))
+            .ok()
+            .flatten()
+            .ok_or_else(corrupt_map)?;
+        drop(env);
+        // The temporary environment is exclusive and no mapping remains.
+        // Windows may refuse to trim while its mapped view is live.
+        let data = File::options().write(true).open(&copy)?;
+        data.set_len(end)?;
+        data.sync_all()?;
     }
     report.size_after = copy.metadata()?.len();
     std::fs::set_permissions(&copy, original.permissions())?;
@@ -479,6 +420,22 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
     #[cfg(unix)]
     File::open(&path)?.sync_all()?;
     Ok(report)
+}
+
+fn record_compaction(env: &Env) -> Result<(), StoreError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
+    env.create_databases_and_commit(env.write_txn()?, |opener, txn| {
+        let meta = opener
+            .database_options()
+            .types::<Bytes, Bytes>()
+            .name("meta")
+            .create(txn)?;
+        meta.put(txn, LAST_COMPACTION, &now.to_le_bytes())?;
+        Ok::<_, StoreError>(CommitOrAbort::<_, ()>::Commit(()))
+    })?;
+    Ok(())
 }
 
 fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> {
@@ -521,12 +478,6 @@ pub fn clear(dir: &Path) -> Result<(), StoreError> {
     }
     let key = path.canonicalize()?;
     let (_opening, _writer, _lease) = exclusive_maintenance(&path, key)?;
-    for name in ["data.mdb", "lock.mdb", "corrupt"] {
-        match std::fs::remove_file(path.join(name)) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
+    remove_environment(&path)?;
     Ok(())
 }

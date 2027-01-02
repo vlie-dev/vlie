@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use {
     vlie_ide_symbol_queries::document::SyntaxDocument,
     vlie_ide_symbol_queries::structure::linked_label_ranges,

@@ -8,7 +8,8 @@ use crate::prelude::*;
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::FunctionLoc;
 use vlie_name_resolution::import_map::file_import_map;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
+use vlie_salsa::{DeclOrigin, FqName};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 #[test]

@@ -11,7 +11,7 @@ use vlie_syntax_kind::SyntaxKind;
 fn a_declaration_with_context_parameters_has_its_own_name() {
     let text = "class C {\ncontext(a: String) fun put() {}\n\
                     context(a: String) val size: Int get() = 1 }";
-    let (db, file) = vlie_salsa::TestDb::single_kotlin(text);
+    let (db, file) = vlie_test_mocks::TestDb::single_kotlin(text);
     let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
     let names: Vec<_> = root
         .descendants()
@@ -28,7 +28,7 @@ fn a_declaration_with_context_parameters_has_its_own_name() {
 
 #[test]
 fn declaration_node_at_returns_none_for_out_of_bounds_range() {
-    let (db, file) = vlie_salsa::TestDb::single_java("class A {}");
+    let (db, file) = vlie_test_mocks::TestDb::single_java("class A {}");
     let root = vlie_parse_queries::queries::diet_cst(db.db(), file).cst();
     let past_end = TextRange::new(rowan::TextSize::from(50), rowan::TextSize::from(60));
     assert!(declaration_node_at(&root, (past_end, SyntaxKind::CLASS_DECL)).is_none());

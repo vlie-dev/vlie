@@ -4,7 +4,8 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/java_nullability/checks.rs`.
 
 use rustc_hash::FxHashMap;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{
     InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind, WarningEnhancementOrigin,
 };

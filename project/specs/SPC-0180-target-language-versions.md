@@ -107,22 +107,31 @@ no Kotlin language-feature overrides, and an unknown Kotlin compiler):
   the release in which preview language features may be enabled. An
   unpinned legacy build's compatibility level leaves the class-file
   ceiling intact. Java typing rules follow javac 27.
+- `vlie_core::kotlinc_arguments` splits every kotlinc command line, for
+  these fields and for `KotlincOptions` alike: an argument that takes a
+  value has it after `=` or as the next word, whatever that word is, and
+  a `--` in the place of an argument ends the arguments. The internal
+  feature switch consumes the entire signed name after `:` or in the
+  next word, including any malformed `=` suffix.
 - `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
   language features turned on or off by name (parsed from `kotlinc`'s
-  `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via
+  `-XXLanguage:+Feature` / `-XXLanguage:-Feature` or the two-word
+  `-XXLanguage +Feature` / `-XXLanguage -Feature` compiler arguments via
   `KotlinFeatures::from_compiler_args`; a named switch beats
   `-progressive` and the feature's opt-in flag wherever they stand, and
-  the last named switch wins; `-progressive` turns on each listed bug
-  fix that has a default-on language version) or by a kotlinc opt-in
-  flag (`-Xwhen-guards`, `-Xdata-flow-based-exhaustiveness`,
-  `-Xnested-type-aliases`, `-Xcontext-sensitive-resolution`,
-  `-Xintrinsic-const-evaluation`, `-Xcontext-parameters`,
-  `-Xcontext-receivers`, `-Xmulti-dollar-interpolation`,
-  `-Xnon-local-break-continue`, `-Xexplicit-backing-fields`,
-  `-Xname-based-destructuring` (including `=only-syntax`,
-  `=name-mismatch`, and `=complete`), `-Xlocal-type-aliases`,
-  `-Xcollection-literals`), for the features listed in
-  `KOTLIN_FEATURES`: the bug fixes
+  the last valid setting of each wins. Malformed feature names are
+  ignored. The boolean `-progressive` accepts `=true` and `=false`,
+  while feature opt-in switches are bare words; `-progressive` turns on
+  each listed bug fix that has a default-on language version) or by a
+  kotlinc opt-in flag (`-Xwhen-guards`,
+  `-Xdata-flow-based-exhaustiveness`, `-Xnested-type-aliases`,
+  `-Xcontext-sensitive-resolution`, `-Xintrinsic-const-evaluation`,
+  `-Xcontext-parameters`, `-Xcontext-receivers`,
+  `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`,
+  `-Xexplicit-backing-fields`, `-Xname-based-destructuring` (requiring
+  `only-syntax`, `name-mismatch`, or `complete` after `=` or in the next
+  word), `-Xlocal-type-aliases`, `-Xcollection-literals`), for the
+  features listed in `KOTLIN_FEATURES`: the bug fixes
   `ForbidParenthesizedLhsInAssignments`,
   `ForbidGetSetValueWithTooManyParameters` (default from 2.4),
   `ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects` (default from

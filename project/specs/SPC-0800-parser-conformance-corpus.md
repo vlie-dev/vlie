@@ -268,7 +268,7 @@ Extraction rules:
     named by the file basename.
   - **Single `.kt` file (no markers):** one `Language::Kotlin` unit
     named `"file"` after stripping inline `<!TAG!>...<!>` diagnostic
-    markers via `vlie_diagnostics::strip_kotlin_diagnostic_markers`.
+    markers via `vlie_fixtures::strip_kotlin_diagnostic_markers`.
   - **Multi-section `.kt` bundle (`// FILE:` / `// MODULE:`):** `.java`
     sections become `Language::Java` units verbatim; `.kt` and
     `MODULE:<name>` sections become `Language::Kotlin` units with

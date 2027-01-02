@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_analysis_hir_context::{

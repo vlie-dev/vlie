@@ -25,7 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-use crate::lock::read_holder;
+use crate::lock::refused;
 use crate::{Store, StoreError, Writer};
 
 /// Subdirectory inside a format directory holding per-process publisher
@@ -34,7 +34,7 @@ pub(crate) const PUBLISHERS_DIR: &str = "publishers";
 
 /// Whether `name` is a recognized per-process file inside `publishers/`,
 /// including temporary `t-*.lock` files staged during store open.
-pub fn is_publisher_lease_file(name: &str) -> bool {
+pub(crate) fn is_publisher_lease_file(name: &str) -> bool {
     (name.starts_with("p-") || name.starts_with("t-"))
         && (name.ends_with(".lock") || name.ends_with(".seq"))
 }
@@ -109,22 +109,6 @@ impl Store {
         drop(leases);
         result
     }
-
-    /// Prune archive retirement markers that no active publisher lease in this
-    /// process or any peer process can still need.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when the write transaction fails.
-    pub fn prune_retired_archives(&self) -> Result<usize, StoreError> {
-        self.write(|w| w.prune_retired_archives())
-    }
-
-    /// Number of `retired:` archive markers currently recorded in `meta`.
-    #[cfg(feature = "test-utils")]
-    pub fn retired_archive_count(&self) -> Result<usize, StoreError> {
-        self.read(|txn| self.count_retired_archives(txn))
-    }
 }
 
 /// An explicit session or worktree lease keeping a [`Store`] open.
@@ -142,11 +126,6 @@ impl StoreLease {
     /// The leased store environment.
     pub fn store(&self) -> &Arc<Store> {
         &self.store
-    }
-
-    /// Whether this lease belongs to a session or a worktree.
-    pub fn kind(&self) -> LeaseKind {
-        self.kind
     }
 
     /// Acquire a [`ReaderLease`] on the same environment.
@@ -197,7 +176,7 @@ static INSTANCE_NONCE: AtomicU64 = AtomicU64::new(1);
 
 /// Encode a peer minimum sequence with its bitwise complement so a peer
 /// reading the 16-byte record without locking can detect any torn write.
-pub fn encode_seq_record(seq: u64) -> [u8; 16] {
+fn encode_seq_record(seq: u64) -> [u8; 16] {
     let mut record = [0u8; 16];
     record[..8].copy_from_slice(&seq.to_le_bytes());
     record[8..].copy_from_slice(&(!seq).to_le_bytes());
@@ -206,12 +185,9 @@ pub fn encode_seq_record(seq: u64) -> [u8; 16] {
 
 /// Decode a 16-byte `(seq, !seq)` peer epoch record.
 fn decode_seq_record(bytes: &[u8]) -> Option<u64> {
-    if bytes.len() != 16 {
-        return None;
-    }
-    let a = u64::from_le_bytes(bytes[..8].try_into().ok()?);
-    let b = u64::from_le_bytes(bytes[8..].try_into().ok()?);
-    (a == !b).then_some(a)
+    let (seq, complement) = bytes.split_first_chunk()?;
+    let seq = u64::from_le_bytes(*seq);
+    (complement == (!seq).to_le_bytes()).then_some(seq)
 }
 
 fn write_seq_record(file: &mut File, seq: u64) -> std::io::Result<()> {
@@ -221,25 +197,43 @@ fn write_seq_record(file: &mut File, seq: u64) -> std::io::Result<()> {
 }
 
 /// In-process publisher lease state plus this open environment's crash-safe
-/// cross-process epoch files under `publishers/`.
-pub struct PublisherRegistry {
+/// cross-process epoch files under `publishers/`, which dropping it removes.
+pub(crate) struct PublisherRegistry {
     publishers_dir: PathBuf,
     prefix: String,
     lock_path: PathBuf,
     seq_path: PathBuf,
+    /// Locked while this environment is open, which tells a peer that the
+    /// epoch record is live.
+    _lock_file: File,
     state: Mutex<PublisherState>,
 }
 
 struct PublisherState {
     next_id: u64,
+    /// The retirement sequence each held lease began at.
     active: FxHashMap<u64, u64>,
-    published_seq: u64,
-    lock_file: Option<File>,
-    seq_file: Option<File>,
+    /// What the epoch record holds, unless the last write to it failed.
+    published_seq: Option<u64>,
+    seq_file: File,
+}
+
+impl PublisherState {
+    /// Write the lowest sequence of the active leases to the epoch record,
+    /// or `idle` when none is active, unless the record holds it already.
+    fn publish_lowest(&mut self, idle: u64) -> std::io::Result<u64> {
+        let lowest = self.active.values().copied().min().unwrap_or(idle);
+        if self.published_seq != Some(lowest) {
+            self.published_seq = None;
+            write_seq_record(&mut self.seq_file, lowest)?;
+            self.published_seq = Some(lowest);
+        }
+        Ok(lowest)
+    }
 }
 
 impl PublisherRegistry {
-    pub fn open(dir: &Path) -> Result<Self, StoreError> {
+    pub(crate) fn open(dir: &Path) -> Result<Self, StoreError> {
         let publishers_dir = dir.join(PUBLISHERS_DIR);
         std::fs::create_dir_all(&publishers_dir)?;
         let pid = std::process::id();
@@ -257,50 +251,30 @@ impl PublisherRegistry {
         // by peer scans, initialize `.seq`, then atomically rename to
         // `p-*.lock` while holding the lock so a concurrent peer scan can
         // never see this file unlocked and unlink a live opener's inode.
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&staging_lock_path)?;
-        if let Err(error) = lock_file.try_lock().map_err(std::io::Error::from) {
-            drop(lock_file);
-            let _ = std::fs::remove_file(&staging_lock_path);
-            return Err(error.into());
-        }
-
-        let seq_result = (|| -> std::io::Result<File> {
-            let mut seq_file = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(&seq_path)?;
+        let staged = (|| {
+            let lock_file = lock_file(&staging_lock_path)?;
+            lock_file.try_lock()?;
+            let mut seq_file = self::lock_file(&seq_path)?;
             write_seq_record(&mut seq_file, u64::MAX)?;
             std::fs::rename(&staging_lock_path, &lock_path)?;
-            Ok(seq_file)
+            Ok::<_, std::io::Error>((lock_file, seq_file))
         })();
-        let seq_file = match seq_result {
-            Ok(seq_file) => seq_file,
-            Err(error) => {
-                drop(lock_file);
-                let _ = std::fs::remove_file(&staging_lock_path);
-                let _ = std::fs::remove_file(&seq_path);
-                return Err(error.into());
-            }
-        };
+        let (lock_file, seq_file) = staged.inspect_err(|_| {
+            let _ = std::fs::remove_file(&staging_lock_path);
+            let _ = std::fs::remove_file(&seq_path);
+        })?;
 
         Ok(Self {
             publishers_dir,
             prefix,
             lock_path,
             seq_path,
+            _lock_file: lock_file,
             state: Mutex::new(PublisherState {
                 next_id: 1,
                 active: FxHashMap::default(),
-                published_seq: u64::MAX,
-                lock_file: Some(lock_file),
-                seq_file: Some(seq_file),
+                published_seq: Some(u64::MAX),
+                seq_file,
             }),
         })
     }
@@ -310,18 +284,9 @@ impl PublisherRegistry {
     /// caller reads LMDB `retire-seq`.
     fn begin_registration(&self) -> Result<u64, StoreError> {
         let mut state = self.state.lock();
-        let provisional = state.active.values().copied().min().unwrap_or(0);
-        if state.published_seq != provisional {
-            let Some(seq_file) = state.seq_file.as_mut() else {
-                return Err(StoreError::Io(std::io::Error::other(
-                    "store publisher lease file is closed",
-                )));
-            };
-            write_seq_record(seq_file, provisional)?;
-            state.published_seq = provisional;
-        }
+        let provisional = state.publish_lowest(0)?;
         let id = state.next_id;
-        state.next_id = state.next_id.wrapping_add(1).max(1);
+        state.next_id += 1;
         state.active.insert(id, provisional);
         Ok(id)
     }
@@ -331,57 +296,17 @@ impl PublisherRegistry {
     fn finish_registration(&self, id: u64, committed_seq: u64) -> Result<(), StoreError> {
         let mut state = self.state.lock();
         state.active.insert(id, committed_seq);
-        let new_min = state.active.values().copied().min().unwrap_or(u64::MAX);
-        if state.published_seq != new_min {
-            let Some(seq_file) = state.seq_file.as_mut() else {
-                state.active.remove(&id);
-                return Err(StoreError::Io(std::io::Error::other(
-                    "store publisher lease file is closed",
-                )));
-            };
-            if let Err(error) = write_seq_record(seq_file, new_min) {
-                state.active.remove(&id);
-                let fallback = state.active.values().copied().min().unwrap_or(u64::MAX);
-                if let Some(file) = state.seq_file.as_mut() {
-                    let _ = write_seq_record(file, fallback);
-                    state.published_seq = fallback;
-                }
-                return Err(error.into());
-            }
-            state.published_seq = new_min;
-        }
+        state.publish_lowest(u64::MAX)?;
         Ok(())
     }
 
     /// Unregister a publisher lease and publish the updated minimum sequence.
-    pub(crate) fn unregister(&self, id: u64) {
+    fn unregister(&self, id: u64) {
         let mut state = self.state.lock();
         state.active.remove(&id);
-        let new_min = state.active.values().copied().min().unwrap_or(u64::MAX);
-        if state.published_seq != new_min
-            && let Some(seq_file) = state.seq_file.as_mut()
-        {
-            if let Err(error) = write_seq_record(seq_file, new_min) {
-                tracing::debug!(%error, "could not update store publisher epoch file");
-            } else {
-                state.published_seq = new_min;
-            }
+        if let Err(error) = state.publish_lowest(u64::MAX) {
+            tracing::debug!(%error, "could not update store publisher epoch file");
         }
-    }
-
-    /// Release and remove this open environment's publisher files during
-    /// `Store::drop` after LMDB has closed.
-    pub fn release_files(&self) {
-        let mut state = self.state.lock();
-        if let Some(seq_file) = state.seq_file.as_mut() {
-            let _ = write_seq_record(seq_file, u64::MAX);
-        }
-        state.published_seq = u64::MAX;
-        drop(state.seq_file.take());
-        drop(state.lock_file.take());
-        drop(state);
-        let _ = std::fs::remove_file(&self.seq_path);
-        let _ = std::fs::remove_file(&self.lock_path);
     }
 
     /// Compute the safe pruning cutoff across all remaining local leases
@@ -408,6 +333,24 @@ impl PublisherRegistry {
         let peer_min = scan_peer_publishers(&self.publishers_dir, &self.prefix);
         local_min.min(peer_min)
     }
+}
+
+impl Drop for PublisherRegistry {
+    fn drop(&mut self) {
+        // The lock outlives its name, so no peer scan sees the file unlocked.
+        let _ = std::fs::remove_file(&self.seq_path);
+        let _ = std::fs::remove_file(&self.lock_path);
+    }
+}
+
+/// Open the lock or record file at `path`, created when missing.
+fn lock_file(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
 }
 
 /// Inspect all peer `p-*.lock` / `p-*.seq` pairs in `dir` other than
@@ -474,29 +417,15 @@ pub struct PublisherLease {
 
 impl PublisherLease {
     pub(crate) fn acquire(store: Arc<Store>) -> Result<Self, StoreError> {
-        let id = store.publishers.begin_registration()?;
-        struct Guard<'a> {
-            registry: &'a PublisherRegistry,
-            id: u64,
-            armed: bool,
-        }
-        impl Drop for Guard<'_> {
-            fn drop(&mut self) {
-                if self.armed {
-                    self.registry.unregister(self.id);
-                }
-            }
-        }
-        let mut guard = Guard {
-            registry: &store.publishers,
-            id,
-            armed: true,
-        };
-        let started_seq = store.read_retire_seq_strict()?;
-        store.publishers.finish_registration(id, started_seq)?;
-        guard.armed = false;
-        drop(guard);
-        Ok(Self { store, id })
+        let id = store.publishers().begin_registration()?;
+        // From here on dropping the lease unregisters it.
+        let lease = Self { store, id };
+        let started_seq = lease.store.read_retire_seq_strict()?;
+        lease
+            .store
+            .publishers()
+            .finish_registration(id, started_seq)?;
+        Ok(lease)
     }
 
     /// The leased store environment.
@@ -534,8 +463,20 @@ impl PublisherLease {
 
 impl Drop for PublisherLease {
     fn drop(&mut self) {
-        self.store.publishers.unregister(self.id);
+        self.store.publishers().unregister(self.id);
     }
+}
+
+/// Remove the files of the environment in `dir` that exist, leaving its lock
+/// files. The caller holds `recovery.lock` exclusively.
+pub(crate) fn remove_environment(dir: &Path) -> std::io::Result<()> {
+    for name in ["data.mdb", "lock.mdb", "corrupt"] {
+        match std::fs::remove_file(dir.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// OS-level lease on `recovery.lock` preventing file replacement underneath a
@@ -547,12 +488,7 @@ pub(crate) struct RecoveryLease {
 impl RecoveryLease {
     /// Open or create `recovery.lock` in `dir` and take a shared lease.
     pub(crate) fn open_shared(dir: &Path) -> Result<Self, StoreError> {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("recovery.lock"))?;
+        let file = lock_file(&dir.join("recovery.lock"))?;
         file.try_lock_shared().map_err(std::io::Error::from)?;
         Ok(Self { file })
     }
@@ -570,12 +506,7 @@ impl RecoveryLease {
         self.file.unlock()?;
         self.file.try_lock().map_err(std::io::Error::from)?;
         if marker.try_exists()? {
-            for name in ["data.mdb", "lock.mdb", "corrupt"] {
-                match std::fs::remove_file(dir.join(name)) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                    _ => {}
-                }
-            }
+            remove_environment(dir)?;
         }
         self.file.unlock()?;
         self.file.try_lock_shared().map_err(std::io::Error::from)?;
@@ -586,26 +517,17 @@ impl RecoveryLease {
     pub(crate) fn lock_existing_shared(dir: &Path) -> Result<Self, StoreError> {
         let path = dir.join("recovery.lock");
         let file = File::options().read(true).open(&path)?;
-        match file.try_lock_shared() {
-            Ok(()) => Ok(Self { file }),
-            Err(TryLockError::WouldBlock) => Err(StoreError::ReadOnly {
-                holder: read_holder(&path),
-            }),
-            Err(TryLockError::Error(error)) => Err(error.into()),
-        }
+        file.try_lock_shared()
+            .map_err(|error| refused(error, &path))?;
+        Ok(Self { file })
     }
 
     /// Take an exclusive lease on an existing `recovery.lock` without creating it.
     pub(crate) fn lock_existing_exclusive(dir: &Path) -> Result<Self, StoreError> {
         let path = dir.join("recovery.lock");
         let file = File::options().read(true).write(true).open(&path)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { file }),
-            Err(TryLockError::WouldBlock) => Err(StoreError::ReadOnly {
-                holder: read_holder(&path),
-            }),
-            Err(TryLockError::Error(error)) => Err(error.into()),
-        }
+        file.try_lock().map_err(|error| refused(error, &path))?;
+        Ok(Self { file })
     }
 
     /// Non-blockingly take an exclusive lease on an existing `recovery.lock`

@@ -4,7 +4,7 @@
 //! Rename and find references across named argument labels, backticked names
 //! and aliased imports.
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_core::Language;

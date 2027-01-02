@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_name_resolution::import_map::file_import_map;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 use vlie_inference_constraints::{Bound, BoundSource, InferenceSession};

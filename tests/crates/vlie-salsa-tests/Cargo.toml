@@ -28,8 +28,9 @@ vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics", features = 
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }
 
 [[test]]

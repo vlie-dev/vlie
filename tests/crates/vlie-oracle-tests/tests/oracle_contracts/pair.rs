@@ -43,7 +43,7 @@ mod cases {
     /// each position: each pairs with its own.
     #[test]
     fn two_diagnostics_of_one_key_on_a_line_pair_by_position() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         let report = pair(
             &example("KindnameRecord", &["already.defined"]),
             &[
@@ -81,14 +81,7 @@ mod cases {
     /// stays missed.
     #[test]
     fn a_related_location_answers_javacs_location_diagnostic() {
-        let map = KeyMap::from_entries(
-            &[
-                ("possible.this.escape", &["J24011"]),
-                ("possible.this.escape.location", &["J24011"]),
-            ],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         let mut ours = diag("A.java", 9, 20, "J24011", Level::Warning, Some((9, 22)));
         ours.related.push(Related {
             file: "A.java".into(),
@@ -135,7 +128,7 @@ mod cases {
     /// own diagnostic answers, which needs a Vlie diagnostic of its own.
     #[test]
     fn a_related_location_does_not_answer_the_same_key() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         let mut ours = diag("A.java", 1, 21, "J05014", Level::Error, Some((1, 22)));
         ours.related.push(Related {
             file: "A.java".into(),
@@ -218,7 +211,7 @@ mod cases {
     /// line.
     #[test]
     fn a_code_without_a_counterpart_changes_no_example_figure() {
-        let map = KeyMap::from_entries(&[("cant.resolve", &["J06001"])], &[], &["J47001"]);
+        let map = KeyMap::from_descriptors();
         let report = pair(
             &example("CantResolve", &["cant.resolve"]),
             &[diag(
@@ -230,8 +223,8 @@ mod cases {
                 None,
             )],
             &[
-                diag("A.java", 1, 1, "J47001", Level::Warning, None),
-                diag("A.java", 9, 1, "J47001", Level::Warning, None),
+                diag("A.java", 1, 1, "J50002", Level::Warning, None),
+                diag("A.java", 9, 1, "J50002", Level::Warning, None),
             ],
             &map,
             true,
@@ -268,14 +261,7 @@ mod cases {
     /// Vlie diagnostic marking the first: the code answers the second too.
     #[test]
     fn a_code_naming_two_keys_answers_javacs_second_diagnostic_on_a_line() {
-        let map = KeyMap::from_entries(
-            &[
-                ("qualified.new.of.static.class", &["J07004"]),
-                ("illegal.qual.not.icls", &["J07004"]),
-            ],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         let ex = example(
             "Qualified.java",
             &["qualified.new.of.static.class", "illegal.qual.not.icls"],
@@ -313,7 +299,7 @@ mod cases {
     /// marking the first: the second is missed, not misplaced.
     #[test]
     fn a_second_javac_diagnostic_on_a_line_is_missed() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         let ex = example("Twice.java", &["already.defined"]);
         let ours = diag("A.java", 1, 21, "J05014", Level::Error, Some((1, 22)));
         let report = pair(
@@ -346,7 +332,7 @@ mod cases {
 
     #[test]
     fn a_line_pairs_by_the_key_its_codes_name() {
-        let map = KeyMap::from_entries(&[("cant.resolve", &["J06001"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         let ex = example("CantResolve.java", &["cant.resolve"]);
         let report = pair(
             &ex,
@@ -375,10 +361,17 @@ mod cases {
                     Level::Error,
                     None,
                 ),
-                diag("A.java", 4, 1, "compiler.err.not.stmt", Level::Error, None),
+                diag(
+                    "A.java",
+                    4,
+                    1,
+                    "compiler.err.no.such.key",
+                    Level::Error,
+                    None,
+                ),
             ],
             &[
-                diag("A.java", 1, 1, "J06001", Level::Error, None),
+                diag("A.java", 1, 1, "J06004", Level::Error, None),
                 diag("A.java", 2, 1, "J01001", Level::Error, None),
                 diag("A.java", 9, 1, "J01001", Level::Error, None),
             ],
@@ -401,11 +394,7 @@ mod cases {
 
     #[test]
     fn warning_only_line_with_matching_warning_and_vlie_error_is_false_positive() {
-        let map = KeyMap::from_entries(
-            &[("empty.if", &["J29001"]), ("cant.resolve", &["J06001"])],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         let report = pair(
             &example("MixedWarningLine", &["empty.if"]),
             &[diag(
@@ -418,7 +407,7 @@ mod cases {
             )],
             &[
                 diag("A.java", 5, 10, "J29001", Level::Warning, Some((5, 12))),
-                diag("A.java", 5, 15, "J06001", Level::Error, Some((5, 20))),
+                diag("A.java", 5, 15, "J06004", Level::Error, Some((5, 20))),
             ],
             &map,
             true,
@@ -433,14 +422,7 @@ mod cases {
 
     #[test]
     fn same_key_multiple_positions_use_exact_positional_counterpart_level() {
-        let map = KeyMap::from_entries(
-            &[
-                ("raw.class.use", &["J09010"]),
-                ("cant.resolve", &["J06001"]),
-            ],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         // Line 2 also has a javac error so it is NOT a warning-only line;
         // the two raw.class.use warnings at col 10 and col 25 must each be
         // judged by the Vlie diagnostic at their own position.
@@ -475,7 +457,7 @@ mod cases {
             &[
                 diag("A.java", 2, 10, "J09010", Level::Error, Some((2, 14))),
                 diag("A.java", 2, 25, "J09010", Level::Warning, Some((2, 29))),
-                diag("A.java", 2, 40, "J06001", Level::Error, Some((2, 45))),
+                diag("A.java", 2, 40, "J06004", Level::Error, Some((2, 45))),
             ],
             &map,
             true,
@@ -495,15 +477,7 @@ mod cases {
 
     #[test]
     fn related_location_level_comes_from_actual_matched_primary_not_unrelated_diagnostic() {
-        let map = KeyMap::from_entries(
-            &[
-                ("possible.this.escape", &["J24011"]),
-                ("possible.this.escape.location", &["J24011"]),
-                ("cant.resolve", &["J06001"]),
-            ],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         // Primary J24011 (Error!) marks line 9 and has a related location on
         // line 13. An unrelated J24011 (Warning) at line 1 also has a related
         // location on line 13, but does not mark any javac diagnostic at line 1,
@@ -551,7 +525,7 @@ mod cases {
             &[
                 actual,
                 unrelated,
-                diag("A.java", 13, 1, "J06001", Level::Error, Some((13, 4))),
+                diag("A.java", 13, 1, "J06004", Level::Error, Some((13, 4))),
             ],
             &map,
             true,
@@ -570,7 +544,7 @@ mod cases {
 
     #[test]
     fn missed_warning_on_line_with_vlie_error_reports_false_positive() {
-        let map = KeyMap::from_entries(&[("raw.class.use", &["J09010"])], &[], &[]);
+        let map = KeyMap::from_descriptors();
         // Two raw.class.use warnings on line 4; only the first is answered by
         // J09010 (Error), so the second is Missed — yet because line 4 is a
         // warning-only line carrying a Vlie error, both report FalsePositive.
@@ -613,16 +587,7 @@ mod cases {
 
     #[test]
     fn wrong_code_fallback_and_line_0_isolation_and_tally_aggregation() {
-        let map = KeyMap::from_entries(
-            &[
-                ("empty.if", &["J29001"]),
-                ("cant.resolve", &["J06001"]),
-                ("no.java.lang", &["J33003"]),
-                ("option.obsolete.source", &["J33005"]),
-            ],
-            &[],
-            &[],
-        );
+        let map = KeyMap::from_descriptors();
         let r1 = pair(
             &example("Levels", &[]),
             &[
@@ -670,8 +635,8 @@ mod cases {
             ],
             &[
                 diag("A.java", 1, 1, "J29001", Level::Warning, None),
-                diag("A.java", 2, 1, "J06001", Level::Error, None),
-                diag("A.java", 3, 1, "J06001", Level::Warning, None),
+                diag("A.java", 2, 1, "J06004", Level::Error, None),
+                diag("A.java", 3, 1, "J06004", Level::Warning, None),
                 diag("A.java", 4, 1, "J29001", Level::Warning, None),
                 diag(".vlie/project.json", 0, 0, "J33003", Level::Error, None),
                 diag(".vlie/project.json", 0, 0, "J33005", Level::Warning, None),

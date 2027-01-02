@@ -315,7 +315,7 @@ fn path_construction() {
 
 #[test]
 fn validate_body_clean_body() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let mut db = TestDb::new();
     let (sf, file_id) = db.add_java("class Foo { int bar(int x) { return x + 1; } }");
     let item_tree = vlie_item_tree::queries::item_tree(&*db, sf);
@@ -465,7 +465,7 @@ fn safe_selector_is_none_for_an_id_outside_the_arena() {
 
 #[test]
 fn java_field_body_is_its_own_declarators_initializer() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_java("class C { static final int A = 1, B = A + 1; int c; }");
     db.seal_workspace();
     let body = |member| {
@@ -487,7 +487,7 @@ fn java_field_body_is_its_own_declarators_initializer() {
 
 #[test]
 fn java_literal_initializers_use_translated_unicode_escapes() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_java(
         r"class C { int a = 1\u0032; long b = 0x\u0065L; float c = 0x1p\u0032f; double d = 1\u002e5; boolean e = tr\u0075e; boolean f = fal\u0073e; }",
     );
@@ -518,7 +518,7 @@ fn java_literal_initializers_use_translated_unicode_escapes() {
 /// No body that reports diagnostics lists them.
 #[test]
 fn annotation_element_values_are_bodies_of_their_own() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_java(
         "package p;\n\
          @interface A { Class<?>[] x() default {}; int y() default 0; B b() default @B(1); }\n\
@@ -594,7 +594,7 @@ fn inner_annotation_values<'db>(
 /// body.
 #[test]
 fn kotlin_annotation_values_are_in_a_body() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_kotlin(
         "@file:A(1)\n\
          package p\n\
@@ -676,7 +676,7 @@ fn kotlin_annotation_values_are_in_a_body() {
 /// the body of the module's annotations.
 #[test]
 fn java_module_and_result_annotation_values_are_in_a_body() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let count = |source: &str| -> Vec<(bool, Annotated, usize)> {
         let (mut db, sf) = TestDb::single_java(source);
         db.seal_workspace();
@@ -708,7 +708,7 @@ fn java_module_and_result_annotation_values_are_in_a_body() {
 /// and an inner class member's to the member's body.
 #[test]
 fn java_annotation_values_inside_a_body_are_in_that_body() {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_java(
         "@interface A { int value(); }\n\
          class C { void f(java.util.List<String> xs) {\n  \
@@ -796,7 +796,7 @@ fn body_owner_reads_back_from_function_loc() {
 #[test]
 fn function_body_has_scope_root() {
     use vlie_item_tree::{Item, queries::item_tree};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let (mut db, sf) = TestDb::single_java("class A { void m() { int x = 1; } }");
     db.seal_workspace();
     let tree = item_tree(db.db(), sf);
@@ -820,7 +820,7 @@ fn function_body_has_scope_root() {
 #[test]
 fn lambda_param_lands_in_lambda_scope_not_enclosing_scope() {
     use vlie_item_tree::queries::item_tree;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     fn assert_has_lambda_scope(db: &TestDb, sf: vlie_salsa::SourceFile, source_desc: &str) {
         let _ = item_tree(db.db(), sf);
@@ -856,7 +856,7 @@ fn lambda_param_lands_in_lambda_scope_not_enclosing_scope() {
 /// The `is_expression` of each `when` in `body`, a Kotlin function's body, in
 /// source order.
 fn kotlin_whens_used_as_expressions(body: &str) -> Vec<bool> {
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let (mut db, sf) = TestDb::single_kotlin(&format!("fun m(x: Int): Any? {{\n{body}\n}}"));
     db.seal_workspace();
@@ -915,7 +915,7 @@ fn a_kotlin_when_is_an_expression_where_its_value_is_used() {
 #[test]
 fn java_lambda_param_types_has_one_entry_per_parameter() {
     use vlie_item_tree::queries::item_tree;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     fn lambda_param_types(
         db: &vlie_salsa::VlieDatabase,
@@ -964,7 +964,7 @@ fn class_init_body_lowers_properties_and_init_blocks() {
     // A primary-ctor param, two properties (one initialized, one assigned in an
     // init block), and an init block. The init body should carry the ctor param
     // as a param and lower the properties + init-block statements into one block.
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class C(val a: Int) {\n  val b: Int = a\n  var c: Int\n  init { c = a }\n}",
     );
     db.seal_workspace();
@@ -1005,7 +1005,7 @@ fn class_init_body_lowers_properties_and_init_blocks() {
 /// whatever order they are declared in, and a local isn't one of them.
 #[test]
 fn class_init_properties_are_found_by_name() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class C {\n    val m = 1\n    val z = 2\n    val a = 3\n    \
          init { val local = m }\n}\n",
     );
@@ -1033,7 +1033,7 @@ fn class_init_properties_are_found_by_name() {
 #[test]
 fn class_init_body_keeps_each_init_block_a_block() {
     let text = "class C {\n  init { 1 }\n  init { 2 }\n}";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(text);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(text);
     db.seal_workspace();
     let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
     let result = function_body(db.db(), func);
@@ -1070,7 +1070,7 @@ fn class_init_body_keeps_each_init_block_a_block() {
 /// beside the parameter it belongs to.
 #[test]
 fn kotlin_default_values_and_accessors_are_lowered() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(p: Int = 1, q: Int = p, r: Int) {}\nfun none(p: Int) {}\n\
          class C {\n  constructor(b: Int, c: Int = b)\n  \
          class N { var x: Int\n    get() = 3\n    set(v) { v } }\n}\n",
@@ -1099,7 +1099,7 @@ fn kotlin_default_values_and_accessors_are_lowered() {
 /// of a property whose setter's parameter is `value` reads another `value`.
 #[test]
 fn a_setter_parameter_is_out_of_scope_in_the_getter() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class C { var x: Int\n  get() = value\n  set(value) { value } }",
     );
     db.seal_workspace();
@@ -1125,7 +1125,7 @@ fn a_setter_parameter_is_out_of_scope_in_the_getter() {
 /// negation, and an `in` condition tests the subject.
 #[test]
 fn when_conditions_keep_their_negation_and_subject() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(x: Any, c: List<Any>) = when (x) { is Int -> 1\n !is Long -> 2\n \
          in c -> 3\n !in c -> 4\n else -> 5 }",
     );
@@ -1175,7 +1175,7 @@ fn when_conditions_keep_their_negation_and_subject() {
 /// in a body keeps the return type it declares.
 #[test]
 fn kotlin_unary_plus_and_local_return_types_are_kept() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f(a: Int) {\n  +a\n  fun g(): Int = 1\n  fun h() = 1\n  val k = fun(): Long { return 1 }\n}",
     );
     db.seal_workspace();
@@ -1201,7 +1201,7 @@ fn kotlin_unary_plus_and_local_return_types_are_kept() {
 
 #[test]
 fn class_init_body_empty_class_has_empty_block() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin("class C");
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin("class C");
     db.seal_workspace();
     let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
     let result = function_body(db.db(), func);
@@ -1214,7 +1214,7 @@ fn class_init_body_empty_class_has_empty_block() {
 /// scope tree (REQ-9107).
 #[test]
 fn class_init_and_first_member_are_distinct_bodies() {
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class C(a: Int) {\n  fun m() { val z = 1 }\n  val b: Int = a\n}",
     );
     db.seal_workspace();
@@ -1257,7 +1257,7 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
     let source = "class A { void m(Object o) { o . toString(); \
                   try { } catch (IllegalStateException | IllegalArgumentException e) { } \
                   new Object() { }; } }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_java(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1317,7 +1317,7 @@ fn java_sites_record_selections_creations_and_catch_alternatives() {
 fn java_creations_lower_their_constructor_type_arguments() {
     let source = "class A { void m() { new <String>B<Integer>(\"x\"); \
                   new <Long>B<Integer>(1L) { }; new B<Integer>(2); } }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_java(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1352,7 +1352,7 @@ fn java_creations_lower_their_constructor_type_arguments() {
 #[test]
 fn kotlin_sites_record_qualifiers_and_implicit_it() {
     let source = "fun f(xs: List<Int>) { xs.map { it + 1 } }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1394,7 +1394,7 @@ fn a_call_of_it_on_a_receiver_records_the_implicit_parameter() {
             false,
         ),
     ] {
-        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+        let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
         db.seal_workspace();
         let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
         let bwsm = function_body(db.db(), func);
@@ -1415,7 +1415,7 @@ fn a_call_of_it_on_a_receiver_records_the_implicit_parameter() {
 #[test]
 fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
     let source = "fun f(xs: List<Int>) { xs.map { it + it }; xs.map { x -> it } }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1436,7 +1436,7 @@ fn kotlin_sites_record_every_implicit_it_of_a_lambda() {
 #[test]
 fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
     let source = "fun f() { a { b { it }; c { x -> it }; d { -> it() }; it }; it }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1481,7 +1481,7 @@ fn kotlin_sites_link_each_it_to_its_innermost_parameterless_lambda() {
 fn kotlin_sites_link_an_it_of_a_nested_body_to_the_enclosing_one() {
     let source =
         "fun f() { a { object { fun g() { it } }; class L; b { x -> class M } }; class N }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let member = outer.child(
@@ -1519,7 +1519,7 @@ fn kotlin_sites_link_an_it_of_a_nested_body_to_the_enclosing_one() {
 #[test]
 fn kotlin_sites_record_lambdas_without_a_parameter_list() {
     let source = "fun f() { val a = { true }; val b = { -> true }; val c = { x: Int -> x }; val d = fun() = 1 }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1540,7 +1540,7 @@ fn kotlin_sites_record_lambdas_without_a_parameter_list() {
 #[test]
 fn kotlin_class_init_body_records_sites_of_a_qualified_delegate() {
     let source = "class C { val x: String by a.Factory.create() }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
     let bwsm = function_body(db.db(), func);
@@ -1568,7 +1568,7 @@ fn kotlin_class_init_body_records_sites_of_a_qualified_delegate() {
 fn java_qualified_names_cover_pure_name_chains_only() {
     let source = "class A { Object m() { java.util.UUID.randomUUID(); return f().g.h; } \
                   Object f() { return null; } }";
-    let (mut db, sf) = vlie_salsa::TestDb::single_java(source);
+    let (mut db, sf) = vlie_test_mocks::TestDb::single_java(source);
     db.seal_workspace();
     let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
     let bwsm = function_body(db.db(), func);
@@ -1600,8 +1600,8 @@ fn java_qualified_names_cover_pure_name_chains_only() {
 #[test]
 fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() {
     use vlie_item_tree::PrimitiveType;
-    use vlie_salsa::TestDb;
     use vlie_syntax_kind::SyntaxKind;
+    use vlie_test_mocks::TestDb;
 
     let valid = "@interface A {}\n\
         class C {\n\
@@ -1714,7 +1714,7 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
 
 #[test]
 fn script_statement_body_maps_expressions_without_relowering_declarations() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (file, id) = db.add_file_lang(
         "consume(12 + 30)\nfun consume(n: Int) {}",
         vlie_core::Language::KotlinScript,
@@ -1751,7 +1751,7 @@ fn kotlin_sites_record_no_outer_block_for_a_when_subject_in_an_expression_body()
             InnerClass::Anonymous(0),
         ),
     ] {
-        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(&source);
+        let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(&source);
         db.seal_workspace();
         let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
         let func = outer.child(
@@ -1785,7 +1785,7 @@ fn kotlin_sites_of_an_expression_body_ignore_text_before_the_body() {
     let shorter = format!("fun f() {{ val o = {member} }}");
     let longer = format!("// a comment\nfun f() {{ val before = 1\n    val o = {member} }}");
     let lower = |source: &str| {
-        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+        let (mut db, sf) = vlie_test_mocks::TestDb::single_kotlin(source);
         db.seal_workspace();
         let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
         let func = outer.child(

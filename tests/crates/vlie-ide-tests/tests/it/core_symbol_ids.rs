@@ -4,7 +4,8 @@
 use rowan::TextSize;
 use vlie_hir_queries::DefKind;
 use vlie_ide_symbol_queries::symbol::SymbolId;
-use vlie_salsa::{DeclOrigin, Language, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, Language, TypeId};
+use vlie_test_mocks::TestDb;
 
 /// A source alias's serialized identity resolves to its own declaration.
 #[test]
@@ -55,7 +56,7 @@ fn a_type_alias_symbol_id_resolves_the_same_at_every_level() {
 /// is found, so every id `of` gives resolves.
 #[test]
 fn a_kotlin_builtins_id_resolves_or_is_none() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_kotlin("class A");
     db.seal_workspace();
     let fqn = vlie_salsa::FqName::new("kotlin".into(), Box::new(["Any".into()]));

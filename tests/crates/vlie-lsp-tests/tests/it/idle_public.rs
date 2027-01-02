@@ -61,7 +61,8 @@ fn analyze(db: &VlieDatabase, files: &[FileId]) -> Vec<Vec<String>> {
 /// REQ-1831: cold workspace indexes execute no full parse queries.
 #[test]
 fn workspace_indexing_runs_no_full_parses() {
-    use vlie_salsa::{Language, TestDb};
+    use vlie_salsa::Language;
+    use vlie_test_mocks::TestDb;
 
     let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
     let mut db = TestDb::with_logs(logs.clone());

@@ -5,7 +5,7 @@
 fn urls_end_where_the_address_does() {
     use vlie_ide_navigation_targets::structure_links::{LinkTarget, document_links};
     use vlie_ide_symbol_queries::document::SyntaxDocument;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     let urls = |text: &str| {
         let source = format!("// {text}\nclass A {{}}");
         let (db, file) = TestDb::single_java(&source);

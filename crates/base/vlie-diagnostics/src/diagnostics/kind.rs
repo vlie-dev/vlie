@@ -40,30 +40,36 @@
 //!   in `[lint.rules."<code>"]`, where each `Type` is `Bool`, `Int`, `String`,
 //!   or `List` (the default is empty).
 
-use super::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+use super::category::{Category, DiagnosticIdentity};
+use super::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule, RuleParamSpec};
 use super::severity::Severity;
+use super::suppression::{SuppressionName, SuppressionTool};
 
 /// Generates [`DiagnosticKind`] and its per-variant tables from one list of
 /// `Variant = "code" => counterpart, "message" [, theme = C] [, level = L [=> L2 @ "F"]]
 /// [, tag = T] [, lint = "category" [mandatory]] [, default = off]
 /// [, doclint = "group"] [, stage = S] [, suppress = [Tool: "name", ...]] [, params = ["name": Type, ...]];` entries.
-#[cfg_attr(feature = "test-utils", macro_export)]
 macro_rules! diagnostics {
+    // A code whose digits name no theme fails the build here.
+    (@identity $code:literal) => { const { DiagnosticIdentity::assigned($code) } };
+    (@identity $code:literal $theme:ident) => {
+        const { DiagnosticIdentity::assigned($code) }.with_theme(Category::$theme)
+    };
     (@stage) => { None };
     (@stage $stage:ident) => { Some(JavacStage::$stage) };
     (@suppress) => { &[] };
     (@suppress $( $tool:ident : $name:literal ),+ $(,)?) => {
-        &[ $( $crate::SuppressionName {
-            tool: $crate::SuppressionTool::$tool,
+        &[ $( SuppressionName {
+            tool: SuppressionTool::$tool,
             name: $name,
         } ),+ ]
     };
     (@params) => { &[] };
     (@params $( $param_name:literal : $param_type:ident ),* $(,)?) => {
         &[
-            $( $crate::RuleParamSpec {
+            $( RuleParamSpec {
                 name: $param_name,
-                param_type: $crate::RuleParamType::$param_type,
+                param_type: super::descriptor::RuleParamType::$param_type,
             } ),*
         ]
     };
@@ -120,7 +126,7 @@ macro_rules! diagnostics {
 
             /// Returns the machine-readable code string (e.g., `"J01065"`).
             pub fn code(self) -> &'static str {
-                match self { $( DiagnosticKind::$variant => $code, )* }
+                self.identity().code()
             }
 
             /// Looks up a built-in diagnostic kind by its machine-readable code
@@ -134,13 +140,16 @@ macro_rules! diagnostics {
             }
 
             /// The theme used by configuration, defaulting to the theme at assignment.
-            pub fn category(self) -> $crate::Category {
-                $( $(
-                    if self == Self::$variant {
-                        return $crate::Category::$theme;
-                    }
-                )? )*
-                $crate::assigned_category(self.code())
+            pub fn category(self) -> Category {
+                self.identity().theme()
+            }
+
+            /// The assigned code and current theme of this diagnostic.
+            #[inline]
+            pub fn identity(self) -> DiagnosticIdentity {
+                match self {
+                    $( DiagnosticKind::$variant => diagnostics!(@identity $code $($theme)?), )*
+                }
             }
 
             /// Returns the variant name (e.g., `"JUnexpectedChar"`).
@@ -239,7 +248,7 @@ macro_rules! diagnostics {
 
             /// Returns the declared Vlie and foreign-tool suppression names for
             /// this diagnostic, in declaration order (REQ-3415, REQ-7140).
-            pub fn suppression_names(self) -> &'static [$crate::SuppressionName] {
+            pub fn suppression_names(self) -> &'static [SuppressionName] {
                 match self {
                     $( DiagnosticKind::$variant =>
                         diagnostics!(@suppress $($($sup_tool : $sup_name),+)?), )*
@@ -249,7 +258,7 @@ macro_rules! diagnostics {
             /// Returns the per-rule parameter schema accepted by this diagnostic
             /// in `[lint.rules."<code>"]`. Empty for diagnostics without
             /// parameters.
-            pub fn params(self) -> &'static [$crate::RuleParamSpec] {
+            pub fn params(self) -> &'static [RuleParamSpec] {
                 match self {
                     $( DiagnosticKind::$variant =>
                         diagnostics!(@params $($($param_name : $param_type),*)?), )*

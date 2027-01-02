@@ -26,14 +26,14 @@ pub struct NavTarget {
     pub focus_range: TextRange,
 }
 
-/// Whether the identifier `token` spells `name`, in backticks or not.
+/// Whether the identifier `token` spells the semantic name `name`.
 pub fn names(token: &SyntaxToken, name: &str) -> bool {
-    vlie_parse_queries::identifier_name(token.text()) == name
+    vlie_parse_queries::identifier_token_name(token).as_str() == name
 }
 
 /// Whether two identifiers spell one name.
 pub fn same_name(a: &SyntaxToken, b: &SyntaxToken) -> bool {
-    names(a, vlie_parse_queries::identifier_name(b.text()))
+    vlie_parse_queries::identifier_token_name(a) == vlie_parse_queries::identifier_token_name(b)
 }
 
 /// Every inferable body of `file`, which every request that reads what a
@@ -354,7 +354,7 @@ pub fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
                 .find(|token| token.kind() == SyntaxKind::IDENT)
         })
     {
-        return Some(vlie_parse_queries::identifier_name(name.text()).into());
+        return Some(vlie_parse_queries::identifier_token_name(&name));
     }
     let companion = declaration.kind() == SyntaxKind::KT_OBJECT_DECL
         && declaration

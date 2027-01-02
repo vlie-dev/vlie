@@ -10,11 +10,11 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                           |
-| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                      |
-| Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; `quickfix` code action and source-action consumers in `vlie-ide-extract` (`fixes.rs`) |
+| Field                         | Value                                                                                                                                                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                            |
+| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `16` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                       |
+| Emitting crates               | `vlie-analysis-declarations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; `quickfix` code action and source-action consumers in `vlie-ide-extract` (`fixes.rs`) |
 
 ## Scope
 
@@ -76,8 +76,12 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
   fires when no identifier or comment spells its simple name
   (`REQ-9918`). Import and module-import identifiers do not count.
   Package declarations contribute only identifiers within annotations.
-  Comments count everywhere, including inside those declarations.
-  Comment words consist of alphanumeric characters, `_` and `$`.
+  Identifier uses and import names share the Java semantic identifier
+  key, including Unicode escape translation and removal of identifier-
+  ignorable characters (`SPC-0410`). Comments count everywhere,
+  including inside declarations, both in written and translated
+  spelling. Comment words consist of alphanumeric characters, `_` and
+  `$`.
 - **Exclusions**: On-demand imports (`import a.b.*;`,
   `import static a.B.*;`) never fire because their brought names cannot
   be checked without full resolution. Module imports

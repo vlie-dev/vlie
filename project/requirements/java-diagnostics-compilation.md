@@ -267,7 +267,8 @@ compiles with `--release`.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/IllegalArgumentForOption.java,
+  [tests/crates/vlie-compiler-options-tests/tests/module_source_path.rs,
+  tests/diagnostics/java/33-compilation/IllegalArgumentForOption.java,
   tests/diagnostics/java/33-compilation/IllegalArgumentForOption_mismatched_braces.java,
   tests/diagnostics/java/33-compilation/IllegalArgumentForOption_valid_pattern_negative.java]
 

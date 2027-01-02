@@ -14,8 +14,9 @@ use vlie_item_tree::persist::{
     CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist, stored,
 };
 use vlie_item_tree::queries::item_tree;
-use vlie_salsa::{Language, SharedArtifacts, SharedContent, TestDb};
+use vlie_salsa::{Language, SharedArtifacts, SharedContent};
 use vlie_store::Store;
+use vlie_test_mocks::TestDb;
 
 #[derive(Default)]
 struct Slot {

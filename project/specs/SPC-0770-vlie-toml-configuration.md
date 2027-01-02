@@ -69,6 +69,15 @@ crate reads daemon settings independently of the workspace tables;
 selected. The file is optional, and unknown top-level keys or daemon
 keys are errors in the daemon configuration reader.
 
+`vlie_config::load` selects the path and reads UTF-8 through the
+`ConfigSource` interface, using `FileConfigSource` for the filesystem.
+`load_from` and `DaemonConfig::effective_from` run the same parsing,
+missing-file, error and environment-precedence rules for a supplied
+source. An absent file gives defaults; an invalid UTF-8 or unreadable
+file reports its selected path and I/O error. Tests of the parser and
+settings use the in-memory source, and both sources share a contract
+test for successful, absent and unreadable text.
+
 | Key in `[daemon]`   | Type                                 | Default                | Environment override            |
 | ------------------- | ------------------------------------ | ---------------------- | ------------------------------- |
 | `enabled`           | boolean                              | true                   | `VLIE_DAEMON_ENABLED`           |
@@ -452,12 +461,12 @@ The four severity words match LSP's `DiagnosticSeverity` levels
 
 #### `[analysis]`
 
-| Key            | Type    | Default | Behavior                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jobs`         | `usize` | `0`     | Analysis worker count (`0` auto-detects); overridden by `--jobs` and `VLIE_JOBS` (`SPC-0750`).                                                                                                                                                                                                                                                                                            |
-| `memo_scale`   | `usize` | `1`     | Multiplier on query LRU memo capacities (`vlie_runtime::memo_capacity`, `REQ-3309`). `0` is clamped to `1` (`scale.max(1)`, unlike `diet_trees = 0`, which disables eviction). At `memo_scale = 1` up to 16 workers, skipping `set_lru_capacity` avoids ~9.8M Salsa allocations from re-asserting declared caps; above 16 workers, the pool-derived term raises capacities automatically. |
-| `diet_trees`   | `usize` | `1024`  | LRU cap on retained diet CSTs for closed files (`0` keeps all); overrides the pool-derived diet-tree capacity (`REQ-9897`).                                                                                                                                                                                                                                                               |
-| `memory_limit` | `usize` | `1907`  | Resident memory limit in MiB. The server releases idle index pages at three quarters of the limit with documents open. With documents closed, it can also rebuild above the limit. Zero disables both RSS checks (`SPC-0260`).                                                                                                                                                            |
+| Key            | Type    | Default | Behavior                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jobs`         | `usize` | `0`     | Analysis worker count (`0` auto-detects); overridden by `--jobs` and `VLIE_JOBS` (`SPC-0750`).                                                                                                                                                                                                                                                                                                |
+| `memo_scale`   | `usize` | `1`     | Multiplier on query LRU memo capacities (`vlie_core::MemoBudget::capacity`, `REQ-3309`). `0` is clamped to `1` (`scale.max(1)`, unlike `diet_trees = 0`, which disables eviction). At `memo_scale = 1` up to 16 workers, skipping `set_lru_capacity` avoids ~9.8M Salsa allocations from re-asserting declared caps; above 16 workers, the pool-derived term raises capacities automatically. |
+| `diet_trees`   | `usize` | `1024`  | LRU cap on retained diet CSTs for closed files (`0` keeps all); overrides the pool-derived diet-tree capacity (`REQ-9897`).                                                                                                                                                                                                                                                                   |
+| `memory_limit` | `usize` | `1907`  | Resident memory limit in MiB. The server releases idle index pages at three quarters of the limit with documents open. With documents closed, it can also rebuild above the limit. Zero disables both RSS checks (`SPC-0260`).                                                                                                                                                                |
 
 #### `[extensions]`
 
@@ -708,9 +717,9 @@ the adapter changes. The adapter is not part of a release.
 
 ### Severity resolution
 
-`vlie_diagnostics::SeverityOverrides::resolve_in(kind, base, origin)`
-(`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`; `resolve`
-is the written-file case), invoked through
+`vlie_diagnostics::SeverityOverrides::decide_in(kind, base, origin)`
+(`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`), invoked
+through
 `vlie_salsa::FileDiagnosticsConfig::resolve(db, kind, base, origin)`
 with the file's configuration from
 `vlie_salsa::diagnostics_config_for_file`, `base` from
@@ -722,7 +731,7 @@ severity in the following evaluation order:
    `!kind.configurable_at(base)`, returns `Some(base)` immediately,
    ignoring all configuration.
 2. **Generated source**: If the file is generated and `[lint].generated`
-   is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a
+   is off, returns `None` (`SeverityOverrides::decide_in`), whatever a
    more specific tier says.
 3. **Excluded path**: If `[lint].exclude` selects the file, returns
    `None`, whatever a more specific tier says.

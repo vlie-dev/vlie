@@ -66,12 +66,13 @@ fn delayed_queued_stub_stays_retired_and_prunes_marker_on_commit() {
 
     let publisher = disk_cache::begin_library_publisher(dir.path()).unwrap();
     disk_cache::record_archives(dir.path(), &[entry(2)]).unwrap();
-    assert!(
+    let publishable = || {
         lease
             .store()
-            .write(|w| w.archive_retired(&[1; 16]))
+            .write(|w| w.archive_publishable(None, &[1; 16]))
             .unwrap()
-    );
+    };
+    assert!(!publishable(), "the retirement leaves a marker");
 
     let stub = Arc::new(ClassStub::new(SmolStr::from("q.Stale")));
     queue(Some(location), [1; 16], "q.Stale", stub.clone(), publisher);
@@ -81,12 +82,7 @@ fn delayed_queued_stub_stays_retired_and_prunes_marker_on_commit() {
             .unwrap()
             .is_none()
     );
-    assert!(
-        !lease
-            .store()
-            .write(|w| w.archive_retired(&[1; 16]))
-            .unwrap()
-    );
+    assert!(publishable(), "the marker is pruned");
 
     // Even after the marker is pruned, a stale snapshot or reused memo
     // write carrying `location` for old hash [1; 16] is rejected because

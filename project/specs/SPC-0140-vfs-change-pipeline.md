@@ -64,26 +64,26 @@ text, classpaths, or environments and add no Salsa reads.
 
 ## Boundary
 
-| Type                        | Purpose                                                                                                                                                                                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                                 |
-| `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-core` and re-exported by `vlie-store` and `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
-| `ContentHash`               | xxHash3-128 of decoded UTF-8 content                                                                                                                                                                                                                          |
-| `FileLanguage`              | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                                                                                                      |
-| `Vfs`                       | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                                                                                                    |
-| `SourceRootRegistry`        | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                                                                                                                                                         |
-| `ChangePipeline`            | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                                                                                                                                                             |
-| `DiskSender`                | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                                                                                                          |
-| `OverlaySender`             | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                                                                                                         |
-| `ScanSnapshot`              | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                                                                                                           |
-| `KnownFileScan`             | Known-file verification: disk events and unread source paths                                                                                                                                                                                                  |
-| `DiskReader`                | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit                                                                                          |
-| `DiskTextSource`            | Reads and decodes a lazy file on first use through `DiskReader`, verifies its hash against an expected `ContentHash`, and reports mismatches or failures through `DiskSender`                                                                                 |
-| `TextLoad`                  | Outcome of a lazy load: `Loaded`, `HashMismatch`, `Deleted`, `TooLarge`, or `Unreadable`                                                                                                                                                                      |
-| `read_bytes`                | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                                                                                                         |
-| `DiskValidation`            | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                                                                                                                        |
-| `DiskStage`                 | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                                                                                                                     |
-| `OverlayEdit`               | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                                                                                                               |
+| Type                        | Purpose                                                                                                                                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                |
+| `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-core` and re-exported by `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
+| `ContentHash`               | xxHash3-128 of decoded UTF-8 content                                                                                                                                                                                                         |
+| `FileLanguage`              | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                                                                                     |
+| `Vfs`                       | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                                                                                   |
+| `SourceRootRegistry`        | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                                                                                                                                        |
+| `ChangePipeline`            | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                                                                                                                                            |
+| `DiskSender`                | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                                                                                         |
+| `OverlaySender`             | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                                                                                        |
+| `ScanSnapshot`              | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                                                                                          |
+| `KnownFileScan`             | Known-file verification: disk events and unread source paths                                                                                                                                                                                 |
+| `DiskReader`                | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit                                                                         |
+| `DiskTextSource`            | Reads and decodes a lazy file on first use through `DiskReader`, verifies its hash against an expected `ContentHash`, and reports mismatches or failures through `DiskSender`                                                                |
+| `TextLoad`                  | Outcome of a lazy load: `Loaded`, `HashMismatch`, `Deleted`, `TooLarge`, or `Unreadable`                                                                                                                                                     |
+| `read_bytes`                | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                                                                                        |
+| `DiskValidation`            | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                                                                                                       |
+| `DiskStage`                 | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                                                                                                    |
+| `OverlayEdit`               | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                                                                                              |
 
 `vlie-vfs` depends only on `vlie-core` (never `vlie-salsa`). The Salsa
 bridge in `crates/base/vlie-salsa/src/vfs_bridge.rs` applies batches
@@ -92,8 +92,8 @@ via:
 ```rust
 pub enum VfsChange {
     Create { file_id, content, language, path, durability, undecodable },
-    CreateLazy { file_id, content_hash, loader, language, path, durability },
-    Modify { file_id, content, new_language, durability, undecodable },
+    CreateLazy { file_id, lazy, language, path, durability },
+    Modify { file_id, content, durability, undecodable },
     Delete { file_id },
 }
 pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]);
@@ -185,11 +185,11 @@ the backslashes required by verbatim paths.
   `FileId` range (`0..=FileId::MAX_INDEX`, high bit
   `FileId::RESERVED_BIT = 0x8000_0000` reserved,
   `FileId::INVALID = u32::MAX`) and `SnapshotIdentityNamespace`
-  (re-exported by `vlie-store` and `vlie-vfs`). Before any snapshot
-  reservation or allocation, `SnapshotIdentityNamespace::validate`
-  verifies that: (1) `file_count <= MAX_FILE_COUNT` (`2^26`), (2) every
-  preferred ID satisfies `FileId::is_valid()` (neither `INVALID` nor
-  high-bit reserved), (3) every preferred ID is at most
+  (re-exported by `vlie-vfs`). Before any snapshot reservation or
+  allocation, `SnapshotIdentityNamespace::validate` verifies that: (1)
+  `file_count <= MAX_FILE_COUNT` (`2^26`), (2) every preferred ID
+  satisfies `FileId::is_valid()` (neither `INVALID` nor high-bit
+  reserved), (3) every preferred ID is at most
   `MAX_FILE_ID = (1 << 26) - 1` (`67_108_863`, preserving over two
   billion fresh IDs below `FileId::MAX_INDEX`), (4) every preferred ID
   is strictly below `max_id_exclusive(file_count)` (`0` when

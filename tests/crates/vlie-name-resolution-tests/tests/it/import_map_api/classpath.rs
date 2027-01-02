@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 use super::{
     CORRUPT_CLASS, gate_class, imported_gate, jar_with_class, jar_with_classes,
@@ -525,11 +526,15 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
         [
             vlie_salsa::JarEntry::new(
                 jar_old.clone(),
-                *vlie_runtime::hash_archive(&jar_old).unwrap().as_bytes(),
+                *vlie_runtime::hash_classpath_entry_cached(&jar_old)
+                    .unwrap()
+                    .as_bytes(),
             ),
             vlie_salsa::JarEntry::new(
                 jar_new.clone(),
-                *vlie_runtime::hash_archive(&jar_new).unwrap().as_bytes(),
+                *vlie_runtime::hash_classpath_entry_cached(&jar_new)
+                    .unwrap()
+                    .as_bytes(),
             ),
         ]
         .as_slice(),

@@ -11,7 +11,7 @@ use rustix::process::geteuid;
 use tokio::net::{UnixListener, UnixStream};
 
 use super::{CONNECT_RETRY_DELAY, LocalAddress, LocalListener};
-use crate::{EndpointState, Error};
+use crate::{EndpointState, Error, wire};
 
 pub type Stream = UnixStream;
 
@@ -70,29 +70,15 @@ impl LocalAddress for Address {
     }
 
     async fn probe(&self) -> io::Result<EndpointState> {
-        match self.open_once().await {
-            Ok(stream) => {
-                verify_uid(&stream, self.uid)?;
-                Ok(EndpointState::Live)
-            }
+        let found = match self.open_once().await {
+            Ok(stream) => admit(stream, self.uid).map(|_| EndpointState::Live),
             Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(EndpointState::Live),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(EndpointState::Absent),
-            Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
-                match fs::symlink_metadata(&self.path) {
-                    Ok(metadata)
-                        if metadata.file_type().is_socket() && metadata.uid() == self.uid =>
-                    {
-                        Ok(EndpointState::Stale)
-                    }
-                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(EndpointState::Absent),
-                    Err(error) => Err(error),
-                    Ok(_) => Err(io::Error::new(
-                        ErrorKind::InvalidData,
-                        "unexpected IPC endpoint file",
-                    )),
-                }
-            }
+            Err(error) if error.kind() == ErrorKind::ConnectionRefused => self.refused(),
             Err(error) => Err(error),
+        };
+        match found {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(EndpointState::Absent),
+            found => found,
         }
     }
 }
@@ -101,6 +87,18 @@ impl Address {
     async fn open_once(&self) -> io::Result<Stream> {
         self.validate_directory()?;
         UnixStream::connect(&self.path).await
+    }
+
+    /// The state of an endpoint that refused a connection.
+    fn refused(&self) -> io::Result<EndpointState> {
+        let metadata = fs::symlink_metadata(&self.path)?;
+        if metadata.file_type().is_socket() && metadata.uid() == self.uid {
+            return Ok(EndpointState::Stale);
+        }
+        Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "unexpected IPC endpoint file",
+        ))
     }
 
     /// The address whose run directory is `directory` in `parent`.
@@ -141,21 +139,13 @@ fn check_length(path: &Path) -> io::Result<()> {
     ))
 }
 
-/// Listen on a socket a user named, for the same user only. A socket of this user that no
-/// process listens on is replaced; any other file is left alone.
+/// Listen on a socket a user named with a valid address, for the same user only. A socket of this
+/// user that no process listens on is replaced; any other file is left alone.
 pub async fn listen_at_path(path: &Path) -> io::Result<Listener> {
     let uid = geteuid().as_raw();
-    let parent = path
-        .parent()
-        .filter(|_| crate::address::valid_unix_path(path));
-    let (Some(parent), Some(name)) = (parent, path.file_name()) else {
-        return Err(io::Error::new(
-            ErrorKind::InvalidInput,
-            "expected an absolute socket path",
-        ));
-    };
-    let parent = parent.canonicalize()?;
-    let path = parent.join(name);
+    // A valid address has both a directory and a name.
+    let parent = path.parent().unwrap_or(path).canonicalize()?;
+    let path = parent.join(path.file_name().unwrap_or_default());
     check_length(&path)?;
     validate_ancestors(&parent, uid)?;
     // Different engine builds have distinct startup locks. Coordinate an
@@ -227,8 +217,7 @@ async fn connect_with_uid(path: &Path, uid: u32) -> Result<UnixStream, Error> {
             result => break result?,
         }
     };
-    verify_uid(&stream, uid).map_err(Error::Peer)?;
-    Ok(stream)
+    admit(stream, uid).map_err(Error::Peer)
 }
 
 pub fn listen_at_pipe(_pipe: &str) -> io::Result<Listener> {
@@ -286,26 +275,12 @@ pub struct Listener {
     _named_lock: Option<fs::File>,
 }
 
-#[cfg(feature = "test-utils")]
-impl Listener {
-    /// Simulate a client presenting a different user identity.
-    pub fn test_flip_peer_uid(&mut self) {
-        self.uid ^= 1;
-    }
-
-    /// Borrow the native listener to control the test backlog.
-    pub fn test_socket(&self) -> &UnixListener {
-        &self.socket
-    }
-}
-
 impl LocalListener for Listener {
     type Stream = UnixStream;
 
     async fn accept(&self) -> Result<Stream, Error> {
         let (stream, _) = self.socket.accept().await?;
-        verify_uid(&stream, self.uid).map_err(Error::Peer)?;
-        Ok(stream)
+        admit(stream, self.uid).map_err(Error::Peer)
     }
 
     fn close(self) -> io::Result<()> {
@@ -318,12 +293,8 @@ impl LocalListener for Listener {
     }
 }
 
-fn verify_uid(stream: &UnixStream, expected: u32) -> io::Result<()> {
-    if stream.peer_cred()?.uid() == expected {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        ErrorKind::PermissionDenied,
-        "IPC peer UID differs",
-    ))
+/// Hands over `stream` when the kernel names the user `uid` at its other end.
+fn admit(stream: UnixStream, uid: u32) -> io::Result<UnixStream> {
+    let peer = stream.peer_cred().map(|credentials| credentials.uid());
+    wire::admit(stream, peer, &uid)
 }

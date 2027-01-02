@@ -21,7 +21,7 @@ fn file_not_on_source_path_requires_same_compilation_scope() {
         module: ":app".into(),
         name: "main".into(),
     };
-    let count_j25047 = |db: &vlie_salsa::TestDb, file: SourceFile| {
+    let count_j25047 = |db: &vlie_test_mocks::TestDb, file: SourceFile| {
         module_diagnostics(db.db(), file)
             .iter()
             .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
@@ -29,7 +29,7 @@ fn file_not_on_source_path_requires_same_compilation_scope() {
     };
 
     for with_same_module in [false, true] {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (_, sp_unused) = db.add_file_at(
             "sourcepath/r/Unused.java",
             "package r; class Unused {}",
@@ -56,14 +56,14 @@ fn file_not_on_source_path_requires_same_compilation_scope() {
             Some(entries),
             [sp_unused].into_iter().collect(),
         );
-        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+        db.db_mut().set_source_paths(paths);
 
         let compilations = FileCompilations::new(
             db.db(),
             BTreeMap::from([(descriptor_id, main.clone()), (recorded_id, main.clone())]),
             BTreeMap::from([(main.clone(), Compilation::default())]),
         );
-        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+        db.db_mut().set_file_compilations(compilations);
 
         if with_same_module {
             let modules = ModuleAssignments::new(
@@ -105,7 +105,7 @@ fn file_not_on_source_path_isolates_class_output_dir_across_compilations() {
         module: ":b".into(),
         name: "main".into(),
     };
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, sp_descriptor) = db.add_file_at(
         "/workspace/sourcepath/module-info.java",
         "module m {}",
@@ -130,7 +130,7 @@ fn file_not_on_source_path_isolates_class_output_dir_across_compilations() {
         Some(entries),
         [sp_descriptor].into_iter().collect(),
     );
-    vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+    db.db_mut().set_source_paths(paths);
 
     let compilations = FileCompilations::new(
         db.db(),
@@ -156,7 +156,7 @@ fn file_not_on_source_path_isolates_class_output_dir_across_compilations() {
             ),
         ]),
     );
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+    db.db_mut().set_file_compilations(compilations);
 
     let count_j25047 = |file: SourceFile| {
         module_diagnostics(db.db(), file)
@@ -183,7 +183,7 @@ fn file_not_on_source_path_recomputes_when_class_output_dir_changes() {
         module: ":app".into(),
         name: "main".into(),
     };
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, sp_descriptor) = db.add_file_at(
         "/workspace/sourcepath/module-info.java",
         "module m {}",
@@ -203,16 +203,16 @@ fn file_not_on_source_path_recomputes_when_class_output_dir_changes() {
         Some(entries),
         [sp_descriptor].into_iter().collect(),
     );
-    vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+    db.db_mut().set_source_paths(paths);
 
     let compilations = FileCompilations::new(
         db.db(),
         BTreeMap::from([(generated_id, main.clone())]),
         BTreeMap::from([(main.clone(), Compilation::default())]),
     );
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+    db.db_mut().set_file_compilations(compilations);
 
-    let count_j25047 = |db: &vlie_salsa::TestDb| {
+    let count_j25047 = |db: &vlie_test_mocks::TestDb| {
         module_diagnostics(db.db(), generated)
             .iter()
             .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)

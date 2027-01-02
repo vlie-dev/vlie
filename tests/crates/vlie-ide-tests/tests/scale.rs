@@ -20,7 +20,8 @@ use vlie_ide_symbol_queries::usages::UsageIndex;
 use vlie_ide_symbol_search::workspace_symbols::unit_index;
 use vlie_item_tree::SymbolUnit;
 use vlie_item_tree::persist::PerFileIndex;
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 use {
     vlie_ide_symbol_queries::SearchScope,
     vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, workspace_symbols},
@@ -270,7 +271,7 @@ fn library_index_survives_a_restart() {
         let home = std::path::PathBuf::from(std::env::var("HOME").unwrap());
         let directory = |name: &str| {
             let path = home.join(name);
-            let hash = vlie_runtime::hash_classpath_entry(&path).unwrap();
+            let hash = vlie_runtime::hash_classpath_entry_cached(&path).unwrap();
             vlie_salsa::JarEntry::new(path, *hash.as_bytes())
         };
         // The archives that offer nothing, with no class and with the JDK's

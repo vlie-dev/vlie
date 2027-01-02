@@ -24,7 +24,3 @@ rustc-hash = { workspace = true }
 smallvec = "1"
 smol_str = { workspace = true }
 salsa = "0.28"
-
-[features]
-default = []
-test-utils = ["vlie-salsa/test-utils"]

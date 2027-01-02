@@ -10,6 +10,7 @@
 //! candidate by resolution (REQ-7433), so a false positive costs one file's
 //! resolution and never a wrong result.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -148,15 +149,15 @@ impl WordFilter {
         Self::from_distinct(&distinct)
     }
 
-    fn from_distinct(distinct: &FxHashSet<&str>) -> Self {
+    fn from_distinct<W: AsRef<str>>(distinct: &FxHashSet<W>) -> Self {
         let wanted = distinct.len().saturating_mul(BITS_PER_WORD).max(MIN_BITS);
         let mut bits = vec![0u64; wanted.next_power_of_two() / 64].into_boxed_slice();
         let len = bits
             .len()
             .checked_mul(64)
             .expect("invariant: Bloom filter bit count fits in usize");
-        for &word in distinct {
-            for bit in positions(word, len) {
+        for word in distinct {
+            for bit in positions(word.as_ref(), len) {
                 bits[bit / 64] |= 1 << (bit % 64);
             }
         }
@@ -230,19 +231,19 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
 /// Every distinct name `content` spells in `language`, without its backticks,
 /// the functions each Kotlin operator or construct can call by convention,
 /// and no name for a language Vlie doesn't analyze.
-pub fn words(content: &str, language: vlie_salsa::Language) -> FxHashSet<&str> {
+pub fn words(content: &str, language: vlie_salsa::Language) -> FxHashSet<Cow<'_, str>> {
     let mut words = FxHashSet::default();
     let mut previous = SyntaxKind::WHITESPACE;
     for_each_token(content, language, |kind, text| {
-        if let Some(word) = spelled_name(kind, text) {
-            words.insert(word);
-            if filter_word(word) == DESTRUCTURES {
-                words.insert(DESTRUCTURES);
+        if let Some(word) = spelled_name(kind, text, language) {
+            if filter_word(word.as_ref()) == DESTRUCTURES {
+                words.insert(Cow::Borrowed(DESTRUCTURES));
             }
+            words.insert(word);
         }
         if language.is_kotlin() {
             for called in called_words(previous, kind, text) {
-                words.insert(called);
+                words.insert(Cow::Borrowed(called));
             }
             if !kind.is_trivia() {
                 previous = kind;
@@ -277,20 +278,38 @@ pub(crate) fn for_each_token<'c>(
     }
 }
 
-/// The name a token spells: an identifier's or a keyword's own text without
-/// backticks, and the one a short Kotlin string-template entry reads.
-pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
+/// The semantic name a token spells. Java names translate Unicode escapes
+/// and omit identifier-ignorable characters; Kotlin names omit backticks and
+/// include the identifiers of short template entries.
+pub fn spelled_name(
+    kind: SyntaxKind,
+    text: &str,
+    language: vlie_salsa::Language,
+) -> Option<Cow<'_, str>> {
+    if language == vlie_salsa::Language::Java {
+        if kind == SyntaxKind::IDENT
+            || kind.is_keyword()
+            || matches!(kind, SyntaxKind::BOOL_LITERAL | SyntaxKind::NULL_LITERAL)
+            || vlie_core::is_java_identifier(text)
+        {
+            let name = vlie_parse_queries::lexer::java::java_identifier_name(text);
+            return (!name.is_empty()
+                && (kind == SyntaxKind::IDENT || vlie_core::is_java_identifier(&name)))
+            .then_some(name);
+        }
+        return None;
+    }
     if kind == SyntaxKind::STRING_REF {
         let name = vlie_parse_queries::lexer::kotlin_literal::kotlin_string_ref_name(text);
-        return (!name.is_empty()).then_some(name);
+        return (!name.is_empty()).then_some(Cow::Borrowed(name));
     }
     if let Some(word) = text.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
-        return (!word.is_empty()).then_some(word);
+        return (!word.is_empty()).then_some(Cow::Borrowed(word));
     }
     if kind == SyntaxKind::IDENT && !text.is_empty() {
-        return Some(text);
+        return Some(Cow::Borrowed(text));
     }
-    vlie_core::is_java_identifier(text).then_some(text)
+    vlie_core::is_java_identifier(text).then_some(Cow::Borrowed(text))
 }
 
 /// The word filter as a per-file index in the workspace store.
@@ -303,7 +322,8 @@ impl PerFileIndex for WordFilterIndex {
     /// 5 includes those that `for`, `by`, destructuring and calls call.
     /// 6 includes Java Unicode currency, connector, letter-number, and
     /// combining-mark identifiers.
-    const FORMAT_VERSION: u32 = 6;
+    /// 7 uses the semantic name of a Java identifier.
+    const FORMAT_VERSION: u32 = 7;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {

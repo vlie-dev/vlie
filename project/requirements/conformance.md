@@ -1174,7 +1174,7 @@ a Vlie false positive that is really a difference in setup.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle's mapping from compiler diagnostics to Vlie codes

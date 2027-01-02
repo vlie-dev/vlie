@@ -3,7 +3,7 @@
 
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn super_call_ambiguity_follows_an_override_edited_into_another_file() {

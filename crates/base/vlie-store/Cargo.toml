@@ -11,9 +11,6 @@ description = "Workspace and shared library LMDB environments (heed) with versio
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 rkyv.workspace = true
 vlie-core = { path = "../vlie-core" }
@@ -21,6 +18,7 @@ vlie-runtime = { path = "../vlie-runtime" }
 text-size.workspace = true
 heed = { version = "0.23.1", default-features = false }
 parking_lot = { workspace = true }
+page_size = "0.6"
 rustc-hash = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
@@ -28,11 +26,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 tempfile = "3"
 yoke = { version = "0.8.4", features = ["derive"] }
 
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-
 [build-dependencies]
 cc = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }

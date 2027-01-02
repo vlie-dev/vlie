@@ -4,7 +4,8 @@
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/refinements/join.rs`.
 
 use crate::prelude::*;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::refinements::join::*;
 

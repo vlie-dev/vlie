@@ -27,7 +27,8 @@ impl Default for FullParseObservations {
 }
 
 impl FullParseObservations {
-    /// Create observations with an injectable elapsed-time measurement for tests.
+    /// Create observations that measure a parse started at the given instant
+    /// with `elapsed` in place of the monotonic clock.
     pub fn with_elapsed(elapsed: fn(Instant) -> Duration) -> Self {
         Self {
             slow: DashMap::new(),
@@ -44,7 +45,7 @@ impl FullParseObservations {
     }
 
     /// Record a slow completed parse; a fast reparse cannot erase the observation.
-    pub fn record(&self, file: FileId, hash: ContentHash, duration: Duration) {
+    fn record(&self, file: FileId, hash: ContentHash, duration: Duration) {
         if duration > SLOW_PARSE_THRESHOLD {
             self.slow.insert(file, hash);
         }

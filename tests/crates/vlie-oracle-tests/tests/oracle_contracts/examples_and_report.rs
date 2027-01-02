@@ -283,7 +283,7 @@ exit 0"#,
             javac: fake_javac.clone(),
             jar: fake_jar.clone(),
             vlie: &fake_vlie,
-            key_map: KeyMap::from_entries(&[], &[], &[]),
+            key_map: KeyMap::default(),
             jdk_major: "25".into(),
             java: fake_java.clone(),
             helper: &root.join("JavacVerdict.java"),
@@ -306,7 +306,7 @@ exit 0"#,
             javac: fake_javac,
             jar: fake_jar,
             vlie: &vlie_exit1_no_err,
-            key_map: KeyMap::from_entries(&[], &[], &[]),
+            key_map: KeyMap::default(),
             jdk_major: "25".into(),
             java: fake_java,
             helper: &helper_path,
@@ -366,16 +366,7 @@ exit 0"#,
             LevelVerdict::FalseNegative
         );
 
-        let key_map = KeyMap::from_entries(
-            &[
-                ("possible.this.escape", &["J24011"]),
-                ("possible.this.escape.location", &["J24011"]),
-                ("raw.class.use", &["J24001"]),
-                ("cant.resolve", &["J01001"]),
-            ],
-            &[],
-            &["V99999"],
-        );
+        let key_map = KeyMap::from_descriptors();
         let mut primary =
             ToolDiagnostic::new("A.java".into(), 2, 1, "J24011".into(), Level::Warning);
         primary.related.push(Related {
@@ -427,11 +418,11 @@ exit 0"#,
             ],
             &[
                 primary,
-                ToolDiagnostic::new("A.java".into(), 10, 1, "J24001".into(), Level::Warning),
+                ToolDiagnostic::new("A.java".into(), 10, 1, "J09010".into(), Level::Warning),
                 ToolDiagnostic::new("A.java".into(), 10, 2, "J01001".into(), Level::Error),
                 ToolDiagnostic::new("A.java".into(), 12, 1, "J01001".into(), Level::Warning),
-                ToolDiagnostic::new("A.java".into(), 15, 1, "V99999".into(), Level::Warning),
-                ToolDiagnostic::new("A.java".into(), 15, 1, "V99999".into(), Level::Warning),
+                ToolDiagnostic::new("A.java".into(), 15, 1, "J50002".into(), Level::Warning),
+                ToolDiagnostic::new("A.java".into(), 15, 1, "J50002".into(), Level::Warning),
             ],
             &key_map,
             BTreeMap::from([("javac".into(), "25.0.5".into())]),
@@ -501,7 +492,7 @@ exit 0"#,
 
         // Exercise tally_report over paired example reports.
         let ex = make_example("Ex", PathBuf::new());
-        let mut d = ToolDiagnostic::new("A.java".into(), 1, 1, "J01001".into(), Level::Error);
+        let mut d = ToolDiagnostic::new("A.java".into(), 1, 1, "J06004".into(), Level::Error);
         d.span = Some(Span {
             end: (1, 5),
             reported: None,

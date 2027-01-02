@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use vlie_declaration_types::ItemLoc;
 use vlie_name_resolution::members_over_type_closure;
-use vlie_salsa::{DeclOrigin, SourceFile, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
 
 fn top_level_type(db: &TestDb, sf: SourceFile, index: u32) -> TypeId<'_> {
     TypeId::new(

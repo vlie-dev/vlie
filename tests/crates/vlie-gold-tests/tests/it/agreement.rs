@@ -23,7 +23,7 @@ fn error(code: &'static str, line: usize) -> LocatedDiagnostic {
 }
 
 fn keys() -> CompilerKeyMap {
-    CompilerKeyMap::from_entries(&[("prob.found.req", &["J08001"])], &[], &[])
+    CompilerKeyMap::from_descriptors()
 }
 
 fn disagreements(
@@ -64,13 +64,14 @@ fn an_accepted_fixture_fails_on_a_vlie_error() {
 
 #[test]
 fn a_rejected_fixture_fails_on_a_missed_or_extra_error_line() {
+    let codes = keys().codes(KEY).unwrap().join(" or ");
     assert!(check(&rejected(), &[error("J08001", 3)]).is_empty());
     assert_eq!(
         check(&rejected(), &[]),
         [
             "javac rejects the fixture, and Vlie reports no error".to_string(),
             format!(
-                "javac reports {KEY} on line 3, where Vlie reports no J08001 (it reports no error)"
+                "javac reports {KEY} on line 3, where Vlie reports no {codes} (it reports no error)"
             ),
         ]
     );
@@ -81,25 +82,14 @@ fn a_rejected_fixture_fails_on_a_missed_or_extra_error_line() {
     assert_eq!(
         check(&rejected(), &[error("J06001", 3)]),
         [format!(
-            "javac reports {KEY} on line 3, where Vlie reports no J08001 (it reports J06001)"
+            "javac reports {KEY} on line 3, where Vlie reports no {codes} (it reports J06001)"
         )]
     );
 }
 
 #[test]
 fn rejected_source_path_keeps_compilation_errors_comparable() {
-    let keys = CompilerKeyMap::from_entries(
-        &[
-            ("illegal.argument.for.option", &["J33010"]),
-            (
-                "modulesourcepath.must.be.specified.with.dash.m.option",
-                &["J33011"],
-            ),
-            ("prob.found.req", &["J08001"]),
-        ],
-        &[],
-        &[],
-    );
+    let keys = CompilerKeyMap::from_descriptors();
     let rejected = verdict(
         "javac 27.0.1.1 reject h=00 compiler.err.illegal.argument.for.option@0:0 compiler.err.modulesourcepath.must.be.specified.with.dash.m.option@0:0",
     );
@@ -121,6 +111,8 @@ fn a_warning_does_not_answer_a_recorded_error() {
     assert_eq!(check(&rejected(), &[warning]).len(), 2);
 }
 
+/// A diagnostic whose range starts above the position javac reports it at
+/// answers javac's line.
 #[test]
 fn the_recorded_javac_position_answers_javacs_line() {
     let spanning = LocatedDiagnostic {
@@ -130,8 +122,11 @@ fn the_recorded_javac_position_answers_javacs_line() {
     assert!(check(&rejected(), &[spanning]).is_empty());
 }
 
+/// One diagnostic over two lines is one answer, even when javac reports
+/// its key on both.
 #[test]
 fn a_diagnostic_answers_one_line() {
+    let codes = keys().codes(KEY).unwrap().join(" or ");
     let spanning = LocatedDiagnostic {
         start_line: 2,
         ..error("J08001", 3)
@@ -140,7 +135,7 @@ fn a_diagnostic_answers_one_line() {
     assert_eq!(
         check(&recorded, &[spanning]),
         [format!(
-            "javac reports {KEY} on line 2, where Vlie reports no J08001 (it reports no error)"
+            "javac reports {KEY} on line 2, where Vlie reports no {codes} (it reports no error)"
         )]
     );
     assert!(check(&recorded, &[spanning, error("J08001", 2)]).is_empty());
@@ -157,6 +152,8 @@ fn an_unmapped_recorded_key_is_named_whatever_its_level() {
     }
 }
 
+/// Two recorded errors of one key on one line, narrowed to different
+/// codes, each need a code of their own.
 #[test]
 fn each_recorded_error_of_a_shared_key_is_checked_on_its_own() {
     let keys = CompilerKeyMap::from_descriptors();
@@ -182,20 +179,23 @@ fn each_recorded_error_of_a_shared_key_is_checked_on_its_own() {
     }
 }
 
+/// A withheld key is recorded with its requirement and disagrees with
+/// nothing, and any other compiler-only key of the fixture still does.
 #[test]
 fn a_withheld_key_is_recorded_and_another_still_fails() {
+    let codes = keys().codes(KEY).unwrap().join(" or ");
     let recorded = format!("javac 25 reject h=00 {KEY}@3:5 {KEY}@4:5 {KEY}@5:5");
     let agreement = compare_with_verdict(
         &verdict(&recorded),
         &[error("J08001", 3)],
         &keys(),
-        |d, codes| (codes == ["J08001"] && d.line == 4).then_some("REQ-2723"),
+        |d, codes| (codes.iter().any(|code| code == "J08001") && d.line == 4).then_some("REQ-2723"),
     );
     assert_eq!(agreement.withheld, [format!("{KEY}@4:5 REQ-2723")]);
     assert_eq!(
         agreement.disagreements,
         [format!(
-            "javac reports {KEY} on line 5, where Vlie reports no J08001 (it reports no error)"
+            "javac reports {KEY} on line 5, where Vlie reports no {codes} (it reports no error)"
         )]
     );
 }
@@ -219,6 +219,9 @@ fn a_compilation_diagnostic_answers_line_0() {
     assert_eq!(check(&recorded, &[error("J08001", 1)]).len(), 2);
 }
 
+/// javac stops at an option it rejects before it reads a file. Another
+/// error without a position leaves the files compared, and so does a
+/// warning about an option.
 #[test]
 fn rejected_options_say_nothing_of_the_files() {
     let keys = CompilerKeyMap::from_descriptors();

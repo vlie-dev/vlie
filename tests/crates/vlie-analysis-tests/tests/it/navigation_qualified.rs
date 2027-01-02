@@ -6,8 +6,9 @@ use vlie_analysis_symbols::navigation::{
 };
 use vlie_hir_queries::DefKind;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 fn test_db_with_fixtures(src: &str, kotlin: bool) -> (TestDb, SourceFile) {
     let (mut db, sf) = if kotlin {
@@ -197,6 +198,73 @@ fn quoted_package_tracks_callable_and_type_edits_in_both_languages() {
     fixture.set_file_text(library, "package other\nclass Box");
     assert_eq!(package(fixture.db(), kotlin), None);
     assert_eq!(package(fixture.db(), java), None);
+}
+
+/// Package, class and member lookups use Java's semantic identifier keys
+/// while the token ranges still cover the source's original spelling.
+#[test]
+fn java_qualified_navigation_uses_normalized_names_and_written_ranges() {
+    let declaration =
+        r"package p.\u0073e\u200Blected; public class \u0043 { public static int f\u200Bo; }";
+    let uses =
+        r"package q; import p.\u0073e\u200Blected.\u0043; import static p.selected.C.f\u200Bo;";
+    let mut fixture = TestDb::new();
+    let (library, _) = fixture.add_java(declaration);
+    let (file, _) = fixture.add_java(uses);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let library_root = vlie_parse_queries::queries::full_cst(db, library).cst();
+    let package = library_root
+        .children()
+        .find(|node| node.kind() == SyntaxKind::PACKAGE_DECL)
+        .unwrap();
+    let declared_package = name_segments(&package);
+    let Some(DefKind::Package(package_name)) = qualified_symbol(
+        db,
+        library,
+        SyntaxKind::PACKAGE_DECL,
+        &declared_package,
+        &[],
+    ) else {
+        panic!("expected a declared package");
+    };
+    assert_eq!(package_name.text(db), "p.selected");
+
+    let root = vlie_parse_queries::queries::full_cst(db, file).cst();
+    let imports: Vec<Vec<SyntaxToken>> = root
+        .children()
+        .filter(|node| node.kind() == SyntaxKind::IMPORT_DECL)
+        .map(|node| name_segments(&node))
+        .collect();
+    assert_eq!(imports.len(), 2);
+    let source_range = |token: &SyntaxToken| {
+        let range = token.text_range();
+        &uses[usize::from(range.start())..usize::from(range.end())]
+    };
+    assert_eq!(source_range(&imports[0][1]), r"\u0073e\u200Blected");
+    assert_eq!(source_range(&imports[0][2]), r"\u0043");
+    assert_eq!(source_range(&imports[1][3]), r"f\u200Bo");
+    assert!(
+        qualified_symbol(db, file, SyntaxKind::IMPORT_DECL, &imports[0][..2], &[])
+            == Some(DefKind::Package(package_name)),
+        "import prefix resolves to the declared package"
+    );
+
+    let class_at = declaration.find(r"\u0043").unwrap() + 2;
+    let class = symbol_at(db, library, u32::try_from(class_at).unwrap().into());
+    assert!(class.is_some());
+    assert!(
+        qualified_symbol(db, file, SyntaxKind::IMPORT_DECL, &imports[0], &[]) == class,
+        "import resolves to the declared class"
+    );
+    let member_at = declaration.find(r"f\u200Bo").unwrap() + 2;
+    let member = symbol_at(db, library, u32::try_from(member_at).unwrap().into());
+    assert!(matches!(member, Some(DefKind::Field(_))));
+    let imported_at = imports[1][3].text_range().start() + rowan::TextSize::from(2);
+    assert!(
+        symbol_at(db, file, imported_at) == member,
+        "static import resolves to the declared field"
+    );
 }
 
 #[test]

@@ -5,7 +5,7 @@
 
 use vlie_core::FileId;
 use vlie_hir_queries::{FunctionLoc, ItemLoc};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 pub struct LoweringTestCase {
     pub db: TestDb,

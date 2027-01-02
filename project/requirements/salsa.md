@@ -444,7 +444,7 @@ changed supertype.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-store-tests/tests/it/retention.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,
   crates/app/vlied-output/src/doctor.rs,

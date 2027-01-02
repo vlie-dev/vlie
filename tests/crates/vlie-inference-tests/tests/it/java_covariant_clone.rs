@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use vlie_hir_queries::Expr;
-use vlie_salsa::{ClasspathInput, TestDb, WellKnownType};
+use vlie_salsa::{ClasspathInput, WellKnownType};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn covariant_clone_on_recursively_bounded_wildcard_receiver() {

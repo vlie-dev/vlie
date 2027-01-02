@@ -18,7 +18,8 @@ use parking_lot::Mutex;
 use rowan::{TextRange, TextSize};
 use salsa::plumbing::AsId;
 use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_salsa::{Language, SourceFile, TestDb};
+use vlie_salsa::{Language, SourceFile};
+use vlie_test_mocks::TestDb;
 
 type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
@@ -559,7 +560,7 @@ fn compilation_diagnostics_follow_descriptor_changes_only() {
         Default::default(),
         Arc::default(),
     );
-    vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
+    db.db_mut().set_compiler_options(options);
     let original = vlie_analysis::compilation_diagnostics(db.db());
 
     let reruns = |db: &mut TestDb, file, text, expected: &[&str]| {

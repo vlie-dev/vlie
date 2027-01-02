@@ -3,7 +3,7 @@
 
 use smol_str::SmolStr;
 use vlie_item_tree::{Item, Name, implied_permits};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn permit_names(class: &vlie_item_tree::ClassItem) -> Vec<String> {
     class

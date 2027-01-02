@@ -11,7 +11,8 @@ use vlie_diagnostics::Diagnostic;
 use vlie_hir_queries::{Body, BodySourceMap, Expr, FunctionLoc, InferenceResult};
 use vlie_inference_bodies::inference;
 use vlie_item_tree::Item;
-use vlie_salsa::{FileId, SourceFile, TestDb, TypeId};
+use vlie_salsa::{FileId, SourceFile, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 // ── Public entry point ──────────────────────────────────────────────────────

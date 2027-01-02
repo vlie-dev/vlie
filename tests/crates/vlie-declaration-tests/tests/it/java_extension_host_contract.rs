@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use salsa::Setter;
 use vlie_extension_abi as api;
-use vlie_salsa::{ExtensionConfigFile, ExtensionConfigFiles, TestDb};
+use vlie_salsa::{ExtensionConfigFile, ExtensionConfigFiles};
+use vlie_test_mocks::TestDb;
 
 use vlie_extension_declarations::api_model::{api_type, class_decl};
 use vlie_item_tree::item_tree::{

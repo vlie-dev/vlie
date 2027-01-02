@@ -11,7 +11,8 @@ use std::sync::Arc;
 use salsa::Setter;
 use vlie_declarations_kotlin::jvm_projection::jvm_projection;
 use vlie_item_tree::{ClassItem, Item, ItemTree, MemberItem, Visibility};
-use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, KotlincOptions, TestDb};
+use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, KotlincOptions};
+use vlie_test_mocks::TestDb;
 
 // The projection resolves through the entry this crate submits.
 use vlie_name_resolution as _;

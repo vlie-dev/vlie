@@ -1099,7 +1099,7 @@ mod infer {
         let hook_window = Arc::clone(&in_timed_window);
         let hook_warmup = Arc::clone(&warmup_executes);
         let hook_timed = Arc::clone(&timed_executes);
-        let fresh = VlieDatabase::with_event_hook(move |event| {
+        let fresh = VlieDatabase::with_event_hook(move |event: salsa::Event| {
             if let salsa::EventKind::WillExecute { database_key } = event.kind {
                 if hook_window.load(Ordering::SeqCst) {
                     hook_timed.lock().push(format!("{database_key:?}"));

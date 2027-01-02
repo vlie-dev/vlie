@@ -37,8 +37,6 @@ pub enum VfsChange {
     Modify {
         file_id: FileId,
         content: Arc<str>,
-        /// If `Some`, also updates the file's language (e.g. on rename from .java to .kt).
-        new_language: Option<Language>,
         durability: Durability,
         /// The byte sequences `content`'s encoding couldn't map.
         undecodable: Option<Arc<Undecodable>>,
@@ -84,14 +82,12 @@ impl std::fmt::Debug for VfsChange {
             Self::Modify {
                 file_id,
                 content,
-                new_language,
                 durability,
                 undecodable,
             } => f
                 .debug_struct("Modify")
                 .field("file_id", file_id)
                 .field("content_len", &content.len())
-                .field("new_language", new_language)
                 .field("durability", durability)
                 .field("undecodable", &undecodable.is_some())
                 .finish(),
@@ -146,23 +142,6 @@ impl VfsChange {
         VfsChange::Modify {
             file_id,
             content,
-            new_language: None,
-            durability,
-            undecodable: None,
-        }
-    }
-
-    /// Modify with an explicit language change (e.g. file rename from .java to .kt).
-    pub fn modify_with_language(
-        file_id: FileId,
-        content: Arc<str>,
-        language: Language,
-        durability: Durability,
-    ) -> Self {
-        VfsChange::Modify {
-            file_id,
-            content,
-            new_language: Some(language),
             durability,
             undecodable: None,
         }
@@ -174,20 +153,18 @@ impl VfsChange {
 
     /// Whether [`apply_vfs_changes`] writes an input of `db` for this change.
     /// A modification with unchanged text and decoding writes only if it
-    /// supplies a language or raises the recorded durability. A modification
-    /// or deletion of an unknown file leaves the revision unchanged.
+    /// raises the recorded durability. A modification or deletion of an
+    /// unknown file leaves the revision unchanged.
     pub fn writes<D: Db>(&self, db: &D) -> bool {
         match self {
             VfsChange::Create { .. } | VfsChange::CreateLazy { .. } => true,
             VfsChange::Modify {
                 file_id,
                 content,
-                new_language,
                 durability,
                 undecodable,
             } => db.lookup_file(*file_id).is_some_and(|sf| {
                 sf.text(db).is_lazy()
-                    || new_language.is_some()
                     || sf.raw_undecodable(db) != *undecodable
                     || sf.content_hash(db) != ContentHash::of(content)
                     || db
@@ -258,7 +235,6 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
             VfsChange::Modify {
                 file_id,
                 content,
-                new_language,
                 durability,
                 undecodable,
             } => {
@@ -285,8 +261,7 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                         db.set_file_durability(*file_id, *durability);
                     }
                 }
-                let content_changed =
-                    was_lazy || sf.content_hash(db) != hash || new_language.is_some();
+                let content_changed = was_lazy || sf.content_hash(db) != hash;
                 if !content_changed && !raised {
                     // Salsa leaves the text field's durability as it was when
                     // the text didn't change, so only an undecodable-record
@@ -315,17 +290,15 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     let shared = sf.shared(db);
                     sf.set_shared(db).with_durability(*durability).to(shared);
                 }
-                if raised || new_language.is_some() {
-                    let language = new_language.unwrap_or_else(|| sf.language(db));
-                    sf.set_language(db)
-                        .with_durability(*durability)
-                        .to(language);
-                }
                 if raised {
                     let id = sf.file_id(db);
+                    let language = sf.language(db);
                     let path = sf.path(db).clone();
                     let persisted = sf.persisted(db);
                     sf.set_file_id(db).with_durability(*durability).to(id);
+                    sf.set_language(db)
+                        .with_durability(*durability)
+                        .to(language);
                     sf.set_path(db).with_durability(*durability).to(path);
                     sf.set_persisted(db)
                         .with_durability(*durability)

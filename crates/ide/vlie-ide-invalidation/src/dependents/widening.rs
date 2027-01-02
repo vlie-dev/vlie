@@ -431,6 +431,6 @@ fn mentions_in_value(node: &SyntaxNode, names: &FxHashSet<SmolStr>) -> bool {
         let text = value.text().to_string();
         words(&text, vlie_core::Language::Kotlin)
             .into_iter()
-            .any(|word| names.contains(filter_word(word)))
+            .any(|word| names.contains(filter_word(word.as_ref())))
     })
 }

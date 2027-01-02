@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
 use vlie_source_index::declaration_tokens::{
     DeclarationPart, for_each_declaration_token, walk_declarations,
 };
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 fn collect_tokens(path: &str, text: &str, language: Language) -> Vec<(SyntaxKind, String)> {
     let mut db = TestDb::new();

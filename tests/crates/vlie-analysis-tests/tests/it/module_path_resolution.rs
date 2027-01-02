@@ -38,7 +38,7 @@ fn the_first_module_path_module_of_a_name_decides_its_requires() {
             .path
             .clone()
     };
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_file_at("src/A.java", "class A {}\n", Language::Java);
     let pool: Arc<[vlie_salsa::JarEntry]> = Arc::from(jars.clone());
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), pool);

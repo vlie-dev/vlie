@@ -228,6 +228,16 @@ impl Listeners {
         }
     }
 
+    /// The actual address of the TCP listener, if there is one.
+    ///
+    /// # Errors
+    /// Returns an operating-system error if the address cannot be read.
+    pub fn tcp_address(&self) -> io::Result<Option<std::net::SocketAddr>> {
+        self.address
+            .as_ref()
+            .map_or(Ok(None), |address| address.listener.tcp_address())
+    }
+
     /// Accepts the next admitted peer on either listener and its origin.
     pub async fn accept(&self) -> (Result<PendingHandshake, vlie_ipc::Error>, Origin) {
         let address = async {

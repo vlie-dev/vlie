@@ -182,7 +182,7 @@ impl<'a, 'db> HirContext<'a, 'db> {
 
     /// Whether the configuration enables `kind` on this file.
     pub fn check_enabled(&self, kind: DiagnosticKind) -> bool {
-        vlie_salsa::check_enabled(self.db, self.file().file_id(self.db), kind)
+        semantic::file_check_enabled(self.db, self.file(), kind)
     }
 
     /// The lowered body being walked.
@@ -446,16 +446,15 @@ pub fn run_hir_checks(
     all_body_checks: &[&dyn HirCheck],
     all_file_checks: &[&dyn HirFileCheck],
 ) -> Arc<[Diagnostic]> {
-    let file_id = file.file_id(db);
     let checks: Vec<&dyn HirCheck> = all_body_checks
         .iter()
         .copied()
-        .filter(|c| semantic::gate_open(db, file_id, c.codes()))
+        .filter(|c| semantic::gate_open(db, file, c.codes()))
         .collect();
     let file_checks: Vec<&dyn HirFileCheck> = all_file_checks
         .iter()
         .copied()
-        .filter(|c| semantic::gate_open(db, file_id, c.codes()))
+        .filter(|c| semantic::gate_open(db, file, c.codes()))
         .collect();
     let _span =
         vlie_runtime::phase_spans::enter(vlie_runtime::counters::AnalysisPhase::SemanticChecks);

@@ -22,12 +22,15 @@
 //! at `--jobs 1` for that reason (REQ-3917).
 
 use std::cell::RefCell;
+use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::counters::AnalysisPhase;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static TIMELINE_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 /// Self time per phase, in nanoseconds, indexed by [`AnalysisPhase::index`].
 static SELF_NANOS: [AtomicU64; AnalysisPhase::ALL.len()] =
@@ -35,6 +38,7 @@ static SELF_NANOS: [AtomicU64; AnalysisPhase::ALL.len()] =
 
 /// One open span on this thread.
 struct Frame {
+    serial: u64,
     phase: AnalysisPhase,
     started: Instant,
     /// Time spent in spans nested inside this one, which this span's own
@@ -42,8 +46,85 @@ struct Frame {
     children: Duration,
 }
 
+/// A phase frame in its original timeline. Its serial distinguishes it
+/// from later frames at the same stack depth.
+pub struct PhaseFrame {
+    timeline: u64,
+    depth: usize,
+    serial: u64,
+}
+
+/// Accounts for nested phases on one monotonic timeline. The caller supplies
+/// the start and end instants and receives each completed frame's self time.
+/// Each timeline owns the frames returned by its `start` method.
+pub struct PhaseTimeline {
+    identity: Option<u64>,
+    frames: Vec<Frame>,
+    serial: u64,
+}
+
+impl Default for PhaseTimeline {
+    fn default() -> Self {
+        Self {
+            identity: TIMELINE_SERIAL
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |serial| {
+                    serial.checked_add(1)
+                })
+                .ok(),
+            frames: Vec::new(),
+            serial: 0,
+        }
+    }
+}
+
+impl PhaseTimeline {
+    /// Begin accounting for a phase. Returns `None` if the serial space has
+    /// been exhausted, so a previously issued frame can never be reused.
+    pub fn start(&mut self, phase: AnalysisPhase, now: Instant) -> Option<PhaseFrame> {
+        self.serial = self.serial.checked_add(1)?;
+        let frame = PhaseFrame {
+            timeline: self.identity?,
+            depth: self.frames.len(),
+            serial: self.serial,
+        };
+        self.frames.push(Frame {
+            serial: frame.serial,
+            phase,
+            started: now,
+            children: Duration::ZERO,
+        });
+        Some(frame)
+    }
+
+    /// Finish an open frame, returning its phase and self time. If an outer
+    /// frame ends early, its still-open children are discarded. Their stale
+    /// handles cannot end any newly opened frame, and finishing an already
+    /// closed frame returns no charge.
+    pub fn finish(
+        &mut self,
+        frame: &PhaseFrame,
+        now: Instant,
+    ) -> Option<(AnalysisPhase, Duration)> {
+        if self.identity != Some(frame.timeline) {
+            return None;
+        }
+        let current = self.frames.get(frame.depth)?;
+        if current.serial != frame.serial {
+            return None;
+        }
+        self.frames.truncate(frame.depth + 1);
+        let current = self.frames.pop()?;
+        let elapsed = now.saturating_duration_since(current.started);
+        let own = elapsed.saturating_sub(current.children);
+        if let Some(parent) = self.frames.last_mut() {
+            parent.children = parent.children.saturating_add(elapsed);
+        }
+        Some((current.phase, own))
+    }
+}
+
 thread_local! {
-    static STACK: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
+    static STACK: RefCell<PhaseTimeline> = RefCell::new(PhaseTimeline::default());
 }
 
 /// Turn phase spans on for the rest of the process.
@@ -70,7 +151,10 @@ pub fn phase_span<T>(phase: AnalysisPhase, f: impl FnOnce() -> T) -> T {
 #[inline]
 pub fn enter(phase: AnalysisPhase) -> PhaseSpan {
     if !is_enabled() {
-        return PhaseSpan { depth: None };
+        return PhaseSpan {
+            frame: None,
+            thread: PhantomData,
+        };
     }
     PhaseSpan::open(phase)
 }
@@ -89,51 +173,39 @@ pub fn phase_times() -> [(AnalysisPhase, Duration); AnalysisPhase::ALL.len()] {
 /// cancellation still leaves the stack balanced.
 #[must_use = "a span closes when this guard drops"]
 pub struct PhaseSpan {
-    /// Stack depth before this span was pushed; `None` when spans are off or
+    /// Identity of the opened span; `None` when spans are off or
     /// thread-local storage was already gone, and nothing was pushed.
-    depth: Option<usize>,
+    frame: Option<PhaseFrame>,
+    /// A frame belongs to the stack of the thread that opened it.
+    thread: PhantomData<Rc<()>>,
 }
 
 impl PhaseSpan {
     fn open(phase: AnalysisPhase) -> Self {
-        let depth = STACK
-            .try_with(|stack| {
-                let mut stack = stack.borrow_mut();
-                let depth = stack.len();
-                stack.push(Frame {
-                    phase,
-                    started: Instant::now(),
-                    children: Duration::ZERO,
-                });
-                depth
-            })
-            .ok();
-        PhaseSpan { depth }
+        let frame = STACK
+            .try_with(|stack| stack.borrow_mut().start(phase, Instant::now()))
+            .ok()
+            .flatten();
+        PhaseSpan {
+            frame,
+            thread: PhantomData,
+        }
     }
 }
 
 impl Drop for PhaseSpan {
     fn drop(&mut self) {
-        let Some(depth) = self.depth else {
+        let Some(frame) = self.frame.take() else {
             return;
         };
         let _ = STACK.try_with(|stack| {
-            let mut stack = stack.borrow_mut();
-            // Spans close in LIFO order, so anything above `depth` is a span
-            // whose guard was never dropped; discard it rather than charge it.
-            stack.truncate(depth + 1);
-            let Some(frame) = stack.pop() else {
+            let Some((phase, own)) = stack.borrow_mut().finish(&frame, Instant::now()) else {
                 return;
             };
-            let elapsed = frame.started.elapsed();
-            let own = elapsed.saturating_sub(frame.children);
-            SELF_NANOS[frame.phase.index()].fetch_add(
+            SELF_NANOS[phase.index()].fetch_add(
                 u64::try_from(own.as_nanos()).unwrap_or(u64::MAX),
                 Ordering::Relaxed,
             );
-            if let Some(parent) = stack.last_mut() {
-                parent.children += elapsed;
-            }
         });
     }
 }

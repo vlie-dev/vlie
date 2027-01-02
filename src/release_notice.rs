@@ -9,7 +9,9 @@ use std::process::{Command, Stdio};
 
 /// Start the detached worker after the command has completed.
 pub fn launch_terminal_worker(root: &Path, config: Option<&Path>) {
-    if !std::io::stderr().is_terminal() || !vlie_release_check::environment_enabled() {
+    if !std::io::stderr().is_terminal()
+        || !vlie_release_check::environment_enabled(|key| std::env::var_os(key))
+    {
         return;
     }
     let Ok(executable) = std::env::current_exe() else {

@@ -8,7 +8,7 @@ use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::TransactionError;
 use vlie_ide_parameter_edits::change_signature::Refusal;
 use vlie_ide_symbol_queries::navigation::symbol_at;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// A call on a subclass sees the overloads the subclass adds.
 #[test]

@@ -12,7 +12,8 @@ use vlie_binary_declarations::kotlin_model::{
 };
 use vlie_binary_declarations::{ClassStub, KotlinClassInfo, MemberKind, MemberStub};
 use vlie_core::Language;
-use vlie_salsa::{DeclOrigin, TestDb};
+use vlie_salsa::DeclOrigin;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::{TypeDecl, type_decl};
 use vlie_item_tree::item_tree::Name;

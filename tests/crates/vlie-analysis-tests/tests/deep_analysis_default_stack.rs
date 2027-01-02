@@ -7,7 +7,8 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::{WalkStep, file_functions, function_body, walk_body};
 use vlie_runtime::depth;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
+use vlie_test_mocks::TestDb;
 use vlie_test_support as _;
 
 /// The stack the Rust runtime gives a spawned thread by default. The test

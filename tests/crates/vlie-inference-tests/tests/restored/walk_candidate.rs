@@ -7,7 +7,7 @@ use crate::prelude::*;
 
 #[test]
 fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
-    let db = vlie_salsa::TestDb::default();
+    let db = vlie_test_mocks::TestDb::default();
     let db = db.db();
     let ty = Type::new_unit(db);
     let mapping = KotlinArgumentMapping {
@@ -29,7 +29,7 @@ fn kotlin_argument_mapping_equality_keeps_declaration_facts() {
     assert_ne!(recorded, different_declaration);
 }
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{TypeArg, TypeKind};
 
 #[test]

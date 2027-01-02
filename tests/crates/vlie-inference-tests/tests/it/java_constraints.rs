@@ -9,7 +9,8 @@ use vlie_inference_constraints::{
     StepSet,
 };
 use vlie_inference_constraints_java::JavaPolicy;
-use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{InferVarFlavour, Type, TypeArg, TypeKind};
 use vlie_type_relations::override_return::raw_unchecked_conversion;
 

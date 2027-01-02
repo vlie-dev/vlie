@@ -893,7 +893,7 @@ preserves the assignment's statement or value context.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 

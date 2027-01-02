@@ -38,9 +38,8 @@ impl VlieDatabase {
     /// resolve each handle in the returned database, using the stable file
     /// ids or the database's singleton accessors.
     ///
-    /// The caller builds `fresh`, because a Salsa event callback, such as
-    /// the one [`VlieDatabase::with_logs`] installs, moves into the storage
-    /// and can't be copied out of this one.
+    /// `fresh` keeps the event hook the caller built it with and never takes
+    /// this one's.
     pub fn rebuild_into(&self, mut fresh: VlieDatabase) -> VlieDatabase {
         debug_assert!(fresh.files.is_empty(), "rebuild into an empty database");
         fresh.availability = Arc::new(AtomicU8::new(self.availability.load(Ordering::Acquire)));
@@ -86,7 +85,7 @@ impl VlieDatabase {
     /// carries the durability matching how often it changes (`HIGH` for
     /// workspace/build-model/classpath inputs, `MEDIUM` for diagnostic
     /// configuration, extension configuration files, and completion stats),
-    /// and the handles take `HIGH`, as [`VlieDatabase::from_storage`] gives
+    /// and the handles take `HIGH`, as [`VlieDatabase::new`] gives
     /// them.
     fn copy_singletons(&self, fresh: &mut VlieDatabase) {
         let db = &*fresh;

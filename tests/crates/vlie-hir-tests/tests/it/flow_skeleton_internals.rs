@@ -10,8 +10,9 @@ use vlie_hir_queries::{Body, BodyWithSourceMap, Expr, FunctionLoc, HirNode, Inne
 
 #[test]
 fn type_only_edit_reuses_the_flow_skeleton() {
-    let (mut fixture, file) =
-        vlie_salsa::TestDb::single_kotlin("fun f(p: String): Int { val x: String = p; return 0 }");
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_kotlin(
+        "fun f(p: String): Int { val x: String = p; return 0 }",
+    );
     fixture.seal_workspace();
     BUILDS.with(|count| count.set(0));
     {
@@ -27,7 +28,7 @@ fn type_only_edit_reuses_the_flow_skeleton() {
     assert_eq!(BUILDS.with(std::cell::Cell::get), 1);
     let edited = "fun f(p: Any): Int { val x: Any = p; return 0 }";
     fixture.set_file_text(file, edited);
-    let (mut fresh, fresh_file) = vlie_salsa::TestDb::single_kotlin(edited);
+    let (mut fresh, fresh_file) = vlie_test_mocks::TestDb::single_kotlin(edited);
     fresh.seal_workspace();
     let db = fixture.db();
     let func = vlie_hir_queries::file_functions(db, file)[0];
@@ -110,7 +111,7 @@ fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
     // A small graph must not exhaust the reachability budget, and a closure
     // declared before a later write must reach that write via
     // `reachable_with_potential_exceptions`.
-    let (mut small_fixture, small_file) = vlie_salsa::TestDb::single_kotlin(
+    let (mut small_fixture, small_file) = vlie_test_mocks::TestDb::single_kotlin(
         "fun f() { var x = 0; val lam = { x }; try { throw RuntimeException() } finally { x = 1 } }",
     );
     small_fixture.seal_workspace();
@@ -156,7 +157,7 @@ class Host {
         Object o = new Outer(new Inner() {}) {};
     }
 }";
-    let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+    let (mut fixture, file) = vlie_test_mocks::TestDb::single_java(source);
     fixture.seal_workspace();
     let db = fixture.db();
     let tree = vlie_item_tree::queries::item_tree(db, file);
@@ -215,7 +216,7 @@ fn unmatched_anonymous_class_sweep_is_sub_quadratic() {
     use vlie_syntax_kind::SyntaxKind;
 
     let n: u32 = 512;
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, file_id) = db.add_java("class Host { void f() {} }");
     let func = FunctionLoc::of_member(
         db.db(),

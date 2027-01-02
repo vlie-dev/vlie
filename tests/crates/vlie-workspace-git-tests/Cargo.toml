@@ -27,7 +27,7 @@ vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }

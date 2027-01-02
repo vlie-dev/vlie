@@ -84,7 +84,7 @@ impl Address {
     }
 }
 
-pub(crate) fn valid_unix_path(path: &Path) -> bool {
+fn valid_unix_path(path: &Path) -> bool {
     let bytes = path.as_os_str().as_encoded_bytes();
     bytes.starts_with(b"/")
         && !bytes.contains(&0)
@@ -167,6 +167,10 @@ impl FromStr for Address {
                 None if host.contains(':') => return Err(invalid()),
                 None => host,
             };
+            // `parse` alone would accept a sign.
+            if !port.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(invalid());
+            }
             Self::Tcp {
                 host: host.to_owned(),
                 port: port.parse().map_err(|_| invalid())?,

@@ -3,7 +3,8 @@
 
 //! Regression tests for per-declaration hashing and memo invalidation.
 
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_ide_invalidation::declarations::each::{FILE_SCOPE, hash_each_with_headers};

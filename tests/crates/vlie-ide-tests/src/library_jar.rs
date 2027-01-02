@@ -67,7 +67,7 @@ pub fn library_jar(dir: &Path, name: &str, methods: &[(&str, &str)]) -> JarEntry
     zip.write_all(&abstract_class(name, &format!("{simple}.java"), methods))
         .expect("write the class");
     zip.finish().expect("finish the jar");
-    let digest = vlie_runtime::hash_archive(&path).expect("hash the jar");
+    let digest = vlie_runtime::hash_classpath_entry_cached(&path).expect("hash the jar");
     JarEntry::new(path, *digest.as_bytes())
 }
 
@@ -104,13 +104,13 @@ pub fn jar_of(path: PathBuf, entries: &[(&str, &[u8])]) -> vlie_salsa::JarEntry 
         zip.write_all(bytes).expect("write the archive entry");
     }
     zip.finish().expect("finish the jar");
-    let hash = vlie_runtime::hash_archive(&path).expect("hash the jar");
+    let hash = vlie_runtime::hash_classpath_entry_cached(&path).expect("hash the jar");
     vlie_salsa::JarEntry::new(path, *hash.as_bytes())
 }
 
 /// A database whose classpath is `entry`.
-pub fn archive_db(entry: vlie_salsa::JarEntry) -> vlie_salsa::TestDb {
-    let mut db = vlie_salsa::TestDb::new();
+pub fn archive_db(entry: vlie_salsa::JarEntry) -> vlie_test_mocks::TestDb {
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_java("class User {}");
     db.seal_workspace();
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());

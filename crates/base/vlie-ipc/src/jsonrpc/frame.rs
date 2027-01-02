@@ -11,9 +11,13 @@ pub const MAX_HEADER: usize = 8 * 1024;
 pub const MAX_BODY: usize = 64 * 1024 * 1024;
 
 /// The capacity an idle decoder keeps, so one large message doesn't hold its memory for good.
-pub const RETAINED: usize = 64 * 1024;
+const RETAINED: usize = 64 * 1024;
 
-const DELIMITER: &[u8] = b"\r\n\r\n";
+/// The blank line that ends a header block.
+const DELIMITER: [u8; 4] = *b"\r\n\r\n";
+
+/// The longest header block with its delimiter.
+const MAX_BLOCK: usize = MAX_HEADER + DELIMITER.len();
 
 /// Why a stream can't be cut into messages any further. The next message can't be found after one
 /// of these, so the stream ends.
@@ -55,59 +59,93 @@ pub struct FrameDecoder {
     /// Where the unread part of `buffer` starts.
     consumed: usize,
     state: State,
-    #[cfg(feature = "test-utils")]
-    work: Work,
 }
 
-/// How far the unread frame is known. Offsets are relative to its start.
+/// What the unread bytes start with.
 #[derive(Copy, Clone, Debug)]
 enum State {
-    Header {
-        scanned: usize,
-    },
-    Body {
-        start: usize,
-        end: usize,
-        utf8: bool,
-    },
+    /// A header block whose end hasn't been found.
+    Header(HeaderScanner),
+    /// The body of a header that has been read and dropped.
+    Body { length: usize, utf8: bool },
+    /// Framing cannot recover after this error.
+    Failed(FrameError),
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self::Header { scanned: 0 }
+        Self::Header(HeaderScanner::default())
     }
 }
 
-/// What the decoder did, which must stay linear in its input.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Work {
-    pub header_candidates: usize,
-    pub header_parses: usize,
-    pub compacted_bytes: usize,
+/// The search for the end of one header block. It is given every byte of the block once, in
+/// order, so the work stays linear however the stream is split.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct HeaderScanner {
+    /// How many bytes it was given.
+    scanned: usize,
+    /// How many of the last ones begin the delimiter.
+    matched: usize,
+}
+
+impl HeaderScanner {
+    /// Number of bytes consumed so far in this header, including any
+    /// delimiter prefix. A buffered caller resumes at this position.
+    pub fn position(&self) -> usize {
+        self.scanned
+    }
+
+    /// Consume new header bytes until the delimiter or the size limit.
+    /// Returns its end position, or `None` when more input is needed.
+    /// The iterator is left at the first unread byte, including when a
+    /// completed header is polled again.
+    ///
+    /// # Errors
+    /// Returns [`FrameError::HeaderTooLarge`] if the delimiter cannot fit.
+    pub fn advance(
+        &mut self,
+        bytes: impl IntoIterator<Item = u8>,
+    ) -> Result<Option<usize>, FrameError> {
+        if self.matched == DELIMITER.len() {
+            return Ok(Some(self.scanned));
+        }
+        if self.scanned == MAX_BLOCK {
+            return Err(FrameError::HeaderTooLarge);
+        }
+        for byte in bytes {
+            self.scanned += 1;
+            self.matched = if byte == DELIMITER[self.matched] {
+                self.matched + 1
+            } else {
+                // The only byte of the delimiter that can begin it again.
+                usize::from(byte == DELIMITER[0])
+            };
+            if self.matched == DELIMITER.len() {
+                return Ok(Some(self.scanned));
+            }
+            if self.scanned == MAX_BLOCK {
+                return Err(FrameError::HeaderTooLarge);
+            }
+        }
+        Ok(None)
+    }
 }
 
 impl FrameDecoder {
-    /// The current allocation retained by the decoder.
-    pub fn buffer_capacity(&self) -> usize {
-        self.buffer.capacity()
-    }
-
-    /// Work counts for instrumented framing tests.
-    #[cfg(feature = "test-utils")]
-    pub fn work(&self) -> &Work {
-        &self.work
-    }
-
     /// Buffers the next bytes of the stream.
     pub fn push(&mut self, bytes: &[u8]) {
+        if matches!(self.state, State::Failed(_)) {
+            return;
+        }
         let needed = self.buffer.len() + bytes.len();
         if needed > self.buffer.capacity() {
             // Double as `Vec` does, but not past the end of the frame that is being read.
             let doubled = self.buffer.capacity().saturating_mul(2);
             let goal = match self.state {
-                State::Body { end, .. } => doubled.min(self.consumed + end),
-                State::Header { .. } => doubled,
+                State::Body { length, .. } if needed <= self.consumed + length => {
+                    doubled.min(self.consumed + length)
+                }
+                State::Body { .. } | State::Header(_) | State::Failed(_) => doubled,
             };
             self.buffer
                 .reserve_exact(goal.max(needed) - self.buffer.len());
@@ -121,56 +159,47 @@ impl FrameDecoder {
     ///
     /// Returns an error when the stream breaks the framing or exceeds a limit.
     pub fn next_frame(&mut self) -> Result<Option<Frame>, FrameError> {
-        let unread = &self.buffer[self.consumed..];
-        let (start, end, utf8) = match self.state {
-            State::Body { start, end, utf8 } => (start, end, utf8),
-            State::Header { scanned } => {
-                let found = unread[scanned..]
-                    .windows(DELIMITER.len())
-                    .position(|candidate| {
-                        #[cfg(feature = "test-utils")]
-                        {
-                            self.work.header_candidates += 1;
-                        }
-                        candidate == DELIMITER
-                    });
-                let Some(length) = found.map(|offset| scanned + offset) else {
-                    // The last three bytes can begin the delimiter; every earlier candidate has
-                    // been looked at.
-                    let partial = DELIMITER.len() - 1;
-                    if unread.len() > MAX_HEADER + partial {
-                        return Err(FrameError::HeaderTooLarge);
+        let (length, utf8) = match self.state {
+            State::Failed(error) => return Err(error),
+            State::Body { length, utf8 } => (length, utf8),
+            State::Header(mut scan) => {
+                let unread = &self.buffer[self.consumed..];
+                let end = match scan.advance(unread[scan.position()..].iter().copied()) {
+                    Ok(Some(end)) => end,
+                    Ok(None) => {
+                        self.state = State::Header(scan);
+                        self.compact();
+                        return Ok(None);
                     }
-                    self.state = State::Header {
-                        scanned: unread.len().saturating_sub(partial),
-                    };
-                    self.compact();
-                    return Ok(None);
+                    Err(error) => {
+                        self.state = State::Failed(error);
+                        return Err(error);
+                    }
                 };
-                if length > MAX_HEADER {
-                    return Err(FrameError::HeaderTooLarge);
-                }
-                #[cfg(feature = "test-utils")]
-                {
-                    self.work.header_parses += 1;
-                }
-                let header = Header::parse(&unread[..length])?;
-                let start = length + DELIMITER.len();
-                (start, start + header.length, header.utf8)
+                let header = match Header::parse(&unread[..end - DELIMITER.len()]) {
+                    Ok(header) => header,
+                    Err(error) => {
+                        self.state = State::Failed(error);
+                        return Err(error);
+                    }
+                };
+                self.consumed += end;
+                (header.length, header.utf8)
             }
         };
-        self.state = State::Body { start, end, utf8 };
-        let Some(body) = unread.get(start..end) else {
+        let Some(body) = self.buffer[self.consumed..].get(..length) else {
+            self.state = State::Body { length, utf8 };
             self.compact();
             return Ok(None);
         };
         let body = body.to_vec();
-        self.consumed += end;
+        self.consumed += length;
         self.state = State::default();
         Ok(Some(Frame { body, utf8 }))
     }
 
-    /// How many bytes wait for the rest of their frame or to be taken.
+    /// How many bytes wait for the rest of their frame or to be taken. A header counts until
+    /// [`next_frame`](Self::next_frame) has read it.
     #[must_use]
     pub fn buffered(&self) -> usize {
         self.buffer.len() - self.consumed
@@ -182,21 +211,17 @@ impl FrameDecoder {
     ///
     /// Returns [`FrameError::Truncated`] when it ended inside a frame.
     pub fn finish(&self) -> Result<(), FrameError> {
-        if self.buffered() == 0 {
+        if self.buffered() == 0 && matches!(self.state, State::Header(_)) {
             Ok(())
         } else {
             Err(FrameError::Truncated)
         }
     }
 
-    /// Moves the unread rest to the front, once for all the frames taken before it.
+    /// Moves the unread rest to the front, once for everything taken before it.
     fn compact(&mut self) {
         if self.consumed == 0 {
             return;
-        }
-        #[cfg(feature = "test-utils")]
-        {
-            self.work.compacted_bytes += self.buffer.len() - self.consumed;
         }
         self.buffer.drain(..self.consumed);
         self.consumed = 0;

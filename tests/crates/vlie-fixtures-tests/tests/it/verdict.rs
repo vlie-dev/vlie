@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Public API unit and property tests for `Verdict`, `VerdictDiagnostic`,
-//! `fixture_header_line`, `is_kotlin_fixture_option`, and `javac_column_offset`
+//! `fixture_header_line`, `kotlin_fixture_option`, and `javac_column_offset`
 //! (`verdict.rs`).
 
 use proptest::prelude::*;
 use vlie_fixtures::{
-    Verdict, VerdictDiagnostic, fixture_header_line, is_kotlin_fixture_option, javac_column_offset,
+    Verdict, VerdictDiagnostic, fixture_header_line, javac_column_offset, kotlin_fixture_option,
 };
 
 #[test]
@@ -188,7 +188,7 @@ fn fixture_header_line_trims_key_and_value_and_rejects_non_headers() {
 }
 
 #[test]
-fn is_kotlin_fixture_option_recognizes_every_supported_flag_and_rejects_javac_flags() {
+fn kotlin_fixture_option_recognizes_every_supported_flag_and_rejects_javac_flags() {
     for kotlin_opt in [
         "-XXLanguage:+ContextParameters",
         "-XXLanguage:-MultiDollarInterpolation",
@@ -203,14 +203,38 @@ fn is_kotlin_fixture_option_recognizes_every_supported_flag_and_rejects_javac_fl
         "-Xjsr305-annotations=warn",
         "-Xjspecify-annotations=strict",
         "-Xnullability-annotations=@org.jspecify.annotations:strict",
-        "-P",
-        "plugin:org.jetbrains.kotlin.assignment:annotation=com.example.Value",
         "-P=plugin:org.jetbrains.kotlin.allopen:annotation=com.example.Open",
     ] {
         assert!(
-            is_kotlin_fixture_option(kotlin_opt),
+            kotlin_fixture_option(&[kotlin_opt]).is_some(),
             "should recognize Kotlin option: {kotlin_opt:?}"
         );
+    }
+
+    for (flag, value) in [
+        ("-XXLanguage", "+ContextParameters"),
+        ("-Xreturn-value-checker", "full"),
+        ("-opt-in", "kotlin.RequiresOptIn"),
+        ("-Xjsr305", "strict"),
+        (
+            "-P",
+            "plugin:org.jetbrains.kotlin.assignment:annotation=com.example.Value",
+        ),
+    ] {
+        let words = [flag, value, "-Werror"];
+        let (argument, consumed) = kotlin_fixture_option(&words).unwrap();
+        assert_eq!(argument.flag, flag);
+        assert_eq!(argument.value, Some(value));
+        assert_eq!(consumed, 2);
+    }
+
+    // A Kotlin argument with a missing value still belongs to Kotlin.
+    for flag in ["-P", "-Xreturn-value-checker", "-opt-in", "-Xjsr305"] {
+        let words = [flag];
+        let (argument, consumed) = kotlin_fixture_option(&words).unwrap();
+        assert_eq!(argument.flag, flag);
+        assert_eq!(argument.value, None);
+        assert_eq!(consumed, 1);
     }
 
     for non_kotlin in [
@@ -220,14 +244,12 @@ fn is_kotlin_fixture_option_recognizes_every_supported_flag_and_rejects_javac_fl
         "--enable-preview",
         "--add-modules",
         "-encoding",
-        "-Xreturn-value-checker",
-        "-opt-in",
-        "-Xjsr305",
         "-Pplugin:foo",
+        "plugin:org.jetbrains.kotlin.assignment:annotation=com.example.Value",
         "plugin:other:annotation=x",
     ] {
         assert!(
-            !is_kotlin_fixture_option(non_kotlin),
+            kotlin_fixture_option(&[non_kotlin]).is_none(),
             "should not classify as Kotlin option: {non_kotlin:?}"
         );
     }

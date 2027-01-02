@@ -8,7 +8,7 @@ use crate::diagnostics::{Category, Counterpart, DiagnosticGroup, DiagnosticKind,
 
 /// The level of a diagnostic, in the Language Server Protocol's four levels
 /// (REQ-3424). A configurable diagnostic's level can change at runtime through
-/// [`SeverityOverrides::resolve`].
+/// [`SeverityOverrides::decide_in`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     Error,
@@ -116,29 +116,17 @@ fn more_severe(a: Option<Severity>, b: Option<Severity>) -> Option<Severity> {
 }
 
 impl SeverityOverrides<'_> {
-    /// Resolves the winning `[lint.groups]` setting for `kind`, or `None` if no
-    /// configured group contains `kind`.
+    /// The configured group whose `[lint.groups]` setting decides `kind`, with
+    /// that setting, or `None` if no configured group contains `kind`.
     ///
     /// A language-scoped or `xlint:` group outranks a tier group, which
     /// outranks a broad group. When two groups of the same tier both contain
     /// `kind`, the more severe level wins, and `"off"` (`None`) loses to any
-    /// level.
-    pub fn resolve_group_setting(
-        group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
-        kind: DiagnosticKind,
-    ) -> Option<Option<Severity>> {
-        Self::winning_group(group_overrides, kind).map(|(_, setting)| setting)
-    }
-
-    /// [`resolve_group_setting`](Self::resolve_group_setting) with the group
-    /// whose setting won. Of two groups that agree, the first is named.
+    /// level. Of two groups that agree, the first is named.
     pub(super) fn winning_group(
         group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
         kind: DiagnosticKind,
     ) -> Option<(DiagnosticGroup, Option<Severity>)> {
-        if group_overrides.is_empty() {
-            return None;
-        }
         let mut best: Option<(DiagnosticGroup, Option<Severity>)> = None;
         for (&group, &setting) in group_overrides {
             if !group.contains(kind) {
@@ -177,16 +165,17 @@ impl SeverityOverrides<'_> {
     /// level of a diagnostic that is on.
     pub fn turns_on(&self, kind: DiagnosticKind) -> bool {
         let level = |setting: Option<Setting>| setting.flatten().is_some();
-        let project_group = || Self::resolve_group_setting(self.group_overrides, kind);
+        let project_group =
+            || Self::winning_group(self.group_overrides, kind).map(|(_, setting)| setting);
         level(self.path.rule(kind))
             || self.severity_overrides.contains_key(kind.code())
             || level(self.path.group(kind).or_else(project_group))
     }
 
-    /// Resolves the effective level of `kind` in a file where its level before
-    /// any override is `base`, which the descriptor's level rule gives for the
-    /// file's language features (REQ-3418). Returns `None` if the diagnostic
-    /// is disabled.
+    /// Resolves the effective level of `kind` in a file of `origin` where its
+    /// level before any override is `base`, which the descriptor's level rule
+    /// gives for the file's language features (REQ-3418), and the tier that
+    /// decided it. The level is `None` if the diagnostic is disabled.
     ///
     /// The settings the file has by path decide first: a file
     /// `[lint].exclude` selects has no configurable diagnostic, and then a
@@ -215,27 +204,12 @@ impl SeverityOverrides<'_> {
     /// all nullability diagnostics) without naming every code. `[lint]` is the
     /// least specific tier, applied only when nothing more specific named or
     /// covered this code's category.
-    pub fn resolve(&self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
-        self.resolve_in(kind, base, SourceOrigin::Written)
-    }
-
-    /// [`resolve`](Self::resolve) in a file of `origin`.
     ///
     /// A configurable diagnostic in a generated file is off unless
     /// `[lint].generated` is on, whatever a more specific tier says: the user
     /// can't edit the code, so a warning about it is noise. A diagnostic that
     /// isn't configurable at `base` resolves to `base` in every file, and
     /// with `[lint].generated` on the file resolves as a written one does.
-    pub fn resolve_in(
-        &self,
-        kind: DiagnosticKind,
-        base: Severity,
-        origin: SourceOrigin,
-    ) -> Option<Severity> {
-        self.decide_in(kind, base, origin).level
-    }
-
-    /// [`resolve_in`](Self::resolve_in) with the tier that decided the level.
     pub fn decide_in(
         &self,
         kind: DiagnosticKind,

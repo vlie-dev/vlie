@@ -4,7 +4,8 @@
 use rowan::{TextRange, TextSize};
 use vlie_ide_declaration_rendering::hover;
 use vlie_ide_decorations::inlay_hints::{HintKinds, inlay_hints};
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 /// REQ-8481: member and top-level properties use their initializer or getter.
 #[test]

@@ -120,14 +120,21 @@ fn remove_used(root: &SyntaxNode, unused: &mut FxHashSet<&str>) {
                                 .parent_ancestors()
                                 .any(|a| a.kind() == SyntaxKind::ANNOTATION)) =>
                 {
-                    unused.remove(token.text());
+                    unused.remove(vlie_parse_queries::identifier_token_name(&token).as_str());
                 }
                 SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT => {
-                    for word in token
-                        .text()
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-                    {
-                        unused.remove(word);
+                    // Preserve the words of the written comment, and count
+                    // the words Java reads after Unicode translation too.
+                    let written = token.text();
+                    let translated = vlie_parse_queries::lexer::java::java_identifier_name(written);
+                    let translated =
+                        (translated.as_ref() != written).then_some(translated.as_ref());
+                    for text in std::iter::once(written).chain(translated) {
+                        for word in
+                            text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                        {
+                            unused.remove(word);
+                        }
                     }
                 }
                 _ => {}

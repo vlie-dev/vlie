@@ -5,7 +5,7 @@
 //! addressed, local, and disabled MCP entries (`REQ-6225`).
 
 use crate::agent_daemon::AgentFixture;
-use crate::daemon::address::unused_address;
+use crate::daemon::address::{listen_at_unused_address, unused_address};
 
 #[test]
 fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
@@ -17,17 +17,12 @@ fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
     std::fs::write(&token_file, format!("{secret}\n")).unwrap();
     std::fs::write(&wrong_token_file, "wrong-token\n").unwrap();
 
-    // Start a real vlie-ipc TCP listener on an ephemeral localhost port.
+    // Start a real vlie-ipc TCP listener on an unused localhost port.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let bind_addr: vlie_ipc::Address = "tcp://127.0.0.1:0".parse().unwrap();
-    let token = vlie_ipc::Token::new(secret).unwrap();
-    let listener = runtime
-        .block_on(vlie_ipc::Listener::bind_at(&bind_addr, Some(token)))
-        .unwrap();
-    let live_addr = format!("tcp://127.0.0.1:{}", listener.port().unwrap());
+    let (listener, live_addr) = runtime.block_on(listen_at_unused_address(secret));
     let dead_addr = unused_address();
 
     let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();

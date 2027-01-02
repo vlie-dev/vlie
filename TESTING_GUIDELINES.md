@@ -232,7 +232,8 @@ The section holds one table, with one row per invariant:
   shorthand `tests/it/file.rs::name`) for a companion test target,
   `tests/crates/<crate>-tests/src/file.rs::name` for a companion library
   unit test, or a gold tree such as `tests/layers/cst/` when a gold
-  fixture guards the invariant.
+  fixture guards the invariant. A gold tree does not satisfy the
+  companion crate's unit-test obligation.
 
 A worked row, as it reads in a crate's root module doc:
 

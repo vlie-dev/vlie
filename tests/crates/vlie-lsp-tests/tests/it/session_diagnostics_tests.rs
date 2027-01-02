@@ -18,7 +18,7 @@ use vlie_lsp_protocol::diagnostics::*;
 #[test]
 fn precomputed_findings_respect_the_configured_severity_floor() {
     use std::collections::{BTreeMap, BTreeSet};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let (unit, _) = db.add_java("class A {}");
@@ -57,7 +57,7 @@ fn precomputed_findings_respect_the_configured_severity_floor() {
 #[test]
 fn one_partial_view_marks_the_entire_file_report() {
     use vlie_core::Language;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let text = "class A {}";
@@ -141,7 +141,7 @@ fn equal_items_have_equal_result_ids() {
 fn a_generated_file_reports_errors_and_lints_only_on_request() {
     use std::collections::{BTreeMap, BTreeSet};
     use vlie_core::Language;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     // The kinds a written file and a generated one report, each holding
     // a Kotlin nullable-type warning and a syntax error.
@@ -214,7 +214,8 @@ fn a_generated_file_reports_errors_and_lints_only_on_request() {
 fn multi_view_feature_gated_levels_resolve_per_view() {
     use std::collections::{BTreeMap, BTreeSet};
     use vlie_core::{KotlinFeatures, Language, TargetVersions};
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, LanguageVersions, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, LanguageVersions};
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     let src = "fun f() {\n    var x = 1\n    (x) = 2\n}\n";

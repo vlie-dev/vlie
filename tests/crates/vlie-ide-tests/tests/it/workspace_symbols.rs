@@ -12,7 +12,8 @@ use vlie_ide_symbol_search::workspace_symbols::{
     FileSymbol, FoundSymbol, all_symbol_matches, declaring_files, symbol_matches, workspace_symbols,
 };
 use vlie_item_tree::{symbol_units, unit_files};
-use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_salsa::VlieDatabase;
+use vlie_test_mocks::TestDb;
 
 fn names(found: &[FoundSymbol]) -> Vec<&str> {
     found
@@ -291,7 +292,9 @@ fn a_changed_classpath_changes_the_library_symbols() {
         .join("../vlie-binary-library-tests/tests/fixtures");
     let entry = |name: &str| {
         let path = fixtures.join(name);
-        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+        let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+            .unwrap()
+            .as_bytes();
         vlie_salsa::JarEntry::new(path, hash)
     };
     let mut db = TestDb::new();

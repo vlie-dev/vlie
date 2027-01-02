@@ -9,8 +9,9 @@ use rowan::{TextRange, TextSize};
 use vlie_analysis::Jobs;
 use vlie_core::FileId;
 use vlie_ide_edit::transaction::RefactoringTransaction;
-use vlie_salsa::{AnalysisDraft, Db, TestDb, VlieDatabase};
+use vlie_salsa::{AnalysisDraft, Db, VlieDatabase};
 use vlie_script_execution::{ScriptError, semantic::SemanticGate};
+use vlie_test_mocks::TestDb;
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace::SourceLayout;
 
@@ -600,13 +601,14 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
     use parking_lot::Mutex;
     use std::sync::Arc;
     use vlie_analysis::Schedule;
-    use vlie_salsa::observe_draft_queries;
     use vlie_script_execution::snapshot::StagedTrial;
+    use vlie_test_mocks::QueryRecorder;
     use vlie_workspace::{TemporarySource, stage_temporary_sources};
 
     let original = "class C { int f() { return true; } }";
     let logs = Arc::new(Mutex::new(Some(Vec::new())));
-    let mut db = TestDb::with_logs(logs.clone());
+    let recorder = QueryRecorder::new(logs.clone());
+    let mut db = TestDb::with_recorder(&recorder);
     let path = Path::new(ROOT).join("C.java");
     let (source, id) = db.add_file_at(path.to_str().unwrap(), original, vlie_core::Language::Java);
     db.seal_workspace();
@@ -645,12 +647,11 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
     );
 
     let empty = RefactoringTransaction::new("no changes");
-    let (admitted, drafts) = observe_draft_queries(|| {
-        gate.validate_for_write_with_trial(db.db(), &empty, None, || false)
-    });
+    let (admitted, drafts) = recorder
+        .observe_drafts(|| gate.validate_for_write_with_trial(db.db(), &empty, None, || false));
     assert!(admitted.unwrap().is_empty());
     assert!(drafts.is_empty());
-    let (delta, drafts) = observe_draft_queries(|| {
+    let (delta, drafts) = recorder.observe_drafts(|| {
         gate.check_delta_with_trial(
             db.db(),
             &empty,
@@ -666,12 +667,11 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut noop = RefactoringTransaction::new("replace text with itself");
     replace(&mut noop, db.db(), id, "true", "true");
-    let (admitted, drafts) = observe_draft_queries(|| {
-        gate.validate_for_write_with_trial(db.db(), &noop, None, || false)
-    });
+    let (admitted, drafts) = recorder
+        .observe_drafts(|| gate.validate_for_write_with_trial(db.db(), &noop, None, || false));
     assert!(admitted.is_ok());
     assert!(drafts.is_empty());
-    let (delta, drafts) = observe_draft_queries(|| {
+    let (delta, drafts) = recorder.observe_drafts(|| {
         gate.check_delta_with_trial(
             db.db(),
             &noop,
@@ -687,27 +687,26 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut refused = RefactoringTransaction::new("missing source");
     refused.deletes.push(FileId::new(99));
-    let (error, drafts) = observe_draft_queries(|| {
-        gate.validate_for_write_with_trial(db.db(), &refused, None, || false)
-    });
+    let (error, drafts) = recorder
+        .observe_drafts(|| gate.validate_for_write_with_trial(db.db(), &refused, None, || false));
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
-    let (error, drafts) = observe_draft_queries(|| {
+    let (error, drafts) = recorder.observe_drafts(|| {
         gate.check_delta_with_trial(db.db(), &refused, None, || false, |_, _, _| Vec::new())
     });
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
     let mut fix = RefactoringTransaction::new("repair return type");
     replace(&mut fix, db.db(), id, "true", "1");
-    let (error, drafts) =
-        observe_draft_queries(|| gate.validate_for_write_with_trial(db.db(), &fix, None, || true));
+    let (error, drafts) = recorder
+        .observe_drafts(|| gate.validate_for_write_with_trial(db.db(), &fix, None, || true));
     assert_eq!(error.unwrap_err(), ScriptError::Cancelled);
     assert!(drafts.is_empty());
     assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0);
 
     for delta in [false, true] {
         logs.lock().as_mut().unwrap().clear();
-        let (_, drafts) = observe_draft_queries(|| {
+        let (_, drafts) = recorder.observe_drafts(|| {
             if delta {
                 let delta = gate
                     .check_delta_with_trial(db.db(), &fix, None, || false, |_, _, _| Vec::new())
@@ -739,7 +738,7 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     for delta in [false, true] {
         logs.lock().as_mut().unwrap().clear();
-        let (_, drafts) = observe_draft_queries(|| {
+        let (_, drafts) = recorder.observe_drafts(|| {
             let sources = vec![TemporarySource::Edit {
                 file: id,
                 path: source.path(db.db()).clone(),
@@ -841,8 +840,11 @@ fn semantic_gate_rejects_disagreement_between_physical_and_compilation_view_hash
 #[test]
 fn semantic_gate_refuses_capped_analysis_and_accepts_complete_analysis() {
     use std::time::Duration;
+    use vlie_test_mocks::{timed_parse_observations, with_parse_time};
 
-    let (db, vfs) = fixture(&[("C.java", "class C { int x = 1; }")]);
+    let (mut db, vfs) = fixture(&[("C.java", "class C { int x = 1; }")]);
+    db.db_mut()
+        .set_parse_observations(timed_parse_observations());
     let id = FileId::new(0);
     let source = db.lookup_file(id).unwrap();
     let hash = source.content_hash(db.db());
@@ -857,12 +859,16 @@ fn semantic_gate_refuses_capped_analysis_and_accepts_complete_analysis() {
         deadline: None,
     };
     let observations = db.full_parse_observations();
-    observations.record(id, hash, Duration::from_secs(5));
+    with_parse_time(Duration::from_secs(5), || {
+        observations.measure(id, hash, || ());
+    });
     assert!(
         gate.validate_for_write_with_trial(&db, &tx, None, || false)
             .is_ok()
     );
-    observations.record(id, hash, Duration::from_secs(6));
+    with_parse_time(Duration::from_secs(6), || {
+        observations.measure(id, hash, || ());
+    });
     let refusal = ScriptError::Raised("cannot validate incomplete analysis of /w/C.java".into());
     assert_eq!(
         gate.validate_for_write_with_trial(&db, &tx, None, || false),

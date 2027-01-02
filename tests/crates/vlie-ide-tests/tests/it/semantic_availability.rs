@@ -5,7 +5,8 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{AvailabilityLevel, TestDb};
+use vlie_salsa::AvailabilityLevel;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_decorations::{inlay_hints, lenses};
 use vlie_ide_navigation_targets::{hierarchy_calls, navigation_ext::type_definition};

@@ -19,6 +19,8 @@ async fn handshake_admission_is_bounded_independently_for_each_listener() {
         .tempdir_in("/tmp")
         .unwrap();
     let endpoint = Endpoint::in_directory("handshakes", directory.path()).unwrap();
+    // The socket lies beside its lock, under the same name.
+    let local = endpoint.lock_path().with_extension("sock");
     let addressed = directory.path().join("remote.sock");
     let listeners = Listeners::new(
         endpoint.bind().unwrap(),
@@ -31,12 +33,12 @@ async fn handshake_admission_is_bounded_independently_for_each_listener() {
     let mut peers = Vec::new();
     let mut admitted = Vec::new();
     for _ in 0..MAX_PENDING_HANDSHAKES {
-        peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+        peers.push(UnixStream::connect(&local).await.unwrap());
         let (incoming, origin) = listeners.accept().await;
         assert_eq!(origin, Origin::Local);
         admitted.push(incoming.unwrap());
     }
-    peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+    peers.push(UnixStream::connect(&local).await.unwrap());
     assert!(
         tokio::time::timeout(Duration::from_millis(50), listeners.accept())
             .await
@@ -70,7 +72,7 @@ async fn handshake_admission_is_bounded_independently_for_each_listener() {
         endpoint.connect()
     );
     let client = client.unwrap();
-    peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+    peers.push(UnixStream::connect(&local).await.unwrap());
     let (incoming, origin) = tokio::time::timeout(Duration::from_secs(2), listeners.accept())
         .await
         .unwrap();

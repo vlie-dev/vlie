@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn java_star_import_does_not_shadow_kotlin_list() {

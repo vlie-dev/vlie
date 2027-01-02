@@ -1,0 +1,12 @@
+## Source
+//! tests: J28001 ampersand-starts-no-entity
+//! options: -Xdoclint:syntax -Xdoclint/package:p.*,-p.child$
+//! verdict: javac 27.0.1.1 reject h=c7654736e4074467 compiler.err.dc.bad.entity@5:10
+package p.child$;
+/** Fish & chips. */
+//~^ J28001 ampersand-starts-no-entity
+interface DocBadEntity_package_dollar_descendant_included {}
+
+## Diagnostics
+  (count: 1)
+J28001    DocBadEntity                         This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'.  5:10..5:11    "&"

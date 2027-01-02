@@ -776,14 +776,15 @@ same language and branch. Every artifact is kept for 14 days.
 
 `.github/workflows/platforms.yml` tests what depends on the operating
 system, nightly and on manual dispatch. `local-ipc` runs
-`cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows.
+`cargo test --locked -p vlie-ipc-tests` on Linux, macOS, and Windows.
 `windows-daemon` builds `vlie` and `vlied` on Windows and runs the
 integration tests of `vlied` and the daemon, engine, and language server
-process tests of `vlie`. `windows-lsp` and `macos-lsp` run the same
-tests of paths and file operations in the crates below them.
-`daemon-upgrade` runs on Linux, macOS, and Windows. It builds and
-preserves an ordinary client/engine pair, builds an alternate pair with
-`VLIE_TEST_UPGRADE_BUILD`, and runs
+process tests of `vlie`. `base-filesystem` runs the core, runtime,
+configuration, and store filesystem tests on macOS and Windows.
+`windows-lsp` and `macos-lsp` run the same tests of paths and file
+operations in the crates below them. `daemon-upgrade` runs on Linux,
+macOS, and Windows. It builds and preserves an ordinary client/engine
+pair, builds an alternate pair with `VLIE_TEST_UPGRADE_BUILD`, and runs
 `daemon::upgrade::daemon_upgrade_coexistence` and
 `daemon::mcp::daemon_management_stops_open_mcp` with `--exact`. The
 coexistence test is compiled only for the alternate build and requires
@@ -794,7 +795,8 @@ ARM64 Linux, x64 macOS, and ARM64 Windows, with the runners and the
 toolchain setup of `release-build.yml`. The platform jobs run outside
 `ci.yml`, whose jobs run on Linux only. `code-checks.yml` also compiles
 the `vlie` integration test target with `VLIE_TEST_UPGRADE_BUILD` and
-warnings denied.
+warnings denied, and runs the allocation tests of `vlie-runtime` with
+the `alloc-stats` feature, which every other job leaves off.
 
 ### Closed disagreements
 

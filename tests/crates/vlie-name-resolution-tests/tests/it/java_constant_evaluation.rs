@@ -4,7 +4,7 @@
 use vlie_hir_queries::{FunctionLoc, Pat, Stmt, function_body};
 use vlie_item_tree::MemberItem;
 use vlie_name_resolution::constant::{body_constants, field_constant};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::constant::Constant;
 
 const SOURCE: &str = r#"

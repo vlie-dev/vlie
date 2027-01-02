@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use bytes::Bytes;
+use std::io::{self, ErrorKind};
+
+use bytes::{Bytes, BytesMut};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{Sink, SinkExt as _, Stream, StreamExt as _};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
+use tokio_util::codec::{Decoder, Encoder, Framed, LengthDelimitedCodec};
 
 use crate::{Error, Stream as Io, Token};
 
@@ -15,7 +16,7 @@ use crate::{Error, Stream as Io, Token};
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 /// The maximum payload in either direction before admission.
-pub const MAX_HELLO: usize = 4 * 1024;
+pub(crate) const MAX_HELLO: usize = 4 * 1024;
 
 /// An inclusive range of IPC protocol versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +45,7 @@ impl std::fmt::Display for VersionRange {
     }
 }
 
-/// The first frame of a connection. Its layout, and that of [`Handshake`], never changes, because
+/// The first frame of a connection. Its layout, and that of the answer, never changes, because
 /// peers read them before they have agreed on a version.
 #[derive(Serialize, Deserialize)]
 pub struct Hello {
@@ -55,6 +56,8 @@ pub struct Hello {
 }
 
 impl Hello {
+    /// What a client of the build `build_id` that speaks `versions` says. `token` is empty where
+    /// the transport authenticates the peer.
     pub fn new(build_id: &str, versions: VersionRange, token: &str) -> Self {
         Self {
             build_id: build_id.to_owned(),
@@ -64,10 +67,12 @@ impl Hello {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Handshake {
+/// The answer to a [`Hello`].
+#[derive(Serialize, Deserialize)]
+enum Handshake {
     /// Admitted, at this version.
     Accept(u32),
+    /// Not admitted, for this reason.
     Refuse(Refusal),
 }
 
@@ -82,9 +87,29 @@ pub enum Refusal {
 
 /// What a listener asks of a [`Hello`].
 pub struct Expected<'a> {
+    /// The build the client must be of, or `None` to admit any.
     pub build_id: Option<&'a str>,
+    /// The token the client must send, or `None` where the transport authenticates it.
     pub token: Option<&'a Token>,
+    /// The versions the listener speaks.
     pub versions: VersionRange,
+}
+
+/// Hands over `stream` when `peer`, the user the operating system names at its other end, is the
+/// `expected` one. A stream that is refused is closed with nothing read from it or written to it.
+///
+/// # Errors
+///
+/// Returns an error of the kind `PermissionDenied` for another user, and the error of the query
+/// when the system can't name the peer.
+pub fn admit<S, U: PartialEq>(stream: S, peer: io::Result<U>, expected: &U) -> io::Result<S> {
+    if peer? == *expected {
+        return Ok(stream);
+    }
+    Err(io::Error::new(
+        ErrorKind::PermissionDenied,
+        "the IPC peer is another user",
+    ))
 }
 
 /// The direction or destination of a bridged byte stream.
@@ -147,27 +172,70 @@ pub enum Message {
     },
 }
 
-type Frames = Framed<Box<dyn Io>, LengthDelimitedCodec>;
+/// Payloads behind their length, which tells a stream that ends between two frames from one that
+/// ends inside a frame.
+struct Lengths {
+    codec: LengthDelimitedCodec,
+    /// Whether the length of a frame has been taken and its payload hasn't.
+    inside: bool,
+}
+
+impl Decoder for Lengths {
+    type Item = BytesMut;
+    type Error = io::Error;
+
+    fn decode(&mut self, bytes: &mut BytesMut) -> io::Result<Option<BytesMut>> {
+        let before = bytes.len();
+        let payload = self.codec.decode(bytes)?;
+        // Without a payload, the codec takes nothing but a length.
+        self.inside = payload.is_none() && (self.inside || bytes.len() < before);
+        Ok(payload)
+    }
+
+    fn decode_eof(&mut self, bytes: &mut BytesMut) -> io::Result<Option<BytesMut>> {
+        // The codec alone forgets a length it has taken, and the frame would be lost silently.
+        match self.decode(bytes)? {
+            None if self.inside || !bytes.is_empty() => Err(io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "the IPC stream ended inside a frame",
+            )),
+            payload => Ok(payload),
+        }
+    }
+}
+
+impl Encoder<Bytes> for Lengths {
+    type Error = io::Error;
+
+    fn encode(&mut self, payload: Bytes, bytes: &mut BytesMut) -> io::Result<()> {
+        self.codec.encode(payload, bytes)
+    }
+}
+
+type Frames = Framed<Box<dyn Io>, Lengths>;
 
 /// An admitted channel.
-pub struct Channel(Frames, u32);
+pub struct Channel(Frames);
 
 impl Channel {
+    /// Say `hello` on `stream`, whose peer the transport has verified, and wait for the answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Hello exceeds 4 KiB, the transport fails, the peer closes the
+    /// stream, or its answer is a refusal, invalid, or a version the Hello doesn't offer.
     pub async fn connect(stream: Box<dyn Io>, hello: &Hello) -> Result<Self, Error> {
         let mut frames = framed(stream);
-        frames.codec_mut().set_max_frame_length(MAX_HELLO);
         if hello.build_id.len().saturating_add(hello.token.len()) > MAX_HELLO {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "the IPC Hello exceeds 4 KiB",
-            )
-            .into());
+            return Err(
+                io::Error::new(ErrorKind::InvalidInput, "the IPC Hello exceeds 4 KiB").into(),
+            );
         }
         send(&mut frames, hello).await?;
         match receive(&mut frames).await? {
             Some(Handshake::Accept(version)) if hello.versions.contains(version) => {
-                frames.codec_mut().set_max_frame_length(MAX_FRAME);
-                Ok(Self(frames, version))
+                frames.codec_mut().codec.set_max_frame_length(MAX_FRAME);
+                Ok(Self(frames))
             }
             Some(Handshake::Accept(accepted)) => Err(Error::Unoffered {
                 accepted,
@@ -182,9 +250,14 @@ impl Channel {
         }
     }
 
+    /// Wait for the Hello of a client on `stream` and answer it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the transport fails, the peer closes the stream, or its Hello is
+    /// invalid or not what is `expected`. A peer without the token gets no answer.
     pub async fn accept(stream: Box<dyn Io>, expected: &Expected<'_>) -> Result<Self, Error> {
         let mut frames = framed(stream);
-        frames.codec_mut().set_max_frame_length(MAX_HELLO);
         let hello: Hello = receive(&mut frames).await?.ok_or(Error::Closed)?;
         // A peer without the token learns nothing, not even that a daemon listens.
         if expected
@@ -206,14 +279,8 @@ impl Channel {
             });
         };
         send(&mut frames, &Handshake::Accept(version)).await?;
-        frames.codec_mut().set_max_frame_length(MAX_FRAME);
-        Ok(Self(frames, version))
-    }
-
-    /// The protocol version both sides agreed on.
-    #[must_use]
-    pub fn version(&self) -> u32 {
-        self.1
+        frames.codec_mut().codec.set_max_frame_length(MAX_FRAME);
+        Ok(Self(frames))
     }
 
     /// Write a message. If interrupted, the frame may already have been queued or sent.
@@ -269,13 +336,21 @@ impl Receiver {
     }
 }
 
-pub fn framed<T: AsyncRead + AsyncWrite>(stream: T) -> Framed<T, LengthDelimitedCodec> {
-    LengthDelimitedCodec::builder()
-        .max_frame_length(MAX_FRAME)
-        .new_framed(stream)
+/// Frames of a stream whose peer isn't admitted yet.
+fn framed(stream: Box<dyn Io>) -> Frames {
+    let codec = LengthDelimitedCodec::builder()
+        .max_frame_length(MAX_HELLO)
+        .new_codec();
+    Framed::new(
+        stream,
+        Lengths {
+            codec,
+            inside: false,
+        },
+    )
 }
 
-pub async fn send<T: Serialize, S: Sink<Bytes, Error = std::io::Error> + Unpin>(
+async fn send<T: Serialize, S: Sink<Bytes, Error = io::Error> + Unpin>(
     sink: &mut S,
     message: &T,
 ) -> Result<(), Error> {
@@ -284,10 +359,7 @@ pub async fn send<T: Serialize, S: Sink<Bytes, Error = std::io::Error> + Unpin>(
     Ok(())
 }
 
-pub async fn receive<
-    T: DeserializeOwned,
-    S: Stream<Item = std::io::Result<bytes::BytesMut>> + Unpin,
->(
+async fn receive<T: DeserializeOwned, S: Stream<Item = io::Result<BytesMut>> + Unpin>(
     stream: &mut S,
 ) -> Result<Option<T>, Error> {
     let Some(frame) = stream.next().await.transpose()? else {

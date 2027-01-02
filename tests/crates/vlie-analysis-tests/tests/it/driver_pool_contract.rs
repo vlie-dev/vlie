@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vlie_analysis::driver::{DriverError, Jobs, fan_out};
 use vlie_runtime::scheduler::{Lane, Scheduler};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The caller and its workers share the session's job budget even
 /// when the daemon has more available batch permits.

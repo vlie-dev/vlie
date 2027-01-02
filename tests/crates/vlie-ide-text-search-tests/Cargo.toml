@@ -24,6 +24,7 @@ rustc-hash = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support" }
 zip = { workspace = true }

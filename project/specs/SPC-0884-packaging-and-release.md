@@ -1032,24 +1032,35 @@ when `gh` fails.
 
 ### Release upgrade notices
 
-The `vlie-config::release` worker requests the public GitHub release
-list over HTTPS (the 30 newest releases, with an 8 MiB response limit
-after decoding; longer responses are rejected even with a valid JSON
-prefix), with no user identifier, project data or installed version
-(`REQ-0797`). It chooses the greatest valid SemVer in each channel,
-excluding draft releases. A `nightly-*` tag is no version, so a nightly
-build is never announced, and the page holds more than 20 versioned
-releases beside the seven nightly builds that are kept. The user's
-configuration directory holds `release-check.json` and an advisory lock.
-The worker records the attempt before requesting the list, so concurrent
-CLI and language server sessions share a 24-hour limit even when the
-request fails. The request has a five-second timeout. The cached
-versions and the last version announced for each channel suppress
-duplicate notices. The notice gives the release tag link and
-installation command for recognizable package-manager, Cargo or
-installer paths, or the release download link. The worker makes no
-change to the installed binaries. All lookup and state failures are
-silent. See `SPC-0770` for the opt-out configuration.
+The `vlie-release-check` worker requests the public GitHub release list
+over HTTPS (the 30 newest releases, with an 8 MiB response limit after
+decoding; longer responses are rejected even with a valid JSON prefix),
+with no user identifier, project data or installed version (`REQ-0797`).
+It chooses the greatest valid SemVer in each channel, excluding draft
+releases. A `nightly-*` tag is no version, so a nightly build is never
+announced, and the page holds more than 20 versioned releases beside the
+seven nightly builds that are kept. The user's configuration directory
+holds `release-check.json` and an advisory lock. `FileReleaseStateStore`
+implements the `ReleaseStateStore` port: it creates the directory,
+acquires the advisory lock without waiting for another holder, and
+grants a `ReleaseStateSession` until the lookup and notice delivery
+finish. The session reads raw state bytes and replaces them atomically
+with a temporary file in the same directory. `check_with_store` makes
+the state, parsing, clock, transport and notice decisions through those
+ports, using the same policy with the filesystem and in-memory state
+stores. An unavailable clock prevents opening the store. Failure to
+publish an attempt prevents a lookup; failure to publish its result
+leaves the attempt recorded without delivering a notice. The worker
+records the attempt before requesting the list, so concurrent CLI and
+language server sessions share a 24-hour limit even when the request
+fails. A recorded attempt that lies ahead of the clock doesn't count, so
+a clock that was put back holds no check back. The request has a
+five-second timeout. The cached versions and the last version announced
+for each channel suppress duplicate notices. The notice gives the
+release tag link and installation command for recognizable
+package-manager, Cargo or installer paths, or the release download link.
+The worker makes no change to the installed binaries. All lookup and
+state failures are silent. See `SPC-0770` for the opt-out configuration.
 
 ## Failure paths
 

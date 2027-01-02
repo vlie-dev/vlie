@@ -1412,7 +1412,7 @@ fn corrupt_class_entry_retains_its_name_and_healthy_sibling() {
     }
     jar.finish().unwrap();
     let db = VlieDatabase::new();
-    let hash = *vlie_runtime::hash_classpath_entry(&path)
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
         .unwrap()
         .as_bytes();
     for (release, expected_path) in [

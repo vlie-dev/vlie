@@ -10,7 +10,7 @@ use vlie_analysis::driver::{
     diagnostics_for_costed, fan_out, order_by_cost, pool, resume_with,
 };
 use vlie_salsa::SourceFile;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
     let mut db = TestDb::new();

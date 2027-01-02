@@ -117,12 +117,6 @@ impl Scheduler {
         .await
     }
 
-    /// Observe the fixed workers after every worker has processed the barrier.
-    #[cfg(feature = "test-utils")]
-    pub fn test_worker_ids(&self) -> Vec<std::thread::ThreadId> {
-        self.0.pool.broadcast(|_| std::thread::current().id())
-    }
-
     /// Ask every fixed worker to purge its heap when it next becomes idle.
     pub fn purge_workers(&self) {
         self.0.pool.spawn_broadcast(|_| crate::memory::purge());

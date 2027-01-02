@@ -11,7 +11,7 @@ use vlie_core::Language;
 #[test]
 fn a_descriptor_outside_the_default_build_declares_no_module() {
     let named = |built: bool| {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (_, file_id) = db.add_file_at(
             "src/module-info.java",
             "module m { exports p; }\n",
@@ -45,12 +45,12 @@ fn a_jdk_replaced_in_place_rebuilds_the_graphs_jdk_modules() {
     use vlie_salsa::{ClasspathInput, JarEntry};
 
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
-    let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
+    let mut db = vlie_test_mocks::TestDb::with_logs(Arc::clone(&logs));
     db.add_file_at("A.java", "class A {}\n", Language::Java);
     let image = PathBuf::from("/replaced-jdk/lib/modules");
     let classpath =
         ClasspathInput::new(db.db(), Arc::from([JarEntry::new(image.clone(), [1; 16])]));
-    vlie_salsa::Db::set_classpath(db.db_mut(), classpath);
+    db.db_mut().set_classpath(classpath);
     db.seal_workspace();
     let executed = |logs: &Mutex<Option<Vec<String>>>| {
         let events = logs.lock().replace(Vec::new()).unwrap_or_default();

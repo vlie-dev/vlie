@@ -16,12 +16,6 @@ use crate::archive_memo::ArchiveMemo;
 use crate::cancellation;
 use crate::filesystem::{self, DirectoryEntry, EntryKind};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// Number of archive content reads on this thread.
-    pub static ARCHIVE_HASH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Stream the file at `path` through xxHash3.
 ///
 /// # Errors
@@ -37,31 +31,9 @@ fn hash_open_file(file: &mut std::fs::File) -> io::Result<ContentHash> {
     Ok(ContentHash::from_xxh3_128(hasher.digest128()))
 }
 
-/// The content hash of the archive at `path`: for a ZIP archive the hash of
-/// its central directory, and for any other file the whole-file hash.
-///
-/// # Errors
-///
-/// Returns the error opening or reading the file.
-pub fn hash_archive(path: &Path) -> io::Result<ContentHash> {
-    ContentHash::of_archive_reader(&mut std::fs::File::open(path)?)
-}
-
-/// Hash a classpath entry without caching: an archive or a directory of
-/// `.class` files and service descriptors in sorted order.
-///
-/// # Errors
-///
-/// Returns the error opening or reading the entry.
-pub fn hash_classpath_entry(path: &Path) -> io::Result<ContentHash> {
-    cancellation::checkpoint();
-    match hash_archive(path) {
-        Err(_) if path.is_dir() => hash_unconfined_class_directory(path),
-        result => result,
-    }
-}
-
-/// Hash a classpath entry, reusing a file fingerprint when its status-change
+/// Hash a classpath entry: an archive by its central directory, any other file
+/// by its bytes, and a directory by its `.class` files and service descriptors
+/// in sorted order. A file's fingerprint is used again when its status-change
 /// stamp was settled before the original read.
 ///
 /// # Errors
@@ -71,9 +43,8 @@ pub fn hash_classpath_entry_cached(path: &Path) -> io::Result<ContentHash> {
     cancellation::checkpoint();
     match std::fs::File::open(path) {
         Ok(mut file) if file.metadata()?.is_file() => hash_open_archive_cached(&mut file),
-        Ok(_) => hash_unconfined_class_directory(path),
-        Err(_) if path.is_dir() => hash_unconfined_class_directory(path),
-        Err(error) => Err(error),
+        Err(error) if !path.is_dir() => Err(error),
+        _ => class_directory_snapshot(path).map(|(hash, _)| hash),
     }
 }
 
@@ -115,8 +86,6 @@ pub fn hash_open_archive_cached(file: &mut std::fs::File) -> io::Result<ContentH
     let started = SystemTime::now();
     let stamp = FileStamp::of(&file.metadata()?);
     let mut hash_file = || {
-        #[cfg(feature = "test-utils")]
-        ARCHIVE_HASH_READS.set(ARCHIVE_HASH_READS.get() + 1);
         let hash = ContentHash::of_archive_reader(file)?;
         if stamp != FileStamp::of(&file.metadata()?) {
             return Err(io::Error::new(
@@ -129,14 +98,10 @@ pub fn hash_open_archive_cached(file: &mut std::fs::File) -> io::Result<ContentH
     if let Some(key) = stamp.as_ref().filter(|stamp| stamp.settled_before(started)) {
         HASHES
             .get_or_init_if(key.clone(), || hash_file().map_err(Arc::new), Result::is_ok)
-            .map_err(io::Error::other)
+            .map_err(|error| io::Error::new(error.kind(), error))
     } else {
         hash_file()
     }
-}
-
-fn hash_unconfined_class_directory(path: &Path) -> io::Result<ContentHash> {
-    class_directory_snapshot(path).map(|(hash, _)| hash)
 }
 
 /// The content identity of a class directory and the hashes of its individual
@@ -148,27 +113,7 @@ fn hash_unconfined_class_directory(path: &Path) -> io::Result<ContentHash> {
 pub fn class_directory_snapshot(
     path: &Path,
 ) -> io::Result<(ContentHash, Vec<(String, ContentHash)>)> {
-    walk_class_directory(path, ordinary_class_entries, |p| std::fs::File::open(p))
-}
-
-fn ordinary_class_entries(path: &Path) -> io::Result<Vec<DirectoryEntry>> {
-    std::fs::read_dir(path)?
-        .map(|entry| {
-            let entry = entry?;
-            let meta = entry.metadata()?;
-            let kind = if meta.is_dir() {
-                EntryKind::Directory
-            } else if meta.is_file() {
-                EntryKind::File
-            } else {
-                EntryKind::Other
-            };
-            Ok(DirectoryEntry {
-                name: entry.file_name(),
-                kind,
-            })
-        })
-        .collect()
+    walk_class_directory(path, filesystem::list_directory, |p| std::fs::File::open(p))
 }
 
 fn walk_class_directory(

@@ -4,7 +4,8 @@
 use salsa::Setter as _;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{AvailabilityLevel, SourceFile, SourcePaths, TestDb};
+use vlie_salsa::{AvailabilityLevel, SourceFile, SourcePaths};
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_ide_diagnostic_reports::{DiagnosticCache, Invalidation, file_cross_file_surface};

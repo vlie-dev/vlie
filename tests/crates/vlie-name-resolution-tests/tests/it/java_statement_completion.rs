@@ -8,7 +8,7 @@
 //! pattern variables.
 
 use vlie_hir_queries::{Expr, FunctionLoc, Stmt, function_body};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rustc_hash::FxHashSet;
 use vlie_hir_queries::flow::FlowControl;

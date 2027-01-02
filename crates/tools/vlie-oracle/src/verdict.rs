@@ -39,7 +39,7 @@ use vlie_fixtures::inferred_types::{
 use vlie_fixtures::{
     FixtureCompiler, FixtureFile, FixtureHeaderEncoding, FixtureHeaderSplit, ReferencePins,
     Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict, declared_module,
-    fixture_header_line, fixture_source_hash, is_kotlin_fixture_option, split_multi_file_fixture,
+    fixture_header_line, fixture_source_hash, kotlin_fixture_option, split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
@@ -319,11 +319,22 @@ impl CompilerInputs {
                 "preview" => set_flag(&mut inputs.preview, key, value, "true")?,
                 "xlint" => inputs.xlint.extend(list(value)),
                 "options" => {
-                    for word in value.split_whitespace() {
-                        if is_kotlin_fixture_option(word) {
-                            inputs.kotlin_args.push(word.to_string());
+                    let words: Vec<_> = value.split_whitespace().collect();
+                    let mut rest = words.iter();
+                    while let Some(word) = rest.as_slice().first() {
+                        if let Some((_, count)) = kotlin_fixture_option(rest.as_slice()) {
+                            inputs
+                                .kotlin_args
+                                .extend(rest.by_ref().take(count).map(|word| word.to_string()));
                         } else {
-                            inputs.options.push(word.to_string());
+                            let count = if vlie_core::javac_option_takes_value(word) {
+                                2
+                            } else {
+                                1
+                            };
+                            inputs
+                                .options
+                                .extend(rest.by_ref().take(count).map(|word| word.to_string()));
                         }
                     }
                 }

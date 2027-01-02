@@ -52,22 +52,10 @@ pub struct CompilerKeyMap {
 }
 
 impl CompilerKeyMap {
-    /// Add codes for a javac key narrowed by one diagnostic fragment.
-    pub fn add_fragment_codes(&mut self, key: &str, fragment: &str, codes: &[&str]) {
-        self.javac_fragment.insert(
-            (key.to_owned(), fragment.to_owned()),
-            codes.iter().map(|code| (*code).to_owned()).collect(),
-        );
-    }
-
     /// Builds the map from every descriptor in the table.
     pub fn from_descriptors() -> Self {
-        Self::from_kinds(DiagnosticKind::ALL)
-    }
-
-    fn from_kinds(kinds: &[DiagnosticKind]) -> Self {
         let mut map = CompilerKeyMap::default();
-        for kind in kinds {
+        for kind in DiagnosticKind::ALL {
             let code = kind.code().to_string();
             match kind.counterpart() {
                 Counterpart::VlieOnly => {
@@ -86,11 +74,10 @@ impl CompilerKeyMap {
                         };
                         match narrowed {
                             Some((table, bare, by)) => {
-                                let codes =
-                                    table.entry((bare.to_string(), by.to_string())).or_default();
-                                if !codes.contains(&code) {
-                                    codes.push(code.clone());
-                                }
+                                table
+                                    .entry((bare.to_string(), by.to_string()))
+                                    .or_default()
+                                    .push(code.clone());
                                 push_code(&mut map.javac_narrowed, bare, &code);
                             }
                             None => push_code(&mut map.javac, key, &code),
@@ -172,28 +159,6 @@ impl CompilerKeyMap {
     pub fn is_vlie_only(&self, code: &str) -> bool {
         self.vlie_only.contains(code)
     }
-
-    /// A map holding exactly the given javac and kotlinc entries and
-    /// Vlie-only codes, so that a test of a report states its own map.
-    pub fn from_entries(
-        javac: &[(&str, &[&str])],
-        kotlinc: &[(&str, &[&str])],
-        vlie_only: &[&str],
-    ) -> Self {
-        let mut map = CompilerKeyMap::default();
-        for (key, codes) in javac {
-            for code in *codes {
-                push_code(&mut map.javac, key, code);
-            }
-        }
-        for (name, codes) in kotlinc {
-            for code in *codes {
-                push_code(&mut map.kotlinc, name, code);
-            }
-        }
-        map.vlie_only = vlie_only.iter().map(|code| code.to_string()).collect();
-        map
-    }
 }
 
 fn push_code(map: &mut BTreeMap<String, Vec<String>>, key: &str, code: &str) {
@@ -204,8 +169,7 @@ fn push_code(map: &mut BTreeMap<String, Vec<String>>, key: &str, code: &str) {
 }
 
 /// How a descriptor key narrows the javac key it names.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Narrowing<'a> {
+enum Narrowing<'a> {
     /// `key(fragment)`: by the diagnostic's first `compiler.misc` fragment.
     Fragment(&'a str, &'a str),
     /// `key[kind]`: by the symbol kind of its first argument.
@@ -214,7 +178,7 @@ pub enum Narrowing<'a> {
 
 /// A descriptor key written `key(fragment)` or `key[kind]`, split into its
 /// parts, or `None` for a bare key.
-pub fn split_narrowing(key: &str) -> Option<Narrowing<'_>> {
+fn split_narrowing(key: &str) -> Option<Narrowing<'_>> {
     if let Some((bare, rest)) = key.split_once('(') {
         return Some(Narrowing::Fragment(bare, rest.strip_suffix(')')?));
     }

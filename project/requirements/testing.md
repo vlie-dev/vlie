@@ -602,6 +602,9 @@ layer that owns it. Its crate-level unit tests remain independent. The
 owning crate MUST also have focused unit tests for its own decisions
 under REQ-9419 and REQ-9420.
 
+This obligation and the unit-test obligation in REQ-9420 apply
+independently to the same property.
+
 One form per layer lets a fixture receive a compiler verdict, which a
 source held in a Rust string can't, and lets a catalog row land as one
 file.
@@ -759,6 +762,9 @@ substitutes from `tests/crates/vlie-test-mocks/` without relying on live
 disks, processes, or servers. Test-only production exports MUST NOT be
 added.
 
+A production adapter and its substitute MUST satisfy the same port
+contract. Test-only helpers and features belong in the test crates.
+
 Independent crate-level unit tests catch regressions immediately at the
 owning crate boundary and keep every port contract verifiable without
 running the full analysis stack.
@@ -911,7 +917,6 @@ from the other, and the recorded verdict then belongs to neither.
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs,
   tests/crates/vlie-gold-tests/tests/it/agreement.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The committed map from reference compiler keys to Vlie diagnostic codes

@@ -27,7 +27,7 @@ vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-script-api = { path = "../../../crates/ext/vlie-script-api" }

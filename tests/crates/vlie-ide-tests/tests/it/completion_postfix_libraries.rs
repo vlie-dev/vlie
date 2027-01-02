@@ -6,7 +6,7 @@ use std::sync::Arc;
 use vlie_core::Language::{Java, Kotlin};
 use vlie_salsa::ClasspathInput;
 use vlie_salsa::JarEntry;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::completion_public::end_of;
 use vlie_ide_completion::completion::{CompletionKind, completion};

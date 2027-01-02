@@ -199,7 +199,6 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
         .collect::<Vec<_>>()
         .join("\n");
     for (package, case) in [
-        ("vlie-runtime-tests", "filesystem_handle_contract::"),
         ("vlie-analysis-tests", "configuration_diagnostics::"),
         ("vlied-tests", "output_path_spellings::"),
         ("vlie-ide-tests", "transaction_target_spellings::"),
@@ -213,6 +212,32 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
         );
     }
     assert!(!commands.contains("--lib"));
+    let base = jobs["base-filesystem"];
+    let runners: BTreeSet<_> = base["strategy"]["matrix"]["include"]
+        .as_array()
+        .context("base filesystem matrix")?
+        .iter()
+        .filter_map(|entry| entry["runner"].as_str())
+        .collect();
+    assert_eq!(runners, BTreeSet::from(["macos-15", "windows-2025"]));
+    for case in [
+        "atomic_files::",
+        "filesystem::",
+        "windows_filesystem::",
+        "publication::",
+        "jdk::",
+        "path_probe::",
+    ] {
+        assert!(
+            steps(base).any(|step| {
+                step["run"].as_str().is_some_and(|run| {
+                    run.contains("-p vlie-runtime-tests --test it --")
+                        && run.split_whitespace().any(|word| word == case)
+                })
+            }),
+            "vlie-runtime-tests {case}"
+        );
+    }
     assert_eq!(
         jobs["linux-ipc"]["if"],
         "github.workflow == 'Test: Platforms'"

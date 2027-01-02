@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_resolution::import_map::{ImportAt, resolve_kotlin_named_import};
 

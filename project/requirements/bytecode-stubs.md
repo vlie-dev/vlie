@@ -194,8 +194,7 @@ a build's own output tree resolve.
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/base/vlie-core/src/file_id/mod.rs,
-  crates/frontend/vlie-binary-archives/src/automatic_module.rs,
+- tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-binary-archives/src/jimage.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
@@ -207,6 +206,8 @@ a build's own output tree resolve.
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_symbols_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/runtime_image_identity.rs,
+  tests/crates/vlie-core-tests/tests/file_identity.rs,
+  tests/crates/vlie-runtime-tests/tests/it/archive_hash.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs]
@@ -330,8 +331,7 @@ decoded values.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/archive_memo.rs,
-  tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 When several threads miss the archive index memo for one archive at the
@@ -359,8 +359,7 @@ different one.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/archive_memo.rs,
-  tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
@@ -496,9 +495,8 @@ it, because most dependencies are never touched in a given session.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
-  crates/base/vlie-core/src/file_id/mod.rs]
+- tests: [tests/crates/vlie-core-tests/tests/file_identity.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's
 content hash, not on file timestamps.
@@ -579,7 +577,6 @@ that depends on the same archive.
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
-  crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT

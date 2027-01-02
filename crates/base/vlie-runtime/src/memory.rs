@@ -30,6 +30,25 @@ pub fn purge() {
 pub use sys::{current_rss, peak_rss, physical_memory, private_rss};
 
 mod sys {
+    /// What `pages` pages of memory hold, in bytes.
+    #[cfg(unix)]
+    fn pages_in_bytes(pages: u64) -> Option<u64> {
+        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        pages.checked_mul(u64::try_from(page).ok()?)
+    }
+
+    /// The pages of this process that are in memory, and how many of them a
+    /// file backs.
+    #[cfg(target_os = "linux")]
+    fn resident_pages() -> Option<(u64, u64)> {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let mut counts = statm
+            .split_whitespace()
+            .map_while(|count| count.parse().ok());
+        Some((counts.nth(1)?, counts.next()?))
+    }
+
     /// This process's peak resident memory in bytes.
     #[cfg(not(unix))]
     pub fn peak_rss() -> Option<u64> {
@@ -77,11 +96,7 @@ mod sys {
     /// This process's resident memory now, in bytes.
     #[cfg(target_os = "linux")]
     pub fn current_rss() -> Option<u64> {
-        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-        let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
-        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        pages.checked_mul(u64::try_from(page).ok()?)
+        pages_in_bytes(resident_pages()?.0)
     }
 
     /// This process's resident memory now, in bytes.
@@ -114,15 +129,8 @@ mod sys {
     #[cfg(unix)]
     pub fn physical_memory() -> Option<u64> {
         // SAFETY: `sysconf` reads a configuration value and has no preconditions.
-        let (pages, page) = unsafe {
-            (
-                libc::sysconf(libc::_SC_PHYS_PAGES),
-                libc::sysconf(libc::_SC_PAGESIZE),
-            )
-        };
-        u64::try_from(pages)
-            .ok()?
-            .checked_mul(u64::try_from(page).ok()?)
+        let pages = unsafe { libc::sysconf(libc::_SC_PHYS_PAGES) };
+        pages_in_bytes(u64::try_from(pages).ok()?)
     }
 
     /// The machine's physical memory in bytes.
@@ -171,15 +179,8 @@ mod sys {
     /// which the kernel can drop and read back from the file.
     #[cfg(target_os = "linux")]
     pub fn private_rss() -> Option<u64> {
-        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-        let mut fields = statm.split_whitespace().skip(1);
-        let resident: u64 = fields.next()?.parse().ok()?;
-        let shared: u64 = fields.next()?.parse().ok()?;
-        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        resident
-            .saturating_sub(shared)
-            .checked_mul(u64::try_from(page).ok()?)
+        let (resident, shared) = resident_pages()?;
+        pages_in_bytes(resident.saturating_sub(shared))
     }
 
     /// The memory this process alone holds now, in bytes.

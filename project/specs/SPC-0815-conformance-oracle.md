@@ -153,7 +153,7 @@ The default, `--isolate`, `--kotlin-testdata`, and `--project` modes all
 compare diagnostics through `oracle::report::compare`
 (`crates/tools/vlie-oracle/src/oracle/report.rs`), using the shared
 parsers in `oracle::parse` and the runtime key map
-`vlie_runtime::CompilerKeyMap`
+`vlie_diagnostics::CompilerKeyMap`
 (`crates/base/vlie-diagnostics/src/diagnostics/keymap.rs`), which
 `oracle::keymap` looks parsed diagnostics up in.
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 use vlie_type_model::{Type, TypeArg, TypeKind};

@@ -233,6 +233,23 @@ mod cases {
         assert_eq!(read(|k, v| format!("//!  {k} :  {v}\n")), expected);
     }
 
+    #[test]
+    fn split_kotlin_arguments_are_not_javac_operands() {
+        let inputs = CompilerInputs::read(&["//! options: -XXLanguage +WhenGuards -Xname-based-destructuring complete -P plugin:example:flag=value -encoding -Wextra".into()]).unwrap();
+        assert_eq!(
+            inputs.kotlin_args,
+            [
+                "-XXLanguage",
+                "+WhenGuards",
+                "-Xname-based-destructuring",
+                "complete",
+                "-P",
+                "plugin:example:flag=value"
+            ]
+        );
+        assert_eq!(inputs.options, ["-encoding", "-Wextra"]);
+    }
+
     /// The gold harness refuses each of these headers, so a verdict recorded
     /// with a default in place of one would judge another program.
     #[test]

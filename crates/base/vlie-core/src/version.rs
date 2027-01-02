@@ -7,7 +7,7 @@
 //! See `project/specs/SPC-0180-target-language-versions.md` for the version
 //! catalog and the rationale behind the floor each type enforces.
 
-use crate::{KotlinCompilerVersion, KotlinFeatures, KotlincChange};
+use crate::{KotlinCompilerVersion, KotlinFeatures, KotlincChange, kotlinc_arguments};
 
 /// A Java language version (e.g. `8`, `11`, `17`, `21`).
 ///
@@ -500,7 +500,7 @@ impl KotlinVersion {
 
     /// The first kotlinc release that refuses this language version, if one
     /// does: 2.5.0 accepts none before 2.2.
-    pub fn refused_from(self) -> Option<KotlinCompilerVersion> {
+    fn refused_from(self) -> Option<KotlinCompilerVersion> {
         (self < Self::V2_2).then_some(KotlinCompilerVersion::new(2, 5, 0))
     }
 
@@ -508,22 +508,10 @@ impl KotlinVersion {
     /// `-language-version <ver>` or `-language-version=<ver>`, the last valid
     /// setting winning.
     pub fn from_compiler_args<S: AsRef<str>>(args: &[S]) -> Option<Self> {
-        let mut version = None;
-        let mut iter = args.iter();
-        while let Some(arg) = iter.next() {
-            let arg = arg.as_ref();
-            let raw = if let Some(val) = arg.strip_prefix("-language-version=") {
-                Some(val)
-            } else if arg == "-language-version" {
-                iter.next().map(AsRef::as_ref)
-            } else {
-                None
-            };
-            if let Some(parsed) = raw.and_then(Self::of_release) {
-                version = Some(parsed);
-            }
-        }
-        version
+        kotlinc_arguments(args)
+            .filter(|argument| argument.flag == "-language-version")
+            .filter_map(|argument| argument.value.and_then(Self::of_release))
+            .last()
     }
 }
 

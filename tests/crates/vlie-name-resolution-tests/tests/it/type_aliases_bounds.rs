@@ -17,7 +17,8 @@ use vlie_declarations_kotlin::{
 };
 use vlie_item_tree::{Name, TypeRef};
 use vlie_name_resolution as _;
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 fn named(qualifier: &[&str], name: &str, args: Vec<TypeRef>) -> TypeRef {

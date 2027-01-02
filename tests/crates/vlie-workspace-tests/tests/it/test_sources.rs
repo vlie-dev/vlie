@@ -7,7 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use vlie_analysis::is_test_source;
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb, VlieDatabase};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, VlieDatabase};
+use vlie_test_mocks::TestDb;
 use vlie_vfs::Vfs;
 
 fn write(root: &Path, path: &str, content: &str) {

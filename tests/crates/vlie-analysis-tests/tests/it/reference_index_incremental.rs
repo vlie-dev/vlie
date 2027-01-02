@@ -3,7 +3,8 @@
 
 use vlie_analysis_references::references::file_references;
 use vlie_core::Language;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
+use vlie_test_mocks::TestDb;
 
 #[salsa::tracked(returns(copy))]
 fn external_uses(db: &dyn Db, declaring: SourceFile, reader: SourceFile) -> usize {

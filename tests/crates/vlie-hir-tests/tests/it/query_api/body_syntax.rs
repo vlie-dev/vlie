@@ -4,8 +4,8 @@
 use vlie_hir_queries::{body_syntax, file_functions};
 use vlie_item_tree::queries::item_tree;
 use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn body_syntax_on_annotated_abstract_method_returns_declaration_not_annotation() {

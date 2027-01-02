@@ -13,6 +13,7 @@ use std::sync::Arc;
 use vlie_core::{ContentHash, Undecodable};
 use vlie_salsa::{CallCancellation, Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_salsa::{LazyText, LazyTextError, SourceText, TextLoad, TextLoader};
+use vlie_test_mocks::{MemoryTextLoader, database_with_logs};
 
 struct CountingLoader {
     calls: AtomicUsize,
@@ -155,7 +156,7 @@ fn new_lazy_slot_and_equal_hash_lazy_to_loaded_replacement_invalidate_queries() 
         }]),
     }));
     let logs = Arc::new(Mutex::new(None::<Vec<String>>));
-    let mut db = VlieDatabase::with_logs(Arc::clone(&logs));
+    let mut db = database_with_logs(Arc::clone(&logs));
     let id = FileId::new(10);
 
     let u1 = first_undec.clone();
@@ -459,24 +460,128 @@ fn source_text_and_lazy_text_constructors_and_debug_redact_content() {
         undecodable: None,
     });
     assert_eq!(
-        SourceText::try_lazy(ContentHash::UNKNOWN, loader.clone()).unwrap_err(),
+        LazyText::try_new(ContentHash::UNKNOWN, loader.clone()).unwrap_err(),
         LazyTextError::UnknownHash
     );
-    assert!(!LazyTextError::UnknownHash.to_string().is_empty());
+    assert_eq!(
+        LazyTextError::UnknownHash.to_string(),
+        "lazy source file requires a known content hash"
+    );
 
-    let lazy_text = SourceText::try_lazy(hash, loader).unwrap();
+    let lazy = LazyText::try_new(hash, loader).unwrap();
+    assert_eq!(lazy.expected_hash(), hash);
+    assert_eq!(
+        format!("{lazy:?}"),
+        format!("LazyText {{ expected_hash: {hash:?}, loaded: false, .. }}")
+    );
+    let lazy_text = SourceText::Lazy(lazy);
     assert!(lazy_text.is_lazy());
     assert!(!lazy_text.is_loaded());
-    if let SourceText::Lazy(ref lazy) = lazy_text {
-        assert_eq!(lazy.expected_hash(), hash);
-        let dbg = format!("{lazy:?}");
-        assert!(dbg.contains("LazyText") && dbg.contains("loaded: false"));
-    } else {
-        panic!("expected Lazy variant");
-    }
 
-    let loaded = SourceText::loaded("class Y {}");
+    let loaded = SourceText::from("class Y {}");
     assert!(!loaded.is_lazy());
     assert!(loaded.is_loaded());
     assert_eq!(SourceText::from(String::from("class Y {}")), loaded);
+}
+
+/// Two handles are equal when they share one slot, so a second handle for the
+/// same text is another input, as its own load may find other bytes.
+#[test]
+fn a_lazy_handle_equals_its_clones_alone() {
+    let (loader, hash) = MemoryTextLoader::with_text("class A {}");
+    let loader = Arc::new(loader);
+    let first = LazyText::try_new(hash, loader.clone()).unwrap();
+    let second = LazyText::try_new(hash, loader.clone()).unwrap();
+    assert_eq!(first, first.clone());
+    assert_ne!(first, second);
+    let other = LazyText::try_new(ContentHash::of("class B {}"), loader).unwrap();
+    assert_ne!(first, other);
+}
+
+/// The database with a lazy file behind `loader`, and the file.
+fn lazy_file(
+    mut db: VlieDatabase,
+    hash: ContentHash,
+    loader: Arc<dyn TextLoader>,
+) -> (VlieDatabase, SourceFile) {
+    let id = FileId::new(1);
+    let lazy = LazyText::try_new(hash, loader).unwrap();
+    let create = VfsChange::create_lazy(
+        id,
+        lazy,
+        Language::Java,
+        SmolStr::new("A.java"),
+        Durability::MEDIUM,
+    );
+    apply_vfs_changes(&mut db, &[create]);
+    let file = db.lookup_file(id).unwrap();
+    (db, file)
+}
+
+/// A reader that finds another one loading waits for it and takes its text.
+/// The first load ends only once the second reader has found the text
+/// missing, which its check for a cancellation tells.
+#[test]
+fn a_reader_that_waited_for_a_load_takes_its_text() {
+    let text = "class Shared {}";
+    let (waiting, second_waits) = std::sync::mpsc::channel();
+    let second_waits = Mutex::new(second_waits);
+    let loading = Arc::new(Barrier::new(2));
+    let entered = Arc::clone(&loading);
+    let loader = CountingLoader::new(move |_| {
+        entered.wait();
+        second_waits.lock().recv().unwrap();
+        TextLoad::Loaded {
+            content: Arc::from(text),
+            undecodable: None,
+        }
+    });
+    let second_reader = Arc::new(Mutex::new(None));
+    let listened = Arc::clone(&second_reader);
+    let db = VlieDatabase::with_event_hook(move |event: salsa::Event| {
+        if matches!(event.kind, salsa::EventKind::WillCheckCancellation)
+            && *listened.lock() == Some(std::thread::current().id())
+        {
+            // The first loader may be gone by a later check.
+            let _ = waiting.send(());
+        }
+    });
+    let (db, file) = lazy_file(db, ContentHash::of(text), loader.clone());
+
+    let snapshot = db.clone();
+    let first = std::thread::spawn(move || Arc::clone(file.content(&snapshot)));
+    loading.wait();
+    *second_reader.lock() = Some(std::thread::current().id());
+    let second = Arc::clone(file.content(&db));
+    assert_eq!(second.as_ref(), text);
+    assert!(Arc::ptr_eq(&first.join().unwrap(), &second));
+    assert_eq!(loader.calls(), 1);
+}
+
+/// A call that was stopped after it gave its handles back reads no file
+/// through one it left behind, while text that is in memory stays readable.
+#[test]
+fn a_stopped_call_starts_no_load() {
+    let (loader, hash) = MemoryTextLoader::with_text("class A {}");
+    let loader = Arc::new(loader);
+    let (mut db, file) = lazy_file(VlieDatabase::new(), hash, loader.clone());
+    let call = Arc::new(CallCancellation::default());
+    db.set_call(Some(Arc::clone(&call)));
+    assert!(!call.finish());
+    call.cancel();
+
+    let read = |db: &VlieDatabase| {
+        salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+            file.content(db).to_string()
+        }))
+    };
+    assert!(matches!(read(&db), Err(salsa::Cancelled::Local)));
+    assert_eq!(loader.load_count(), 0);
+    assert!(!db.has_stale_load(), "the file on disk wasn't looked at");
+
+    let other = db.clone();
+    db.set_call(None);
+    assert_eq!(read(&db).unwrap(), "class A {}");
+    assert_eq!(loader.load_count(), 1);
+    assert_eq!(read(&other).unwrap(), "class A {}");
 }

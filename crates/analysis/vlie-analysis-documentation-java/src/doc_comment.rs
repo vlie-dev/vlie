@@ -69,9 +69,6 @@ impl SemanticVisitor for MissingDocumentationVisitor {
             .copied()
             .filter(|kind| cx.check_enabled(*kind))
             .collect();
-        if enabled.is_empty() {
-            return;
-        }
         for kind in &enabled {
             vlie_runtime::counters::record_check(*kind);
         }

@@ -737,11 +737,13 @@ checks `vlie_sync_dispatch::discover_git_dirs` and
    Confined Unix renames use `renameat` (and `linkat` plus `unlinkat`
    for non-replacing moves) with authorized parent handles. On Linux and
    macOS, both confined and standalone non-replacing moves use the
-   native exclusive rename if hard links are unsupported. If the
-   filesystem cannot perform an exclusive move, the move fails. Confined
-   Windows renames use native handle-relative rename information and
-   open the source for write-through. Standalone Windows renames use
-   `MoveFileExW` with
+   native exclusive rename if the system makes no hard link to the file,
+   because the filesystem has none, the file has the most it can have,
+   or its owner is another user. If the filesystem cannot perform an
+   exclusive move, the move fails. A confined rename needs no permission
+   to read the file it moves or replaces. Confined Windows renames use
+   native handle-relative rename information and open the source for
+   write-through. Standalone Windows renames use `MoveFileExW` with
    `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` (while new moves
    omit `MOVEFILE_REPLACE_EXISTING`) and retry `ERROR_SHARING_VIOLATION`
    for up to two seconds.

@@ -7,11 +7,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use vlie_core::{FileId, Language};
-use vlie_salsa::{Db as _, TestDb, VfsChange, VlieDatabase, apply_vfs_changes};
+use vlie_salsa::{Db as _, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_script::{
     Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayDiagnostics,
     OverlayError, RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot,
 };
+use vlie_test_mocks::TestDb;
 
 /// The workspace root every test file is below.
 pub const ROOT: &str = "/w";
@@ -206,7 +207,11 @@ fn language_of(path: &std::path::Path) -> Language {
 
 /// A database of `files`, each a workspace path and its text.
 pub fn workspace(files: &[(&str, &str)]) -> TestDb {
-    let mut db = TestDb::new();
+    workspace_in(TestDb::new(), files)
+}
+
+/// [`workspace`] in `db`, which holds no file yet.
+pub fn workspace_in(mut db: TestDb, files: &[(&str, &str)]) -> TestDb {
     for (path, text) in files {
         let language = if path.ends_with(".kt") {
             Language::Kotlin

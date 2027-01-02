@@ -10,7 +10,7 @@ use crate::prelude::*;
 use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::{Expr, FunctionLoc};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 
 use crate::infer_compat::walk::entry::*;

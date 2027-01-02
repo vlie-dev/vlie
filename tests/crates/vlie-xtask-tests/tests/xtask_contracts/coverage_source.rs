@@ -122,7 +122,9 @@ mod cases {
         assert!(counted.has_code("crates/tools/vlie-xtask/"));
         // Shared test fixtures are excluded and the actual report implementation
         // remains counted. Synthetic fixtures above cover cfg(test) modules.
-        assert!(counted.excluded("crates/base/vlie-salsa/src/test_db.rs"));
+        let fixture = "tests/crates/vlie-test-mocks/src/test_db.rs";
+        assert!(root.join(fixture).is_file());
+        assert!(counted.excluded(fixture));
         assert!(!counted.excluded("crates/tools/vlie-xtask-core/src/report.rs"));
     }
 

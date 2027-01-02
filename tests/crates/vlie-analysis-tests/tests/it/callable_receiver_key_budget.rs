@@ -5,7 +5,7 @@ use vlie_analysis_symbols::{
     callables::{MAX_BOUND_DEPTH, ReceiverKeys},
     navigation::view_of,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::Nullability;
 use vlie_type_model::{Type, TypeKind};
 

@@ -6,7 +6,7 @@
 #[cfg(test)]
 pub mod tests {
     use rowan::TextSize;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     use crate::references_tests::{at, refs};
     use rowan::TextRange;

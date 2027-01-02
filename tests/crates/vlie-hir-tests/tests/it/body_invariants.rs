@@ -20,8 +20,9 @@ use vlie_hir_queries::{
 };
 use vlie_item_tree::{Item, TypeRef, queries::item_tree};
 use vlie_parse_queries::{AstNode, ParseMode, parse_java};
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId, VlieDatabase};
+use vlie_salsa::{DeclOrigin, FqName, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn cst_ptr_to_node_returns_none_for_out_of_range_root() {

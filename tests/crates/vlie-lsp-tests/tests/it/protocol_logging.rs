@@ -199,7 +199,7 @@ fn a_warning_of_an_analysis_worker_is_its_sessions() {
         // Its client is closed, so what it is sent goes to its stderr.
         let client = Client::closed(Arc::new(CapabilityFilter::new()));
         let _attached = attach(client, SharedTrace::default());
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let units = ["A", "B", "C", "D"].map(|name| {
             let text = format!("import lib.Thing; class {name} {{ Thing thing; }}");
             db.add_java(&text).0

@@ -17,7 +17,7 @@ use vlie_diagnostics::{DiagnosticKind, Severity};
 use vlie_extension_abi::{ExtensionHost, ExtensionInfo};
 use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 use vlie_extension_wasm::PackSource;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_workspace_extensions::{CollectedExtensions, ExtensionHosts, apply_collected_extensions};
 
 fn load(host: &mut CollectedExtensions, id: &str, annotation: &str, wat: &str) {

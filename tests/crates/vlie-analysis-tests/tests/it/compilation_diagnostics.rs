@@ -20,7 +20,7 @@ fn options(args: &[&str]) -> JavacOptions {
 /// options.
 #[test]
 fn the_default_options_have_the_level_of_the_files_they_compile() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let [main, test] = ["/w/m/main/A.java", "/w/m/test/B.java"].map(|path| {
         db.add_file_at(path, "class A {}", vlie_core::Language::Java)
             .1
@@ -127,7 +127,7 @@ fn named_interface_class(name: &str, major: u16, method_flags: u16) -> Vec<u8> {
 fn generated_class_reports(bytes: &[u8], args: &[&str]) -> Vec<Vec<SmolStr>> {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("Test.class"), bytes).unwrap();
-    let (mut db, _) = vlie_salsa::TestDb::single_java("class Use {}\n");
+    let (mut db, _) = vlie_test_mocks::TestDb::single_java("class Use {}\n");
     db.seal_workspace();
     let hash = *vlie_core::ContentHash::of_bytes(bytes).as_bytes();
     let generated = vlie_salsa::GeneratedClassFile {
@@ -229,7 +229,7 @@ fn each_compilation_discovers_processors_with_its_own_options() {
     let on_class_path = service_directory(root.path(), "OnClassPath");
     let on_processor_path = service_directory(root.path(), "OnProcessorPath");
     let reports = |test_args: Option<Vec<String>>| {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![on_class_path.clone()]);
         let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
         db.db_mut().set_classpath(classpath);
@@ -313,7 +313,7 @@ fn each_compilation_discovers_processors_with_its_own_options() {
 
 #[test]
 fn test_compilation_without_module_info_allows_all_module_path() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, main_file) = db.add_file_at(
         "/w/m/src/main/java/module-info.java",
         "module m {}",
@@ -455,7 +455,7 @@ fn removed_levels(compiler: Option<u8>, level: u8, args: &[&str]) -> Vec<(&'stat
 fn removed_diagnostics(compiler: Option<u8>, level: u8, args: &[&str]) -> Vec<Diagnostic> {
     let unpinned = compiler.is_none();
     let compiler = compiler.unwrap_or(25);
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, file) = db.add_file_at(
         "/w/m/src/main/java/A.java",
         "class A {}",
@@ -515,7 +515,7 @@ fn removed_diagnostics(compiler: Option<u8>, level: u8, args: &[&str]) -> Vec<Di
 /// level don't find, when its compilations compile with one set of
 /// options at `main_release` and `test_release`.
 fn limit_modules_not_found(main_release: u8, test_release: u8) -> Vec<Vec<SmolStr>> {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (_, main_file) = db.add_file_at(
         "/w/m/src/main/java/p/A.java",
         "package p; class A {}",

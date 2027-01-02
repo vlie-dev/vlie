@@ -9,7 +9,8 @@ use vlie_ide_edit::code_action_api::{
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_ide_extract::refactor::ExtractLocal;
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 const PROVIDERS: &[&dyn CodeActionProvider] = &[&ExtractLocal];
 

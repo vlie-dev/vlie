@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 use super::labels;
 use vlie_ide_completion::completion::{CompletionKind, Completions};

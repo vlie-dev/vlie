@@ -5,7 +5,7 @@
 //! in full: each spelling is re-analyzed, and none is offered where the
 //! language has none.
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::*;
 

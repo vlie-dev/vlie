@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_item_tree::queries::item_tree;
-use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 use vlie_hir_queries::bodies::{
     DECLARATION_PTRS_BUILDS, DECLARATION_PTRS_VISITS, declaration_node_in_file, declaration_ptrs,

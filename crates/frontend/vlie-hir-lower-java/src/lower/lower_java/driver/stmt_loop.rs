@@ -254,7 +254,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     .children_with_tokens()
                     .filter_map(|e| e.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(t.text()))
+                    .map(|t| vlie_parse_queries::identifier_token_name(&t))
             })
             .unwrap_or_else(|| SmolStr::new_inline("_"));
 

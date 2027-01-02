@@ -62,7 +62,7 @@ bug-pattern checks that javac does not report belong to themes
   `synchronization`, javac's alias for `identity`, both in
   `@SuppressWarnings` (`vlie-diagnostics`, `SPC-0240`) and in `-Xlint:`
   compiler options (`LINT_ALIASES` in
-  `crates/base/vlie-compiler-options/src/javac_options.rs`).
+  `crates/base/vlie-compiler-options/src/javac_options/lint.rs`).
 - **Value-based and identity annotations:** Class files mark value-based
   classes with `@jdk.internal.ValueBased` (written in `ct.sym` as
   invisible `jdk/internal/ValueBased+Annotation`, stored on class stubs

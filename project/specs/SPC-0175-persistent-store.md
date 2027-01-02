@@ -51,11 +51,23 @@ specified in SPC-0170.
 ### Environments
 
 Vlie opens two LMDB environments through `vlie_store::Store::shared`
-(`heed` 0.23.1, `INITIAL_MAP_SIZE = 1 GiB`, dynamically doubled on
-`MapFull`), each placed in a `format-3` (`STORE_FORMAT_VERSION = 3`)
-subdirectory. LMDB (`heed`) is selected over `redb` (which copies values
-onto the heap on read) and SQLite (page-cache overhead), providing
-memory-mapped reads and non-blocking cross-process readers.
+(`heed` 0.23.1, starting from a map of 1 GiB that doubles on `MapFull`),
+each placed in a `format-4` (`STORE_FORMAT_VERSION = 4`) subdirectory.
+`StoreOptions` names the limits an environment runs with, and its
+defaults are the ones Vlie ships: the first map size (`map_size`, 1
+GiB), the largest one (`max_map_size`, no limit), how long a write waits
+for a peer (`writer_wait`, two seconds) and how many entries one reclaim
+step collects (`reclaim_batch`, 4,096). `StoreOptions::open` and
+`StoreOptions::open_worktree` open a store within other limits, and a
+store this process already has open keeps the limits it was opened with.
+Both entry points validate limits before touching the filesystem or
+store registry. The initial map must be a representable page multiple of
+at least two pages and the maximum must be at least that large. Reclaim
+batches must be nonzero and their scan cap representable. Lock deadlines
+use checked monotonic-clock addition, and a zero wait is valid. LMDB
+(`heed`) is selected over `redb` (which copies values onto the heap on
+read) and SQLite (page-cache overhead), providing memory-mapped reads
+and non-blocking cross-process readers.
 
 A confined worker analyzes without persistent stores. LMDB opens its
 environment and locks by pathname, so it cannot use the authorized
@@ -66,12 +78,19 @@ reconciliation of the library caches without a warning.
 
 | Environment          | Directory                                                                                               | Purpose                                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace store      | `$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>/format-3` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp` in every worktree of a repository.                                              |
-| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-3` (`vlie_stubs::disk_cache::default_cache_dir(None)`)               | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+| Workspace store      | `$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>/format-4` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp` in every worktree of a repository.                                              |
+| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-4` (`vlie_stubs::disk_cache::default_cache_dir(None)`)               | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
 
 Each store format has its own environment and its own recovery and
 writer locks. Two builds using different formats can retain and update
-their workspace indexes concurrently (REQ-0772).
+their workspace indexes concurrently (REQ-0772, REQ-1162, REQ-9899).
+Format 4 requires reserving the file extent before committing metadata.
+Format 3 writers can publish a commit before extending the physical
+file, so their commits cannot safely share the format 4 integrity
+protocol. Opening format 4 creates its own environment beside format 3;
+its reads, writes, integrity markers and explicit maintenance never act
+on the adjacent format 3 store. The existing recovery leases continue to
+protect live formats during retention.
 
 The group is the workspace root's `RepoGroupId` (SPC-0150), 64
 hexadecimal digits that every worktree of one repository shares. A root
@@ -99,12 +118,12 @@ monotonically increasing sequence number and the checkout's directory. A
 checkout whose directory no longer exists retains nothing. The group
 keeps the union of what its checkouts retain, and an opening prunes
 every other store of the group. Opening and retention serialize through
-`retention.lock` in the group's directory. A peer waits at most two
-seconds to acquire the lock, then proceeds without the store. Pruning
-skips any directory whose format has an open recovery lease. Such a
-store counts toward no checkout's four, and a later opening prunes it
-once it is closed. The process-local shared-store registry
-(`registry.rs`) holds environments weakly (`Live(Weak<Store>)`,
+`retention.lock` in the group's directory. A peer waits for the lock as
+long as a write waits for its own, two seconds, then proceeds without
+the store. Pruning skips any directory whose format has an open recovery
+lease. Such a store counts toward no checkout's four, and a later
+opening prunes it once it is closed. The process-local shared-store
+registry (`registry.rs`) holds environments weakly (`Live(Weak<Store>)`,
 alongside `Busy` and `Closing` states synchronized with a condition
 variable) rather than retaining a strong `Arc` for the life of the
 process. Every open environment is owned strictly through explicit
@@ -165,13 +184,13 @@ and, except the `body_cost` table's raw integers, serialized with
 
 | Table (`Table` variant)                | Key format                                                                                                                                                                                                                                                                                                                                           | Value                                                                                                                                                                                                                                                                                                                                              | Populated by                                                                                   |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry (`archive:`, `content:`, `retired:`, `retire-seq`), `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                                               | Format, writer, compaction and version timestamps, archive ownership, retirement sequence and markers, and the content each checkout holds                                                                                                                                                                                                         | `vlie-store`                                                                                   |
-| `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                                                                                                                | `ItemTree` (`FORMAT_VERSION = 26`)                                                                                                                                                                                                                                                                                                                 | `vlie-declaration-index::persist::ItemTreeIndex` (`content_indexes`)                           |
-| `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-name-resolution::word_filter::WordFilterIndex` (`content_indexes`)                       |
+| `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry (`archive:`, `content:`, `retired:`, `retire-seq`), `checkout:<id:16>`, `ref:<id:16><identity:16>`, `cref:<content_hash:16><identity:16><id:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                 | Format, writer, compaction and version timestamps, archive ownership, retirement sequence and markers, and the content each checkout holds                                                                                                                                                                                                         | `vlie-store`                                                                                   |
+| `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                                                                                                                | `ItemTree` (`FORMAT_VERSION = 27`)                                                                                                                                                                                                                                                                                                                 | `vlie-item-tree::persist::ItemTreeIndex` (`content_indexes`)                                   |
+| `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file identifier `WordFilter` (version 7)                                                                                                                                                                                                                                                                                                       | `vlie-source-index::word_filter::WordFilterIndex` (`content_indexes`)                          |
 | `trigrams` (`Trigrams`)                | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie_ide_text_search::text_search::TrigramIndex` (`content_indexes`)                          |
 | `symbols` (`Symbols`)                  | `<ver:4><identity:16><content_hash:16>` (`path_key`)                                                                                                                                                                                                                                                                                                 | Per-file outline `FileSymbols`                                                                                                                                                                                                                                                                                                                     | `vlie_ide_symbol_search::workspace_symbols::OutlineIndex` (`content_indexes`)                  |
 | `declaration_hash` (`DeclarationHash`) | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie_ide_invalidation::declarations::DeclarationHashIndex` (`content_indexes`)                |
-| `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                                                                                                           | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-name-resolution::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                   |
+| `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                                                                                                           | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 2                                                                                                                                       | `vlie-source-index::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                      |
 | `usage` (`Usage`)                      | `path_key`                                                                                                                                                                                                                                                                                                                                           | `StoredUsages`: one `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context) per declaration state, each with the checkouts that read it (`NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                    | `vlie_ide_symbol_queries::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
 | `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                                                                                                                   | `ClassStub` (`CACHE_FORMAT_VERSION = 94`)                                                                                                                                                                                                                                                                                                          | `vlie-library-index::disk_cache`                                                               |
 | `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]<schema:4><stub_format:4>`; symbol index `<ver:4><jar_hash:16>symbols\0<symbol_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]`; Kotlin class flag `<ver:4><jar_hash:16>kotlin\0\0<presence_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]` | `JarClassIndex` including embedded Kotlin stubs, version 59; `LibrarySymbolIndex` (`LIBRARY_SYMBOL_SCHEMA_VERSION = 3`) under the symbol key (`SPC-0270`); `ClassReferences` (`CLASS_REFERENCES_SCHEMA_VERSION = 1`) under the same key with the marker `classref` (`SPC-0740`); whether the archive has a class with Kotlin metadata (`SPC-0740`) | `vlie-library-index::disk_cache`                                                               |
@@ -251,16 +270,19 @@ references as, and the worktree directory its keys are relative to.
 - **Bounded steps and races.** Reclaim does not materialize every
   candidate key, live reference, or checkout up front. It walks
   `checkout:`, each file-keyed table, and the `touch:` prefix in bounded
-  cursor steps (`RECLAIM_BATCH = 4096` candidates per step, with read
-  scans capped at `16 * RECLAIM_BATCH` keys per step and resumed
+  cursor steps (`StoreOptions::reclaim_batch` candidates per step, with
+  read scans capped at 16 times as many keys per step and resumed
   strictly after the last scanned key via `Bound::Excluded` range
-  cursors guarded by `sys::try_read`). Each step runs one bounded read
-  pass followed by one write transaction that rechecks ownership via
-  `cref:` and touch timestamps for every key it deletes or rewrites, so
-  an entry or touch record a checkout took up between the read and write
-  stays. Stale `touch:` records are pruned in bounded steps before any
-  newly observed untimed entries are stamped in bounded steps, so an
-  untimed entry survives the pass that finds it even at
+  cursors guarded by `sys::try_read`). The production `scan_bounded`
+  decision advances the cursor until either limit or the end of the
+  cursor. `Store::reclaim_pass` exposes independently paced steps:
+  `prepare` reads one bounded batch and closes its read transaction, and
+  `ReclaimStep::commit` applies one write transaction that rechecks
+  ownership via `cref:` and touch timestamps for every key it deletes or
+  rewrites, so an entry or touch record a checkout took up between the
+  read and write stays. Stale `touch:` records are pruned in bounded
+  steps before any newly observed untimed entries are stamped in bounded
+  steps, so an untimed entry survives the pass that finds it even at
   `Duration::ZERO`. `reclaimed` is recorded only after every phase
   finishes; a step failure leaves earlier committed steps intact, rolls
   back the failed write transaction atomically, and lets the next pass
@@ -268,9 +290,14 @@ references as, and the worktree directory its keys are relative to.
 - **Schedule.** `Store::reclaim_if_due` runs the pass at most once a day
   with a limit of seven days (`UNREFERENCED_RETENTION`), after
   `vlie check`, the benchmark or the language server writes its indexes.
-  A caller claims the pass in a write transaction (`reclaiming`), so one
-  of several callers runs it. A failed pass gives the claim up, and the
-  claim of a process that died ends after an hour. Daemon garbage
+  `Store::reclaim_pass_if_due` claims the pass in a write transaction
+  (`reclaiming`), so one of several callers runs it. Explicitly
+  canceling an unfinished pass with `ReclaimPass::cancel` releases its
+  own claim, as does completing the pass. `Store::reclaim_if_due`
+  explicitly cancels on failure. Dropping an unfinished pass performs no
+  database access; its claim expires after an hour, just as when a
+  process dies or claim cleanup fails. Claim release preserves a
+  replacement claim or one held by another caller. Daemon garbage
   collection runs the pass with the same limit on every open store.
 
 ### Lazy loading and persistence lifecycle (`vlie-declaration-index::persist`)
@@ -288,10 +315,9 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   `open_workspace_store_in` accepts an explicit cache base. Both
   delegate to
   `open_workspace_store_for_model_in(project_root, cache, model, indexes)`,
-  which opens `Store::shared_retained`, registers each index's version
-  via `Store::use_table_version` and returns a `CheckoutStore`. If the
-  store cannot be opened, the warning is logged and analysis proceeds
-  cold.
+  which opens `Store::open_worktree`, registers each index's version via
+  `Store::use_table_version` and returns a `CheckoutStore`. If the store
+  cannot be opened, the warning is logged and analysis proceeds cold.
 - **Workspace types and JVM facades**. The tracked per-file
   `indexed_file_types` projection reads the persisted type-name entry or
   collects names from the live declarations. It backdates when an edit
@@ -326,14 +352,12 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   mapping, verify its checksum, and validate the owned copy with
   `bytecheck`, including range ordering (`ArchivedRange`) and
   non-reserved `FileId` bounds (`ArchivedStoredFileId`, rejecting
-  `FileId::INVALID` and high-bit-reserved values). `vlie-store` also
-  re-exports `SnapshotIdentityNamespace` and `SnapshotIdentityError`
-  from `vlie-core` for multi-entry snapshot identity validation. Their
-  callbacks finish before the read transaction ends. Only owned names
-  and coordinates cross into Salsa constructors. `stored` and
-  `Store::get` deserialize on demand for callers that require owned
-  values, and `stored` adopts the value to the current file: its ID, and
-  the name of an implicit class.
+  `FileId::INVALID` and high-bit-reserved values). Their callbacks
+  finish before the read transaction ends. Only owned names and
+  coordinates cross into Salsa constructors. `stored` and `Store::get`
+  deserialize on demand for callers that require owned values, and
+  `stored` adopts the value to the current file: its ID, and the name of
+  an implicit class.
 - **Batched atomic write-back (`persist`)**: After probing the current
   keys with `present_masks`, `persist` encodes only missing or
   non-current entries (checking `I::is_current` when
@@ -358,8 +382,8 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   collection. Collection and shutdown both write missing content indexes
   for saved files and missing or stale usage lists for saved open
   document views. They skip overlays whose content differs from disk.
-  Word filters use version 6. Trigram and outline entries use version 2.
-  Declaration hash entries use version 4. Subtype edges use version 1.
+  Word filters use version 7. Trigram and outline entries use version 2.
+  Declaration hash entries use version 4. Subtype edges use version 2.
   Usage lists use version 22. A list is reusable while its stamp holds:
   the fingerprint of the declarations its file reaches, or for a
   dependency the subtype edges do not track, the workspace declaration
@@ -399,9 +423,9 @@ local and peer publisher lease has ended. Legacy empty `retired:`
 markers are treated as sequence `1`; malformed non-8-byte `retire-seq`
 or non-empty, non-8-byte `retired:` values fail with
 `StoreError::Corrupt`. Writers check `Writer::archive_publishable`
-inside the commit transaction, rejecting a write whenever
-`archive_retired(content)` is true or the archive's `archive:<location>`
-entry is already registered to a different content hash, while keeping
+inside the commit transaction, rejecting a write whenever the content
+carries a `retired:` marker or the archive's `archive:<location>` entry
+is already registered to a different content hash, while keeping
 unregistered standalone archives cacheable; registering a digest again
 clears its marker.
 
@@ -422,14 +446,14 @@ store is corrupt or the epoch file cannot be updated. Dropping or
 committing a lease updates the process's `.seq` file, and a crashed
 peer's unlocked `p-*.lock` and `.seq` files are cleaned up automatically
 by later writers. Inside write transactions (`Writer::update_archives`,
-`PublisherLease::publish`, `Store::publish_with_leases`,
-`Writer::prune_retired_archives`, and `Store::compact`), the store
-validates that all batch leases belong to the same environment, computes
-the minimum active start sequence across remaining local leases and all
-live peer `.seq` files under `writer.lock`, and prunes every eligible
-`retired:<digest>` marker with `retired_at <= cutoff` in that same write
-transaction. Overlapping post-retirement peer leases therefore do not
-pin older retirement markers once pre-retirement leases end.
+`PublisherLease::publish`, `Store::publish_with_leases`, and
+`Store::compact`), the store validates that all batch leases belong to
+the same environment, computes the minimum active start sequence across
+remaining local leases and all live peer `.seq` files under
+`writer.lock`, and prunes every eligible `retired:<digest>` marker with
+`retired_at <= cutoff` in that same write transaction. Overlapping
+post-retirement peer leases therefore do not pin older retirement
+markers once pre-retirement leases end.
 
 - **Database rebuilds between waves (REQ-9897).** Before the first
   rebuild, `collect_with_timings_sweeping` calls `carry_item_trees` for
@@ -450,8 +474,9 @@ pin older retirement markers once pre-retirement leases end.
 ### Format versioning and multi-build sharing
 
 - **Store-level format (`STORE_FORMAT_VERSION`)**: Every environment
-  lives under `<dir>/format-<N>`, so an incompatible store-layout change
-  opens a parallel directory without disturbing older builds.
+  lives under `<dir>/format-<N>`, so an incompatible change to its
+  layout or publication protocol opens a parallel directory without
+  disturbing older builds.
 - **Table-level format (`Store::use_table_version`)**: Each process must
   call `Store::use_table_version(table, version)` once per table before
   any read or write on that table, registering a `u32` format version.
@@ -466,22 +491,25 @@ pin older retirement markers once pre-retirement leases end.
   reuses the released pages in the existing mapping, preserving the file
   identity for concurrent processes. Maintenance attempts every open
   store and reports all failures.
-- **Version prefixing and retention**: Every read, write, `delete`,
-  `delete_prefix`, `retain`, and `clear` prefixes keys with the table's
-  4-byte big-endian version (`Writer::retain` strips the 4-byte version
-  prefix before passing keys to the caller predicate). Retention and
-  prefix deletion remove keys through a write cursor without loading
+- **Version prefixing and retention**: Every read, write and `retain`,
+  and the removal of a retired archive's entries, prefixes keys with the
+  table's 4-byte big-endian version (`Writer::retain` strips the 4-byte
+  version prefix before passing keys to the caller predicate). Retention
+  and prefix deletion remove keys through a write cursor without loading
   payloads or collecting a separate list of every doomed key. Entries
   written by another version are invisible (treated as misses) and left
   untouched, so multiple Vlie builds safely share one store (REQ-0772,
   REQ-1162). `use_table_version` timestamps each declared version in
   `meta` (`used:<table>:<ver>`) and retains the 4 most recently declared
   versions (`RETAINED_VERSIONS = 4`), pruning entries of older versions.
-  Each declaration record must contain exactly a four-byte version
-  suffix and an eight-byte timestamp. Inspection or pruning that finds a
-  malformed record marks the store corrupt; pruning never uses an
-  incomplete version as a deletion prefix. A shared store therefore
-  holds up to four versions of each table, plus 4 bytes per key.
+  The time of a declaration is later than that of every other version of
+  the table, also when the clock went back since, so the version in use
+  is never the one that goes. Each declaration record must contain
+  exactly a four-byte version suffix and an eight-byte timestamp.
+  Inspection or pruning that finds a malformed record marks the store
+  corrupt; pruning never uses an incomplete version as a deletion
+  prefix. A shared store therefore holds up to four versions of each
+  table, plus 4 bytes per key.
 
 ### Explicit maintenance
 
@@ -535,7 +563,7 @@ pin older retirement markers once pre-retirement leases end.
 - **Integrity checks** cover each payload with a little-endian
   xxHash3-64 checksum before structural validation. A checksum,
   structural validation, or deserialization failure sets the process
-  corruption flag and writes `format-3/corrupt` without entering LMDB.
+  corruption flag and writes `format-4/corrupt` without entering LMDB.
   Reads then miss and writes fail. Each process holds a shared lock on
   `recovery.lock`. The next open takes an exclusive lock to discard the
   marked data and lock files before reopening. If a peer still holds a
@@ -548,8 +576,22 @@ pin older retirement markers once pre-retirement leases end.
 - **Unix mapping faults** (REQ-8632). The store checks the latest
   committed extent against the length of `data.mdb` before transactions,
   after opening a read transaction, after read callbacks, before commit
-  and before resizing. A C probe touches each value page before checksum
-  validation, and a C `sigsetjmp` trampoline guards every
+  and before resizing. LMDB counts pages that one transaction takes and
+  frees again and never writes them. The writer reserves the possible
+  extent up to the map size before committing under `writer.lock`, then
+  trims the unused tail to the committed extent before releasing the
+  lock. A process killed between reservation, commit and trimming can
+  leave unused bytes beyond the last committed page. All committed pages
+  remain in the file. Tail cleanup is advisory after a commit and a
+  later publication can trim it. Windows uses a positional write for
+  reservation with a sparse file when supported. A live Windows mapping
+  may prevent trimming, so compaction trims its exclusive temporary file
+  after closing the temporary environment. Readers sample the committed
+  extent before checking the file length; the extent never exceeds the
+  reserved physical length during a valid publication, even while the
+  writer is suspended or the reader has a zero wait. A file short of its
+  committed extent is corrupt. A C probe touches each value page before
+  checksum validation, and a C `sigsetjmp` trampoline guards every
   read-transaction LMDB lookup (`Database::get`), read-only iterator
   step (`iter` and `prefix_iter`), table-record load before a cursor
   opens, metadata extent check (`Env::info`), and mapped-slice copy.
@@ -600,32 +642,41 @@ pin older retirement markers once pre-retirement leases end.
   before it begins, and holds it until the transaction ends (`lock.rs`).
   A mutex serializes this process's threads, and a thread waits on it
   without a limit, so only a peer instance puts the store read-only. A
-  write waits at most 2 seconds (`WRITE_LOCK_TIMEOUT`) for a peer's
-  lock. The wait is fair: `<store>/turnstile.lock` guards a FIFO queue
-  of waiting writers under a short-lived exclusive lock, and each queued
-  writer holds a shared lock on `<store>/waiters.lock` while polling
-  until its ticket reaches the head and `writer.lock` is free. A
-  returning writer sees the queued peer and appends itself behind it
-  rather than jumping ahead while the peer sleeps under scheduler load.
-  Orphaned entries from killed waiters are cleared immediately when no
-  process holds `waiters.lock`, or pruned via process-liveness checks
-  and queue heartbeats when other waiters remain. A write that waits the
-  full time fails with `StoreError::ReadOnly`, naming the process id the
-  holder recorded in the file, and the instance runs in cache-read-only
-  mode (`Store::is_read_only`): reads work as usual, and every later
-  write tries the lock once and fails at once until one finds it free,
-  which ends the mode. The operating system releases the file lock of a
-  process that exits however it exits, so a lock whose recorded process
-  is dead is free at once, and the next writer takes it, records its own
-  process id, and runs. `Store::open_new` clears the reader slots of
-  dead processes (`Env::clear_stale_readers`) before it opens the
-  tables, and opens existing tables from a read transaction, so a peer's
-  transaction never delays it. It creates missing tables only under the
-  same bounded lock, and fails with `StoreError::ReadOnly` when a peer
-  holds it for the whole wait. Opening the store and declaring a table
-  version while a peer holds the lock leave the store read-only when the
-  tables already exist in the format directory, regardless of the
-  recorded format metadata.
+  write waits at most `StoreOptions::writer_wait`, 2 seconds unless the
+  caller says otherwise, for a peer's lock. The wait is fair:
+  `<store>/turnstile.lock` guards a FIFO queue of waiting writers under
+  a short-lived exclusive lock, and each queued writer holds a shared
+  lock on `<store>/waiters.lock` while polling until its ticket reaches
+  the head and `writer.lock` is free. A returning writer sees the queued
+  peer and appends itself behind it rather than jumping ahead while the
+  peer sleeps under scheduler load. Orphaned entries from killed waiters
+  are cleared immediately when no process holds `waiters.lock`, or
+  pruned via process-liveness checks and queue heartbeats when other
+  waiters remain. The queue is the content of `turnstile.lock`, in
+  little-endian numbers: the next ticket (`u64`), then for each waiter
+  its ticket (`u64`), its process id (`u32`) and the time of its last
+  sign of life in milliseconds since the Unix epoch (`u64`). A waiter
+  renews the time every 200 milliseconds, and a record not renewed for
+  1.5 seconds holds up nobody. A record cut short or with ticket zero
+  counts as none. A lock file the file system refuses fails the write
+  with `StoreError::Io` and leaves the mode of the instance as it is. A
+  write that waits the full time fails with `StoreError::ReadOnly`,
+  naming the process id the holder recorded in the file, and the
+  instance runs in cache-read-only mode (`Store::is_read_only`): reads
+  work as usual, and every later write tries the lock once and fails at
+  once until one finds it free, which ends the mode. The operating
+  system releases the file lock of a process that exits however it
+  exits, so a lock whose recorded process is dead is free at once, and
+  the next writer takes it, records its own process id, and runs.
+  `Store::open_new` clears the reader slots of dead processes
+  (`Env::clear_stale_readers`) before it opens the tables, and opens
+  existing tables from a read transaction, so a peer's transaction never
+  delays it. It creates missing tables only under the same bounded lock,
+  and fails with `StoreError::ReadOnly` when a peer holds it for the
+  whole wait. Opening the store and declaring a table version while a
+  peer holds the lock leave the store read-only when the tables already
+  exist in the format directory, regardless of the recorded format
+  metadata.
 - **Reader lifetime (REQ-9899)**. Shared and maintenance environments
   use `MDB_NOTLS`. Each read transaction releases its slot in `lock.mdb`
   when it ends, while the environment is still open. Worker threads can
@@ -664,6 +715,8 @@ pin older retirement markers once pre-retirement leases end.
 | Different `STORE_FORMAT_VERSION`               | Opens a separate `format-<N>` directory beside the existing one.                                                                                          |
 | LMDB `MapFull`                                 | Acquires exclusive `gate`, doubles `map_size`, and retries the write transaction.                                                                         |
 | LMDB `MapResized`                              | Releases the shared `gate`, acquires the exclusive `gate`, adopts the persisted map size with `env.resize(0)`, and retries the read or write transaction. |
-| Process killed mid-write                       | LMDB rolls back uncommitted transaction; last committed state survives (REQ-9898).                                                                        |
+| Process killed mid-write                       | LMDB rolls back an uncommitted transaction; the reserved extent preserves the last committed state (REQ-9898).                                            |
+| Data file short of its latest commit           | Immediately quarantines the store, including while a writer holds its lock; the next opening rebuilds it.                                                 |
+| LMDB finds a page invalid                      | Quarantines the store and fails the opening, the read or the write that met it; the next opening rebuilds it.                                             |
 | Peer holds the write lock past 2 seconds       | The write returns `StoreError::ReadOnly`; the instance runs read-only until a write finds the lock free (REQ-8634).                                       |
 | Process holding the write lock died            | The operating system released its file lock, so the next write takes it at once (REQ-8635).                                                               |

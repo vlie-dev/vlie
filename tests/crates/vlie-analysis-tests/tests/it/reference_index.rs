@@ -3,7 +3,7 @@
 
 use vlie_analysis_references::references::{ReferenceKind, file_references};
 use vlie_hir_queries::DefKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn shared_index_resolves_javadoc_references_to_declarations() {

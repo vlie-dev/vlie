@@ -187,6 +187,7 @@ impl PartialEq for SharedContent {
 }
 
 impl Eq for SharedContent {}
+
 /// Lazy reader backing [`Persisted`] per-file index inputs (ADR-0452).
 ///
 /// Decodes stored values directly in place from the workspace store's memory
@@ -319,8 +320,7 @@ pub struct DiagnosticsConfig {
     pub category_overrides: BTreeMap<Category, Severity>,
     /// `.vlie.toml`'s `[lint].enabled` — the least-specific tier. `false`
     /// disables every configurable diagnostic with no more specific
-    /// disable/override match. Defaults to `true` (permissive) until #272
-    /// wires an actual `.vlie.toml` value in.
+    /// disable/override match.
     #[returns(clone)]
     pub lint_enabled: bool,
     /// `.vlie.toml`'s `[lint].severity` — the least-specific tier's fallback
@@ -475,14 +475,8 @@ pub struct ModuleAssignments {
 }
 
 impl ModuleAssignments {
-    /// Whether a source root the build model declares generated holds this
-    /// path, in any compilation.
-    pub fn is_declared_generated(self, db: &dyn crate::Db, source: SourceFile) -> bool {
-        self.is_declared_generated_path(db, source.path(db).as_str())
-    }
-
-    /// Whether a source root the build model declares generated holds
-    /// `path`, a path that need not name a workspace file.
+    /// Whether a source root the build model declares generated, in any
+    /// compilation, holds `path`, which need not name a workspace file.
     pub fn is_declared_generated_path(self, db: &dyn crate::Db, path: &str) -> bool {
         self.generated_roots(db)
             .iter()
@@ -1022,6 +1016,7 @@ impl CompilerOptions {
     pub fn model_module_id<'a>(self, db: &'a dyn crate::Db, key: &'a str) -> &'a str {
         self.module_names(db).get(key).map_or(key, SmolStr::as_str)
     }
+
     /// The archives of the processor path `javac` gives, in its order, or
     /// `None` when it gives none or names an entry no archive was read
     /// from: an entry the build itself makes, such as another project's

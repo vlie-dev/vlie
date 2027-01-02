@@ -8,7 +8,8 @@ use std::sync::Arc;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::MemberId;
 use vlie_inference_dataframe_kotlin::schema_properties;
-use vlie_salsa::{BodyOwner, Db, DeclOrigin, FqName, SchemaLocation, TestDb, TypeId};
+use vlie_salsa::{BodyOwner, Db, DeclOrigin, FqName, SchemaLocation, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 const DATAFRAME_PACKAGE: &str = "org.jetbrains.kotlinx.dataframe";

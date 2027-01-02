@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_analysis_hir_java::java::string_limits::{BodyStrings, Entry, OPERAND_READS};
 use vlie_type_model::constant::ConstantString;

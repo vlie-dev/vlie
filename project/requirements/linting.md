@@ -24,8 +24,8 @@ the facts it needs, never from a dedicated lint pass or query.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity_by_file.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from the
@@ -99,7 +99,8 @@ condition.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
+  [tests/crates/vlie-compiler-options-tests/tests/javac_option_forms.rs,
+  tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
 
 Where `.vlie.toml` neither names a javac warning's code under
 `[lint.rules]`, turns its category off under `[lint.categories]`, nor
@@ -165,12 +166,22 @@ produce mandatory warnings. `Check.checkDeprecatedAnnotation` logs
 
 - class: functional
 - status: approved
-- revised: 2026-12-05
+- revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-1289]
 - tests:
-  [tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity.java,
+  [tests/crates/vlie-compiler-options-tests/tests/javac_option_forms.rs,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_build_doclint_narrower_access_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_unicode_included.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_normalized_link_included.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_normalized_link_excluded_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_included.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_excluded_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_dollar_literal_excluded_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_dollar_descendant_included.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_dollar_descendant_excluded_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_dollar_anchor_included.java,
   tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_build_doclint_options.java]
 
 Where `.vlie.toml` names neither a doclint diagnostic's code nor turns
@@ -178,13 +189,13 @@ it or its category off, the analysis MUST report a doclint diagnostic of
 the `syntax` group (J28001 to J28018), the `missing` group (J28019 to
 J28022) or the `reference` group (J28023 to J28033) in a file exactly
 where the javac arguments of the file's compilation enable that group
-for declarations of every access level, and none elsewhere, because
-javac 25 runs doclint only under `-Xdoclint` or an `-Xdoclint:` other
-than `none` alone (`Arguments.getDocLintOpts`), and doclint's
-`Messages.Options.isEnabled` decides each group and access level from
-`all`, a group, or a `-group`, each at `private` unless an `/access`
-suffix or a leading `-` narrows it, while Vlie's doclint checks read
-every declaration's comment whatever its access.
+for declarations of every access level in the file's declared package,
+and none elsewhere, because javac 25 runs doclint only under `-Xdoclint`
+or an `-Xdoclint:` other than `none` alone (`Arguments.getDocLintOpts`),
+and doclint's `Messages.Options.isEnabled` decides each group and access
+level from `all`, a group, or a `-group`, each at `private` unless an
+`/access` suffix or a leading `-` narrows it, while Vlie's doclint
+checks read every declaration's comment whatever its access.
 
 ## REQ-6227
 
@@ -192,8 +203,8 @@ every declaration's comment whatever its access.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity_by_file.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -252,9 +263,8 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
-  tests/crates/vlie-analysis-tests/tests/split_regression.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/split_regression.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs,
   tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
   crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,

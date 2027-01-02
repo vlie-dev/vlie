@@ -11,9 +11,8 @@ use parking_lot::Mutex;
 use smol_str::SmolStr;
 use vlie_declaration_index::{source_callables_named, source_extensions_on};
 use vlie_library_index::ANY_RECEIVER;
-use vlie_salsa::{
-    ClasspathInput, JarEntry, Language, ModuleAssignments, SourceFile, TestDb, VlieDatabase,
-};
+use vlie_salsa::{ClasspathInput, JarEntry, Language, ModuleAssignments, SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 // The receivers resolve through the entry this crate submits.
 use vlie_name_resolution as _;
@@ -48,7 +47,7 @@ fn workspace(files: &[(&str, &str, &str)]) -> (TestDb, Vec<SourceFile>, Logs) {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../vlie-binary-library-tests/tests/fixtures")
             .join(name);
-        let hash = *vlie_runtime::hash_archive(&path)
+        let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
             .expect("a readable fixture jar")
             .as_bytes();
         JarEntry::new(path, hash)

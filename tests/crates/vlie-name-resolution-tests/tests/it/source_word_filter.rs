@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 use vlie_source_index::word_filter::{
     BITS_PER_WORD, WordFilter, WordFilterIndex, file_word_filter, may_spell, spelled_name,
@@ -18,6 +19,24 @@ fn the_filter_never_omits_a_word() {
     for word in ["A", "value", "Int", "odd name", "class", "fun"] {
         assert!(filter.may_contain(word), "{word} must be accepted");
     }
+}
+
+/// REQ-1315: filtering uses the same identifier key as Java resolution.
+#[test]
+fn java_word_filter_uses_translated_and_ignorable_names() {
+    use vlie_salsa::Language;
+    use vlie_source_index::word_filter::words;
+    let source = r"cl\u200Bass C { int f\u200Bo; int \u0062ar = f\u200Bo; }";
+    let (db, file) = TestDb::single_java(source);
+    let filter = file_word_filter(db.db(), file);
+    let spelled = words(source, Language::Java);
+    for name in ["class", "C", "fo", "bar"] {
+        assert!(filter.may_contain(name), "{name}");
+        assert!(spelled.contains(name), "{name}");
+    }
+    assert!(!spelled.contains(r"f\u200Bo"));
+    let kotlin = words(r"fun `a\u0042`() {}", Language::Kotlin);
+    assert!(kotlin.contains(r"a\u0042"));
 }
 
 /// REQ-1315: a Kotlin file refers to a function through its operator, so
@@ -329,12 +348,12 @@ fn java_unicode_currency_connector_letter_number_and_combining_identifiers_are_a
     ];
     for name in names {
         assert_eq!(
-            spelled_name(SyntaxKind::IDENT, name),
+            spelled_name(SyntaxKind::IDENT, name, vlie_salsa::Language::Java).as_deref(),
             Some(name),
             "spelled_name must accept Java identifier {name:?}"
         );
         assert_eq!(
-            spelled_name(SyntaxKind::WHITESPACE, name),
+            spelled_name(SyntaxKind::WHITESPACE, name, vlie_salsa::Language::Java).as_deref(),
             Some(name),
             "is_java_identifier fallback must accept {name:?}"
         );
@@ -387,7 +406,7 @@ fn archived_word_filter_and_string_refs_match_without_deserializing() {
     reader.insert(table.name(), key, encoded.to_vec());
 
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let mut warm = VlieDatabase::with_logs(Arc::clone(&logs));
+    let mut warm = vlie_test_mocks::database_with_logs(Arc::clone(&logs));
     warm.set_availability(AvailabilityLevel::FullyParsed);
     let warm_file = SourceFile::builder(
         FileId::new(1),
@@ -432,16 +451,34 @@ fn archived_word_filter_and_string_refs_match_without_deserializing() {
     ));
 
     // 2. `spelled_name` for `SyntaxKind::STRING_REF`, empty backticks, and empty ident.
-    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$foo"), Some("foo"));
     assert_eq!(
-        spelled_name(SyntaxKind::STRING_REF, "$`my var`"),
+        spelled_name(SyntaxKind::STRING_REF, "$foo", Language::Kotlin).as_deref(),
+        Some("foo")
+    );
+    assert_eq!(
+        spelled_name(SyntaxKind::STRING_REF, "$`my var`", Language::Kotlin).as_deref(),
         Some("my var")
     );
-    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$"), None);
-    assert_eq!(spelled_name(SyntaxKind::STRING_REF, "$``"), None);
-    assert_eq!(spelled_name(SyntaxKind::IDENT, "``"), None);
-    assert_eq!(spelled_name(SyntaxKind::IDENT, ""), None);
-    assert_eq!(spelled_name(SyntaxKind::PLUS, "+"), None);
+    assert_eq!(
+        spelled_name(SyntaxKind::STRING_REF, "$", Language::Kotlin).as_deref(),
+        None
+    );
+    assert_eq!(
+        spelled_name(SyntaxKind::STRING_REF, "$``", Language::Kotlin).as_deref(),
+        None
+    );
+    assert_eq!(
+        spelled_name(SyntaxKind::IDENT, "``", Language::Kotlin).as_deref(),
+        None
+    );
+    assert_eq!(
+        spelled_name(SyntaxKind::IDENT, "", Language::Kotlin).as_deref(),
+        None
+    );
+    assert_eq!(
+        spelled_name(SyntaxKind::PLUS, "+", Language::Kotlin).as_deref(),
+        None
+    );
 
     // 3. `filter_word` component name boundary cases.
     assert_eq!(filter_word("component1"), "component#");
@@ -559,7 +596,7 @@ fn memory_persisted_word_filter_handles_hits_corrupt_bytes_and_malformed_archive
     reader.insert(table.name(), key.clone(), bytes.to_vec());
 
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let db = VlieDatabase::with_logs(Arc::clone(&logs));
+    let db = vlie_test_mocks::database_with_logs(Arc::clone(&logs));
     let file = SourceFile::builder(
         FileId::new(20),
         vlie_salsa::SourceText::from(text),

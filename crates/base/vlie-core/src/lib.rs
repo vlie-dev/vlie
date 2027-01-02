@@ -39,6 +39,42 @@
 //! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/file_identity.rs::a_hash_reads_back_from_hexadecimal_digits_alone` |
 //! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_stamp_settling.rs::a_change_time_out_of_range_never_settles` |
 //! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `tests/crates/vlie-core-tests/tests/user_config_paths.rs::user_config_dir_ignores_empty_and_relative_values` |
+//! | A charset answers to its canonical name and its aliases in any case. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_charset.rs::a_charset_answers_to_its_canonical_name_and_its_aliases_in_any_case` |
+//! | No charset name belongs to two charsets. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_charset.rs::no_name_belongs_to_two_charsets` |
+//! | An import setting reads its own words alone. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/settings.rs::an_import_setting_reads_its_own_words_alone` |
+//! | Unset lint, analysis, and script settings use the documented shared defaults. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/settings.rs::shared_defaults_match_the_configuration_contract` |
+//! | Unset import, indentation, and refactoring settings use the documented defaults. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/settings.rs::an_unset_setting_has_the_documented_default` |
+//! | A pool sizes a memo for its workers and leaves a declared size alone. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/settings.rs::a_pool_sizes_a_memo_for_its_workers_and_leaves_a_declared_size_alone` |
+//! | Generated source directories match complete path components. | a pure data structure or algorithm | REQ-7423 | `tests/crates/vlie-core-tests/tests/generated.rs::matches_whole_components_only` |
+//! | A directory can contain generated source only when it leads to a recognized generated directory. | a pure data structure or algorithm | REQ-7423 | `tests/crates/vlie-core-tests/tests/generated.rs::a_directory_leads_to_a_generated_one_by_whole_names` |
+//! | Source extensions select the supported JVM language or unknown. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/language.rs::language_from_extension_maps_jvm_extensions_and_unknown` |
+//! | A Java module descriptor requires the exact final path component. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/language.rs::a_module_descriptor_is_the_last_segment_of_its_path` |
+//! | Undecodable bytes render as uppercase hexadecimal pairs in order. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/undecodable.rs::hex_keeps_leading_zeros_and_the_order_of_the_bytes` |
+//! | An absolute XDG cache home takes precedence on every platform. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/cache_path_platforms.rs::xdg_cache_home_wins_on_every_platform` |
+//! | Java feature gates preserve their documented final releases. | a pure data structure or algorithm | REQ-6224 | `tests/crates/vlie-core-tests/tests/version.rs::feature_table_keeps_the_existing_gates` |
+//! | An unknown or malformed charset name is rejected. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_charset.rs::a_name_that_only_resembles_a_charset_names_none` |
+//! | Only a JVM target imports the Java packages by default. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/kmp.rs::only_a_jvm_target_imports_the_java_packages_by_default` |
+//! | A child process gets the directory and the environment of its request. | an error path that no source file can reach | — | `tests/crates/vlie-core-tests/tests/process.rs::a_child_gets_the_directory_and_the_environment_of_its_request` |
+//! | A type record has one normal form in every component. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/type_record.rs::a_type_is_normalized_in_every_component` |
+//! | The byte offset and the UTF-16 offset of a character lead to one position. | a property over generated input | — | `tests/crates/vlie-core-tests/tests/type_record.rs::prop_byte_and_utf16_offsets_of_a_character_agree` |
+//! | Any UTF-16 units survive modified UTF-8 and a cut. | a property over generated input | — | `tests/crates/vlie-core-tests/tests/jvm_string.rs::prop_any_units_survive_modified_utf8_and_a_cut` |
+//! | An archive is identified by its central directory. | a pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::an_archive_is_identified_by_its_central_directory` |
+//! | An archive that changes while it is hashed has no hash. | an error path that no source file can reach | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::an_archive_that_changes_while_it_is_hashed_has_no_hash` |
+//! | A canonical target follows links and refuses a dangling one. | an error path that no source file can reach | — | `tests/crates/vlie-core-tests/tests/paths.rs::a_canonical_target_follows_links_and_refuses_a_dangling_one` |
+//! | Canonical targets preserve link resolution errors. | an error path that no source file can reach | — | `tests/crates/vlie-core-tests/tests/paths.rs::a_canonical_target_preserves_link_resolution_errors` |
+//! | A malformed nullability option changes nothing. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/java_nullability.rs::a_malformed_option_changes_nothing` |
+//! | The defaults of a scope are decided for each position alone. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_nullability.rs::defaults_are_decided_for_each_position_alone` |
+//! | Each opt-in flag enables its own Kotlin feature alone. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::each_opt_in_flag_enables_its_own_feature_alone` |
+//! | A kotlinc argument takes its value after `=` or from the next word. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlinc_args.rs::a_value_stands_after_an_equals_sign_or_in_the_next_word` |
+//! | The last setting of a kotlinc switch counts, and `=false` turns it off. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::an_opt_in_flag_is_a_switch_whose_last_setting_counts` |
+//! | A kotlinc change holds from its own release on. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/kotlinc_changes.rs::each_change_holds_from_its_own_release` |
+//! | A Java feature is a preview up to the release that finalizes it. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/versions.rs::every_feature_is_a_preview_up_to_its_release` |
+//! | Each javac option with a separate argument takes the next word. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/javac_args.rs::every_option_with_a_separate_argument_takes_the_next_word` |
+//!
+//! The user directories are read from the process environment by thin
+//! wrappers, whose rules the tests of the injected environment cover. The
+//! branches for Windows paths run in the Windows job of CI, because their
+//! rules are those of the standard library on that system.
 
 pub mod config_defaults;
 mod file_id;
@@ -46,12 +82,13 @@ mod generated;
 mod import_order;
 mod indent;
 mod java_charset;
-pub mod java_ident;
+mod java_ident;
 mod java_nullability;
 mod javac_args;
 mod jvm_string;
-pub mod kmp;
+mod kmp;
 mod kotlin_features;
+mod kotlinc_args;
 mod kotlinc_changes;
 mod language;
 /// Path resolution.
@@ -61,8 +98,7 @@ mod spelling;
 #[cfg(feature = "serde")]
 pub mod type_record;
 mod undecodable;
-/// User config path resolution.
-pub mod user_config_path;
+mod user_config_path;
 mod version;
 
 pub use file_id::{
@@ -85,24 +121,22 @@ pub use java_nullability::{
 pub use javac_args::javac_option_takes_value;
 pub use jvm_string::JvmString;
 pub use kmp::{
-    Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, SourceSet, SourceSetKind,
-    TargetPlatform, classify_source_set, kotlin_default_named_import,
+    KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, TargetPlatform,
+    kotlin_default_named_import,
 };
-pub use kotlin_features::{
-    KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,
-    kotlinc_experimental_checkers, kotlinc_extra_warnings,
-};
+pub use kotlin_features::{KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures};
+pub use kotlinc_args::{KotlincArgument, kotlinc_arguments};
 pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
 pub use language::{Language, is_java_module_info_path};
 pub use path::{
-    Backslash, RootSpelling, below_logical_root, canonical_target, configured_user_cache_dir,
-    join_path, logical_path, path_from_bytes, path_from_logical, replace_root,
-    repo_group_cache_dir, require_under, user_cache_dir,
+    Backslash, Platform, RootSpelling, below_logical_root, canonical_target,
+    configured_user_cache_dir, join_path, logical_path, path_from_bytes, path_from_logical,
+    replace_root, repo_group_cache_dir, require_under, user_cache_dir,
 };
 pub use process::{OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
 pub use spelling::closest_name;
 pub use undecodable::{Undecodable, UndecodableSequence};
-pub use user_config_path::user_config_dir;
+pub use user_config_path::{user_config_dir, user_config_dir_in};
 pub use version::{
     FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
     ParseKotlinVersionError, TargetVersions, parse_jdk_release_feature_version,

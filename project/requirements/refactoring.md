@@ -359,7 +359,10 @@ preview a proposed change.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem.rs,
+- tests:
+  [tests/crates/vlie-runtime-tests/tests/confined/filesystem_handle_contract.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/links.rs,
+  tests/crates/vlie-runtime-tests/tests/it/filesystem.rs,
   tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
   tests/crates/vlie-workspace-writes-tests/tests/confined_writer.rs,
   tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs]
@@ -710,6 +713,7 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
   tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
+  tests/crates/vlie-salsa-tests/tests/it/drafts.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs,

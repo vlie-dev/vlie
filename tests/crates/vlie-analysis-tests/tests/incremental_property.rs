@@ -28,7 +28,8 @@ use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::Diagnostic;
-use vlie_salsa::{AvailabilityLevel, Durability, TestDb, VfsChange};
+use vlie_salsa::{AvailabilityLevel, Durability, VfsChange};
+use vlie_test_mocks::TestDb;
 
 /// One change to the workspace.
 #[derive(Debug, Clone, Copy)]

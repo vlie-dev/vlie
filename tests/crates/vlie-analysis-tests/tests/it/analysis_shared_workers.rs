@@ -3,7 +3,7 @@
 
 use vlie_analysis::{Jobs, Schedule, diagnostics_for};
 use vlie_runtime::scheduler::{Lane, Scheduler};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The shared driver's workers keep the Java and Kotlin gold
 /// fixtures' diagnostics and caller order, including longest-first work.

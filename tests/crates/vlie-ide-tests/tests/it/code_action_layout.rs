@@ -5,7 +5,7 @@
 
 use vlie_core::{AliasImports, StaticImports};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::diagnostic_code_actions_public::{source_action_with, unresolved_in};
 use vlie_core::Language;

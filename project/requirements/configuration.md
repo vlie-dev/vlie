@@ -32,7 +32,9 @@ observer callbacks.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+- tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-core-tests/tests/settings.rs,
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
@@ -101,7 +103,8 @@ values map to `RuleParamValue` while rejecting unsupported value types
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity_by_file.rs,
   tests/diagnostics/kotlin/50-unused-code/PathOverridesSetGroupAndRule.kt,
   tests/diagnostics/kotlin/50-unused-code/ExcludedPathKeepsErrorsDropsLints.kt,
   tests/diagnostics/java/50-unused-code/PathOverridesSetGroupAndRule.java,
@@ -296,12 +299,13 @@ on a newer version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
-  crates/base/vlie-core/src/user_config_path.rs,
+  tests/crates/vlie-core-tests/tests/user_config_paths.rs,
   crates/app/vlie-lsp/src/formatting.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,

@@ -74,10 +74,9 @@ Entry points:
   `lexer::kotlin_literal::{kotlin_template_part_value, kotlin_string_ref_name, kotlin_char_value, kotlin_integer_value}`,
   and
   `lexer::float_literal::{float_literal_value, double_literal_value}`.
-  String decoders return `vlie_diagnostics::JvmString`, which holds
-  UTF-8 text or, when a surrogate is unpaired, the UTF-16 code units.
-  HIR lowering, constant evaluation, and the literal-range checks share
-  these decoders
+  String decoders return `vlie_core::JvmString`, which holds UTF-8 text
+  or, when a surrogate is unpaired, the UTF-16 code units. HIR lowering,
+  constant evaluation, and the literal-range checks share these decoders
 
 ```rust
 pub struct Token {
@@ -201,10 +200,11 @@ Kotlin's `dollar_count` and comment-nesting stack).
   surrogate escapes stay in the stream as written so literal lexers read
   them as one UTF-16 code unit.
 - **Keywords**: `operator::java_keyword` maps the 50 reserved keywords
-  on decoded text (`token_decoded_text`); `true`/`false` become
-  `BOOL_LITERAL` and `null` becomes `NULL_LITERAL`. Contextual keywords
-  (`var`, `record`, `sealed`, `permits`, `yield`, `when`, `module`,
-  `open`, etc.) lex as `IDENT` (`REQ-1503`).
+  on decoded text (`token_decoded_text`) with identifier-ignorable
+  characters omitted; `true`/`false` become `BOOL_LITERAL` and `null`
+  becomes `NULL_LITERAL`. Contextual keywords (`var`, `record`,
+  `sealed`, `permits`, `yield`, `when`, `module`, `open`, etc.) lex as
+  `IDENT` (`REQ-1503`).
 - **Identifiers and control characters**: `is_java_identifier_start`
   (ASCII fast path + Unicode Lu/Ll/Lt/Lm/Lo/Nl/Sc/Pc) and
   `is_java_identifier_part` (adds Nd/Mn/Mc and
@@ -220,6 +220,12 @@ Kotlin's `dollar_count` and comment-nesting stack).
   `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
   `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
   `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.
+  `lexer::java::java_identifier_name` translates Unicode escapes and
+  removes identifier-ignorable characters when reading a semantic name
+  from source. `vlie_parse_queries::identifier_token_name` chooses that
+  decoder for Java and removes backticks for Kotlin. Declarations,
+  imports, package names, HIR references and name indexes share the Java
+  decoder; token text and source ranges retain the written spelling.
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`

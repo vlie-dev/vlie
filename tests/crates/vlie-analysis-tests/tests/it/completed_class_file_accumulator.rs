@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rustc_hash::FxHashSet;
 use vlie_analysis_compilation::class_files::{

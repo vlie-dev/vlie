@@ -11,8 +11,9 @@ use vlie_gold::{GoldWriter, infer::format_type};
 use vlie_hir_queries::{Expr, ScopeKind};
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, Db, FileCompilations, JarEntry, LanguageVersions,
-    SourceFile, TestDb,
+    SourceFile,
 };
+use vlie_test_mocks::TestDb;
 
 fn assert_receivers(fixture: &str, source: &str, expected: &[(&str, &str)]) {
     let writer = GoldWriter::new(source, fixture, Language::Kotlin);

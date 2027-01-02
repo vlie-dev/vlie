@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use vlie_core::{JavaVersion, TargetVersions};
-use vlie_salsa::{LanguageVersions, TestDb};
+use vlie_salsa::LanguageVersions;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_core::Language;

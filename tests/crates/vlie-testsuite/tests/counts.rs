@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::layer::workspace_root;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Every `.java` and `.kt` file under `dir`, sorted, so the files are interned
 /// in the same order on every machine.

@@ -33,18 +33,23 @@ impl FileBaseline {
     /// Consumes one recorded occurrence of `(code, message)` for this file,
     /// returning whether it was suppressed.
     pub fn suppress(&mut self, code: &str, message: &str) -> bool {
-        let key = MessageKey {
-            code: code.to_owned(),
-            message: stable_message(code, message),
-        };
-        let Some(count) = self.counts.get_mut(&key) else {
-            return false;
-        };
-        if *count == 0 {
-            return false;
+        consume(&mut self.counts, code, message)
+    }
+}
+
+/// Takes one occurrence of `(code, message)` off `counts`, returning whether
+/// one was left.
+fn consume(counts: &mut FxHashMap<MessageKey, usize>, code: &str, message: &str) -> bool {
+    let key = MessageKey {
+        code: code.to_owned(),
+        message: stable_message(code, message),
+    };
+    match counts.get_mut(&key) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            true
         }
-        *count -= 1;
-        true
+        _ => false,
     }
 }
 
@@ -54,8 +59,8 @@ impl Baseline {
     #[must_use]
     pub fn new(root: &Path, canonical_root: &Path) -> Self {
         Self {
-            root: normalize_absolute(root),
-            canonical_root: normalize_absolute(canonical_root),
+            root: normalize_components(&native_path(root)),
+            canonical_root: normalize_components(&native_path(canonical_root)),
             by_file: FxHashMap::default(),
         }
     }
@@ -93,18 +98,13 @@ impl Baseline {
     }
 
     fn normalize(&self, path: &Path) -> PathBuf {
-        let path = path.to_string_lossy();
-        let native = if cfg!(windows) {
-            PathBuf::from(path.replace('/', "\\"))
-        } else {
-            PathBuf::from(path.replace('\\', "/"))
-        };
+        let native = native_path(path);
         let absolute = if native.is_absolute() {
             native
         } else {
             self.root.join(native)
         };
-        let normalized = normalize_absolute(&absolute);
+        let normalized = normalize_components(&absolute);
         normalized
             .strip_prefix(&self.root)
             .or_else(|_| normalized.strip_prefix(&self.canonical_root))
@@ -117,21 +117,9 @@ impl Baseline {
     /// for each independent report to start with the original counts.
     pub fn suppress(&mut self, file: &Path, code: &str, message: &str) -> bool {
         let normalized = self.normalize(file);
-        let Some(entries) = self.by_file.get_mut(&normalized) else {
-            return false;
-        };
-        let key = MessageKey {
-            code: code.to_owned(),
-            message: stable_message(code, message),
-        };
-        let Some(count) = entries.get_mut(&key) else {
-            return false;
-        };
-        if *count == 0 {
-            return false;
-        }
-        *count -= 1;
-        true
+        self.by_file
+            .get_mut(&normalized)
+            .is_some_and(|counts| consume(counts, code, message))
     }
 }
 
@@ -177,8 +165,21 @@ fn stable_message(code: &str, message: &str) -> String {
     message.to_owned()
 }
 
+/// `path` with this platform's separator, because a report written on one
+/// platform spells its files with that platform's. The root takes the same
+/// form as the files below it, so a `\\` in a folder's name doesn't keep a
+/// file's relative and absolute spellings apart.
+fn native_path(path: &Path) -> PathBuf {
+    let path = path.to_string_lossy();
+    PathBuf::from(if cfg!(windows) {
+        path.replace('/', "\\")
+    } else {
+        path.replace('\\', "/")
+    })
+}
+
 // Normalize components lexically: baseline entries need not exist on disk.
-fn normalize_absolute(path: &Path) -> PathBuf {
+fn normalize_components(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {

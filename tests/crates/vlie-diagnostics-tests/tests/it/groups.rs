@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_diagnostics::{Category, DiagnosticGroup, DiagnosticKind, Severity, ThemeKind, Tier};
+use vlie_diagnostics::{Category, DiagnosticGroup, DiagnosticKind, Severity, Tier};
 
 use std::collections::BTreeSet;
+
+use crate::mm;
 
 /// The decided theme numbers of each tier, stated apart from the table
 /// under test.
@@ -79,7 +81,7 @@ fn every_advisory_theme_has_exactly_one_tier() {
             .flat_map(|tier| tier.themes())
             .filter(|&listed| listed == theme)
             .count();
-        let expected = usize::from(theme.kind() == Some(ThemeKind::Advisory));
+        let expected = usize::from(mm(theme).unwrap() >= 40);
         assert_eq!(tiers, expected, "{theme:?}");
     }
 }
@@ -89,7 +91,7 @@ fn a_tier_holds_the_codes_of_its_decided_themes() {
     for (prefix, letters) in LANGUAGES {
         for &(tier, themes) in TIERS {
             assert_members(&format!("{prefix}{tier}"), |kind| {
-                let theme = kind.category().as_mm();
+                let theme = mm(&kind.category());
                 theme.is_some_and(|mm| themes.contains(&mm)) && speaks(kind, letters)
             });
         }
@@ -103,7 +105,7 @@ fn an_advisory_group_holds_every_advisory_code_of_its_language() {
         .zip(LANGUAGES)
     {
         assert_members(name, |kind| {
-            kind.category().as_mm().is_some_and(|mm| mm >= 40) && speaks(kind, letters)
+            mm(&kind.category()).is_some_and(|mm| mm >= 40) && speaks(kind, letters)
         });
         assert!(group(name).members().next().is_some(), "{name}");
     }
@@ -112,7 +114,7 @@ fn an_advisory_group_holds_every_advisory_code_of_its_language() {
 #[test]
 fn compiler_warnings_holds_every_configurable_compiler_warning() {
     assert_members("compiler-warnings", |kind| {
-        kind.category().as_mm().is_some_and(|mm| mm < 40)
+        mm(&kind.category()).is_some_and(|mm| mm < 40)
             && kind.default_severity() == Severity::Warning
     });
     assert!(group("compiler-warnings").members().next().is_some());
@@ -141,11 +143,7 @@ fn no_fixed_or_internal_code_is_in_any_group() {
     for group in DiagnosticGroup::all() {
         for kind in group.members() {
             assert!(kind.configurable(), "{group}: {}", kind.code());
-            assert!(
-                kind.category().as_mm().is_some(),
-                "{group}: {}",
-                kind.code()
-            );
+            assert!(mm(&kind.category()).is_some(), "{group}: {}", kind.code());
         }
     }
 }

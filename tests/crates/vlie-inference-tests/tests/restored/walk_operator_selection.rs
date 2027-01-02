@@ -6,7 +6,8 @@
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::FunctionLoc;
 use vlie_name_resolution::ResolvedName;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::context::InferenceContext;
 

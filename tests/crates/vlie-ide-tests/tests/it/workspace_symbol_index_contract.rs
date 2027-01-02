@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use salsa::Setter;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use std::sync::Arc;

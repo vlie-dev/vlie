@@ -1311,7 +1311,7 @@ the tracked queries that feed every downstream Java stage:
   returns.
 - `java_declarations(db, file)`: reads the file's normalized declaration
   view from its `ItemTree` (persisted at
-  `ItemTreeIndex::FORMAT_VERSION = 26`), applies `modify` facts in
+  `ItemTreeIndex::FORMAT_VERSION = 27`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),

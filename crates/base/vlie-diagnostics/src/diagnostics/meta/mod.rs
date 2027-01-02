@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Category, Counterpart, DiagnosticKind, Severity, SuppressionIndex, SuppressionTool};
+use super::{
+    Category, Counterpart, DiagnosticKind, Severity, SuppressionSpelling, SuppressionTool,
+};
 
 /// Whether javac enables a lint category before applying explicit `-Xlint`
 /// switches. The compiler's defaults vary by release and preview mode.
@@ -21,15 +23,6 @@ pub fn javac_default_lint(category: &str, release: vlie_core::JavaVersion, previ
         | "options" => true,
         _ => false,
     }
-}
-
-/// The theme recorded when the code was allocated.
-pub fn assigned_category(code: &str) -> Category {
-    let mm: u8 = code[1..3]
-        .parse()
-        .unwrap_or_else(|e| unreachable!("code {code} has non-numeric MM digits: {e}"));
-    Category::from_mm(mm)
-        .unwrap_or_else(|| unreachable!("no category mapping for code {code} (MM={mm})"))
 }
 
 impl DiagnosticKind {
@@ -133,7 +126,8 @@ impl DiagnosticKind {
     /// Returns whether a `@SuppressWarnings` entry naming `name` silences this
     /// diagnostic in a file where its level before any override is `base`: by
     /// its code, by its javac lint category (including `synchronization` for
-    /// `identity`, excluding `text-blocks` and `always`, REQ-3434), by `"all"`
+    /// `identity`, excluding `text-blocks`, `always` and an option such as
+    /// `-Xdoclint`, REQ-3434), by `"all"`
     /// for configurable `vlie_only` diagnostics (matching JDK 25 javac, which
     /// leaves compiler warnings visible under `"all"`), or by any declared
     /// suppression name or tool-specific form (`REQ-7140`).
@@ -144,9 +138,12 @@ impl DiagnosticKind {
         if self.code() == name {
             return true;
         }
+        // A lint that is an option of its own, such as `-Xdoclint`, is no
+        // category javac looks up in the annotation.
         if self.javac_lint().is_some_and(|lint| {
             (lint == name || (lint == "identity" && name == "synchronization"))
                 && !matches!(lint, "text-blocks" | "always")
+                && !lint.starts_with('-')
         }) {
             return true;
         }
@@ -164,7 +161,7 @@ impl DiagnosticKind {
         {
             return true;
         }
-        SuppressionIndex::global().matches_annotation(self, name)
+        self.declares_annotation_name(name)
     }
 
     /// Returns whether a Kotlin `@Suppress` entry silences this diagnostic at
@@ -199,7 +196,13 @@ impl DiagnosticKind {
             || every_of_severity
             || self.code() == name
             || (name == "all" && self.counterpart() == Counterpart::VlieOnly)
-            || SuppressionIndex::global().matches_annotation(self, name)
+            || self.declares_annotation_name(name)
+    }
+
+    /// Whether a name this diagnostic declares answers to the annotation entry
+    /// `name`.
+    fn declares_annotation_name(self, name: &str) -> bool {
+        SuppressionSpelling::Annotation(name).matches(self.suppression_names())
     }
 
     /// Whether this is a Kotlin front-end error that kotlinc compiles and
@@ -224,7 +227,7 @@ impl DiagnosticKind {
         if !self.configurable_at(base) {
             return false;
         }
-        self.code() == name || SuppressionIndex::global().matches_comment(self, name)
+        self.code() == name || SuppressionSpelling::Comment(name).matches(self.suppression_names())
     }
 
     /// Whether a same-line or range marker suppresses this advisory. `None`
@@ -242,7 +245,7 @@ impl DiagnosticKind {
         if tool == SuppressionTool::Vlie {
             return name.is_none_or(|name| self.suppressed_by_comment(name, base));
         }
-        SuppressionIndex::global().matches_marker(self, tool, name)
+        SuppressionSpelling::Marker { tool, name }.matches(self.suppression_names())
     }
 
     /// Returns whether an `@SuppressLint` entry silences this diagnostic at
@@ -253,6 +256,7 @@ impl DiagnosticKind {
         if !self.configurable_at(base) {
             return false;
         }
-        self.code() == name || SuppressionIndex::global().matches_android_lint(self, name)
+        self.code() == name
+            || SuppressionSpelling::AndroidLint(name).matches(self.suppression_names())
     }
 }

@@ -4,7 +4,7 @@
 //! Which declarations and imports a rename of a member takes with it, and
 //! which names of related classes it conflicts with.
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_core::Language;

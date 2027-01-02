@@ -215,7 +215,8 @@ package-independent descriptor catalog (see `SPC-0630`).
   `vlie_hir_queries::walk_body`. `HirContext` is the built-in Layer 2
   facade over a finished body model (no separate `SemanticModel` type
   exists) and exposes `db`, `func`, `file`, `language`, `check_enabled`
-  (delegating to `vlie_salsa::check_enabled`), `body`, `scopes`
+  (delegating to the package-aware
+  `vlie_parse_queries::queries::check_enabled`), `body`, `scopes`
   (`&BodyScopes`), `cfg` (reads its graph provider lazily once per body
   walk; ordinary body walks select `vlie_cfg_queries::body_flow_graph`,
   while explicit model inputs can select `vlie_cfg_queries::body_cfg` at

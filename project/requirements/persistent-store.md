@@ -16,8 +16,9 @@ revised: 2026-12-30
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_cache_coverage.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/archives.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/sharing.rs,
+  tests/crates/vlie-store-tests/tests/it/publishers.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs]
 
@@ -88,13 +89,11 @@ verified by hash.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: SPC-0175
-- tests:
-  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  crates/frontend/vlie-library-index/src/queries.rs,
+- tests: [crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs]
+  tests/crates/vlie-store-tests/tests/it/versions.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/crashes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 When two Vlie builds whose value formats differ open the same store,
 such as the shared stub cache or a project's index store, neither build
@@ -110,9 +109,8 @@ declaration MUST fail integrity validation before it can erase entries.
 - elaborates: SPC-0175
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+  tests/crates/vlie-store-tests/tests/it/maintenance.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
-  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
@@ -139,9 +137,8 @@ unless `--force` is given.
 - elaborates: SPC-0175
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+  tests/crates/vlie-store-tests/tests/it/maintenance.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
-  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
@@ -186,8 +183,7 @@ that cache until a lookup requests its class.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/fs.rs,
-  tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
   tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
@@ -203,11 +199,11 @@ Linux.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  tests/crates/vlie-store-tests/tests/it/archived_coordinates.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/values.rs,
+  tests/crates/vlie-store-tests/tests/it/opening.rs,
+  tests/crates/vlie-store-tests/tests/it/maintenance.rs,
+  tests/crates/vlie-store-tests/tests/it/extent.rs,
+  tests/crates/vlie-store-tests/tests/it/archived_coordinates.rs]
 
 A cache file with a bad checksum, truncated content, or a structurally
 invalid or undecodable archive MUST be detected and not used.
@@ -229,8 +225,10 @@ only on a mismatch.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs,
-  crates/base/vlie-store/src/sys.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/extent.rs,
+  tests/crates/vlie-store-tests/tests/it/lost_pages.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/faults.rs,
+  tests/crates/vlie-store-tests/tests/it/truncation_races.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the
 cache corrupt rather than crash.
@@ -258,8 +256,9 @@ configuration inputs, including inputs outside workspace roots.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/base/vlie-store/src/lock.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/opening.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/sharing.rs,
+  tests/crates/vlie-store-tests/tests/it/writer_lock.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST
 run in cache-read-only mode.
@@ -270,7 +269,8 @@ run in cache-read-only mode.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/processes/crashes.rs,
+  tests/crates/vlie-store-tests/tests/it/writer_lock.rs]
 
 When the process recorded in the cache lock file is no longer alive, the
 lock MUST be treated as stale.
@@ -359,7 +359,10 @@ dependencies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/extent.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/crashes.rs,
+  tests/crates/vlie-store-tests/tests/it/values.rs,
+  tests/crates/vlie-test-mocks-tests/tests/it/ports.rs]
 
 When the process is killed at any point while it writes persisted state,
 the next start MUST read the state as it stood after the last completed
@@ -374,10 +377,11 @@ the session, and the user can't see the cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
-  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs,
+- tests: [tests/crates/vlie-store-tests/tests/it/leases.rs,
+  tests/crates/vlie-store-tests/tests/it/map_growth.rs,
+  tests/crates/vlie-store-tests/tests/it/opening.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/crashes.rs,
+  tests/crates/vlie-store-tests/tests/it/processes/sharing.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs]
 
 Two processes that use the persisted state of one workspace at the same

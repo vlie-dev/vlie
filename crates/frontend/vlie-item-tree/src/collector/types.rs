@@ -289,7 +289,7 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
                 // A simple unqualified name (e.g. `String`, or a bare type
                 // parameter `T`) has no NAME_REF wrapper — the IDENT is a
                 // direct token child of CLASS_TYPE.
-                segments.push(Name::new(vlie_parse_queries::identifier_name(t.text())));
+                segments.push(Name::new(vlie_parse_queries::identifier_token_name(&t)));
                 segment_args.push(Box::default());
                 segment_annotations.push(std::mem::take(&mut pending));
             }
@@ -556,7 +556,7 @@ fn kotlin_user_type(node: &SyntaxNode, _nullable: bool) -> TypeRef {
                 _ => {}
             },
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                segments.push(Name::new(vlie_parse_queries::identifier_name(t.text())));
+                segments.push(Name::new(vlie_parse_queries::identifier_token_name(&t)));
             }
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::DOT && !segments.is_empty() => {
                 if prefix.len() < segments.len() {
@@ -899,7 +899,7 @@ fn java_type_param(node: &SyntaxNode) -> super::TypeParam {
                 }
             }
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT && name.as_str().is_empty() => {
-                name = Name::new(vlie_parse_queries::identifier_name(t.text()));
+                name = Name::new(vlie_parse_queries::identifier_token_name(&t));
             }
             NodeOrToken::Node(n) if n.kind() == SyntaxKind::TYPE_BOUND => {
                 bounds.extend(super::types::java_type_bound_types(&n));
@@ -934,7 +934,7 @@ pub(crate) fn ident_text(node: &SyntaxNode) -> Option<String> {
     use rowan::NodeOrToken;
     node.children_with_tokens().find_map(|c| match c {
         NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-            Some(vlie_parse_queries::identifier_name(t.text()).to_owned())
+            Some(vlie_parse_queries::identifier_token_name(&t).to_string())
         }
         _ => None,
     })

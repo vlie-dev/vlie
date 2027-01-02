@@ -5,7 +5,7 @@
 
 use crate::infer_compat::walk::lint::*;
 use crate::prelude::*;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn enable_kinds(db: &mut TestDb, kinds: &[DiagnosticKind]) {
     let config = vlie_salsa::DiagnosticsConfig::new(

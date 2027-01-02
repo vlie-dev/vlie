@@ -262,6 +262,6 @@ fn bootstrap_indexes_a_synced_source_root_under_a_build_output_directory_name() 
     assert!(
         db.module_assignments()
             .unwrap()
-            .is_declared_generated(&db, source)
+            .is_declared_generated_path(&db, source.path(&db))
     );
 }

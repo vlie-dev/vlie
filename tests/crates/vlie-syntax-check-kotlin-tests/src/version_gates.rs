@@ -223,7 +223,6 @@ fn name_based_destructuring_ok_at_2_5_and_with_opt_in() {
     assert!(name_based_destructuring_diags(source, kotlin(2, 5)).is_empty());
     assert!(name_based_destructuring_diags(source, TargetVersions::default()).is_empty());
     for flag in [
-        "-Xname-based-destructuring",
         "-Xname-based-destructuring=only-syntax",
         "-Xname-based-destructuring=name-mismatch",
         "-Xname-based-destructuring=complete",
@@ -231,6 +230,22 @@ fn name_based_destructuring_ok_at_2_5_and_with_opt_in() {
     ] {
         assert!(
             name_based_destructuring_diags(source, kotlin_with(2, 4, &[flag])).is_empty(),
+            "{flag}"
+        );
+    }
+    assert!(
+        name_based_destructuring_diags(
+            source,
+            kotlin_with(2, 4, &["-Xname-based-destructuring", "complete"]),
+        )
+        .is_empty()
+    );
+    for flag in [
+        "-Xname-based-destructuring",
+        "-Xname-based-destructuring=unknown",
+    ] {
+        assert!(
+            !name_based_destructuring_diags(source, kotlin_with(2, 4, &[flag])).is_empty(),
             "{flag}"
         );
     }

@@ -5,7 +5,8 @@
 
 use crate::infer_compat::walk::kotlin_call::candidate::*;
 use crate::prelude::*;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::TypeArg;
 
 #[test]

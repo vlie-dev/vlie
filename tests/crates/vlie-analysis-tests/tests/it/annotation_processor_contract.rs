@@ -36,7 +36,7 @@ fn a_compilation_finds_the_providers_its_own_class_path_lists() {
         archive("tests", "b.Test\na.Shared"),
     );
     let (shared_path, tests_path) = (shared.path.clone(), tests_only.path.clone());
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![shared, tests_only]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), jars);
     db.db_mut().set_classpath(classpath);
@@ -64,7 +64,7 @@ fn a_compilation_finds_the_providers_its_own_class_path_lists() {
     ]);
     let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
     db.db_mut().set_file_compilations(input);
-    let providers = |db: &vlie_salsa::TestDb, name: Option<&str>| {
+    let providers = |db: &vlie_test_mocks::TestDb, name: Option<&str>| {
         let db = db.db();
         let view = name.map_or(ClassViewKey::POOL, |name| {
             ClassViewKey::of_compilation(db, id(name))
@@ -204,7 +204,7 @@ fn an_option_is_unmatched_only_where_no_processor_can_read_it() {
 
 #[test]
 fn operands_keep_binary_and_canonical_owner_prefixes() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_java("package p$q; class $Owner$Type { class Member {} }");
     db.seal_workspace();
     let sources = vlie_declaration_index::workspace_type_index(db.db());

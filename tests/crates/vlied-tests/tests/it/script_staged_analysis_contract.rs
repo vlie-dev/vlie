@@ -130,10 +130,9 @@ fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
 
 #[test]
 fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
-    use vlie_salsa::Db;
     use vlie_script::{Analysis, TransactionHostError};
     let (_root, workspace) = shared_java_workspace();
-    let revision = workspace.revision();
+    let mut revision = workspace.revision();
     let path = workspace
         .check_settings()
         .project_root
@@ -141,12 +140,14 @@ fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
     let file = revision.vfs.lookup(&path).unwrap();
     let ids = revision.vfs.ids_of(file);
     assert_eq!(ids.len(), 2);
+    revision
+        .db
+        .set_parse_observations(vlie_test_mocks::timed_parse_observations());
     let capped = revision.db.lookup_file(ids[1]).unwrap();
-    revision.db.full_parse_observations().record(
-        ids[1],
-        capped.content_hash(&revision.db),
-        std::time::Duration::from_secs(6),
-    );
+    // Only this view's own full parse is slow.
+    vlie_test_mocks::with_parse_time(std::time::Duration::from_secs(6), || {
+        vlie_parse_queries::queries::full_cst(&revision.db, capped)
+    });
     let report = vlie_analysis::compute_file_diagnostics(
         &revision.db,
         capped,

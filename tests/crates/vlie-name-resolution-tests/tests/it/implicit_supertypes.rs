@@ -12,7 +12,7 @@ use vlie_declaration_types::{DeclKind, SupertypeTypeArg};
 use vlie_name_resolution::{
     resolved_interfaces, resolved_superclass, resolved_superclass_in, resolved_supertypes_complete,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn java_class_without_extends_clause_implicitly_extends_object() {

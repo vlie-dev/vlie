@@ -24,7 +24,7 @@ fun useA(): Int = callExp()
 package p
 fun useB(): Int = callExp()
 ";
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_kotlin(
         "package kotlin\nannotation class RequiresOptIn(val message: String = \"\", val level: Level = Level.ERROR) { enum class Level { WARNING, ERROR } }\n",
     );
@@ -92,14 +92,14 @@ fun useB(): Int = callExp()
 /// A file that uses an API of each of four markers, in a module with no
 /// options yet.
 struct OptInModule {
-    db: vlie_salsa::TestDb,
+    db: vlie_test_mocks::TestDb,
     file: SourceFile,
     files: Vec<vlie_salsa::FileId>,
 }
 
 impl OptInModule {
     fn new() -> Self {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
         let (file, file_id) = db.add_kotlin(
             "package api\n\
@@ -209,7 +209,8 @@ fn module_opt_in_option_edit_updates_the_reports() {
 #[test]
 fn a_compiler_opt_in_option_accepts_only_the_markers_it_names() {
     use std::collections::BTreeMap;
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+    use vlie_test_mocks::TestDb;
 
     let mut db = TestDb::new();
     db.add_file_at(

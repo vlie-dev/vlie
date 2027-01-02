@@ -5,7 +5,7 @@
 //! as the JVM lists them for a Java class, and as Kotlin declares them for a
 //! Kotlin one.
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use vlie_core::Language;

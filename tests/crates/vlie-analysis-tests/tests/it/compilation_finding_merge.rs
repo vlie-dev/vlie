@@ -11,7 +11,7 @@ use vlie_salsa::JavacOptions;
 
 #[test]
 fn captured_answers_respect_module_and_processor_scope() {
-    let (mut db, _) = vlie_salsa::TestDb::single_java("class A {}");
+    let (mut db, _) = vlie_test_mocks::TestDb::single_java("class A {}");
     db.seal_workspace();
     let version = "compiler.warn.proc.processor.incompatible.source.version";
     let options = "compiler.warn.proc.unmatched.processor.options";

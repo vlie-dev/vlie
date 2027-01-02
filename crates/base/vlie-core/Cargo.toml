@@ -22,7 +22,3 @@ xxhash-rust = { workspace = true }
 [features]
 default = ["serde"]
 serde = ["dep:serde"]
-
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -6,7 +6,8 @@
 use vlie_cfg_queries::{CollectionKind, collection_mutation_analysis};
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
 use vlie_hir_queries::{BindingId, Body, FunctionLoc, function_body};
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 fn find_java_func<'db>(db: &'db TestDb, sf: SourceFile, suffix: &str) -> FunctionLoc<'db> {
     let funcs = collect_java_functions(db, sf);

@@ -5,7 +5,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use vlie_salsa::{JarEntry, TestDb};
+use vlie_salsa::JarEntry;
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_core::Language;

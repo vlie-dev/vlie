@@ -5,7 +5,7 @@
 
 use crate::infer_compat::walk::func::bytecode_member_result;
 use vlie_hir_queries::FunctionLoc;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{Type, TypeKind};
 
 #[test]

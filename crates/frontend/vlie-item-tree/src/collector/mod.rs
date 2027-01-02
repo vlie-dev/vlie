@@ -246,34 +246,11 @@ impl ItemTreeCollector {
 
 // ── Token helpers ────────────────────────────────────────────────────────────
 
-/// Collect a dot-separated qualified name path from IDENT + DOT tokens.
+/// Collect the declaration's qualified package name as item-tree names.
 pub(crate) fn collect_qualified_name(node: &SyntaxNode) -> Box<[Name]> {
-    use rowan::NodeOrToken;
-    // Each segment is wrapped in a NAME / NAME_REF node; fall back to bare IDENT tokens
-    // for segments that have not (yet) been wrapped.
-    node.children_with_tokens()
-        .filter_map(|c| match c {
-            NodeOrToken::Node(n)
-                if matches!(
-                    n.kind(),
-                    SyntaxKind::NAME
-                        | SyntaxKind::NAME_REF
-                        | SyntaxKind::KT_NAME
-                        | SyntaxKind::KT_NAME_REF
-                ) =>
-            {
-                n.children_with_tokens()
-                    .filter_map(|c| c.into_token())
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| Name::new(vlie_parse_queries::identifier_name(t.text())))
-            }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                Some(Name::new(vlie_parse_queries::identifier_name(t.text())))
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .into_boxed_slice()
+    vlie_parse_queries::queries::package_name_segments(node)
+        .map(Name::new)
+        .collect()
 }
 
 /// Find the first child node with the given kind.

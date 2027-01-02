@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::{Language, TargetPlatform};
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile, TestDb};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile};
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_completion::completion::{CompletionItem, completion};
 use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets};

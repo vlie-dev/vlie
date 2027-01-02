@@ -14,8 +14,9 @@ use vlie_declarations_kotlin::package_type_alias;
 use vlie_item_tree::persist::{
     CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist,
 };
-use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_store::Store;
+use vlie_test_mocks::TestDb;
 
 /// How many item trees `db` holds.
 fn trees(db: &mut TestDb) -> usize {

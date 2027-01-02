@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tracing_subscriber::prelude::*;
 use vlie_hir_queries::{FunctionLoc, function_body};
 use vlie_name_resolution::{completion::body_walks, file_import_map};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 struct StatementReads(Arc<AtomicUsize>);
 

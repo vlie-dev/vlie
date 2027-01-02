@@ -9,8 +9,8 @@ use rowan::GreenNodeBuilder;
 use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_runtime::depth;
-use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
+use vlie_test_mocks::TestDb;
 
 use crate::synthetic_lowering::{raw, with_ctx};
 use vlie_hir_lower_kotlin::class_init::{class_init_parts, supertype_by_delegate};

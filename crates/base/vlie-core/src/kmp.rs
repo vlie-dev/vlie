@@ -1,22 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin Multiplatform source-set classification by directory convention.
-//!
-//! When the build supplies no source-set graph, KMP lays its sources
-//! out by a strict Gradle convention: every file lives under
-//! `src/<sourceSet>/<lang>/…`, where `<sourceSet>` names a compilation
-//! (`commonMain`, `jvmMain`, `iosTest`, `linuxX64Main`, …). This module reads
-//! that convention off a file's logical path so the multiplatform layer can tell
-//! *common* code (where `expect` declarations live) from *platform* code (where
-//! `actual` declarations live) without a resolved build graph.
-//!
-//! The classification is purely lexical — it never guarantees the project is
-//! actually KMP — so consumers gate on corroborating signals (an `expect`/
-//! `actual` modifier, a KMP Gradle plugin) before treating a path as
-//! multiplatform.
-
-use smol_str::SmolStr;
+//! The platforms a compilation targets and what Kotlin imports by default on
+//! each.
 
 /// The platform whose libraries and ABI a compilation can use.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -83,85 +69,6 @@ pub enum KmpMetadataVisibility {
     /// The library must resolve on every recorded platform.
     #[default]
     AllPlatforms,
-}
-
-/// Whether a source set holds common code (compiled for every target) or
-/// platform-specific code (compiled for one target family).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SourceSetKind {
-    /// `commonMain` / `commonTest` — hosts `expect` declarations.
-    Common,
-    /// A platform source set (`jvmMain`, `iosTest`, `linuxX64Main`, …) — hosts
-    /// `actual` declarations.
-    Platform,
-}
-
-/// Whether a source set is a production (`…Main`) or test (`…Test`) compilation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Compilation {
-    /// A name that ends in `Main`, or `main` itself.
-    Main,
-    /// A name that ends in `Test`, or `test` itself.
-    Test,
-}
-
-/// A Kotlin Multiplatform source set read off a file's logical path.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SourceSet {
-    /// The source-set directory name verbatim (e.g. `commonMain`, `jvmTest`).
-    pub name: SmolStr,
-    /// Whether it holds common or platform code.
-    pub kind: SourceSetKind,
-    /// `Main`/`Test` when the name carries the conventional suffix; `None` for a
-    /// custom source set that follows neither (e.g. `desktopIntegration`).
-    pub compilation: Option<Compilation>,
-}
-
-/// Classify the KMP source set a logical path belongs to, or `None` when the
-/// path does not follow the `…/src/<sourceSet>/…` convention.
-///
-/// The source-set name is the path segment immediately following the last `src`
-/// segment; `commonMain`/`commonTest` (and any `common`-prefixed set) classify as
-/// [`SourceSetKind::Common`], everything else as [`SourceSetKind::Platform`]. The
-/// trailing `Main`/`Test` fixes the [`Compilation`]. The path is taken verbatim —
-/// callers pass a [`crate::logical_path`] result.
-pub fn classify_source_set(logical_path: &str) -> Option<SourceSet> {
-    let name = source_set_segment(logical_path)?;
-    if name.is_empty() {
-        return None;
-    }
-    let kind = if name.starts_with("common") {
-        SourceSetKind::Common
-    } else {
-        SourceSetKind::Platform
-    };
-    let compilation = if name.ends_with("Main") || name == "main" {
-        Some(Compilation::Main)
-    } else if name.ends_with("Test") || name == "test" {
-        Some(Compilation::Test)
-    } else {
-        None
-    };
-    Some(SourceSet {
-        name: SmolStr::new(name),
-        kind,
-        compilation,
-    })
-}
-
-/// The directory segment immediately after the last `src` component, or `None`.
-///
-/// The candidate must be a *directory* — i.e. followed by at least one more
-/// segment (the language dir and the file) — so a flat `src/File.kt` (where the
-/// segment after `src` is the file itself) is not mistaken for a source set.
-fn source_set_segment(logical_path: &str) -> Option<&str> {
-    let mut segments = logical_path.rsplit('/');
-    segments.next()?;
-    let mut candidate = segments.next()?;
-    segments.find_map(|segment| {
-        let below = std::mem::replace(&mut candidate, segment);
-        (segment == "src").then_some(below)
-    })
 }
 
 /// The default named imports of Kotlin, as `(name, package)` in the order of

@@ -372,6 +372,42 @@ fn import_spans_pair_with_the_item_tree_imports() {
 }
 
 #[test]
+fn java_package_import_and_declaration_names_share_translation() {
+    use vlie_item_tree::{ImportItem, Item, Name};
+    let mut db = setup_db();
+    let text = r"package p.\u0073e\u200Blected;
+import p.\u0073e\u200Blected.F\u006fo;
+import static p.\u0073e\u200Blected.F\u006fo.f\u200Bo;
+class F\u006fo { static int f\u200Bo; }
+";
+    let (tree, spans) = add(&mut db, 17, Language::Java, text);
+    let path = [Name::new("p"), Name::new("selected"), Name::new("Foo")];
+    assert_eq!(tree.package.as_ref().unwrap().segments(), &path[..2]);
+    assert_eq!(
+        tree.imports[0],
+        ImportItem::Named {
+            path: path.clone().into(),
+            alias: None
+        }
+    );
+    assert_eq!(
+        tree.imports[1],
+        ImportItem::StaticNamed {
+            path: path.into(),
+            alias: None,
+            member: Name::new("fo")
+        }
+    );
+    let Item::Class(class) = &tree.items[0] else {
+        panic!("expected a class")
+    };
+    assert_eq!(class.name, Some(Name::new("Foo")));
+    let selected = usize::from(spans[0].selected_at);
+    assert_eq!(&text[selected..selected + r".F\u006fo".len()], r".F\u006fo");
+    assert_eq!(spans.len(), tree.imports.len());
+}
+
+#[test]
 fn item_tree_structural_edit_changes() {
     let mut db = setup_db();
     let file_id = vlie_core::FileId::new(7);

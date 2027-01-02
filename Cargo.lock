@@ -5425,6 +5425,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
 ]
@@ -5461,6 +5462,7 @@ dependencies = [
 name = "vlie-compiler-options-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "proptest",
  "smol_str",
  "vlie-compiler-options",
  "vlie-core",
@@ -5482,10 +5484,10 @@ dependencies = [
 name = "vlie-config-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "serde_json",
+ "proptest",
  "tempfile",
- "toml",
  "vlie-config",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -5505,10 +5507,8 @@ dependencies = [
  "rustc-hash 2.1.4",
  "serde",
  "smol_str",
- "tempfile",
  "thiserror",
  "unicode-general-category",
- "vlie-test-support",
  "xxhash-rust",
 ]
 
@@ -5516,11 +5516,12 @@ dependencies = [
 name = "vlie-core-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "proptest",
+ "serde_json",
  "smol_str",
  "tempfile",
  "unicode-general-category",
  "vlie-core",
- "vlie-diagnostics",
  "vlie-test-support",
 ]
 
@@ -5635,6 +5636,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "vlie-workspace-type-index",
@@ -5706,16 +5708,18 @@ dependencies = [
  "thiserror",
  "vlie-core",
  "vlie-syntax-kind",
- "vlie-test-support",
 ]
 
 [[package]]
 name = "vlie-diagnostics-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "proptest",
+ "smol_str",
  "text-size",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-syntax-kind",
  "vlie-test-support",
 ]
 
@@ -5960,6 +5964,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-type-model",
  "vlie-vfs",
 ]
@@ -5982,6 +5987,7 @@ dependencies = [
  "vlie-inference-bodies",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -6110,6 +6116,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
 ]
@@ -6716,6 +6723,7 @@ dependencies = [
  "vlie-source-index",
  "vlie-store",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "xxhash-rust",
@@ -6758,6 +6766,7 @@ dependencies = [
  "vlie-ide-tests",
  "vlie-ide-text-search",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
  "zip",
 ]
@@ -7819,6 +7828,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-display",
  "vlie-type-hierarchy",
@@ -7901,11 +7911,9 @@ dependencies = [
  "serde",
  "serde_json",
  "subtle",
- "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",
- "vlie-test-support",
  "widestring",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -7915,23 +7923,17 @@ dependencies = [
 name = "vlie-ipc-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "bytes",
  "futures-util",
  "interprocess",
  "postcard",
  "rustix",
- "serde",
  "serde_json",
- "subtle",
  "tempfile",
- "thiserror",
  "tokio",
- "tokio-util",
  "vlie-ipc",
  "vlie-test-support",
  "widestring",
  "windows-sys 0.61.2",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -8358,6 +8360,7 @@ dependencies = [
  "vlie-source-index",
  "vlie-store",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
@@ -8692,6 +8695,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -8779,19 +8783,18 @@ dependencies = [
  "ureq",
  "vlie-config",
  "vlie-core",
- "vlie-test-support",
 ]
 
 [[package]]
 name = "vlie-release-check-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "parking_lot 0.13.0",
  "semver",
  "serde_json",
  "tempfile",
  "vlie-config",
  "vlie-release-check",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -8805,15 +8808,11 @@ dependencies = [
  "rayon",
  "rustc-hash 2.1.4",
  "rustix",
- "smol_str",
- "tempfile",
- "thiserror",
  "tokio",
  "tracing",
  "vlie-compiler-options",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-test-support",
  "windows-sys 0.61.2",
  "xxhash-rust",
 ]
@@ -8822,15 +8821,10 @@ dependencies = [
 name = "vlie-runtime-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "hashlink",
  "libc",
  "parking_lot 0.13.0",
- "rayon",
- "rustc-hash 2.1.4",
  "rustix",
- "smol_str",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -8840,7 +8834,6 @@ dependencies = [
  "vlie-runtime",
  "vlie-test-support",
  "windows-sys 0.61.2",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -8858,10 +8851,8 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-extension-abi",
- "vlie-fixtures",
  "vlie-runtime",
  "vlie-syntax-kind",
- "vlie-test-support",
 ]
 
 [[package]]
@@ -8886,6 +8877,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -9101,6 +9093,7 @@ dependencies = [
  "cc",
  "heed",
  "libc",
+ "page_size",
  "parking_lot 0.13.0",
  "rkyv",
  "rustc-hash 2.1.4",
@@ -9110,7 +9103,7 @@ dependencies = [
  "tracing",
  "vlie-core",
  "vlie-runtime",
- "vlie-test-support",
+ "windows-sys 0.61.2",
  "xxhash-rust",
  "yoke",
 ]
@@ -9126,7 +9119,6 @@ dependencies = [
  "rustc-hash 2.1.4",
  "tempfile",
  "text-size",
- "thiserror",
  "tracing",
  "tracing-subscriber",
  "vlie-core",
@@ -9134,7 +9126,6 @@ dependencies = [
  "vlie-store",
  "vlie-test-support",
  "xxhash-rust",
- "yoke",
 ]
 
 [[package]]
@@ -9358,16 +9349,21 @@ dependencies = [
  "notify",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
+ "salsa",
  "semver",
  "serde_json",
  "smol_str",
+ "tracing",
  "vlie-analysis",
  "vlie-binary-archives",
  "vlie-compiler-options",
+ "vlie-config",
  "vlie-core",
+ "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-extension-abi",
+ "vlie-fixtures",
  "vlie-hir-queries",
  "vlie-ide-declaration-rendering",
  "vlie-inference-context",
@@ -9381,6 +9377,7 @@ dependencies = [
  "vlie-release-check",
  "vlie-salsa",
  "vlie-script-execution",
+ "vlie-store",
  "vlie-type-model",
  "vlie-vfs",
  "vlie-workspace-writes",
@@ -9392,11 +9389,15 @@ name = "vlie-test-mocks-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
+ "rowan",
+ "salsa",
  "semver",
  "serde_json",
+ "smol_str",
  "tempfile",
  "vlie-analysis",
  "vlie-compiler-options",
+ "vlie-config",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-extension-abi",
@@ -9527,6 +9528,7 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
@@ -9656,6 +9658,7 @@ dependencies = [
  "salsa",
  "serde",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-display",
  "vlie-type-model",
@@ -9878,6 +9881,7 @@ dependencies = [
  "vlie-store",
  "vlie-sync-core",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "vlie-vfs",

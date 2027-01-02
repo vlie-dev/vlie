@@ -14,9 +14,10 @@ use vlie_core::{JavaVersion, Language, TargetVersions};
 use vlie_diagnostics::{DiagnosticGroup, DiagnosticKind, Tier};
 use vlie_runtime::counters::check_executions;
 use vlie_salsa::{
-    CheckedFiles, CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments, TestDb,
+    CheckedFiles, CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments,
     VlieDatabase,
 };
+use vlie_test_mocks::TestDb;
 
 /// REQ-9944, REQ-3915: a disabled Java or Kotlin check runs zero times in
 /// its own folder, even when enabled in another. Updating a folder on a

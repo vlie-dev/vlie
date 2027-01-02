@@ -18,9 +18,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use vlie_analysis::driver::{Jobs, Schedule, diagnostics_for};
-use vlie_core::Language;
+use vlie_core::{ContentHash, FileId, Language};
 use vlie_fuzz::on_analysis_stack;
-use vlie_salsa::TestDb;
+use vlie_salsa::{AvailabilityLevel, SourceFile, SourceText, VlieDatabase, Workspace};
 
 fuzz_target!(|data: &[u8]| on_analysis_stack(data, analyze));
 
@@ -37,14 +37,25 @@ fn analyze(data: &[u8]) {
         2 => ("src/a.kts", Language::KotlinScript),
         _ => ("src/module-info.java", Language::Java),
     };
-    let mut db = TestDb::new();
-    let (file, _) = db.add_file_at(path, text, language);
-    // An unsealed workspace analyzes every file clean, which would fuzz
-    // nothing past the parser.
-    db.seal_workspace();
+    let mut db = VlieDatabase::new();
+    db.set_availability(AvailabilityLevel::FullSemantic);
+    let id = FileId::new(0);
+    let file = SourceFile::new(
+        &db,
+        id,
+        SourceText::Loaded(text.into()),
+        ContentHash::of(text),
+        language,
+        path.into(),
+    );
+    db.insert_file(id, file);
+    // A database without a workspace analyzes every file clean, which would
+    // fuzz nothing past the parser.
+    let workspace = Workspace::new(&db, [id].into());
+    db.set_workspace_handle(workspace);
     // The schedule of `vlie check`, which forces every body before it
     // collects a file's diagnostics.
-    let reports = diagnostics_for(db.db(), &[file], &Schedule::LongestFirst, Jobs::Serial)
+    let reports = diagnostics_for(&db, &[file], &Schedule::LongestFirst, Jobs::Serial)
         .expect("nothing writes to the database, so nothing cancels");
     assert_eq!(reports.len(), 1);
     assert!(!reports[0].partial);

@@ -116,7 +116,8 @@ pub struct SubtypeEdgesIndex;
 
 impl PerFileIndex for SubtypeEdgesIndex {
     const TABLE: Table = Table::SubtypeEdges;
-    const FORMAT_VERSION: u32 = 1;
+    /// 2 uses semantic Java name keys for spelled names and declaration links.
+    const FORMAT_VERSION: u32 = 2;
     type Value = SubtypeEdges;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<SubtypeEdges> {
@@ -307,7 +308,10 @@ fn token_names(
     language: vlie_salsa::Language,
     names: &mut Vec<NameKey>,
 ) {
-    names.extend(crate::word_filter::spelled_name(kind, text).map(NameKey::of));
+    names.extend(
+        crate::word_filter::spelled_name(kind, text, language)
+            .map(|name| NameKey::of(name.as_ref())),
+    );
     if !language.is_kotlin() {
         return;
     }

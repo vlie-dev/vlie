@@ -176,7 +176,8 @@ fn module_identity_matches_the_unique_release_directory() {
 fn a_jdk_replaced_in_place_reruns_the_descriptor_query() {
     use salsa::Setter;
     use vlie_core::Language;
-    use vlie_salsa::{ClasspathInput, TestDb};
+    use vlie_salsa::ClasspathInput;
+    use vlie_test_mocks::TestDb;
 
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
     let mut db = TestDb::with_logs(logs.clone());
@@ -220,7 +221,8 @@ fn a_ct_sym_replaced_beside_an_unchanged_image_reruns_the_descriptor_query() {
     use salsa::Setter;
     use std::collections::BTreeMap;
     use vlie_core::{JavaVersion, Language, TargetVersions};
-    use vlie_salsa::{ClasspathInput, LanguageVersions, TestDb};
+    use vlie_salsa::{ClasspathInput, LanguageVersions};
+    use vlie_test_mocks::TestDb;
 
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
     let mut db = TestDb::with_logs(logs.clone());
@@ -282,7 +284,8 @@ fn selects_jdk_module_descriptors_per_file_release_and_platform() {
     use salsa::Setter;
     use std::collections::BTreeMap;
     use vlie_core::{JavaVersion, Language, TargetVersions};
-    use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions, TestDb};
+    use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions};
+    use vlie_test_mocks::TestDb;
 
     let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
     else {

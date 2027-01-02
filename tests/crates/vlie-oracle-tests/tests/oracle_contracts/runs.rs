@@ -154,7 +154,7 @@ impl Scripted {
             &runs.file_names,
             &runs.compiler,
             &runs.vlie,
-            &KeyMap::from_entries(&[], &[], &[]),
+            &KeyMap::from_descriptors(),
             BTreeMap::new(),
         );
         report.failed_runs = runs.failed;
@@ -296,12 +296,12 @@ fn failed_runs_enter_no_figure_beside_the_valid_comparisons() {
     assert_eq!(s.position_paired, 1);
     assert_eq!(s.position_compiler_only, 0);
     assert_eq!(s.position_vlie_only, 0);
-    assert_eq!(s.code_unmapped, 1);
-    assert_eq!(s.code_match + s.code_differ, 0);
+    assert_eq!(s.code_unmapped, 0);
+    assert_eq!(s.code_match, 1);
+    assert_eq!(s.code_differ, 0);
     assert_eq!(report.lines.len(), 1);
     assert_eq!(report.lines[0].file, "rejected/a.kt");
-    assert_eq!(report.unmapped_keys.get("TYPE_MISMATCH"), Some(&1));
-    assert_eq!(report.unmapped_keys.len(), 1);
+    assert!(report.unmapped_keys.is_empty());
     assert!(report.vlie_only.is_empty());
 }
 

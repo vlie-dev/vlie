@@ -72,6 +72,27 @@ fn a_pattern_that_can_match_nothing_is_rejected() {
     }
 }
 
+/// Each pattern can be valid while the set of them is more than the matcher
+/// holds, which names no single pattern.
+#[test]
+fn a_set_too_large_to_match_is_rejected() {
+    let error = PathGlobs::compile(vec!["?".repeat(300_000)]).unwrap_err();
+    assert!(!error.reason.is_empty());
+    assert!(PathGlobs::compile(vec!["?".repeat(60)]).is_ok());
+}
+
+#[test]
+fn a_backslash_escapes_what_follows_it() {
+    let set = globs(&[r"a\*.java", "{b,c}/[xy]?.kt"]);
+    assert!(set.is_match("a*.java") && !set.is_match("ab.java"));
+    for path in ["b/x1.kt", "c/yz.kt"] {
+        assert!(set.is_match(path), "{path}");
+    }
+    for path in ["d/x1.kt", "b/z1.kt", "b/x/.kt", "b/x.kt"] {
+        assert!(!set.is_match(path), "{path}");
+    }
+}
+
 #[test]
 fn globs_are_relative_to_the_root_and_its_prefix() {
     let at_root = lints("/w", "", &["src/test/**"], &[]);
@@ -114,4 +135,15 @@ fn matching_entries_keep_file_order_and_exclusion_wins() {
 fn settings_that_name_no_file_ignore_their_folder() {
     assert_eq!(lints("/a", "", &[], &[]), lints("/b", "c", &[], &[]));
     assert_ne!(lints("/a", "", &["x"], &[]), lints("/b", "", &["x"], &[]));
+}
+
+#[test]
+fn settings_with_an_exclusion_or_an_entry_are_not_empty() {
+    assert!(lints("/w", "", &[], &[]).is_empty());
+    assert!(PathLints::default().is_empty());
+    assert!(!lints("/w", "", &["x"], &[]).is_empty());
+    let entry = lints("/w", "", &[], &[&["x"]]);
+    assert!(!entry.is_empty());
+    assert_eq!(entry.overrides().len(), 1);
+    assert!(globs(&[]).is_empty() && !globs(&["x"]).is_empty());
 }

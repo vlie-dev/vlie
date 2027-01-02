@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::{TextRange, TextSize};
 use vlie_ide_decorations::inlay_hints::{HintKinds, inlay_hints};

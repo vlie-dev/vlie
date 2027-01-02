@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_library_index::ClassLocation;
-use vlie_salsa::{ClasspathInput, DeclOrigin, FqName, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, DeclOrigin, FqName, JarEntry};
+use vlie_test_mocks::TestDb;
 
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 

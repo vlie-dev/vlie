@@ -9,7 +9,7 @@ use vlie_analysis_compilation::class_files::{
 };
 use vlie_core::Language;
 use vlie_diagnostics::{DiagnosticKind, Severity};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// ADR-0695: another build module's source class is a class file to the
 /// module that reads it, whose notes are what its class file holds: the

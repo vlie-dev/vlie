@@ -32,8 +32,7 @@ and carry a `> **Reserved.**` note giving the reason it is deferred.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 Diagnostic codes MUST be defined in
@@ -108,7 +107,9 @@ fixture exercises.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/mod.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic.rs]
 
 Every pipeline stage MUST report diagnostics through the one
 `Diagnostic` type defined in `vlie-diagnostics`.
@@ -119,7 +120,8 @@ Every pipeline stage MUST report diagnostics through the one
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic.rs]
 
 Every `DiagnosticKind` variant MUST map to a stable code string, a
 variant name, and a human-readable message.
@@ -141,7 +143,8 @@ candidates.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/mod.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs,
+  tests/crates/vlie-testsuite/tests/it/counterparts.rs]
 
 Every new diagnostic MUST be documented in the Diagnostics Reference
 before it ships.
@@ -152,8 +155,7 @@ before it ships.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/mod.rs,
-  tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A full-pipeline gold file MUST list the diagnostics of every stage in
 one `## Diagnostics` block sorted by byte offset, showing `(count: 0)`
@@ -165,8 +167,7 @@ for a clean file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/it/single_emitter.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/mod.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/single_emitter.rs]
 
 A semantic layer MUST NOT emit a diagnostic for a condition the syntax
 analysis already detects.
@@ -192,8 +193,7 @@ diagnostic.
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-on-declaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-for-file.kt,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
-  tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
+  tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs]
 
 When a containing declaration carries `@Suppress("code")` in Kotlin or
 `@SuppressWarnings("code")` in Java, the service layer MUST NOT report a
@@ -215,8 +215,7 @@ Vlie diagnostics.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_kotlinc-name-on-declaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-by-comment.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_suppressed_by_foreign_names.kt,
-  tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs]
 
 When the line immediately before a diagnostic's line holds a
@@ -320,7 +319,7 @@ within a major version.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs]
 
 A Java diagnostic and a Kotlin diagnostic MUST NOT share a code, and the
 analyzer never merges or deduplicates them across languages even when
@@ -427,7 +426,7 @@ rules.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 
 When a declaration carries `@Suppress("<code>")` in Kotlin or
@@ -463,8 +462,8 @@ reports, independent of the stage that detects it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs]
 
 Each diagnostic's code, name, message, category, default level, default
 state and suppression names MUST be defined in exactly one place in the
@@ -476,8 +475,7 @@ source.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs]
 
 The identifier a user writes in configuration or suppression for a
 diagnostic MUST stay the same when the diagnostic's default level or
@@ -489,8 +487,8 @@ theme changes.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs]
 
 Each diagnostic MUST declare its language, its default level, whether it
 is on by default, whether a user may change its level, and the compiler
@@ -502,7 +500,8 @@ diagnostic it corresponds to or that it has none.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
@@ -580,7 +579,7 @@ placeholder such as `{1}`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs]
 
 Every diagnostic's default level MUST be one of four levels: error,
 warning, information or hint.
@@ -591,7 +590,8 @@ warning, information or hint.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs]
 
@@ -604,7 +604,7 @@ reference compiler doesn't report as an error.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_not_a_kotlinc_name_of_the_error.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_suppressed_by_file.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_suppression_ends_with_its_declaration.kt,
@@ -649,7 +649,7 @@ scope of its target, including the primary constructor parameter for
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
   crates/tools/vlie-oracle/src/oracle/keymap.rs]
 
 A Vlie diagnostic's identifier MUST be Vlie's own, not a javac key or a
@@ -696,7 +696,7 @@ this rules out.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/severity.rs]
 
 Turning off all diagnostics without a compiler counterpart MUST leave
 the warnings that mirror a javac or kotlinc warning reported.
@@ -717,7 +717,7 @@ the DiagnosticTag Deprecated, so an editor can strike the code through.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs]
 
 Each of the four diagnostic levels, error, warning, information or hint,
 MUST be the default level of at least one Java diagnostic and at least
@@ -730,8 +730,7 @@ in every consumer.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs,
   tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation_mixed_tab_and_space_indent.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_constants_negative.java,
@@ -739,15 +738,17 @@ in every consumer.
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java,
   tests/diagnostics/java/25-modules/ModuleNameTerminalDigits_suppressed_negative.java,
-  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java]
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocRefInMissingModule_option_is_not_suppression.java]
 
 When a Java declaration carries `@SuppressWarnings` naming a javac lint
 category, Vlie MUST suppress the configurable diagnostics it maps to
 that category within the declaration. `synchronization` MUST match
 `identity` as an alias. The category names `text-blocks` and `always`
-MUST leave diagnostics visible. J13018 UncheckedOverrideReturn on a
-method overriding an abstract or interface method MUST use the enclosing
-class as its suppression context, matching javac 25.
+and compiler option names such as `-Xdoclint` MUST leave diagnostics
+visible. J13018 UncheckedOverrideReturn on a method overriding an
+abstract or interface method MUST use the enclosing class as its
+suppression context, matching javac 25.
 
 ## REQ-7506
 
@@ -868,7 +869,7 @@ code.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs]
 
 Every built-in diagnostic code MUST be Java-specific (`J`) or
 Kotlin-specific (`K`), including internal `J90xxx` and `K90xxx` codes.
@@ -936,7 +937,7 @@ null-guard fixes, not the generic type-mismatch code.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The catalog MUST NOT allocate codes for obsolete K1 factory names:
@@ -950,7 +951,7 @@ The catalog MUST NOT allocate codes for obsolete K1 factory names:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/mod.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/single_emitter.rs]
 
 When two stages can detect the same root cause, the analyzer MUST report
 it once.
@@ -1048,7 +1049,7 @@ The semantic validator MUST NOT recompute the `file_import_map` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/severity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 A user MUST be able to disable, or change the severity of, all
@@ -1087,7 +1088,7 @@ emits for Java 8 and later sources, such as `type.var.more.than.once`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/defaults.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A diagnostic that the source language's compiler emits as a warning MUST
@@ -1099,8 +1100,7 @@ NOT default to error severity.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 A diagnostic’s category MUST match its code’s original `MM` unless its
@@ -1127,7 +1127,7 @@ the file's compilation marking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/catalog.rs,
   tests/crates/vlie-testsuite/tests/it/template_arguments.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedProperty_delegate.kt,
@@ -1178,7 +1178,9 @@ call to the diagnostic composer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/50-unused-code]
+- tests: [tests/diagnostics/java/50-unused-code,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_normalized_link_included.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocBadEntity_package_normalized_link_excluded_negative.java]
 
 When a Java single-type or single-static import resolves, and names a
 simple name that appears neither as an identifier in the file outside

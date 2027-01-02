@@ -5,7 +5,7 @@
 
 #[test]
 fn unbound_extension_ref_rejects_unrelated_first_param() {
-    let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut ok_db, ok_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "open class Base\n\
              class SubA : Base\n\
              class SubB : Base\n\
@@ -19,7 +19,7 @@ fn unbound_extension_ref_rejects_unrelated_first_param() {
         "expected no diagnostics, got {ok_diags:?}"
     );
 
-    let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut bad_db, bad_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "open class Base\n\
              class SubA : Base\n\
              class SubB : Base\n\
@@ -38,7 +38,7 @@ fn unbound_extension_ref_rejects_unrelated_first_param() {
 
 #[test]
 fn unparameterized_list_member_ref_rejects_nullable_receiver() {
-    let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut ok_db, ok_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class Item\n\
              class Size\n\
              interface BoxList<out E> { val size: Size }\n\
@@ -51,7 +51,7 @@ fn unparameterized_list_member_ref_rejects_nullable_receiver() {
         "expected no diagnostics, got {ok_diags:?}"
     );
 
-    let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut bad_db, bad_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class Item\n\
              class Size\n\
              interface BoxList<out E> { val size: Size }\n\
@@ -69,7 +69,7 @@ fn unparameterized_list_member_ref_rejects_nullable_receiver() {
 
 #[test]
 fn bound_nullable_receiver_prefers_nullable_extension() {
-    let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut ok_db, ok_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class Target\n\
              class ResA\n\
              class ResB\n\
@@ -84,7 +84,7 @@ fn bound_nullable_receiver_prefers_nullable_extension() {
         "expected no diagnostics, got {ok_diags:?}"
     );
 
-    let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut bad_db, bad_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "class Target\n\
              class ResA\n\
              class ResB\n\
@@ -106,7 +106,7 @@ fn bound_nullable_receiver_prefers_nullable_extension() {
 
 #[test]
 fn annotation_class_with_same_named_function_resolves_callable_candidate() {
-    let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut ok_db, ok_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "annotation class Foo\n\
              fun Foo(): Int = 1\n\
              fun use(): Int { val f: () -> Int = ::Foo; return f() }",
@@ -118,7 +118,7 @@ fn annotation_class_with_same_named_function_resolves_callable_candidate() {
         "expected ::Foo to resolve fun Foo() without K06012, got {ok_diags:?}"
     );
 
-    let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+    let (mut bad_db, bad_sf) = vlie_test_mocks::TestDb::single_kotlin(
         "annotation class Ann\n\
              class Outer { annotation class NestedAnn }\n\
              fun use() { val a = ::Ann; val b = Outer::NestedAnn }",

@@ -8,7 +8,7 @@
 
 use crate::prelude::*;
 use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember, InnerStep};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::capture_fixtures::{MutualCaptures, mutual_db};
 use crate::infer_compat::walk::resolve::*;

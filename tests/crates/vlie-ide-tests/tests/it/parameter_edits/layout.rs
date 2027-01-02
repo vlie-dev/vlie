@@ -141,7 +141,7 @@ fn windows_line_ends_are_kept() {
         )
     };
     let text = source("", "n()", "int a");
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     let (file, _) = db.add_java(&text);
     db.seal_workspace();
     let at = TextRange::empty((text.find("a) {}").unwrap() as u32).into());

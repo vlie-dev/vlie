@@ -3,7 +3,7 @@
 
 use rowan::TextRange;
 use vlie_core::ContentHash;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_core::FileId;
 use vlie_ide_edit::transaction::{FileEdit, FileEdits, TextEdit, TransactionError};

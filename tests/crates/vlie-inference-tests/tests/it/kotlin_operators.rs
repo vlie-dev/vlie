@@ -6,7 +6,8 @@
 //! the function it resolved to, so the selection is checked here.
 
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{Db, SourceFile};
+use vlie_test_mocks::TestDb;
 
 /// What inference says of the last expression spelled `text` in `source`: the
 /// function it calls, as the simple name of the class that declares it, the

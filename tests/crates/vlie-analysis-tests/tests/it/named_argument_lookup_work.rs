@@ -11,7 +11,7 @@ fn named_arguments_probe_each_label_once() {
         .map(|name| format!("val {name}: Int"))
         .collect::<Vec<_>>();
     let (mut fixture, _) =
-        vlie_salsa::TestDb::single_kotlin(&format!("class C({})", args.join(", ")));
+        vlie_test_mocks::TestDb::single_kotlin(&format!("class C({})", args.join(", ")));
     fixture.seal_workspace();
     let db = fixture.db();
     let owner = vlie_declaration_index::resolve_type_id(db, "", "C").unwrap();

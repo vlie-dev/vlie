@@ -230,6 +230,7 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 57.
     ("vlie-ide-parameter-edits", 57),
     ("vlie-lsp-protocol", 57),
+    ("vlie-test-mocks", 57),
     // Layer 58.
     ("vlie-ide-change-signature", 58),
     ("vlie-ide-extract", 58),
@@ -331,7 +332,6 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 65.
     ("vlied-script-commands", 65),
     // Layer 66.
-    ("vlie-test-mocks", 66),
     ("vlied-engine", 66),
     // Layer 67.
     ("vlied", 67),
@@ -593,6 +593,7 @@ fn lsp_protocol_disk_access_violations(src_dir: &Path) -> Vec<String> {
         if text.contains("std::fs::")
             || text.contains("use std::fs")
             || text.contains("rewrite_workspace_file")
+            || text.contains("vlie_runtime::filesystem")
             || text.contains("tempfile::")
         {
             violations.push(format!(
@@ -635,8 +636,13 @@ fn lsp_protocol_disk_access_check_rejects_filesystem_usage() {
         "pub fn bad() { let _ = tempfile::tempdir(); }\n",
     )
     .unwrap();
+    std::fs::write(
+        dir.path().join("runtime.rs"),
+        "use vlie_runtime::filesystem;",
+    )
+    .unwrap();
     let violations = lsp_protocol_disk_access_violations(dir.path());
-    assert_eq!(violations.len(), 4, "{violations:?}");
+    assert_eq!(violations.len(), 5, "{violations:?}");
 }
 
 /// Parsed dependency metadata for feature-aware closure resolution.

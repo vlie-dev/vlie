@@ -5,16 +5,18 @@ use vlie_core::{ContentHash, TargetVersions};
 
 use vlie_salsa::{Language, SourceFile};
 
-use parking_lot::Mutex;
 use salsa::{Database, Setter};
 use smol_str::SmolStr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use vlie_salsa::{
-    AvailabilityLevel, ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats,
-    DefaultBuild, DiagnosticsConfig, FileCompilations, FileId, LanguageVersions, ModuleAssignments,
-    ModulePlacements, SourcePaths, VlieDatabase, Workspace,
+    AvailabilityLevel, ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats, Db,
+    DefaultBuild, DiagnosticsConfig, Durability, FileCompilations, FileId, LanguageVersions,
+    ModuleAssignments, ModulePlacements, SourcePaths, VlieDatabase, Workspace,
 };
+use vlie_test_mocks::{MockExtensionHost, database_with_validation_count};
+
+use crate::support::default_config;
 
 /// Cycle recovery: converges to `cap` by counting up from 0.
 #[salsa::tracked(cycle_initial = cycle_counter_initial, returns(copy))]
@@ -42,13 +44,6 @@ struct CycleCounterInput {
 fn lookup_file_empty() {
     let db = VlieDatabase::new();
     assert!(db.lookup_file(FileId::new(0)).is_none());
-}
-
-#[test]
-fn database_with_logs() {
-    let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(Some(Vec::new())));
-    let db = VlieDatabase::with_logs(logs);
-    assert_eq!(db.availability(), AvailabilityLevel::Lexical);
 }
 
 #[test]
@@ -155,19 +150,21 @@ fn raising_availability_leaves_a_snapshot_running() {
     assert_eq!(snapshot.availability(), AvailabilityLevel::FullSemantic);
 }
 
+/// A clone reads the level the original reaches, and one that raises the level
+/// itself can't be undone by a lower level from the other.
 #[test]
 fn clone_shares_availability() {
-    let db1 = VlieDatabase::new();
-    let db2 = db1.clone();
+    let mut first = VlieDatabase::new();
+    let mut second = first.clone();
+    assert_eq!(second.availability(), AvailabilityLevel::Lexical);
 
-    assert_eq!(db1.availability(), db2.availability());
+    first.set_availability(AvailabilityLevel::OpenFilesParsed);
+    assert_eq!(second.availability(), AvailabilityLevel::OpenFilesParsed);
 
-    let mut db1_mut = VlieDatabase::new();
-    let db2 = db1_mut.clone();
-    db1_mut.set_availability(AvailabilityLevel::FullSemantic);
-
-    assert_eq!(db1_mut.availability(), AvailabilityLevel::FullSemantic);
-    assert_eq!(db2.availability(), AvailabilityLevel::FullSemantic);
+    second.set_availability(AvailabilityLevel::FullSemantic);
+    first.set_availability(AvailabilityLevel::FullyParsed);
+    assert_eq!(first.availability(), AvailabilityLevel::FullSemantic);
+    assert_eq!(second.availability(), AvailabilityLevel::FullSemantic);
 }
 
 #[salsa::tracked(returns(copy))]
@@ -197,7 +194,7 @@ fn equal_rename_options_do_not_revalidate_queries() {
     use vlie_core::config_defaults::{ExtractLocalOptions, RenameOptions};
 
     let validated = Arc::new(AtomicUsize::new(0));
-    let mut db = VlieDatabase::with_validation_count(validated.clone());
+    let mut db = database_with_validation_count(validated.clone());
     for options in [
         RenameOptions::default(),
         RenameOptions {
@@ -371,7 +368,7 @@ fn set_extension_host_updates_at_high_durability_and_skips_equal_writes() {
     use std::sync::atomic::AtomicUsize;
 
     let validated = Arc::new(AtomicUsize::new(0));
-    let mut db = VlieDatabase::with_validation_count(validated.clone());
+    let mut db = database_with_validation_count(validated.clone());
     let enable = BTreeSet::from([SmolStr::new("ext.a")]);
     db.set_extension_host(
         Arc::new(vlie_extension_abi::NoExtensions),
@@ -436,7 +433,7 @@ fn writer_cancels_concurrent_snapshot_and_completes_once_dropped() {
     let cancel_signaled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_signaled_cb = Arc::clone(&cancel_signaled);
 
-    let mut db = VlieDatabase::with_event_hook(move |event| {
+    let mut db = VlieDatabase::with_event_hook(move |event: salsa::Event| {
         if matches!(event.kind, salsa::EventKind::WillExecute { .. })
             && !hooked_cb.swap(true, Ordering::AcqRel)
         {
@@ -484,4 +481,268 @@ fn writer_cancels_concurrent_snapshot_and_completes_once_dropped() {
     );
     assert_eq!(db.outstanding_snapshots(), 0);
     assert_eq!(read_len_with_checkpoint(&db, sf), "class Updated {}".len());
+}
+
+/// The singletons of `db` that are set, read the way a query reads them.
+#[salsa::tracked(returns(clone))]
+fn set_singletons(db: &dyn Db) -> Vec<&'static str> {
+    [
+        ("classpath", db.classpath().is_some()),
+        ("workspace", db.workspace().is_some()),
+        ("language versions", db.language_versions().is_some()),
+        ("module assignments", db.module_assignments().is_some()),
+        ("file compilations", db.file_compilations().is_some()),
+        ("completion stats", db.completion_stats().is_some()),
+        ("completeness", db.classpath_completeness().is_some()),
+        ("default build", db.default_build().is_some()),
+        ("module placements", db.module_placements().is_some()),
+        ("source paths", db.source_paths().is_some()),
+        ("compiler options", db.compiler_options().is_some()),
+        ("external diagnostics", db.external_diagnostics().is_some()),
+        ("diagnostics configs", !db.diagnostics_configs().is_empty()),
+        ("extensions", !db.active_extensions().enable.is_empty()),
+        ("extension files", db.extension_config_files().is_some()),
+        ("rename options", !db.rename_options().rename_accessors),
+        ("extract options", !db.extract_local_options().declare_final),
+    ]
+    .into_iter()
+    .filter_map(|(name, set)| set.then_some(name))
+    .collect()
+}
+
+/// REQ-0400: a query that found a singleton unset runs again once it is set,
+/// whichever singleton it is.
+#[test]
+fn a_query_follows_each_singleton_from_unset_to_set() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use vlie_core::config_defaults::{ExtractLocalOptions, RenameOptions};
+
+    type Install = fn(&mut VlieDatabase);
+    let steps: [(&str, Install); 17] = [
+        ("classpath", |db| {
+            db.set_classpath(ClasspathInput::new(db, Arc::from([])));
+        }),
+        ("workspace", |db| {
+            let workspace = Workspace::new(db, Arc::from([]));
+            Db::set_workspace(db, workspace);
+        }),
+        ("language versions", |db| {
+            let versions = LanguageVersions::new(db, BTreeMap::new(), TargetVersions::default());
+            db.set_language_versions(versions);
+        }),
+        ("module assignments", |db| {
+            let assignments = ModuleAssignments::new(db, BTreeMap::new(), BTreeMap::new());
+            db.set_module_assignments(assignments);
+        }),
+        ("file compilations", |db| {
+            let compilations = FileCompilations::new(db, BTreeMap::new(), BTreeMap::new());
+            db.set_file_compilations(compilations);
+        }),
+        ("completion stats", |db| {
+            db.set_completion_stats(CompletionStats::new(db, Arc::default()));
+        }),
+        ("completeness", |db| {
+            db.set_classpath_completeness(ClasspathCompleteness::new(db, BTreeSet::new()));
+        }),
+        ("default build", |db| {
+            db.set_default_build(DefaultBuild::new(db, BTreeSet::new()));
+        }),
+        ("module placements", |db| {
+            db.set_module_placements(ModulePlacements::new(db, BTreeMap::new()));
+        }),
+        ("source paths", |db| {
+            let paths = SourcePaths::new(db, BTreeMap::new(), None, BTreeSet::new());
+            db.set_source_paths(paths);
+        }),
+        ("compiler options", |db| {
+            let options = CompilerOptions::new(
+                db,
+                BTreeMap::new(),
+                BTreeMap::new(),
+                Arc::default(),
+                BTreeMap::new(),
+                Arc::from([]),
+            );
+            db.set_compiler_options(options);
+        }),
+        ("external diagnostics", |db| {
+            let diagnostics =
+                vlie_salsa::ExternalDiagnostics::new(db, Arc::from([]), Arc::from([]));
+            db.set_external_diagnostics(diagnostics);
+        }),
+        ("diagnostics configs", |db| {
+            db.set_diagnostics_config(default_config(db));
+        }),
+        ("extensions", |db| {
+            let host = Arc::new(vlie_extension_abi::NoExtensions);
+            db.set_extension_host(host, BTreeSet::from(["ext.a".into()]), BTreeSet::new());
+        }),
+        ("extension files", |db| {
+            let files = vlie_salsa::ExtensionConfigFiles::new(
+                db,
+                SmolStr::new("/ws"),
+                Arc::from([]),
+                Arc::from([]),
+            );
+            db.set_extension_config_files(files);
+        }),
+        ("rename options", |db| {
+            db.set_rename_options(RenameOptions {
+                rename_accessors: false,
+                ..RenameOptions::default()
+            });
+        }),
+        ("extract options", |db| {
+            db.set_extract_local_options(ExtractLocalOptions {
+                declare_final: false,
+                ..ExtractLocalOptions::default()
+            });
+        }),
+    ];
+
+    let mut db = VlieDatabase::new();
+    let mut expected = Vec::new();
+    assert_eq!(set_singletons(&db), expected);
+    for (name, install) in steps {
+        install(&mut db);
+        expected.push(name);
+        assert_eq!(set_singletons(&db), expected, "after setting the {name}");
+    }
+}
+
+/// What a caller that holds only the [`Db`] trait does to the file map is what
+/// the database itself then answers, and the other way round.
+#[test]
+fn the_file_map_is_one_through_the_trait_and_the_database() {
+    let mut db = VlieDatabase::new();
+    let (held, unknown) = (FileId::new(3), FileId::new(4));
+    let file = SourceFile::new(
+        &db,
+        held,
+        vlie_salsa::SourceText::from("class A {}"),
+        ContentHash::of("class A {}"),
+        Language::Java,
+        SmolStr::new("A.java"),
+    );
+    let through_trait: &mut dyn Db = &mut db;
+    through_trait.insert_file(held, file);
+    assert!(through_trait.lookup_file(held) == Some(file));
+    assert!(through_trait.lookup_file(unknown).is_none());
+    assert_eq!(through_trait.file_durability(held), Some(Durability::LOW));
+
+    through_trait.set_file_durability(held, Durability::HIGH);
+    through_trait.set_file_durability(unknown, Durability::HIGH);
+    assert_eq!(db.file_durability(held), Some(Durability::HIGH));
+    assert_eq!(db.file_durability(unknown), None, "nothing to record it on");
+
+    // Registering a file again starts over at the durability of a new input.
+    db.insert_file(held, file);
+    let through_trait: &mut dyn Db = &mut db;
+    assert_eq!(through_trait.file_durability(held), Some(Durability::LOW));
+    through_trait.remove_file(&unknown);
+    assert!(through_trait.lookup_file(held).is_some());
+    through_trait.remove_file(&held);
+    assert!(db.lookup_file(held).is_none());
+    assert_eq!(db.file_durability(held), None);
+}
+
+/// The lease on a shared library cache lasts as long as any handle on the
+/// database, its rebuild included, and no longer.
+#[test]
+fn a_library_cache_lease_lasts_as_long_as_the_handles_that_read_it() {
+    let lease = Arc::new(());
+    let mut db = VlieDatabase::new();
+    db.set_library_cache_lease(Some(lease.clone()));
+    let snapshot = db.clone();
+    let rebuilt = db.rebuild_into(VlieDatabase::new());
+    assert_eq!(Arc::strong_count(&lease), 4);
+
+    db.set_library_cache_lease(None);
+    assert_eq!(Arc::strong_count(&lease), 3, "the others still read it");
+    drop(snapshot);
+    drop(rebuilt);
+    assert_eq!(Arc::strong_count(&lease), 1);
+}
+
+fn extension(id: &str) -> vlie_extension_abi::ExtensionInfo {
+    vlie_extension_abi::ExtensionInfo {
+        id: id.into(),
+        content_hash: [0; 32],
+        referenced_names: Vec::new(),
+        processor: None,
+        annotations: Vec::new(),
+        local_types: Vec::new(),
+        helpers: Vec::new(),
+        stripped_elements: Vec::new(),
+        sneaky_throws_annotations: Vec::new(),
+        config_files: Vec::new(),
+        config_import: None,
+    }
+}
+
+/// The host and the identities a query reads change together, for the
+/// database, its later clones and its rebuild.
+#[test]
+fn the_extension_host_changes_with_the_identities_it_lists() {
+    use std::collections::BTreeSet;
+
+    let ids = |db: &dyn Db| {
+        let host: Vec<_> = db.extension_host().extensions().to_vec();
+        assert_eq!(db.active_extensions().extensions.as_ref(), host);
+        host.into_iter().map(|e| e.id).collect::<Vec<_>>()
+    };
+    let mut db = VlieDatabase::new();
+    assert!(ids(&db).is_empty());
+    for listed in [&["a", "b"][..], &["b"], &[]] {
+        let host = MockExtensionHost::new(listed.iter().map(|id| extension(id)).collect());
+        db.set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
+        assert_eq!(ids(&db), listed);
+        assert_eq!(ids(&db.clone()), listed);
+        assert_eq!(ids(&db.rebuild_into(VlieDatabase::new())), listed);
+    }
+}
+
+/// A byte names the level of its own number, and one past the last level is
+/// read as full availability with a warning, never as less than it.
+#[test]
+fn an_unknown_availability_byte_reads_as_full_availability() {
+    use AvailabilityLevel::{FullSemantic, FullyParsed, Lexical, OpenFilesParsed};
+
+    for (byte, level, warnings) in [
+        (0, Lexical, 0),
+        (1, OpenFilesParsed, 0),
+        (2, FullyParsed, 0),
+        (3, FullSemantic, 0),
+        (4, FullSemantic, 1),
+        (99, FullSemantic, 1),
+        (u8::MAX, FullSemantic, 1),
+    ] {
+        let heard = EventCount::default();
+        let read =
+            tracing::subscriber::with_default(heard.clone(), || AvailabilityLevel::from(byte));
+        assert_eq!(read, level, "{byte}");
+        assert_eq!(heard.0.load(Ordering::Relaxed), warnings, "{byte}");
+    }
+}
+
+/// Counts the events of the thread that installs it.
+#[derive(Clone, Default)]
+struct EventCount(Arc<std::sync::atomic::AtomicUsize>);
+
+impl tracing::Subscriber for EventCount {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == tracing::Level::WARN {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
 }

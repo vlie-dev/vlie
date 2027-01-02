@@ -32,7 +32,13 @@ pub fn ident_text(node: &SyntaxNode) -> Option<String> {
     node.children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| t.text().to_string())
+        .map(|t| {
+            if node.kind().is_java_node() {
+                vlie_parse_queries::identifier_token_name(&t).to_string()
+            } else {
+                t.text().to_string()
+            }
+        })
 }
 
 pub use vlie_parse_queries::positioning::{significant_text, source_text};
@@ -44,7 +50,7 @@ pub fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
         .filter_map(|c| c.into_token())
         .filter(|t| t.kind() == SyntaxKind::IDENT)
         .last()
-        .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
+        .map(|t| vlie_parse_queries::identifier_token_name(&t))
 }
 
 /// A Kotlin class's written name qualified by its enclosing class chain

@@ -130,8 +130,12 @@ impl Forwarding {
 /// What the user file and the environment say about the daemon, read once so
 /// that a warning about them is printed once.
 fn daemon_config() -> &'static vlie_config::DaemonConfig {
-    static CONFIG: LazyLock<vlie_config::DaemonConfig> =
-        LazyLock::new(|| vlie_config::DaemonConfig::effective(|warning| report(&warning)));
+    static CONFIG: LazyLock<vlie_config::DaemonConfig> = LazyLock::new(|| {
+        vlie_config::DaemonConfig::effective(
+            |key| std::env::var_os(key),
+            |warning| report(&warning),
+        )
+    });
     &CONFIG
 }
 
@@ -181,7 +185,8 @@ pub fn at_address(
     let token = crate::daemon::token(token_file).map_err(|e| unreachable(e.to_string()))?;
     let directory = std::env::current_dir().map_err(|e| unreachable(e.to_string()))?;
     let mut call = call_at(args, path_map, directory.into_os_string(), terminal);
-    call.no_release_check = forwarding.method.is_lsp() && !vlie_release_check::enabled();
+    call.no_release_check =
+        forwarding.method.is_lsp() && !vlie_release_check::enabled(|key| std::env::var_os(key));
     let runtime = runtime().map_err(|e| unreachable(e.to_string()))?;
     let end = runtime.block_on(async {
         let channel = vlie_ipc::connect_at(&address, crate::BUILD_ID, token.as_ref()).await?;
@@ -275,7 +280,8 @@ pub fn run(
         stdout_terminal: terminal.stdout_tty,
         stderr_terminal: terminal.stderr_tty,
         one_stream: outputs_are_one_file(),
-        no_release_check: forwarding.method.is_lsp() && !vlie_release_check::enabled(),
+        no_release_check: forwarding.method.is_lsp()
+            && !vlie_release_check::enabled(|key| std::env::var_os(key)),
     };
     tracing::debug!(
         target: "vlie::client",

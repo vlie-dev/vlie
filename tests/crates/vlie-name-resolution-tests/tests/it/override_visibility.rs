@@ -11,7 +11,8 @@ use vlie_name_resolution as _;
 use std::sync::Arc;
 
 use vlie_item_tree::{Item, MemberItem, Visibility};
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 /// The projected visibility of each method of `Impl` in `kotlin`, with
 /// `java` beside it.
@@ -42,7 +43,7 @@ fn projected_over(
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../vlie-binary-library-tests/tests/fixtures")
                 .join(name);
-            let hash = *vlie_runtime::hash_archive(&path)
+            let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
                 .expect("a readable fixture jar")
                 .as_bytes();
             JarEntry::new(path, hash)

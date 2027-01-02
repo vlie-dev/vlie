@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::{FunctionLoc, ImplicitReceiverKind};
 use vlie_item_tree::{Name, TypeRef};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_name_resolution::receivers::*;

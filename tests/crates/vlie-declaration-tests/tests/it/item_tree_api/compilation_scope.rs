@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments, TestDb};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+use vlie_test_mocks::TestDb;
 
 use vlie_item_tree::compilation_scope::{CompilationScope, same_compilation};
 

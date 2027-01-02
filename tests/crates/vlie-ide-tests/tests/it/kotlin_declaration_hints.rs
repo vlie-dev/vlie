@@ -5,7 +5,8 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_ide_decorations::inlay_hints::{HintKinds, inlay_hints};
-use vlie_salsa::{ClasspathInput, JarEntry, SourceFile, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry, SourceFile};
+use vlie_test_mocks::TestDb;
 
 const TYPES: HintKinds = HintKinds {
     types: true,

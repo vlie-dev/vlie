@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 fn analyze_with_companion_jar(source: &str) -> Option<Arc<[vlie_diagnostics::Diagnostic]>> {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {

@@ -33,26 +33,10 @@ thread_local! {
     ///
     /// A `Cell` rather than an atomic — only this thread touches it, so the
     /// counting is a plain load-add-store and is cheaper than the relaxed
-    /// atomics it sits beside.
+    /// atomics it sits beside. A constant that needs no destructor also stays
+    /// readable while its thread ends, when other destructors still allocate.
     static LOCAL_ALLOCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static LOCAL_DEALLOCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// This thread's allocation count, or `None` during thread teardown.
-///
-/// Returns `None` once thread-local storage has been destroyed, which happens
-/// while a thread is exiting and can still allocate. A span that cannot read the
-/// counter records nothing rather than recording a wrong number.
-#[cfg(feature = "alloc-stats")]
-#[inline]
-fn local_allocations() -> Option<u64> {
-    LOCAL_ALLOCS.try_with(|c| c.get()).ok()
-}
-
-#[cfg(feature = "alloc-stats")]
-#[inline]
-fn local_deallocations() -> Option<u64> {
-    LOCAL_DEALLOCS.try_with(|c| c.get()).ok()
 }
 
 /// Record one allocation request of `size` bytes and whether it succeeded.
@@ -67,7 +51,7 @@ pub fn record_alloc(size: usize, succeeded: bool) {
     ALLOC_BYTES.fetch_add(size as u64, Ordering::Relaxed);
     if succeeded {
         LIVE_BYTES.fetch_add(size as i64, Ordering::Relaxed);
-        let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
+        LOCAL_ALLOCS.set(LOCAL_ALLOCS.get() + 1);
     }
 }
 
@@ -87,7 +71,7 @@ pub fn allocations() -> u64 {
 #[inline]
 pub fn record_dealloc(size: usize) {
     LIVE_BYTES.fetch_sub(size as i64, Ordering::Relaxed);
-    let _ = LOCAL_DEALLOCS.try_with(|c| c.set(c.get() + 1));
+    LOCAL_DEALLOCS.set(LOCAL_DEALLOCS.get() + 1);
 }
 
 /// No-op form.
@@ -108,8 +92,8 @@ pub fn record_realloc(old_size: usize, new_size: usize, succeeded: bool) {
     ALLOC_BYTES.fetch_add(new_size as u64, Ordering::Relaxed);
     if succeeded {
         LIVE_BYTES.fetch_add(new_size as i64 - old_size as i64, Ordering::Relaxed);
-        let _ = LOCAL_ALLOCS.try_with(|c| c.set(c.get() + 1));
-        let _ = LOCAL_DEALLOCS.try_with(|c| c.set(c.get() + 1));
+        LOCAL_ALLOCS.set(LOCAL_ALLOCS.get() + 1);
+        LOCAL_DEALLOCS.set(LOCAL_DEALLOCS.get() + 1);
     }
 }
 
@@ -220,19 +204,10 @@ spans! {
 /// the span that made it.
 #[cfg(feature = "alloc-stats")]
 pub fn measure_allocs<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
-    let (Some(alloc_before), Some(dealloc_before)) = (local_allocations(), local_deallocations())
-    else {
-        // Thread-local storage is gone (thread teardown). Run the work; record
-        // nothing rather than a number taken from the wrong counters.
-        return f();
-    };
+    let (allocated, released) = (LOCAL_ALLOCS.get(), LOCAL_DEALLOCS.get());
     let out = f();
-    let (Some(alloc_after), Some(dealloc_after)) = (local_allocations(), local_deallocations())
-    else {
-        return out;
-    };
-    let gross = alloc_after.saturating_sub(alloc_before);
-    let freed = dealloc_after.saturating_sub(dealloc_before);
+    let gross = LOCAL_ALLOCS.get() - allocated;
+    let freed = LOCAL_DEALLOCS.get() - released;
     let slot = phase.slot();
     slot.0.fetch_add(gross, Ordering::Relaxed);
     slot.1.fetch_add(1, Ordering::Relaxed);

@@ -47,5 +47,4 @@ vlie-type-model = { path = "../../frontend/vlie-type-model" }
 tempfile = "3"
 vlie-analysis = { path = "../../analysis/vlie-analysis", features = ["reference-test-probes"] }
 vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

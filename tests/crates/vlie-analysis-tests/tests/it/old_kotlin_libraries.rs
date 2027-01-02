@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use vlie_core::{KotlinVersion, Language, TargetVersions};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions};
+use vlie_test_mocks::TestDb;
 
 /// The library releases, each with the package its declarations are in and
 /// whether it has type aliases and `suspend` functions.

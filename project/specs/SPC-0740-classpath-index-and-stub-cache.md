@@ -581,8 +581,8 @@ attempt to enqueue writes with that lease on the same bounded background
 queue (SPC-0170). A write for an archive also carries the archive's
 location identity. When no tracked lease can be acquired, queueing is
 skipped. The writer groups batches by open store instance. Inside each
-commit transaction, it rejects any archive write where
-`archive_retired(hash)` is true or `archive:<location>` is already
+commit transaction, it rejects any archive write where the content
+carries a retirement marker or `archive:<location>` is already
 registered to different content. This prevents both delayed publishers
 and stale `JarId` snapshots from resurrecting retired content even after
 a retirement marker has been pruned, while keeping unregistered

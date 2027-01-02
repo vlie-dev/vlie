@@ -9,7 +9,7 @@ use vlie_hir_queries::{
 };
 use vlie_parse_queries::{ParseMode, parse_java, parse_kotlin};
 use vlie_runtime::depth;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 const DEFAULT_THREAD_STACK: usize = 2 * 1024 * 1024;
 

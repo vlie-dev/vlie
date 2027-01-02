@@ -320,7 +320,7 @@ fn a_modules_wextra_turns_on_the_k29_checks() {
             None,
             None,
         );
-        vlie_salsa::Db::set_diagnostics_config(&mut db, config);
+        db.set_diagnostics_config(config);
         vlie_diagnostics::DiagnosticKind::ALL
             .iter()
             .copied()

@@ -145,7 +145,13 @@ fn serve_until_idle(
         pressure::watch(host.pressure_sender());
         tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
         if let Some(address) = listen.and_then(Listen::address) {
-            tracing::info!(target: DAEMON_TARGET, "listening at {address}");
+            if matches!(address, vlie_ipc::Address::Tcp { port: 0, .. })
+                && let Ok(Some(bound)) = listeners.tcp_address()
+            {
+                tracing::info!(target: DAEMON_TARGET, "listening at tcp://{bound}");
+            } else {
+                tracing::info!(target: DAEMON_TARGET, "listening at {address}");
+            }
         }
         let reason = accept_calls(&endpoint, listeners, idle, &host, signal).await;
         record_stop(reason, &host.held_workspaces());

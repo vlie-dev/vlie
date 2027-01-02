@@ -13,9 +13,12 @@ use smol_str::SmolStr;
 use vlie_diagnostics::{DiagnosticKind, Severity};
 use vlie_salsa::{CheckedFiles, CompilationId, Db, DiagnosticsConfig, OptionsOwner};
 use vlie_salsa::{
-    CompilerOptions, FileCompilations, JavacOptions, ModuleAssignments, SourceFile, TestDb,
-    check_enabled, compilation_level_by,
+    CompilerOptions, FileCompilations, JavacOptions, ModuleAssignments, SourceFile, check_enabled,
+    compilation_level_by, diagnostics_config_for_file,
 };
+use vlie_test_mocks::TestDb;
+
+use crate::support::compilation;
 
 const KIND: DiagnosticKind = DiagnosticKind::UnusedImport;
 
@@ -416,5 +419,121 @@ fn an_override_turns_on_a_default_off_code_like_the_project_tables() {
         );
         assert_eq!(check_enabled(db.db(), inside, kind), on);
         assert!(!check_enabled(db.db(), outside, kind));
+    }
+}
+
+/// A configuration asked about a file answers by the file's path, whether or
+/// not it is the one installed for it, and by its project settings alone for
+/// a file the database doesn't hold.
+#[test]
+fn a_configuration_judges_a_file_by_its_own_path_settings() {
+    let mut db = TestDb::new();
+    let (_, held) = db.add_file_at("/w/a/A.java", "class A {}", Language::Java);
+    let unheld = vlie_salsa::FileId::new(99);
+    let base = KIND.default_severity();
+    let level = |db: &TestDb, config: DiagnosticsConfig, file| {
+        let config = config.for_file(db.db(), file);
+        config.resolve(db.db(), KIND, base, Default::default())
+    };
+    let excluding = install(&mut db, lints(&["a/**"], &[]));
+    assert_eq!(level(&db, excluding, held), None);
+    assert_eq!(level(&db, excluding, unheld), Some(base));
+
+    let hinting = install(&mut db, lints(&[], &[("a/**", Some(Severity::Hint))]));
+    assert_eq!(level(&db, hinting, held), Some(Severity::Hint));
+    assert_eq!(level(&db, excluding, held), None, "no longer installed");
+    let installed = diagnostics_config_for_file(db.db(), held).unwrap();
+    assert!(installed.config() == hinting && installed == hinting.for_file(db.db(), held));
+}
+
+/// A run's floor lets through the level it names and the more severe ones.
+/// A check whose level is below it is off, and nothing asks the build about
+/// it, as nothing does where a configured level turns the check on.
+#[test]
+fn a_level_below_the_floor_turns_its_check_off() {
+    use std::cell::Cell;
+    use vlie_diagnostics::Severity::{Error, Hint, Information, Warning};
+
+    let db = TestDb::new();
+    for (floor, configured, reported) in [
+        (None, Hint, true),
+        (Some(Information), Warning, true),
+        (Some(Information), Information, true),
+        (Some(Information), Hint, false),
+        (Some(Error), Warning, false),
+    ] {
+        let config = DiagnosticsConfig::new(
+            db.db(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::from([(KIND.code().to_owned(), configured)]),
+            BTreeMap::new(),
+            true,
+            None,
+            floor,
+        );
+        let file = config.project_wide();
+        let base = KIND.default_severity();
+        let expected = reported.then_some(configured);
+        let found = file.reported(db.db(), KIND, base, Default::default());
+        assert_eq!(found, expected, "{configured:?} under {floor:?}");
+        let asked = Cell::new(false);
+        let level = file.check_level(db.db(), KIND, base, Default::default(), || {
+            asked.set(true);
+            true
+        });
+        assert_eq!((level, asked.get()), (expected, false));
+
+        // A code the configuration leaves to the build asks it, once it is
+        // at a level the run reports at all.
+        let other = DiagnosticKind::KUnusedImport;
+        let level = other.default_severity();
+        let kept = floor.is_none_or(|floor| level <= floor);
+        for build in [false, true] {
+            let asked = Cell::new(false);
+            let found = file.check_level(db.db(), other, level, Default::default(), || {
+                asked.set(true);
+                build
+            });
+            assert_eq!(found, (kept && build).then_some(level));
+            assert_eq!(asked.get(), kept);
+        }
+    }
+}
+
+/// Compilations that hold no file take the settings of the folder that holds
+/// the descriptor of the first one's module, and of the first folder when no
+/// descriptor or no compilation is named.
+#[test]
+fn compilations_without_files_read_their_modules_folder() {
+    let mut db = TestDb::new();
+    let rule =
+        |severity| crate::support::config_with_rules(db.db(), &[(KIND.code(), Some(severity))]);
+    let configs = vec![
+        ("/w".into(), rule(Severity::Warning)),
+        ("/x".into(), rule(Severity::Hint)),
+    ];
+    db.db_mut().set_diagnostics_configs(configs);
+    let options = CompilerOptions::new(
+        db.db(),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        Arc::default(),
+        BTreeMap::from([("in-x".into(), "/x/app/pom.xml".into())]),
+        Arc::from([]),
+    );
+    db.db_mut().set_compiler_options(options);
+    let (known, unknown) = (compilation("in-x", "main"), compilation("gone", "main"));
+    for (compilations, level) in [
+        (&[known.clone(), unknown.clone()][..], Severity::Hint),
+        (&[unknown, known], Severity::Warning),
+        (&[], Severity::Warning),
+    ] {
+        let scope = CheckedFiles::Compilations(compilations);
+        assert_eq!(
+            compilation_level_by(db.db(), scope, KIND, || false),
+            Some(level),
+            "{compilations:?}"
+        );
     }
 }

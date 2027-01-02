@@ -5,7 +5,9 @@
 
 use vlie_test_support as _;
 
-use vlie_core::{ContentHash, FileId};
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
+
+use vlie_core::{ContentHash, FileId, classpath_service_name};
 
 /// An archive of `entries` bytes of local data, then the central
 /// directory `directory` and the record that ends the archive, with
@@ -83,6 +85,7 @@ fn hashing_an_open_archive_matches_its_bytes() {
 fn file_id_construction() {
     let id = FileId::new(42);
     assert_eq!(id.index(), 42);
+    assert_eq!(id.to_string(), "42");
     assert!(id.is_valid());
 }
 
@@ -90,14 +93,13 @@ fn file_id_construction() {
 fn file_id_invalid() {
     let id = FileId::INVALID;
     assert!(!id.is_valid());
-    assert!(id.is_reserved());
-    assert!(FileId::new(FileId::RESERVED_BIT).is_reserved());
-    assert!(!FileId::new(FileId::RESERVED_BIT).is_valid());
-    assert_eq!(FileId::try_new(FileId::RESERVED_BIT), None);
-    assert_eq!(FileId::try_new(u32::MAX), None);
-    assert_eq!(FileId::try_new(FileId::MAX_INDEX), Some(FileId::MAX));
+    assert_eq!(FileId::default(), id);
+    assert_eq!(FileId::RESERVED_BIT, 0x8000_0000);
+    assert!(!FileId::new(0x8000_0000).is_valid());
+    assert!(!FileId::new(0x8000_0007).is_valid());
+    assert_eq!(FileId::MAX, FileId::new(0x7FFF_FFFF));
     assert!(FileId::MAX.is_valid());
-    assert!(!FileId::MAX.is_reserved());
+    assert!(FileId::new(0).is_valid());
 }
 
 #[test]
@@ -234,4 +236,190 @@ fn file_table_clones_share_allocation_but_keep_their_own_physical_values() {
     assert!(temporary.entry(live_file).is_none());
     assert_eq!(live.physical_entries().len(), 2);
     assert_eq!(temporary.physical_entries().len(), 2);
+}
+
+/// The digest of nothing that the xxHash3 specification gives, its bytes from
+/// the lowest up.
+#[test]
+fn a_hash_is_written_from_its_lowest_byte_up() {
+    const EMPTY: u128 = 0x99aa_06d3_0147_98d8_6001_c324_468d_497f;
+    let hash = ContentHash::of_bytes(b"");
+    assert_eq!(hash, ContentHash::from_xxh3_128(EMPTY));
+    assert_eq!(hash, ContentHash::of(""));
+    assert_eq!(hash.to_string(), "7f498d4624c30160d8984701d306aa99");
+    assert_eq!(hash.as_bytes()[..2], [0x7f, 0x49]);
+    assert_eq!(hash.as_bytes()[15], 0x99);
+}
+
+#[test]
+fn a_hash_is_read_in_either_case_and_from_ascii_alone() {
+    let hash = ContentHash::from_hex("7F498D4624C30160D8984701D306AA99");
+    assert_eq!(hash, Some(ContentHash::of("")));
+    for text in [
+        "",
+        "7f498d4624c30160d8984701d306aa9",
+        "7f498d4624c30160d8984701d306aa990",
+        "-f498d4624c30160d8984701d306aa99",
+        "7f 98d4624c30160d8984701d306aa99",
+        // 32 bytes, with a letter of two bytes over the border of a pair.
+        "a\u{e9}a498d4624c30160d8984701d306aa9",
+    ] {
+        assert_eq!(ContentHash::from_hex(text), None, "{text:?}");
+    }
+}
+
+/// The hash of the archive `bytes` by both ways to read it, and the range that
+/// identifies it.
+fn archive_identity(bytes: &[u8]) -> (ContentHash, std::ops::Range<u64>) {
+    let hash = ContentHash::of_archive_bytes(bytes);
+    let mut reader = Cursor::new(bytes);
+    assert_eq!(ContentHash::of_archive_reader(&mut reader).unwrap(), hash);
+    (hash, ContentHash::archive_byte_range(&mut reader).unwrap())
+}
+
+/// A rebuilt archive differs in its local data and its comment alone, such as
+/// by the padding before an entry.
+#[test]
+fn an_archive_is_identified_by_its_central_directory() {
+    let directory = b"directory";
+    let expected = ContentHash::of_bytes(directory);
+    assert_eq!(
+        archive_identity(&archive(b"", directory, b"")),
+        (expected, 0..9)
+    );
+    assert_eq!(
+        archive_identity(&archive(b"local", directory, b"")),
+        (expected, 5..14)
+    );
+    let longest = vec![b'x'; usize::from(u16::MAX)];
+    assert_eq!(
+        archive_identity(&archive(b"other", directory, &longest)),
+        (expected, 5..14)
+    );
+    assert_ne!(
+        archive_identity(&archive(b"local", b"Directory", b"")).0,
+        expected
+    );
+    // An archive without entries has a directory of no bytes.
+    assert_eq!(
+        archive_identity(&archive(b"", b"", b"")),
+        (ContentHash::of_bytes(b""), 0..0)
+    );
+}
+
+/// A file whose end isn't an ordinary record is identified by all its bytes.
+#[test]
+fn a_file_without_an_ordinary_end_record_is_identified_as_a_whole() {
+    let ordinary = archive(b"local", b"directory", b"comment");
+    let record = b"local".len() + b"directory".len();
+    let with = |at: usize, bytes: &[u8]| {
+        let mut changed = ordinary.clone();
+        changed[record + at..record + at + bytes.len()].copy_from_slice(bytes);
+        changed
+    };
+    for (case, bytes) in [
+        ("empty", Vec::new()),
+        ("shorter than a signature", b"PK".to_vec()),
+        ("shorter than a record", b"PK\x05\x06 and more".to_vec()),
+        ("another signature", with(0, b"PK\x01\x02")),
+        ("more entries than fit", with(10, &[0xFF; 2])),
+        ("a size that doesn't fit", with(12, &[0xFF; 4])),
+        ("an offset that doesn't fit", with(16, &[0xFF; 4])),
+        (
+            "a directory larger than the file",
+            with(12, &15u32.to_le_bytes()),
+        ),
+        (
+            "a comment longer than the file",
+            with(20, &8u16.to_le_bytes()),
+        ),
+        ("a comment that ends early", with(20, &6u16.to_le_bytes())),
+        ("a cut record", ordinary[..ordinary.len() - 8].to_vec()),
+    ] {
+        let whole = (ContentHash::of_bytes(&bytes), 0..bytes.len() as u64);
+        assert_eq!(archive_identity(&bytes), whole, "{case}");
+    }
+    // The largest directory that the file has room for is still one.
+    assert_eq!(archive_identity(&with(12, &14u32.to_le_bytes())).1, 0..14);
+}
+
+/// A comment can hold bytes that look like the record it follows.
+#[test]
+fn a_record_ends_where_its_comment_says() {
+    let mut comment = b"see PK\x05\x06".to_vec();
+    comment.extend([0; 30]);
+    assert_eq!(
+        archive_identity(&archive(b"local", b"directory", &comment)).1,
+        5..14
+    );
+}
+
+/// An archive that loses its end, or fails, between two reads.
+struct Shrinking {
+    bytes: Cursor<Vec<u8>>,
+    /// What the archive answers once it is read from `start` again.
+    then: Option<io::ErrorKind>,
+    start: u64,
+    reads: usize,
+}
+
+impl Read for Shrinking {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self.then {
+            _ if self.reads < 2 => self.bytes.read(buffer),
+            Some(kind) => Err(kind.into()),
+            None => Ok(0),
+        }
+    }
+}
+
+impl Seek for Shrinking {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        if to == SeekFrom::Start(self.start) {
+            self.reads = 2;
+        }
+        self.bytes.seek(to)
+    }
+}
+
+#[test]
+fn an_archive_that_changes_while_it_is_hashed_has_no_hash() {
+    for (then, kind) in [
+        (None, io::ErrorKind::UnexpectedEof),
+        (
+            Some(io::ErrorKind::PermissionDenied),
+            io::ErrorKind::PermissionDenied,
+        ),
+    ] {
+        let mut archive = Shrinking {
+            bytes: Cursor::new(archive(b"local", b"directory", b"")),
+            then,
+            start: 5,
+            reads: 0,
+        };
+        assert_eq!(
+            ContentHash::of_archive_reader(&mut archive)
+                .unwrap_err()
+                .kind(),
+            kind
+        );
+    }
+}
+
+#[test]
+fn only_a_direct_provider_entry_names_a_service() {
+    for (path, service) in [
+        ("META-INF/services/java.sql.Driver", Some("java.sql.Driver")),
+        ("META-INF/services/Driver", Some("Driver")),
+        ("META-INF/services/", None),
+        ("META-INF/services", None),
+        ("META-INF/services/nested/Driver", None),
+        ("META-INF/services/Driver/", None),
+        ("/META-INF/services/Driver", None),
+        ("BOOT-INF/META-INF/services/Driver", None),
+        ("meta-inf/services/Driver", None),
+        ("", None),
+    ] {
+        assert_eq!(classpath_service_name(path), service, "{path:?}");
+    }
 }

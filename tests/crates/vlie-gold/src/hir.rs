@@ -16,7 +16,8 @@ use vlie_diagnostics::Diagnostic;
 use vlie_hir_queries::{
     Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, FunctionLoc, ItemLoc, Pat, Stmt,
 };
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 // ── Public entry point ──────────────────────────────────────────────────────
 

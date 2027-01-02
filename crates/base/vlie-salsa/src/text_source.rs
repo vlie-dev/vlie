@@ -132,8 +132,7 @@ impl LazyText {
     }
 
     pub(crate) fn load(&self, db: &dyn crate::Db, expected_hash: ContentHash) -> &LoadedText {
-        let hash_matches_slot =
-            !expected_hash.is_unknown() && expected_hash == self.slot.expected_hash;
+        let hash_matches_slot = expected_hash == self.slot.expected_hash;
         if hash_matches_slot && let Some(loaded) = self.slot.loaded.get() {
             return loaded;
         }
@@ -212,24 +211,6 @@ pub enum SourceText {
 }
 
 impl SourceText {
-    /// Wrap already-loaded text.
-    pub fn loaded(content: impl Into<Arc<str>>) -> Self {
-        Self::Loaded(content.into())
-    }
-
-    /// Wrap an on-demand loader behind a known `expected_hash`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LazyTextError::UnknownHash`] when `expected_hash` is
-    /// [`ContentHash::UNKNOWN`].
-    pub fn try_lazy(
-        expected_hash: ContentHash,
-        loader: Arc<dyn TextLoader>,
-    ) -> Result<Self, LazyTextError> {
-        Ok(Self::Lazy(LazyText::try_new(expected_hash, loader)?))
-    }
-
     /// Whether this input is backed by a lazy loader rather than eager text.
     pub fn is_lazy(&self) -> bool {
         matches!(self, Self::Lazy(_))
@@ -244,12 +225,6 @@ impl SourceText {
     }
 }
 
-impl From<Arc<str>> for SourceText {
-    fn from(content: Arc<str>) -> Self {
-        Self::Loaded(content)
-    }
-}
-
 impl From<&str> for SourceText {
     fn from(content: &str) -> Self {
         Self::Loaded(Arc::from(content))
@@ -259,11 +234,5 @@ impl From<&str> for SourceText {
 impl From<String> for SourceText {
     fn from(content: String) -> Self {
         Self::Loaded(Arc::from(content))
-    }
-}
-
-impl From<LazyText> for SourceText {
-    fn from(lazy: LazyText) -> Self {
-        Self::Lazy(lazy)
     }
 }

@@ -10,7 +10,8 @@ use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::DefKind;
 use vlie_ide_declaration_rendering::library::{class_stub, library_documentation, type_in_archive};
-use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_salsa::{ClasspathInput, JarEntry};
+use vlie_test_mocks::TestDb;
 
 fn archive(path: &Path, name: &str, bytes: &[u8]) {
     archive_entries(path, &[(name, bytes)]);
@@ -221,7 +222,9 @@ fn kotlin_library_entry(sources: Option<std::path::PathBuf>) -> JarEntry {
     // Compiled from DocumentedLibrary.kt with kotlinc 2.4.20.
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/documented-library.jar");
-    let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&jar)
+        .unwrap()
+        .as_bytes();
     JarEntry::new(jar, hash).with_sources(sources)
 }
 
@@ -235,7 +238,9 @@ fn kotlin_db(
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
-    let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&stdlib)
+        .unwrap()
+        .as_bytes();
     let cp = ClasspathInput::new(
         db.db(),
         vec![kotlin_library_entry(sources), JarEntry::new(stdlib, hash)].into(),

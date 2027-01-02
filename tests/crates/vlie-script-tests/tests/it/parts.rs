@@ -5,8 +5,9 @@
 
 use serde_json::json;
 use vlie_core::Language;
-use vlie_salsa::{ClasspathInput, TestDb};
+use vlie_salsa::ClasspathInput;
 use vlie_script::ScriptError;
+use vlie_test_mocks::TestDb;
 
 use crate::support::{ROOT, eval, json, workspace};
 

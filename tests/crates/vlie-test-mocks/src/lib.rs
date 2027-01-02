@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared in-memory test substitutes for Vlie outside-system ports.
+//! Shared test database and in-memory outside-system substitutes.
 //!
 //! # Testing
 //!
@@ -24,6 +24,15 @@
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
 
+#[cfg(feature = "types")]
+pub mod capture_fixtures;
+mod config_source;
+mod extent_file;
+mod parse_clock;
+mod query_recorder;
+mod release_state;
+mod test_db;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -40,7 +49,14 @@ use vlie_extension_abi::{
 use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
-pub use vlie_salsa::TestDb;
+pub use config_source::MemoryConfigSource;
+pub use extent_file::MemoryExtentFile;
+pub use parse_clock::{timed_parse_observations, with_parse_time};
+pub use query_recorder::{
+    QueryLog, QueryRecorder, database_with_logs, database_with_validation_count,
+};
+pub use release_state::MemoryReleaseStateStore;
+pub use test_db::TestDb;
 
 mod library_ports;
 pub use library_ports::{

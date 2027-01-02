@@ -80,4 +80,18 @@ async fn interactive_work_does_not_purge_allocator() {
         2,
         "batch work still purges free worker pages"
     );
+
+    // An idle sweep asks for it from a thread that belongs to no worker.
+    let threads = scheduler.threads();
+    scheduler.purge_workers();
+    let started = std::time::Instant::now();
+    while PURGES.load(Ordering::SeqCst) < 2 + threads && started.elapsed().as_secs() < 20 {
+        tokio::task::yield_now().await;
+    }
+    drain_workers(&scheduler).await;
+    assert_eq!(
+        PURGES.load(Ordering::SeqCst),
+        2 + threads,
+        "every worker purges its own heap once"
+    );
 }

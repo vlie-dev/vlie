@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::{Language, TestDb};
+use vlie_salsa::Language;
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_item_tree::persist::PerFileIndex;
@@ -263,7 +264,7 @@ fn files_with_one_text_store_the_edges_of_their_own_facade() {
 fn warm_start_reads_persisted_edges_and_links_without_parsing() {
     use smol_str::SmolStr;
     use vlie_core::{ContentHash, FileId};
-    use vlie_salsa::{Persisted, PersistedReader as _, SourceFile, VlieDatabase};
+    use vlie_salsa::{Persisted, PersistedReader as _, SourceFile};
     use vlie_store::Table;
     use vlie_test_mocks::MemoryPersistedReader;
 
@@ -291,7 +292,7 @@ fn warm_start_reads_persisted_edges_and_links_without_parsing() {
     reader.insert(Table::SubtypeEdges.name(), key, encoded.to_vec());
 
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let warm = VlieDatabase::with_logs(Arc::clone(&logs));
+    let warm = vlie_test_mocks::database_with_logs(Arc::clone(&logs));
     let warm_file = SourceFile::builder(
         FileId::new(10),
         vlie_salsa::SourceText::from(text),
@@ -497,7 +498,7 @@ fn memory_persisted_subtype_edges_and_rich_type_declarations() {
     reader.insert(Table::SubtypeEdges.name(), key.clone(), encoded.to_vec());
 
     let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
-    let db = VlieDatabase::with_logs(Arc::clone(&logs));
+    let db = vlie_test_mocks::database_with_logs(Arc::clone(&logs));
     let file = SourceFile::builder(
         FileId::new(30),
         vlie_salsa::SourceText::from(text),

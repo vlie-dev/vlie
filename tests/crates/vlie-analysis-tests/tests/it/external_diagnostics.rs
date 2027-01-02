@@ -11,7 +11,7 @@ use vlie_salsa::{ExternalDiagnostic, Producer};
 #[test]
 fn file_diagnostics_skips_kotlin_files() {
     let source = "class Target\n";
-    let (mut db, file) = vlie_salsa::TestDb::single_kotlin(source);
+    let (mut db, file) = vlie_test_mocks::TestDb::single_kotlin(source);
     db.seal_workspace();
     let entry = ExternalDiagnostic {
         key: SmolStr::new("compiler.err.proc.messager"),
@@ -54,7 +54,7 @@ fn only_a_key_a_running_processor_produces_has_a_captured_code() {
 }
 
 fn reported_offset(text: &str, line: u32, column: u32, offset_utf16: Option<u32>) -> Option<usize> {
-    let (mut db, file) = vlie_salsa::TestDb::single_java(text);
+    let (mut db, file) = vlie_test_mocks::TestDb::single_java(text);
     db.seal_workspace();
     let entry = ExternalDiagnostic {
         key: "compiler.err.proc.messager".into(),

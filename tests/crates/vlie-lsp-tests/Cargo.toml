@@ -27,10 +27,11 @@ vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol", features = ["test-utils"] }
 vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session", features = ["test-utils"] }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
 
 [dev-dependencies]
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-lsp-workspace-indexing = { path = "../../../crates/app/vlie-lsp-workspace-indexing" }
 vlie-lsp-memory = { path = "../../../crates/app/vlie-lsp-memory" }
 vlie-lsp-disk-changes = { path = "../../../crates/app/vlie-lsp-disk-changes" }

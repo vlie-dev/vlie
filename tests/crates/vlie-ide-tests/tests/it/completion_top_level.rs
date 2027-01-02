@@ -4,7 +4,8 @@
 //! Kotlin name completion of top-level declarations, implicit lambda
 //! receivers and string templates.
 
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 use super::completion_public::{end_of, labels};
 use vlie_ide_completion::completion::*;

@@ -8,8 +8,9 @@ use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language, TargetVersions};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_name_resolution::file_import_map;
-use vlie_salsa::{LanguageVersions, SourcePaths, TestDb};
+use vlie_salsa::{LanguageVersions, SourcePaths};
 use vlie_source_index::{WrittenTypeName, unresolved_type_name};
+use vlie_test_mocks::TestDb;
 
 fn range(start: u32, end: u32) -> TextRange {
     TextRange::new(TextSize::from(start), TextSize::from(end))

@@ -370,7 +370,8 @@ fn constructor_name(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let Some(name_token) = name_token(&name) else {
         return;
     };
-    if class_name.as_ref().map(|t| t.text()) != Some(name_token.text()) {
+    let identifier = vlie_lexing::lexer::java::java_identifier_name;
+    if class_name.as_ref().map(|t| identifier(t.text())) != Some(identifier(name_token.text())) {
         out.push(Diagnostic::new(
             DiagnosticKind::JInvalidMethodDeclaration,
             name_token.text_range(),

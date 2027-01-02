@@ -108,7 +108,9 @@ fn jar_of_classes(dir: &Path, classes: &[(&str, &[u8])]) -> (PathBuf, [u8; 16]) 
     zip.start_file("META-INF/unique", options).unwrap();
     zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
     zip.finish().unwrap();
-    let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+        .unwrap()
+        .as_bytes();
     (path, hash)
 }
 
@@ -373,7 +375,9 @@ fn concurrent_index_misses_build_once() {
                     barrier.wait();
                     {
                         let db = VlieDatabase::new();
-                        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+                        let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+                            .unwrap()
+                            .as_bytes();
                         jar_class_index(&db, JarEntry::new(path, hash).jar_id(&db))
                     }
                 })
@@ -470,7 +474,9 @@ fn classpath_of(db: &VlieDatabase, jars: &[std::path::PathBuf]) -> ClasspathInpu
         .map(|p| {
             JarEntry::new(
                 p.clone(),
-                *vlie_runtime::hash_archive(p).unwrap().as_bytes(),
+                *vlie_runtime::hash_classpath_entry_cached(p)
+                    .unwrap()
+                    .as_bytes(),
             )
         })
         .collect();
@@ -599,11 +605,15 @@ fn classpath_change_invalidates_the_merged_index() {
     let entries = vec![
         JarEntry::new(
             first.clone(),
-            *vlie_runtime::hash_archive(&first).unwrap().as_bytes(),
+            *vlie_runtime::hash_classpath_entry_cached(&first)
+                .unwrap()
+                .as_bytes(),
         ),
         JarEntry::new(
             second.clone(),
-            *vlie_runtime::hash_archive(&second).unwrap().as_bytes(),
+            *vlie_runtime::hash_classpath_entry_cached(&second)
+                .unwrap()
+                .as_bytes(),
         ),
     ];
     use salsa::Setter;

@@ -3,7 +3,7 @@
 
 use vlie_item_tree::{ImportItem, Name, TypeRef};
 use vlie_name_resolution::{import_map_with, resolve_type_ref_to_id};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 fn named_import(path: &[&str], alias: Option<&str>) -> ImportItem {
     ImportItem::Named {

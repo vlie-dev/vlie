@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::prelude::*;
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_ide_navigation_targets::navigation_ext::type_definition;
 use vlie_ide_symbol_queries::implementation::*;
@@ -174,7 +174,7 @@ fn a_local_class_header_property_implements() {
         "interface HasX { val x: Int }\n\
          fun f() { class Local(override val x: Int) : HasX { fun g() = x } }\n",
     ] {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let file = db.add_file_lang(text, vlie_salsa::Language::Kotlin).0;
         db.seal_workspace();
         let found = starts(&implementation(db.db(), file, at(text, "x", 0)));
@@ -199,7 +199,7 @@ fn implementations_include_local_classes() {
              fun f() { class Local : Shape { override fun draw() {} } }\n",
         ),
     ] {
-        let mut db = vlie_salsa::TestDb::new();
+        let mut db = vlie_test_mocks::TestDb::new();
         let file = db.add_file_lang(text, language).0;
         db.seal_workspace();
         let found = starts(&implementation(db.db(), file, at(text, "Shape", 0)));

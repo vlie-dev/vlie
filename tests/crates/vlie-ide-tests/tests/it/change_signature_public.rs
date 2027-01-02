@@ -30,7 +30,8 @@ use vlie_ide_edit::code_action_api::{
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError, apply};
 use vlie_ide_symbol_queries::navigation::symbol_at;
 use vlie_ide_symbol_queries::symbol::SymbolId;
-use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, VlieDatabase};
+use vlie_test_mocks::TestDb;
 
 const PROVIDERS: &[&dyn CodeActionProvider] = &[&ChangeSignature];
 

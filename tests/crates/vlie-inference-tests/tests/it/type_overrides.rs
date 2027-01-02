@@ -3,7 +3,7 @@
 
 mod abstract_members {
     use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     use vlie_type_model::Nullability;
 
     use vlie_item_tree::Name;
@@ -84,7 +84,7 @@ mod override_table {
     use vlie_declaration_index::{
         ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view,
     };
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
     use vlie_type_model::{Nullability, Type, TypeKind};
     use vlie_type_overrides::override_table::override_table;
 
@@ -218,7 +218,7 @@ mod override_table {
 
 mod super_members {
     use vlie_declaration_index::resolve_type_id_in_view;
-    use vlie_salsa::TestDb;
+    use vlie_test_mocks::TestDb;
 
     use vlie_declaration_index::ClassViewKey;
     use vlie_item_tree::Name;

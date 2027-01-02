@@ -3,7 +3,7 @@
 
 //! Which methods of generic supertypes a method overrides (JLS 8.4.2, 4.8).
 
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use rowan::TextSize;
 use rustc_hash::FxHashSet;

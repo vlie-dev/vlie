@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+use vlie_test_mocks::TestDb;
 
 use vlie_declaration_index::actuals::has_expect_classes;
 

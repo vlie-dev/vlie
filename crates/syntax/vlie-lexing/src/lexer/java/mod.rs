@@ -12,10 +12,12 @@
 //! green tree still reflect the original source bytes, preserving losslessness
 //! for formatting/round-tripping.
 
-use vlie_core::{is_java_identifier_part, is_java_identifier_start};
+use std::borrow::Cow;
+
+use vlie_core::{is_java_identifier_ignorable, is_java_identifier_part, is_java_identifier_start};
 use vlie_syntax_kind::SyntaxKind;
 
-use super::java_cursor::{JavaCursor, JavaLexerState};
+use super::java_cursor::{JavaCursor, JavaLexerState, translate_unicode_escapes};
 use vlie_diagnostics::DiagnosticKind;
 
 use super::{LexOutput, Token};
@@ -26,6 +28,35 @@ mod operator;
 mod string;
 
 pub use operator::java_keyword;
+
+/// The semantic name of a Java identifier as written in source. Translate
+/// Unicode escapes and remove identifier-ignorable characters (JLS 3.8).
+/// Its token and source range still cover the original spelling.
+pub fn java_identifier_name(text: &str) -> Cow<'_, str> {
+    if text.contains('\\') {
+        let (chars, _) = translate_unicode_escapes(text);
+        Cow::Owned(
+            chars
+                .into_iter()
+                .filter(|&c| !is_java_identifier_ignorable(c))
+                .collect(),
+        )
+    } else {
+        identifier_without_ignorable(text)
+    }
+}
+
+fn identifier_without_ignorable(text: &str) -> Cow<'_, str> {
+    if text.chars().any(is_java_identifier_ignorable) {
+        Cow::Owned(
+            text.chars()
+                .filter(|&c| !is_java_identifier_ignorable(c))
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
 /// Returns true if the character is illegal between tokens in Java source.
 ///
@@ -203,7 +234,7 @@ impl<'a> JavaIncrementalLexer<'a> {
         // Keyword classification: if we got IDENT, check decoded text for keywords.
         if token_kind == SyntaxKind::IDENT {
             let text = self.cursor.token_decoded_text();
-            if let Some(kw) = java_keyword(&text) {
+            if let Some(kw) = java_keyword(&identifier_without_ignorable(&text)) {
                 token_kind = kw;
             }
         }

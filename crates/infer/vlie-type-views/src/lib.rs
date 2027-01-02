@@ -3,8 +3,6 @@
 
 //! Java and Kotlin type projections and platform type reads.
 
-#[cfg(feature = "test-utils")]
-pub mod capture_fixtures;
 /// Kotlin function and reflective callable class helpers.
 pub mod function_class;
 /// Kotlin-to-JVM type projection for Java readers.

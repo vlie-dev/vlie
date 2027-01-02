@@ -5,7 +5,7 @@ use vlie_core::FileId;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::Name;
 use vlie_name_resolution::{ImportTarget, StarImportSource, file_import_map};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use super::{CORRUPT_CLASS, jar_with_class, minimal_class_bytes, set_classpath_jars};
 
@@ -413,7 +413,7 @@ fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_vi
         (java_same_id, comp_id(":app")),
     ]);
     let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
-    vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+    db.db_mut().set_file_compilations(table);
 
     let non_friend_map = file_import_map(db.db(), non_friend_internal);
     assert!(

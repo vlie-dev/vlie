@@ -123,7 +123,7 @@ mod cases {
             javac: root.join("javac"),
             jar: root.join("jar"),
             vlie: &vlie,
-            key_map: KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
+            key_map: KeyMap::from_descriptors(),
             jdk_major: "25".into(),
             java: tool("java", java),
             helper: &root.join("JavacVerdict.java"),
@@ -217,7 +217,7 @@ exit 1"#,
                 diagnostic(2, 11, "J05014", Some((2, 12))),
                 diagnostic(3, 12, "J05014", Some((3, 13))),
             ],
-            &KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
+            &KeyMap::from_descriptors(),
             true,
         );
         let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();

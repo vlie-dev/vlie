@@ -7,7 +7,7 @@ use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 use vlie_ide_invalidation::declarations::{
     file_declaration_hash, workspace_declaration_fingerprint,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// The fingerprint of a workspace of one file at `root`, whose module is
 /// named by its directory, as one found by convention is.

@@ -5,7 +5,7 @@
 
 use vlie_cfg_queries::FlowBody;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 #[test]
 fn a_java_body_builds_the_graph_the_passes_run_over() {

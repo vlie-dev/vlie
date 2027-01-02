@@ -341,7 +341,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .and_then(|n| {
                 n.children_with_tokens().find_map(|it| match it {
                     rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                        Some(SmolStr::new(t.text()))
+                        Some(vlie_parse_queries::identifier_token_name(&t))
                     }
                     _ => None,
                 })

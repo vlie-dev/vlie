@@ -8,7 +8,8 @@
 
 use crate::prelude::*;
 use vlie_core::JavaTypePositions;
-use vlie_salsa::{FqName, TestDb};
+use vlie_salsa::FqName;
+use vlie_test_mocks::TestDb;
 
 use crate::infer_compat::java_nullability::*;
 

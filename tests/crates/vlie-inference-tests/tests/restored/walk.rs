@@ -8,7 +8,8 @@
 
 use vlie_hir_queries::{ExprId, FunctionLoc};
 use vlie_name_resolution::import_map::file_import_map;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 use vlie_type_model::{
     CaptureSite, InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind,
 };

@@ -29,7 +29,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
-| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                          |
+| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-core` (`MemoBudget`)                                                                                                                                                                |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
@@ -167,11 +167,12 @@ indexing mitigate the memory footprint of Vlie's lossless CST
   `parse_kotlin`, `Language::KotlinScript` to `parse_kotlin_script`, and
   `Language::Unknown`, `Scala`, `Groovy`, and `Clojure` to
   `ParseResult::empty`.
-- **LRU tuning (`vlie_core::memo_capacity`)**: `set_memo_capacity` skips
-  calling Salsa's `set_lru_capacity` whenever the computed value equals
-  the declared default attribute, avoiding allocation overhead on
-  default runs. `set_diet_capacity(db, trees)` updates `diet_cst` (`0` =
-  unbounded). Evicted memos are rebuilt on demand (`REQ-1833`).
+- **LRU tuning (`vlie_core::MemoBudget::capacity`)**:
+  `set_memo_capacity` skips calling Salsa's `set_lru_capacity` whenever
+  the computed value equals the declared default attribute, avoiding
+  allocation overhead on default runs. `set_diet_capacity(db, trees)`
+  updates `diet_cst` (`0` = unbounded). Evicted memos are rebuilt on
+  demand (`REQ-1833`).
 
 ### Incremental open-document reparse
 
@@ -260,7 +261,9 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   open and explicitly requested files only.
 - **`syntax_check_diagnostics`**: runs `builtin_syntax_checks(language)`
   over `full_cst` with `ParentMap`, resolved `TargetVersions`, and
-  `vlie_salsa::check_enabled` gating (`REQ-3915`).
+  `queries::check_enabled` gating (`REQ-3915`), which supplies the
+  declared Java package from the diet CST to Salsa's package-aware
+  decision only where the compiler's doclint selectors need it.
 - **`syntax_diagnostics`**: combines `lexer_diagnostics`,
   `full_parser_diagnostics` (ensuring body-level syntax errors surface
   for open files — `REQ-1839`, `REQ-9884`), and

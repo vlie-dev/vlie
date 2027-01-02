@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use vlie_project_model::Config;
 use vlie_salsa::{Db, VlieDatabase};
+use vlie_test_mocks::database_with_validation_count;
 use vlie_workspace_extensions::{ExtensionTrust, apply_extensions};
 
 #[test]
@@ -37,7 +38,7 @@ fn extension_config_files_carries_medium_durability() {
 
     let tmp = tempfile::tempdir().unwrap();
     let validations = Arc::new(AtomicUsize::new(0));
-    let mut db = VlieDatabase::with_validation_count(validations.clone());
+    let mut db = database_with_validation_count(validations.clone());
     let _ = apply_extensions(
         &mut db,
         &Config::default(),

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use parking_lot::Mutex;
 use salsa::Setter;
-use vlie_salsa::{ModuleAssignments, TestDb};
+use vlie_salsa::ModuleAssignments;
+use vlie_test_mocks::TestDb;
 
 use smol_str::SmolStr;
 use std::sync::Arc;

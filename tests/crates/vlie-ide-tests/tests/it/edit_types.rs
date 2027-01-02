@@ -3,7 +3,8 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::{JavaVersion, TargetVersions};
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::SourceFile;
+use vlie_test_mocks::TestDb;
 
 mod identity;
 mod kotlin;

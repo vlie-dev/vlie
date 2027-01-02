@@ -4,7 +4,7 @@
 //! The Kotlin language features Vlie's checks depend on, and the set of
 //! them a compilation turns on or off by name or by opt-in flag.
 
-use crate::KotlinVersion;
+use crate::{KotlinVersion, KotlincArgument, kotlinc_arguments};
 
 /// Whether kotlinc's `-progressive` mode turns a [`KotlinFeature`] on early,
 /// as the `enabledInProgressiveMode` of its `LanguageFeature` says.
@@ -185,26 +185,6 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);
 
-/// The [`KOTLIN_FEATURES`] entry named `name`.
-pub fn kotlin_feature(name: &str) -> Option<&'static KotlinFeature> {
-    KOTLIN_FEATURES.iter().find(|f| f.name == name)
-}
-
-/// Whether kotlinc's arguments `args` carry `-Wextra`, which turns on the
-/// warnings kotlinc reports only under it (the liveness warnings of
-/// `DiagnosticKind::kotlinc_extra_warning`).
-pub fn kotlinc_extra_warnings<S: AsRef<str>>(args: &[S]) -> bool {
-    args.iter().any(|arg| arg.as_ref() == "-Wextra")
-}
-
-/// Whether kotlinc's arguments `args` carry `-Xuse-fir-experimental-checkers`,
-/// which turns on the experimental checkers, the ones behind
-/// `DiagnosticKind::kotlinc_experimental_checker`.
-pub fn kotlinc_experimental_checkers<S: AsRef<str>>(args: &[S]) -> bool {
-    args.iter()
-        .any(|arg| arg.as_ref() == "-Xuse-fir-experimental-checkers")
-}
-
 /// The Kotlin language features a compilation turns on or off: by name, as
 /// kotlinc's `-XXLanguage:+Feature` and `-XXLanguage:-Feature` do, or by an
 /// opt-in flag such as `-Xwhen-guards`, for the features of
@@ -220,44 +200,44 @@ pub struct KotlinFeatures {
 impl KotlinFeatures {
     /// The features kotlinc's arguments `args` turn on or off, as kotlinc
     /// reads them: a switch that names a feature beats `-progressive` and the
-    /// feature's opt-in flag wherever they stand, and the last such switch
-    /// wins. An argument naming a feature no check depends on changes
-    /// nothing.
+    /// feature's opt-in flag wherever they stand, and the last valid setting of each
+    /// wins. An argument naming a feature no check depends on
+    /// changes nothing.
     pub fn from_compiler_args<S: AsRef<str>>(args: &[S]) -> Self {
-        // Progressive mode opts into versioned bug fixes early. A feature
-        // without a release version still requires an explicit switch.
-        let mut features = Self::default();
-        if args.iter().any(|arg| arg.as_ref() == "-progressive") {
+        let mut progressive = false;
+        let mut opted_in = Self::default();
+        let mut named = Self::default();
+        for argument in kotlinc_arguments(args) {
+            if argument.flag == "-progressive" {
+                if let Some(value) = argument.switch_value() {
+                    progressive = value;
+                }
+            } else if argument.flag == "-XXLanguage"
+                && let Some(setting) = argument.value
+            {
+                if let Some(name) = setting.strip_prefix('+') {
+                    named = named.with(name, true);
+                } else if let Some(name) = setting.strip_prefix('-') {
+                    named = named.with(name, false);
+                }
+            } else if let Some(feature) = opt_in_setting(argument) {
+                opted_in = opted_in.with(feature.name, true);
+            }
+        }
+        if progressive {
+            // Progressive mode opts into versioned bug fixes early. A feature
+            // without a release version still requires an explicit switch.
             for f in KOTLIN_FEATURES {
                 if f.kind == KotlinFeatureKind::BugFix && f.since.is_some() {
-                    features = features.with(f.name, true);
+                    opted_in = opted_in.with(f.name, true);
                 }
             }
         }
-        for f in args.iter().filter_map(|arg| Self::opt_in(arg.as_ref())) {
-            features = features.with(f.name, true);
+        // The named overrides decide even where a feature was opted into.
+        Self {
+            on: named.on | (opted_in.on & !named.off),
+            off: named.off,
         }
-        for setting in args
-            .iter()
-            .filter_map(|arg| arg.as_ref().strip_prefix("-XXLanguage:"))
-        {
-            if let Some(name) = setting.strip_prefix('+') {
-                features = features.with(name, true);
-            } else if let Some(name) = setting.strip_prefix('-') {
-                features = features.with(name, false);
-            }
-        }
-        features
-    }
-
-    /// The feature the kotlinc opt-in flag `arg` enables, if it is one.
-    pub fn opt_in(arg: &str) -> Option<&'static KotlinFeature> {
-        if let Some(mode) = arg.strip_prefix("-Xname-based-destructuring=") {
-            return matches!(mode, "only-syntax" | "name-mismatch" | "complete")
-                .then(|| kotlin_feature("NameBasedDestructuring"))
-                .flatten();
-        }
-        KOTLIN_FEATURES.iter().find(|f| f.opt_in_flag == Some(arg))
     }
 
     /// These features with `feature` turned on or off; unchanged when no
@@ -304,4 +284,21 @@ impl KotlinFeatures {
                 .since
                 .is_some_and(|since| language >= since)
     }
+}
+
+/// The feature that this valid opt-in argument enables.
+fn opt_in_setting(argument: KotlincArgument<'_>) -> Option<&'static KotlinFeature> {
+    let feature = KOTLIN_FEATURES
+        .iter()
+        .find(|feature| feature.opt_in_flag == Some(argument.flag))?;
+    let on = if feature.name == "NameBasedDestructuring" {
+        // The one flag that is no switch: each of its modes opts in.
+        matches!(
+            argument.value,
+            Some("only-syntax" | "name-mismatch" | "complete")
+        )
+    } else {
+        argument.value.is_none()
+    };
+    on.then_some(feature)
 }

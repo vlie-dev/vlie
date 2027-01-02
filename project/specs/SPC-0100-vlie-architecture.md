@@ -172,6 +172,9 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `ProcessRunner`                 | `vlie-core`                      | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
 | `ReleaseTransport`              | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
 | `Clock`                         | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
+| `ConfigSource`                  | `vlie-config`                    | `FileConfigSource` (`vlie-config`)                                                                   | `MemoryConfigSource`        |
+| `ReleaseStateStore`             | `vlie-release-check`             | `FileReleaseStateStore` (`vlie-release-check`)                                                       | `MemoryReleaseStateStore`   |
+| `ExtentFile`                    | `vlie-store`                     | `std::fs::File` (`vlie-store`)                                                                       | `MemoryExtentFile`          |
 | `PathProbe`                     | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
 | `CostLedger`                    | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
 | `LibrarySourceReader`           | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
@@ -314,18 +317,18 @@ together (`default-members`).
 
 #### Root and `crates/base/`
 
-| Crate                   | Purpose                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `vlie` (root)           | Thin client, shared CLI argument parser, daemon relay, logging, terminal helpers, and build identity.               |
-| `vlie-compiler-options` | Pure javac and kotlinc option parsers with injectable PathProbe checks.                                             |
-| `vlie-config`           | Per-user configuration directory, daemon schema, defaults, and shared build argument validation (SPC-0770).         |
-| `vlie-core`             | Pure foundational types, FileId, ContentHash, Language, language versions, JLS character tables, and ProcessRunner. |
-| `vlie-diagnostics`      | Diagnostic model, diagnostics! descriptor registry, severity rules, globs, compiler key map, and baselines.         |
-| `vlie-ipc`              | Per-user local daemon endpoints, wire protocol (SPC-0755), and JSON-RPC framing (SPC-0260).                         |
-| `vlie-release-check`    | User-scoped release notice worker with injectable ReleaseTransport and Clock ports (SPC-0884).                      |
-| `vlie-runtime`          | Process scheduler, async context, cancellation handles, confined filesystem, telemetry counters, and OsPathProbe.   |
-| `vlie-salsa`            | VlieDatabase, Db trait, Salsa inputs, interned IDs, AvailabilityLevel, and TestDb behind test-utils.                |
-| `vlie-store`            | Workspace and shared library LMDB environments (heed) with versioned rkyv tables and PersistedReader (SPC-0175).    |
+| Crate                   | Purpose                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie` (root)           | Thin client, shared CLI argument parser, daemon relay, logging, terminal helpers, and build identity.                            |
+| `vlie-compiler-options` | Pure javac and kotlinc option parsers with injectable PathProbe checks.                                                          |
+| `vlie-config`           | Per-user configuration directory, daemon schema, defaults, and shared build argument validation (SPC-0770).                      |
+| `vlie-core`             | Pure foundational types, FileId, ContentHash, Language, language versions, JLS character tables, and ProcessRunner.              |
+| `vlie-diagnostics`      | Diagnostic model, diagnostics! descriptor registry, severity rules, globs, compiler key map, and baselines.                      |
+| `vlie-ipc`              | Per-user local daemon endpoints, wire protocol (SPC-0755), and JSON-RPC framing (SPC-0260).                                      |
+| `vlie-release-check`    | User-scoped release notice worker with injectable ReleaseTransport, ReleaseStateStore, Clock, and ConfigSource ports (SPC-0884). |
+| `vlie-runtime`          | Process scheduler, async context, cancellation handles, confined filesystem, telemetry counters, and OsPathProbe.                |
+| `vlie-salsa`            | VlieDatabase, Db trait, Salsa inputs, interned IDs, and AvailabilityLevel.                                                       |
+| `vlie-store`            | Workspace and shared library LMDB environments (heed) with versioned rkyv tables and PersistedReader (SPC-0175).                 |
 
 #### `crates/syntax/`
 
@@ -610,7 +613,7 @@ the companion test boundaries.
 | `vlie-syntax-check-java-tests`                   | Public Java CST syntax check unit tests.                                                                              |
 | `vlie-syntax-check-kotlin-tests`                 | Public Kotlin CST syntax check unit tests.                                                                            |
 | `vlie-syntax-kind-tests`                         | Public syntax token taxonomy and classification tests.                                                                |
-| `vlie-test-mocks`                                | Shared in-memory test substitutes for Vlie outside-system ports.                                                      |
+| `vlie-test-mocks`                                | Shared test database and in-memory outside-system substitutes.                                                        |
 | `vlie-test-mocks-tests`                          | Public port contract tests and standalone unit tests for shared test mocks.                                           |
 | `vlie-test-support`                              | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding. |
 | `vlie-test-support-tests`                        | Public isolated configuration, executable fixture, prerequisite, workspace binary, and Gradle store seeding tests.    |

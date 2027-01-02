@@ -403,7 +403,8 @@ fn kotlin_object_expression_generic_method_shifted_and_bound_changed() {
 #[test]
 fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edit() {
     use std::sync::Arc;
-    use vlie_salsa::{Language, TestDb};
+    use vlie_salsa::Language;
+    use vlie_test_mocks::TestDb;
 
     #[salsa::tracked(returns(clone))]
     fn method_type_param_summary<'db>(

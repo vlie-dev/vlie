@@ -5,7 +5,8 @@
 //! and nullness/function-type lowering.
 
 use vlie_binary_declarations::kotlin_model::{KotlinType, KotlinTypeProjection, KotlinVariance};
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 use std::sync::Arc;
 use vlie_declaration_index::{TypeDecl, decl_provider::kotlin_types::*};

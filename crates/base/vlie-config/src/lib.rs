@@ -29,14 +29,27 @@
 //! | Long Bazel package paths enforce the final recursive wildcard rule. | property over generated input | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::long_bazel_package_paths_preserve_final_wildcard_rules` |
 //! | Bazel target patterns accept supported package, target and repository forms. | configuration, project-model or command-line parsing | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::accepts_valid_bazel_target_patterns` |
 //! | Malformed Bazel target patterns are refused. | configuration, project-model or command-line parsing | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::rejects_invalid_bazel_target_patterns` |
+//! | An unusable user file leaves the defaults in force and warns once. | an error path that no source file can reach | REQ-3316 | `tests/crates/vlie-config-tests/tests/it/configuration.rs::an_unusable_user_file_leaves_the_defaults_and_warns_once` |
+//! | A user without a configuration directory has the defaults. | configuration, project-model or command-line parsing | REQ-3316 | `tests/crates/vlie-config-tests/tests/it/configuration.rs::a_user_without_a_configuration_directory_has_the_defaults` |
+//! | A parse error counts lines and characters. | configuration, project-model or command-line parsing | REQ-3302 | `tests/crates/vlie-config-tests/tests/it/configuration.rs::a_parse_error_counts_lines_and_characters` |
+//! | Generated configurations preserve valid user settings. | property over generated input | REQ-3316 | `tests/crates/vlie-config-tests/tests/it/configuration.rs::generated_user_configs_preserve_their_settings` |
+//! | Generated unknown keys are errors even with valid settings beside them. | property over generated input | REQ-3316 | `tests/crates/vlie-config-tests/tests/it/configuration.rs::generated_unknown_user_keys_are_rejected` |
+//! | File and memory sources distinguish valid UTF-8, absence and read errors. | error path that no source file can reach | REQ-3316 | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::config_source_contract_holds_for_mock_and_disk_adapter` |
+//! | The value of a project default is left to the project configuration. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-config-tests/tests/it/configuration.rs::a_project_default_is_left_to_the_project_configuration` |
+//! | A workspace path is relative on either platform. | configuration, project-model or command-line parsing | REQ-1140 | `tests/crates/vlie-config-tests/tests/it/sync.rs::a_workspace_path_is_relative_on_either_platform` |
+//! | A refused target pattern gives its reason. | configuration, project-model or command-line parsing | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::a_refused_target_pattern_gives_its_reason` |
+//!
+//! The values of the project defaults are left out: the crate that owns the
+//! project schema validates them.
 
 use std::error::Error as _;
 use std::ffi::OsString;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use vlie_core::{Platform, user_config_dir_in};
 
 /// Build argument validation shared by workspace configuration and the CLI.
 pub mod sync;
@@ -48,7 +61,7 @@ pub const USER_CONFIG_FILE_NAME: &str = "config.toml";
 
 /// The daemon settings from the user configuration. The file loader accepts
 /// project-default tables as well; unknown top-level and daemon keys are errors.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UserConfig {
     /// The background daemon.
@@ -58,7 +71,7 @@ pub struct UserConfig {
 }
 
 /// The `[daemon]` table.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DaemonConfig {
     /// How many seconds the daemon stays without a connected client.
@@ -74,7 +87,7 @@ pub struct DaemonConfig {
 }
 
 /// Supported daemon log levels.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     /// All events.
@@ -128,35 +141,59 @@ fn toml_message(text: &str, error: &toml::de::Error) -> String {
         // still identifies the nested key without quoting a source line.
         return error.to_string().trim_end().to_owned();
     };
-    let message = error.message();
-    let Some(before) = text.get(..span.start) else {
-        return message.to_owned();
-    };
+    let before = text.get(..span.start).unwrap_or(text);
     let line = before.matches('\n').count() + 1;
     let column = before.chars().rev().take_while(|c| *c != '\n').count() + 1;
-    format!("TOML parse error at line {line}, column {column}: {message}")
+    format!(
+        "TOML parse error at line {line}, column {column}: {}",
+        error.message()
+    )
 }
 
-/// Loads the user configuration, or the default when the user has none.
-///
-/// # Errors
-///
-/// Fails when the file can't be read or parsed.
-pub fn load() -> Result<UserConfig, ConfigError> {
-    match user_config_dir() {
-        Some(dir) => load_in(&dir),
-        None => Ok(UserConfig::default()),
+/// Source of UTF-8 user configuration text at the selected path.
+pub trait ConfigSource {
+    /// Read the path, preserving I/O error kinds, including `NotFound` for
+    /// an absent file and `InvalidData` for invalid UTF-8.
+    ///
+    /// # Errors
+    /// Returns an I/O error when the source cannot be read as UTF-8.
+    fn read_to_string(&self, path: &Path) -> io::Result<String>;
+}
+
+/// Reads user configuration from the operating system's filesystem.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FileConfigSource;
+
+impl ConfigSource for FileConfigSource {
+    fn read_to_string(&self, path: &Path) -> io::Result<String> {
+        fs::read_to_string(path)
     }
 }
 
-/// Loads user configuration from `dir/config.toml`, returning defaults when absent.
+/// Loads the user configuration from the directory that the environment `var`
+/// reads gives, or the default when the user has none.
 ///
 /// # Errors
 ///
 /// Fails when the file can't be read or parsed.
-pub fn load_in(dir: &Path) -> Result<UserConfig, ConfigError> {
+pub fn load(var: impl Fn(&str) -> Option<OsString>) -> Result<UserConfig, ConfigError> {
+    load_from(var, &FileConfigSource)
+}
+
+/// Resolve and load user configuration through a supplied text source. The
+/// same schema and defaults apply independently of how the text is obtained.
+///
+/// # Errors
+/// Fails when the source can't be read or the text can't be parsed.
+pub fn load_from(
+    var: impl Fn(&str) -> Option<OsString>,
+    source: &dyn ConfigSource,
+) -> Result<UserConfig, ConfigError> {
+    let Some(dir) = user_config_dir_in(Platform::current(), var) else {
+        return Ok(UserConfig::default());
+    };
     let path = dir.join(USER_CONFIG_FILE_NAME);
-    match fs::read_to_string(&path) {
+    match source.read_to_string(&path) {
         Ok(text) => parse_user_config(&text).map_err(|error| ConfigError::Toml {
             path,
             message: toml_message(&text, &error),
@@ -194,18 +231,28 @@ fn parse_user_config(text: &str) -> Result<UserConfig, toml::de::Error> {
 pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 600;
 
 impl DaemonConfig {
-    /// Loads the user file and applies the process environment.
-    pub fn effective(mut warn: impl FnMut(String)) -> Self {
-        let config = load().unwrap_or_else(|error| {
+    /// Loads the user file and applies the environment, both of which `var`
+    /// reads. `warn` gets each problem that leaves a lower layer in force.
+    pub fn effective(var: impl Fn(&str) -> Option<OsString>, warn: impl FnMut(String)) -> Self {
+        Self::effective_from(var, &FileConfigSource, warn)
+    }
+
+    /// Apply the user configuration from a supplied source and the
+    /// environment to daemon settings. Unusable inputs warn and leave the
+    /// corresponding lower layer in force.
+    pub fn effective_from(
+        var: impl Fn(&str) -> Option<OsString>,
+        source: &dyn ConfigSource,
+        mut warn: impl FnMut(String),
+    ) -> Self {
+        let config = load_from(&var, source).unwrap_or_else(|error| {
             let message = error
                 .source()
                 .map_or_else(|| error.to_string(), |source| format!("{error}: {source}"));
             warn(format!("ignoring the user configuration: {message}"));
             UserConfig::default()
         });
-        config
-            .daemon
-            .with_environment(|key| std::env::var_os(key), warn)
+        config.daemon.with_environment(var, warn)
     }
 
     fn with_environment(

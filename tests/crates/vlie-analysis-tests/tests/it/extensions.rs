@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 use vlie_analysis::semantic::semantic_diagnostics;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};

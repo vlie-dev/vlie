@@ -262,11 +262,11 @@ introduced by the edit.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/cancellation.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
+  tests/crates/vlie-salsa-tests/tests/it/drafts.rs,
   tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries.rs,
   tests/crates/vlie-script-execution-tests/tests/it/execution_boundaries/stale_revision.rs,
   tests/crates/vlie-script-execution-tests/tests/it/run.rs,
@@ -1276,8 +1276,7 @@ moves the check every time the interface grows.
 - status: approved
 - revised: 2026-12-28
 - verification: static
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/suppression.rs]
 
 Every check of the Java language or of a JDK API MUST be built into the
 `vlie` binary, never shipped in a pack.

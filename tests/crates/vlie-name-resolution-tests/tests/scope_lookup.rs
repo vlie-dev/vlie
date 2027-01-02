@@ -14,7 +14,7 @@ use vlie_name_completion::{CompletionCandidateKind, visible_names_at};
 use vlie_name_resolution::{
     Namespace, ResolvedName, WrittenFacts, file_import_map, resolve_name_in_body,
 };
-use vlie_salsa::TestDb;
+use vlie_test_mocks::TestDb;
 
 /// Held by each test while it reads the counters.
 static COUNTERS: Mutex<()> = Mutex::new(());

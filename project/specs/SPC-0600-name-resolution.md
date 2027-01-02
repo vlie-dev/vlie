@@ -416,7 +416,10 @@ diagnostic's span and reported offset come from
 `vlie_def::queries::import_spans` (`SPC-0710`), which
 `build_file_import_map` reads through `LazyImportSpans` only when it
 emits a diagnostic. When all imports resolve without diagnostics, the
-map can use a persisted `ItemTree` without parsing the file.
+map can use a persisted `ItemTree` without parsing the file. Java
+package, import, declaration and reference keys use the same semantic
+identifier translation (`SPC-0410`); source spans still cover the
+written spelling.
 
 #### Hypothetical import lists
 
@@ -1577,11 +1580,12 @@ arms.
 - **Per-file word filter (`word_filter.rs`)**: `WordFilter::may_contain`
   (and `ArchivedWordFilter::may_contain`) treats corrupted
   non-power-of-two bitsets conservatively by returning `true`.
-  `spelled_name` strips backticks, accepts any non-empty Kotlin
-  backticked identifier or `IDENT` token, and classifies remaining
-  tokens with `vlie_diagnostics::is_java_identifier` so Unicode
-  currency, connector, letter-number, and combining-mark Java
-  identifiers are never omitted.
+  `spelled_name` reads semantic Java names through
+  `lexer::java::java_identifier_name`, including translated Unicode
+  escapes and omitted identifier-ignorable characters. It strips
+  backticks for Kotlin and classifies remaining tokens with
+  `vlie_core::is_java_identifier` so Unicode currency, connector,
+  letter-number, and combining-mark Java identifiers are never omitted.
 - **Kotlin typealias classifier lookup, identity, and expansion
   (`vlie-declaration-index/src/type_aliases/`, `REQ-5854`,
   `REQ-6953`)**: Alias identity (`type_alias_named`,

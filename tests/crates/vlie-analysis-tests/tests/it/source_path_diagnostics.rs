@@ -7,7 +7,7 @@ use vlie_diagnostics::DiagnosticKind;
 
 #[test]
 fn earlier_source_path_misses_remove_only_the_shared_classes() {
-    let mut db = vlie_salsa::TestDb::new();
+    let mut db = vlie_test_mocks::TestDb::new();
     db.add_java("class First { p.Z z; p.A a; }");
     let (second, _) = db.add_java("class Second { p.A a; p.M m; p.Z z; }");
     let paths = ["A", "M", "Z"].map(|name| {

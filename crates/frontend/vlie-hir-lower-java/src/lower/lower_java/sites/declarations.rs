@@ -307,7 +307,7 @@ pub(super) fn safe_varargs<'db>(
                 n.descendants_with_tokens()
                     .filter_map(|e| e.into_token())
                     .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .map(|t| SmolStr::new(t.text()))
+                    .map(|t| vlie_parse_queries::identifier_token_name(&t))
             })
             .collect();
         names_safe_varargs(&segments)
@@ -368,7 +368,7 @@ pub(super) fn local_class(
                 .filter_map(|e| e.into_token())
                 .take_while(|t| t.kind() != SyntaxKind::L_PAREN)
                 .filter(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| SmolStr::new(t.text()))
+                .map(|t| vlie_parse_queries::identifier_token_name(&t))
                 .collect()
         })
         .collect();

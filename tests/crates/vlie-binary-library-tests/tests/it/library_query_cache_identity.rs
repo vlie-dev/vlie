@@ -93,7 +93,9 @@ pub(crate) fn jar_of_classes(dir: &Path, classes: &[(&str, &[u8])]) -> (PathBuf,
     zip.start_file("META-INF/unique", options).unwrap();
     zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
     zip.finish().unwrap();
-    let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+        .unwrap()
+        .as_bytes();
     (path, hash)
 }
 
@@ -142,7 +144,9 @@ fn stale_directory_reads_verify_one_tree_without_publishing() {
     for name in names {
         std::fs::write(root.join(name), root.as_os_str().as_encoded_bytes()).unwrap();
     }
-    let hash = *vlie_runtime::hash_classpath_entry(root).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(root)
+        .unwrap()
+        .as_bytes();
     std::fs::write(root.join(names[0]), b"replacement").unwrap();
     let io = vlie_test_mocks::CountingClasspathIo::new();
     for name in names {
@@ -270,7 +274,7 @@ fn replacement_directory_bytes_never_fill_the_stub_cache_for_the_old_tree() {
     let original = minimal_class("DirectoryCacheIdentity");
     let class = tmp.path().join(class_path);
     std::fs::write(&class, &original).unwrap();
-    let old_hash = *vlie_runtime::hash_classpath_entry(tmp.path())
+    let old_hash = *vlie_runtime::hash_classpath_entry_cached(tmp.path())
         .unwrap()
         .as_bytes();
     let mut replacement = original.clone();
@@ -453,7 +457,9 @@ fn unique_jar(dir: &Path, entries: &[&str]) -> (PathBuf, [u8; 16]) {
     zip.start_file("META-INF/unique", options).unwrap();
     zip.write_all(dir.as_os_str().as_encoded_bytes()).unwrap();
     zip.finish().unwrap();
-    let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+    let hash = *vlie_runtime::hash_classpath_entry_cached(&path)
+        .unwrap()
+        .as_bytes();
     (path, hash)
 }
 
@@ -644,18 +650,25 @@ fn stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_has
         std::io::Write::write_all(&mut zip, &minimal_class("stale/Extra")).unwrap();
         zip.finish().unwrap();
     }
-    let new_hash = *vlie_runtime::hash_classpath_entry(&jar_path)
+    let new_hash = *vlie_runtime::hash_classpath_entry_cached(&jar_path)
         .unwrap()
         .as_bytes();
     assert_ne!(new_hash, old_hash);
     disk_cache::record_archives(&cache_dir, &[JarEntry::new(jar_path, new_hash)]).unwrap();
     // Prune the marker in a subsequent write transaction with no publisher active.
-    assert!(lease.store().prune_retired_archives().unwrap() >= 1);
-    assert!(
-        !lease
+    let publishable = || {
+        lease
             .store()
-            .write(|w| w.archive_retired(&old_hash))
-            .unwrap(),
+            .write(|w| w.archive_publishable(None, &old_hash))
+            .unwrap()
+    };
+    assert!(!publishable(), "the retirement leaves a marker");
+    lease
+        .store()
+        .publish_with_leases(Vec::new(), |_| Ok(()))
+        .unwrap();
+    assert!(
+        publishable(),
         "retirement marker must be pruned before stale JarId lookup"
     );
 

@@ -27,9 +27,5 @@ path = '^crates/base/vlie-core/src/java_charsets_table\.rs$'
 reason = "generated code: a table generated from a JDK"
 
 [[exclude]]
-path = '^crates/base/vlie-salsa/src/test_db\.rs$'
-reason = "mock: the database that tests analyze in"
-
-[[exclude]]
 path = '^tests/crates/vlie-xtask-tests/src/bin/xtask_test_stub\.rs$'
 reason = "mock: a program that stands for other programs in the tests"

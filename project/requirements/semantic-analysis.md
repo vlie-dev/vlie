@@ -562,7 +562,9 @@ supertypes on the next query., high)
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-compilation/src/class_files.rs,
+  tests/crates/vlie-analysis-tests/tests/doclint_package_gate.rs,
   tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs,
+  tests/crates/vlie-salsa-tests/tests/it/diagnostic_policy_contract.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When the effective configuration disables every diagnostic kind an
@@ -604,9 +606,8 @@ regardless of configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
-  crates/base/vlie-core/src/path.rs,
+- tests: [tests/crates/vlie-core-tests/tests/paths.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/severity_by_file.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
@@ -1980,7 +1981,6 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/syntax/vlie-syntax/src/parser/tree_sink.rs,
   tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
-  crates/base/vlie-runtime/src/depth.rs,
   tests/crates/vlie-runtime-tests/tests/it/depth.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/crates/vlie-type-tests/tests/type_kind_model.rs,
@@ -2043,6 +2043,7 @@ them.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-runtime-tests/tests/it/depth.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/logging.rs,

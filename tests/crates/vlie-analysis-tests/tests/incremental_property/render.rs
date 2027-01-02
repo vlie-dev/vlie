@@ -4,7 +4,8 @@
 //! Types, definitions and inference results as text that compares across
 //! databases: a file prints as its path, never as its `FileId`.
 
-use vlie_salsa::{Db, FqName, TestDb, TypeId};
+use vlie_salsa::{Db, FqName, TypeId};
+use vlie_test_mocks::TestDb;
 
 /// Preserve the boundary between the package and nested class names.
 fn render_fqn(fqn: &FqName) -> String {

@@ -12,8 +12,8 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem.rs,
-  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
+- tests:
+  [tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
@@ -22,6 +22,7 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/filesystem_handle_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
@@ -224,7 +225,7 @@ line break.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/processes/crashes.rs]
 
 The disk cache MUST stay usable after a crash, never serving a partially
 written entry.
@@ -325,9 +326,8 @@ checkout cause no redundant work.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/filesystem.rs,
-  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
-  crates/base/vlie-runtime/src/filesystem/publish.rs,
+- tests:
+  [tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -341,6 +341,9 @@ checkout cause no redundant work.
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/filesystem_handle_contract.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/links.rs,
+  tests/crates/vlie-runtime-tests/tests/confined/publication_handle_contract.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 
 A change to a file on disk MUST propagate end to end to the
