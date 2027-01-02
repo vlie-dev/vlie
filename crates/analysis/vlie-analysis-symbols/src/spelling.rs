@@ -553,6 +553,7 @@ pub fn raw_resolutions<'db>(
         inference.call_resolutions.get(expr),
         inference.update_setter(expr),
         inference.constructor_resolution(expr),
+        inference.delegated_constructor(expr),
         inference.value_callee(expr),
     ]
     .into_iter()

@@ -104,6 +104,7 @@ pub use vlie_inference_interface::counters;
 pub use vlie_inference_lowering_facts::type_records;
 /// Value-based and identity-requiring type predicates.
 pub use vlie_type_hierarchy::identity;
+pub use vlie_type_hierarchy::kotlin_nullability::holds_null;
 
 pub use changed_signature::{
     BodyWithChanges, ChangedArgument, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload,
@@ -192,6 +193,9 @@ pub use vlie_inference_candidate_mapping::extension_overload_mapping::{
 };
 pub use vlie_inference_expression_disambiguation::extension_overload_candidates::extension_overloads;
 pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
+pub use vlie_inference_expressions::statement_attribution::{
+    declared_java_local_type_ref, is_java_var_local,
+};
 pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 
 inventory::submit! {

@@ -18,16 +18,15 @@ workspace = true
 reference-test-probes = []
 
 [dependencies]
-text-size = { workspace = true }
-la-arena = "0.3"
 serde = { version = "1", features = ["derive"] }
 rkyv.workspace = true
 vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
-vlie-core = { path = "../../base/vlie-core" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 rustc-hash = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }

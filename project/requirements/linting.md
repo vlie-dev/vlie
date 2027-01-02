@@ -253,10 +253,10 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - verification: judgement
 - verifier: person
 - tests:
-  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  [tests/crates/vlie-analysis-suppression-tests/tests/it/source_comment_suppressions.rs,
+  tests/crates/vlie-analysis-suppression-tests/tests/it/xml_suppression.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs,
-  tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
-  crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,
   tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]
 

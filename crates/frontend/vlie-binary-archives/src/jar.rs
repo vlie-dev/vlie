@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -31,8 +32,9 @@ pub fn is_ct_sym_path(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "ct.sym")
 }
 
-/// A jar's bytes as the archive reader reads them: the file itself, or a
-/// repaired copy in memory (see [`open_archive`]).
+/// A jar's bytes as the archive reader reads them: the file itself, a
+/// repaired copy in memory, or an in-memory buffer supplied by a port
+/// substitute (see [`open_archive`]).
 pub enum JarBytes {
     /// The jar file, read as it is.
     File(BufReader<File>),
@@ -40,6 +42,8 @@ pub enum JarBytes {
     Verified(BufReader<VerifiedFile>),
     /// A repaired copy of the jar's bytes.
     Repaired(Cursor<Vec<u8>>),
+    /// An archive held entirely in memory (`REQ-9420`).
+    Memory(Cursor<Arc<[u8]>>),
 }
 
 impl Read for JarBytes {
@@ -48,6 +52,7 @@ impl Read for JarBytes {
             JarBytes::File(r) => r.read(buf),
             JarBytes::Verified(r) => r.read(buf),
             JarBytes::Repaired(r) => r.read(buf),
+            JarBytes::Memory(r) => r.read(buf),
         }
     }
 }
@@ -58,8 +63,14 @@ impl Seek for JarBytes {
             JarBytes::File(r) => r.seek(pos),
             JarBytes::Verified(r) => r.seek(pos),
             JarBytes::Repaired(r) => r.seek(pos),
+            JarBytes::Memory(r) => r.seek(pos),
         }
     }
+}
+
+/// Open a ZIP archive directly from in-memory bytes without touching disk.
+pub fn open_archive_bytes(bytes: Arc<[u8]>) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    Ok(ZipArchive::new(JarBytes::Memory(Cursor::new(bytes)))?)
 }
 
 /// Open the archive at `path` as `java.util.zip`, which javac reads jars

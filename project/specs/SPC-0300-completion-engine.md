@@ -844,7 +844,15 @@ collecting external telemetry:
 - `by_receiver`: member uses grouped by receiver class (or enclosing
   class for unqualified calls)
 - `by_expected`: symbols used as arguments or local initializers grouped
-  by declared expected class
+  by declared expected class. Kotlin call arguments map through
+  `map_each_kotlin_argument` using the resolved declaration's parameter
+  metadata (`member_kotlin_value_params`, local/anonymous members, or
+  declared `ParamDecl`s) and trailing-lambda placement so named,
+  reordered, defaulted, non-trailing `vararg`, inherited, and compiled
+  calls resolve each argument's expected parameter class; Java local
+  initializers use the target-release `declared_java_local_type_ref`
+  policy so Java 10+ `var` is treated as LVTI while Java 8 explicit
+  `var` types remain declared expected classes.
 - `overall`: total uses across all contexts
 - The LSP `Collector` runs aggregation on a background snapshot after
   indexing, document opens and closes, and saves. Aggregation stops

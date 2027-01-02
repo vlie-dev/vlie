@@ -38,7 +38,7 @@ use vlie_extension_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
 use vlie_release_check::{Clock, ReleaseTransport};
-use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
+use vlie_salsa::{ArchiveReader, CompilationId, JarEntry, PersistedReader, TextLoad, TextLoader};
 
 pub use vlie_salsa::TestDb;
 
@@ -110,6 +110,55 @@ impl TextLoader for MemoryTextLoader {
             content: Arc::clone(text),
             undecodable: None,
         }
+    }
+}
+
+/// In-memory [`ArchiveReader`] substitute that serves ZIP/JAR archives built
+/// from raw bytes or synthetic entries without touching the filesystem (`REQ-9420`).
+#[derive(Default)]
+pub struct MemoryArchiveReader {
+    archives: Mutex<FxHashMap<PathBuf, Arc<[u8]>>>,
+}
+
+impl MemoryArchiveReader {
+    /// Creates an empty in-memory archive store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers raw ZIP/JAR bytes under `path` and returns its [`JarEntry`].
+    pub fn add_zip_bytes(&self, path: impl Into<PathBuf>, bytes: impl Into<Arc<[u8]>>) -> JarEntry {
+        let path = path.into();
+        let bytes: Arc<[u8]> = bytes.into();
+        let hash = *ContentHash::of_bytes(&bytes).as_bytes();
+        self.archives.lock().insert(path.clone(), bytes);
+        JarEntry::new(path, hash)
+    }
+
+    /// Packs `(entry_name, bytes)` pairs into an in-memory ZIP archive under
+    /// `path` and returns its [`JarEntry`].
+    pub fn add_entries(&self, path: impl Into<PathBuf>, entries: &[(&str, &[u8])]) -> JarEntry {
+        use std::io::Write as _;
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for &(name, data) in entries {
+                writer
+                    .start_file(name, opts)
+                    .expect("in-memory zip entry header");
+                writer.write_all(data).expect("in-memory zip entry bytes");
+            }
+            writer.finish().expect("finish in-memory zip archive");
+        }
+        self.add_zip_bytes(path, cursor.into_inner())
+    }
+}
+
+impl ArchiveReader for MemoryArchiveReader {
+    fn archive_bytes(&self, path: &Path) -> Option<Arc<[u8]>> {
+        self.archives.lock().get(path).cloned()
     }
 }
 

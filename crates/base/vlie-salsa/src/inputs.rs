@@ -1175,6 +1175,15 @@ pub struct Workspace {
     pub copy_keepers: BTreeSet<vlie_core::FileId>,
 }
 
+/// Port for serving classpath archive bytes in memory (ZIP/JAR/klib) so unit
+/// tests can exercise binary/library resolution without touching disk or a
+/// host JDK (`REQ-9420`).
+pub trait ArchiveReader: Send + Sync {
+    /// Returns the raw archive bytes for `path`, or `None` to fall back to
+    /// reading from the host filesystem.
+    fn archive_bytes(&self, path: &std::path::Path) -> Option<Arc<[u8]>>;
+}
+
 /// One classpath archive: a jar, a class directory, the JDK runtime image or
 /// the JDK's `lib/ct.sym`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

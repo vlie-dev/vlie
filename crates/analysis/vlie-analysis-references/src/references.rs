@@ -235,7 +235,7 @@ fn index_file<'db>(
 }
 
 /// Sort source occurrences by range and then reference kind.
-pub fn sort_references(list: &mut [(TextRange, ReferenceKind)]) {
+fn sort_references(list: &mut [(TextRange, ReferenceKind)]) {
     list.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
 }
 
@@ -251,92 +251,9 @@ fn enclosing_class<'db>(
     Some(TypeId::new(db, DeclOrigin::Source(file.file_id(db)), fqn))
 }
 
-/// The class each argument and declared local's initializer of a body is
-/// expected to have: the parameter type of the method or constructor the
-/// call resolved to, and the inferred type of an initializer whose local
-/// declares its type.
-fn expected_classes<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    body: &vlie_hir_queries::BodyWithSourceMap<'db>,
-    inference: &vlie_hir_queries::InferenceResult<'db>,
-) -> FxHashMap<vlie_hir_queries::ExprId<'db>, TypeId<'db>> {
-    let mut expected = FxHashMap::default();
-    let fim = vlie_name_resolution::file_import_map(db, file);
-    for (id, expr) in body.body.exprs.iter() {
-        let (callee, args) = match expr {
-            vlie_hir_queries::Expr::Call { args, .. } => {
-                (inference.call_resolutions.get(id).copied(), args)
-            }
-            vlie_hir_queries::Expr::New { args, .. } => {
-                (inference.constructor_resolution(id).copied(), args)
-            }
-            _ => continue,
-        };
-        let Some(member) = callee.and_then(|def| match def.kind {
-            DefKind::Function(m) | DefKind::Constructor(m) => Some(m),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let Some(params) = vlie_inference_bodies::member_parameters(
-            db,
-            &fim,
-            member.owner,
-            member.owner,
-            member.index,
-        ) else {
-            continue;
-        };
-        for (i, &arg) in args.iter().enumerate() {
-            let ty = params
-                .types
-                .get(i.min(params.types.len().saturating_sub(1)));
-            if let Some(class) =
-                ty.and_then(|&ty| vlie_analysis_symbols::reference_types::class_of(db, ty))
-            {
-                expected.insert(arg, class);
-            }
-        }
-    }
-    for (_, stmt) in body.body.stmts.iter() {
-        if let vlie_hir_queries::Stmt::Let {
-            type_ref: Some(_),
-            initializer: Some(init),
-            ..
-        } = stmt
-            && let Some(ty) = inference.expr_types.get(*init)
-            && let Some(class) = vlie_analysis_symbols::reference_types::class_of(db, ty)
-        {
-            expected.insert(*init, class);
-        }
-    }
-    expected
-}
+mod contexts;
 
-/// The class of the receiver of member use `expr`, or of the enclosing
-/// class for one with no receiver.
-fn receiver_class<'db>(
-    db: &'db dyn Db,
-    expr: &vlie_hir_queries::Expr<'db>,
-    inference: &vlie_hir_queries::InferenceResult<'db>,
-    enclosing: Option<TypeId<'db>>,
-) -> Option<TypeId<'db>> {
-    let receiver = match expr {
-        vlie_hir_queries::Expr::Call { receiver, .. }
-        | vlie_hir_queries::Expr::MethodRef { receiver, .. } => *receiver,
-        vlie_hir_queries::Expr::FieldAccess { receiver, .. } => Some(*receiver),
-        vlie_hir_queries::Expr::Path(_) => None,
-        _ => return None,
-    };
-    match receiver {
-        Some(r) => {
-            let ty = inference.expr_types.get(r)?;
-            vlie_analysis_symbols::reference_types::class_of(db, ty)
-        }
-        None => enclosing,
-    }
-}
+use contexts::{expected_classes, receiver_class};
 
 #[cfg(feature = "reference-test-probes")]
 thread_local! {
@@ -368,9 +285,10 @@ fn body_references<'db>(
         let of_uses = contexts.is_some().then(|| {
             #[cfg(feature = "reference-test-probes")]
             CONTEXT_BODIES.set(CONTEXT_BODIES.get() + 1);
+            let enclosing = enclosing_class(db, file, func);
             (
-                enclosing_class(db, file, func),
-                expected_classes(db, file, &body, &inference),
+                enclosing,
+                expected_classes(db, file, func, &body, &inference, enclosing),
             )
         });
         for site in body.source_map.convention_sites() {

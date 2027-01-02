@@ -27,9 +27,12 @@ vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols" }
+smol_str = { workspace = true }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }

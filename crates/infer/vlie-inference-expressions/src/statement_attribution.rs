@@ -128,6 +128,68 @@ pub fn check_unsafe_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         ));
 }
 
+/// Whether `type_ref` on a Java local variable `pat` in `file` asks for
+/// local-variable type inference (`var`, JLS 14.4.1) rather than naming an
+/// explicit declared type. Below the release that restricts `var` (Java 10),
+/// `var` is a type name like any other (JLS 3.9). A variable after the first
+/// of a `var` declaration is inferred with brackets too, as javac reads it.
+pub fn is_java_var_local<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file: vlie_core::FileId,
+    java_sites: &vlie_hir_queries::JavaSites<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    pat: PatId<'db>,
+) -> bool {
+    let named = if java_sites.is_later_var_declarator(&pat) {
+        type_ref.innermost_element()
+    } else {
+        type_ref
+    };
+    named.is_var()
+        && vlie_salsa::resolve_target_versions(db, file)
+            .java
+            .restricts_type_name("var")
+}
+
+/// The type a Java `Stmt::Let` declares, or `None` where its type is inferred
+/// from the initializer — either by Java LVTI (`var`, JLS 14.4.1) or by a
+/// processor plugin local type such as Lombok's `val` (ADR-0687).
+pub fn declared_java_local_type_ref<'a, 'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+    body: &std::sync::Arc<vlie_hir_queries::BodyWithSourceMap<'db>>,
+    java_sites: &vlie_hir_queries::JavaSites<'db>,
+    stmt_id: StmtId<'db>,
+    type_ref: Option<&'a vlie_item_tree::TypeRef>,
+) -> Option<&'a vlie_item_tree::TypeRef> {
+    let tr = type_ref?;
+    let Stmt::Let { pat, .. } = body.body.stmts[stmt_id] else {
+        return Some(tr);
+    };
+    let file_id = func.file(db);
+    if is_java_var_local(db, file_id, java_sites, tr, pat) {
+        return None;
+    }
+    let Some(file) = db.lookup_file(file_id) else {
+        return Some(tr);
+    };
+    if vlie_extension_declarations::extensions::extension_local_types(db, file).is_empty() {
+        return Some(tr);
+    }
+    let at = body
+        .source_map
+        .stmt_source(stmt_id)
+        .and_then(Option::as_ref)
+        .map(|ptr| ptr.range_in_body())
+        .filter(|range| !range.is_empty())
+        .map(|range| range.start());
+    let fim = vlie_name_resolution::file_import_map(db, file);
+    let ctx = InferenceContext::new(db, func, std::sync::Arc::clone(body), fim);
+    crate::processor_facts::inferred_local(&ctx, tr, at)
+        .is_none()
+        .then_some(tr)
+}
+
 /// The type a local, `for` variable or resource declares, or `None` where
 /// its type is inferred from the initializer. A Java `var` asks for
 /// inference from the release that restricts it (JLS 14.4.1); below that
@@ -145,15 +207,8 @@ pub fn declared_local_type<'a, 'db>(
         if !is_java(ctx) {
             return true;
         }
-        let named = if ctx.java_sites().is_later_var_declarator(&pat) {
-            tr.innermost_element()
-        } else {
-            *tr
-        };
-        let restricted_var = named.is_var()
-            && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
-                .java
-                .restricts_type_name("var");
+        let restricted_var =
+            is_java_var_local(ctx.db, ctx.func.file(ctx.db), ctx.java_sites(), tr, pat);
         // A type a processor plugin names, Lombok's `val`, asks for the
         // initializer's type too (ADR-0687).
         !restricted_var && crate::processor_facts::inferred_local(ctx, tr, at).is_none()

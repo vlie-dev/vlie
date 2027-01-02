@@ -21,8 +21,6 @@ use vlie_syntax_kind::SyntaxKind;
 mod annotations;
 mod comments;
 mod xml;
-#[cfg(feature = "test-utils")]
-pub use xml::TAG_BYTES_SCANNED;
 
 use annotations::Annotations;
 use comments::Comments;
@@ -89,10 +87,9 @@ pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]> {
     let text = file.content(db);
-    if file
-        .path(db)
-        .rsplit('.')
-        .next()
+    if std::path::Path::new(file.path(db).as_str())
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
         .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
     {
         return Arc::from(xml::tools_ignore(text));

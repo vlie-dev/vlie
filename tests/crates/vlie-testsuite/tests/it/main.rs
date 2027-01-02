@@ -22,6 +22,7 @@ mod gold_sidecars;
 mod gold_trials;
 mod gold_trials_checks;
 mod harness_helpers;
+mod kotlin_stdlib_contract;
 mod ktor_dsl_receivers;
 mod library_call_fixes;
 mod markdown;

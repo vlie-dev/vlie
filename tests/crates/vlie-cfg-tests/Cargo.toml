@@ -23,7 +23,7 @@ salsa = "0.28"
 smallvec = "1"
 smol_str = { workspace = true }
 vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
-vlie-cfg-model = { path = "../../../crates/analysis/vlie-cfg-model", features = ["test-utils"] }
+vlie-cfg-model = { path = "../../../crates/analysis/vlie-cfg-model" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-declaration-resolution = { path = "../../../crates/frontend/vlie-declaration-resolution" }

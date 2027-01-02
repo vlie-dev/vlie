@@ -21,6 +21,18 @@ name = "HIR and name resolution"
 packages = ["vlie-hir-tests", "vlie-name-resolution-tests"]
 
 [[group]]
+name = "Control-flow graph model"
+packages = ["vlie-cfg-model-tests"]
+
+[[group]]
+name = "Analysis symbols"
+packages = ["vlie-analysis-symbols-tests"]
+
+[[group]]
+name = "Analysis context, suppression and references"
+packages = ["vlie-analysis-semantic-context-tests", "vlie-analysis-suppression-tests", "vlie-analysis-references-tests"]
+
+[[group]]
 name = "Analysis and control flow"
 packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
 

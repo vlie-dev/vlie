@@ -50,10 +50,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                                                                                                              |
-| Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                                                                                                  |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis-suppression` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
 `ThemeKind`), single-source `diagnostics!` descriptor table, severity

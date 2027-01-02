@@ -113,7 +113,9 @@ not by name.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/navigation_qualified.rs,
+  [tests/crates/vlie-analysis-symbols-tests/tests/it/navigation_qualified.rs,
+  tests/crates/vlie-analysis-symbols-tests/tests/it/navigation_targets.rs,
+  tests/crates/vlie-analysis-symbols-tests/tests/it/navigation_companion.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -129,8 +131,8 @@ exists, even when the file is edited.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests:
-  [tests/crates/vlie-analysis-tests/tests/it/reference_ordering.rs,
-  tests/crates/vlie-analysis-tests/tests/it/reference_index.rs,
+  [tests/crates/vlie-analysis-references-tests/tests/it/reference_ordering.rs,
+  tests/crates/vlie-analysis-references-tests/tests/it/reference_index.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
 Go to definition MUST answer the declaration for every name in Java

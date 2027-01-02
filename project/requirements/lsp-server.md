@@ -2797,7 +2797,10 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-symbols/src/argument_labels.rs,
+- tests:
+  [tests/crates/vlie-analysis-symbols-tests/tests/it/argument_labels.rs,
+  tests/crates/vlie-analysis-symbols-tests/tests/it/navigation_lookup.rs,
+  tests/crates/vlie-analysis-symbols-tests/tests/it/spelling_resolutions.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-lsp-tests/tests/it/constructor_calls.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,

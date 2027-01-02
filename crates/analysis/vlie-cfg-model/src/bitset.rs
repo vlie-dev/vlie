@@ -175,12 +175,6 @@ pub struct BitSet {
 }
 
 impl BitSet {
-    /// Tree depth and branching factor for interpreting the work counter.
-    #[cfg(feature = "test-utils")]
-    pub fn work_tree_shape(&self) -> (u64, u64) {
-        (u64::from(self.height) + 1, FANOUT as u64)
-    }
-
     /// A set of `len` bits, all clear (`∅` — the union identity).
     pub fn new_empty(len: usize) -> Self {
         Self::uniform(len, false)
@@ -310,7 +304,7 @@ impl BitSet {
             return;
         }
         let place = self.place();
-        visited(combine_in(&mut self.root, &other.root, place, how));
+        visited(combine_in(&mut self.root, &other.root, place, how).visits);
     }
 
     /// Iterate the indices of all set bits in ascending order.
@@ -347,53 +341,107 @@ fn set_in(node: &mut Node, place: Place, idx: usize, value: bool) -> u64 {
     visits
 }
 
+/// The outcome of combining two subtrees: visited nodes, and whether the
+/// resulting canonical subtree holds the exact same bits as the left or right
+/// operand (even when the two operands did not share an `Arc` pointer).
+struct CombineOutcome {
+    visits: u64,
+    eq_mine: bool,
+    eq_theirs: bool,
+}
+
 /// Combine `other` into the subtree `node` at `place`, answering the nodes
-/// visited. A subtree the two share, or one an absorbing or identity node
-/// settles, is never entered, and a result equal to either operand shares it.
-fn combine_in(node: &mut Node, other: &Node, place: Place, how: Combine) -> u64 {
+/// visited and whether the result equals either operand. A subtree the two
+/// share, or one an absorbing or identity node settles, is never entered, and
+/// a result equal to either operand shares it.
+fn combine_in(node: &mut Node, other: &Node, place: Place, how: Combine) -> CombineOutcome {
     match (&*node, other) {
-        (Node::Uniform(value), _) if *value == how.absorbing() => return 1,
-        (_, Node::Uniform(value)) if *value != how.absorbing() => return 1,
+        (Node::Uniform(value), other) if *value == how.absorbing() => {
+            return CombineOutcome {
+                visits: 1,
+                eq_mine: true,
+                eq_theirs: matches!(other, Node::Uniform(b) if b == value),
+            };
+        }
+        (mine, Node::Uniform(value)) if *value != how.absorbing() => {
+            return CombineOutcome {
+                visits: 1,
+                eq_mine: true,
+                eq_theirs: matches!(mine, Node::Uniform(b) if b == value),
+            };
+        }
         (Node::Uniform(_), _) | (_, Node::Uniform(_)) => {
             *node = other.clone();
-            return 1;
+            return CombineOutcome {
+                visits: 1,
+                eq_mine: false,
+                eq_theirs: true,
+            };
         }
-        (Node::Inner(mine), Node::Inner(theirs)) if Arc::ptr_eq(mine, theirs) => return 1,
+        (Node::Inner(mine), Node::Inner(theirs)) if Arc::ptr_eq(mine, theirs) => {
+            return CombineOutcome {
+                visits: 1,
+                eq_mine: true,
+                eq_theirs: true,
+            };
+        }
         _ => {}
     }
-    let visits = match (&mut *node, other) {
+    let outcome = match (&mut *node, other) {
         (Node::Word(mine), Node::Word(theirs)) => {
+            let before = *mine;
             match how {
                 Combine::Intersect => *mine &= theirs,
                 Combine::Union => *mine |= theirs,
             }
-            1
+            CombineOutcome {
+                visits: 1,
+                eq_mine: *mine == before,
+                eq_theirs: *mine == *theirs,
+            }
         }
         (Node::Inner(mine), Node::Inner(theirs)) => {
             let mut children = (**mine).clone();
             let (mut is_mine, mut is_theirs) = (true, true);
             let mut visits = 1;
             for i in (0..FANOUT).filter(|&i| place.has_child(i)) {
-                visits += combine_in(&mut children[i], &theirs[i], place.child(i), how);
-                is_mine &= children[i].shares(&mine[i]);
-                is_theirs &= children[i].shares(&theirs[i]);
+                let step = combine_in(&mut children[i], &theirs[i], place.child(i), how);
+                visits += step.visits;
+                is_mine &= step.eq_mine;
+                is_theirs &= step.eq_theirs;
             }
             if is_mine {
-                return visits;
+                return CombineOutcome {
+                    visits,
+                    eq_mine: true,
+                    eq_theirs: is_theirs,
+                };
             }
             if is_theirs {
                 *node = other.clone();
-                return visits;
+                return CombineOutcome {
+                    visits,
+                    eq_mine: false,
+                    eq_theirs: true,
+                };
             }
             *mine = Arc::new(children);
-            visits
+            CombineOutcome {
+                visits,
+                eq_mine: false,
+                eq_theirs: false,
+            }
         }
         // The nodes of one level are words at level 0 and interior nodes
         // above it, and the uniform cases returned above.
-        _ => 1,
+        _ => CombineOutcome {
+            visits: 1,
+            eq_mine: false,
+            eq_theirs: false,
+        },
     };
     place.normalize(node);
-    visits
+    outcome
 }
 
 /// Whether the subtrees `a` and `b` hold the same bits, counting the nodes

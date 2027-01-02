@@ -60,10 +60,10 @@ a scope default.
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-symbols/src/symbol.rs,
-  crates/frontend/vlie-declaration-index/src/decl_provider.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   crates/frontend/vlie-library-index/src/library_callables.rs,
+  tests/crates/vlie-analysis-symbols-tests/tests/it/symbol_identity.rs,
   tests/crates/vlie-binary-library-tests/tests/it/binary_kotlin_model.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,

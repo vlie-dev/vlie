@@ -315,18 +315,6 @@ fn assigned_before_in_graph<'db>(
     common
 }
 
-/// The locals definitely assigned just before the expression `expr` is
-/// evaluated, or `None` when the graph never lowered it or every copy lies in
-/// an unreachable block.
-pub fn definitely_assigned_before<'db>(cfg: &Cfg<'db>, expr: ExprId<'db>) -> Option<BitSet> {
-    if !cfg.expr_block_map.contains_key(&expr) {
-        return None;
-    }
-    let analysis = DefiniteAssignment::new(cfg);
-    let results = solve(&analysis, cfg);
-    assigned_before_in_graph(cfg, &analysis, &results, expr)
-}
-
 /// [`definite_assignment`] over the graph and every lambda body in it, each
 /// lambda's graph starting from the state where the lambda appears (JLS
 /// 16.1.10), so a lambda reading an enclosing local that isn't assigned yet,
@@ -465,36 +453,6 @@ fn collect_reads<'a, 'db>(
     }
 }
 
-/// The bindings among `candidates` that are **not** definitely assigned on every
-/// path to the CFG's exit block (Cap 5).
-///
-/// Run over a class's constructor-init body, with `candidates` the properties
-/// that require backing-field initialization, this is the `MustBeInitialized`
-/// fact: a property left in the result is uninitialized on some path through the
-/// constructor and `init` blocks. Parameters are assigned on entry, and a
-/// property with an initializer or an `init`-block assignment on every path is
-/// assigned; only genuinely-unassigned bindings remain. A candidate that is not a
-/// tracked local of the CFG (e.g. it has no backing field) is treated as
-/// unassigned and returned, so callers should pass only real init candidates.
-pub fn unassigned_at_exit<'db>(
-    cfg: &Cfg<'db>,
-    candidates: &[BindingId<'db>],
-) -> Vec<BindingId<'db>> {
-    if candidates.is_empty() {
-        return Vec::new();
-    }
-    let assigned = definitely_assigned_at_exit(cfg);
-    candidates
-        .iter()
-        .copied()
-        .filter(|b| {
-            cfg.local_idx(*b)
-                .map(|i| !assigned.contains(i))
-                .unwrap_or(true)
-        })
-        .collect()
-}
-
 /// The bindings among `candidates` that aren't definitely assigned where the
 /// body completes normally: falling off its end or a `return` (JLS 16). A
 /// path ending in a `throw` completes abruptly and needs nothing assigned, so
@@ -559,23 +517,6 @@ fn for_each_normal_completion<'db>(
             visit(state);
         }
     }
-}
-
-/// The set of local indices definitely assigned on every path reaching the CFG
-/// exit block. Computed by solving [`DefiniteAssignment`] and applying the exit
-/// block's own writes to its entry state.
-fn definitely_assigned_at_exit<'db>(cfg: &Cfg<'db>) -> BitSet {
-    let analysis = DefiniteAssignment::new(cfg);
-    let results = solve(&analysis, cfg);
-    let mut state = results.block_entry[cfg.exit].clone();
-    for op in &cfg.blocks[cfg.exit].ops {
-        if let CfgOp::Write(b, _) = op
-            && let Some(i) = cfg.local_idx(*b)
-        {
-            state.insert(i);
-        }
-    }
-    state
 }
 
 /// Forward *union* analysis tracking locals possibly assigned on some path — the
@@ -1146,28 +1087,6 @@ pub fn declared_in_all<'db>(
         by_graph.insert(std::ptr::from_ref(graph), own);
     }
     by_graph
-}
-
-/// The locals a graph declares: its parameters, its declarations and those of
-/// every lambda body inside it. A local outside the set is captured.
-pub fn declared_in<'db>(cfg: &Cfg<'db>) -> FxHashSet<BindingId<'db>> {
-    let mut out = FxHashSet::default();
-    for graph in graphs_with_lambdas(cfg) {
-        out.extend(
-            graph
-                .params
-                .iter()
-                .filter_map(|&i| graph.locals.get(i).copied()),
-        );
-        for (_, block) in graph.blocks.iter() {
-            for op in &block.ops {
-                if let CfgOp::Declare(b) = op {
-                    out.insert(*b);
-                }
-            }
-        }
-    }
-    out
 }
 
 /// This graph and every lambda body's graph inside it, outermost first.

@@ -1,0 +1,14 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"2757a4c9711a5463",
+"files":["app/Use.kt"],
+"records":[
+["9:37-13:2","e",":bottom"],
+["10:20-26","e","kotlin.String!"],
+["10:20-26","x","kotlin.Int!"],
+["12:5-15","e",":bottom"],
+["12:12-15","e","kotlin.Int!"],
+["12:12-15","x","kotlin.Int!"]
+]
+}

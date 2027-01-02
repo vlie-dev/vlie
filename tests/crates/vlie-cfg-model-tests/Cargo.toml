@@ -1,0 +1,30 @@
+[package]
+name = "vlie-cfg-model-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Control-flow graph representation, builder, and dataflow unit tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+expect-test = "1"
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-cfg-model = { path = "../../../crates/analysis/vlie-cfg-model" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }

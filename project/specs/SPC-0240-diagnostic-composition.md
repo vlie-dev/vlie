@@ -306,12 +306,18 @@ and source-path-only requests before measuring a full parse.
 
 `suppressions(db, file)` is a memoized per-file query in
 `crates/analysis/vlie-analysis-suppression/src/suppression.rs` with an
-LRU capacity of 128. It walks the file's full syntax tree once and
-returns an `Arc<[Suppression]>`. Each record holds a `TextRange` scope,
-a `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
-vocabulary. Three modules read the sources: `suppression/annotations.rs`
-annotations, `suppression/comments.rs` line comments, and
-`suppression/xml.rs` `tools:ignore`. No syntax node leaves the query.
+LRU capacity of 128 that returns an `Arc<[Suppression]>`. When the
+file's final basename carries a case-insensitive `.xml` extension
+(`Path::extension()`), the query scans the raw text in a single pass via
+`suppression/xml.rs` for `tools:ignore` attributes without parsing a
+Java or Kotlin syntax tree; dotless names such as `xml` are not treated
+as XML. For Java and Kotlin files, the query walks the file's full
+syntax tree once through `suppression/annotations.rs` (annotations and
+Java deprecations) and `suppression/comments.rs` (line comments,
+same-line markers, and Checkstyle ranges). Each record holds a
+`TextRange` scope, a `Box<[SmolStr]>` of names, and a
+`SuppressionSource` that selects the vocabulary. No syntax node leaves
+the query.
 
 An annotation suppresses by the class it names and not by its text: the
 name is resolved in the scope it stands in, through imports, import

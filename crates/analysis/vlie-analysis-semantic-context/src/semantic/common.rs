@@ -101,6 +101,9 @@ pub fn is_kotlin_local(node: &SyntaxNode) -> bool {
 /// recorded by HIR; Kotlin local classes resolve in their lexical scope.
 pub fn declared_class<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     if !cx.language().is_kotlin() {
+        if !(super::is_java_type_decl(node.kind()) || node.kind() == SyntaxKind::ANNOTATION_DECL) {
+            return None;
+        }
         // A Java declaration's own identity is independent of name lookup
         // in its body (JLS 6.4.1, 8.5). In particular, an inherited member
         // type may have the declaration's simple name.
@@ -114,11 +117,24 @@ pub fn declared_class<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Opti
                 .copied()
         };
     }
+    if !matches!(
+        node.kind(),
+        SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+    ) {
+        return None;
+    }
+    if is_kotlin_local(node) {
+        return cx
+            .body_sites()
+            .classes
+            .get(&(node.text_range(), node.kind()))
+            .copied();
+    }
     let self_ref = qualified_class_ref(node)?;
     match &self_ref {
         TypeRef::Named {
             qualifier, name, ..
-        } if !is_kotlin_local(node) => {
+        } => {
             let path: Vec<SmolStr> = qualifier
                 .iter()
                 .chain([name])

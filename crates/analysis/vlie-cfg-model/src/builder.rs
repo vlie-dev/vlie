@@ -662,7 +662,7 @@ fn collect_pat_bindings<'db>(
 
 /// The walk behind `collect_pat_bindings`, over the pattern arena alone. Uses
 /// an explicit worklist so nesting depth cannot overflow the native stack.
-pub fn walk_pat_bindings<'db>(
+fn walk_pat_bindings<'db>(
     pats: &Arena<Pat<'db>>,
     pat: PatId<'db>,
     f: &mut impl FnMut(BindingId<'db>),

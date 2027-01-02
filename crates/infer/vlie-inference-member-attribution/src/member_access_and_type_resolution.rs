@@ -1937,6 +1937,7 @@ pub fn resolve_tested_type<'db>(
             qualifier,
             name,
             type_args,
+            nullable,
             ..
         } = type_ref.unannotated()
         && qualifier.is_empty()
@@ -1952,7 +1953,7 @@ pub fn resolve_tested_type<'db>(
                 args: Box::new([]),
                 outer: None,
             },
-            Nullability::NotNull,
+            *nullable,
         );
     }
     if let Some(expr) = report {

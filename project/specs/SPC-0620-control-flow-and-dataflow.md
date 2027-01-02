@@ -168,12 +168,14 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   `single_write_locals` (locals and parameters of the body and its
   nested lambdas assigned once on every normal-completion path where
   declared and never written when possibly already assigned, excluding
-  writes from nested lambdas or Java inner/anonymous classes and
-  ignoring Kotlin mutating `CompoundAssignOperator::Assign` updates) and
-  `single_write_fields` (fields and properties whose completed
-  `CfgOp::Store` writes assign them once on every normal-completion path
-  of the body and never twice, via read-modify-write, inside any
-  `Expr::Loop`, or inside a lambda).
+  writes from nested lambdas or Java and Kotlin inner, local, and
+  anonymous classes or objects while ignoring Kotlin mutating
+  `CompoundAssignOperator::Assign` calls in both the enclosing body and
+  captured class or object bodies) and `single_write_fields` (fields and
+  properties whose completed `CfgOp::Store` writes assign them once on
+  every normal-completion path of the body and never twice, via
+  read-modify-write, inside any `Expr::Loop`, inside a lambda, or inside
+  an inner, local, or anonymous class or object).
 - `collection_mutation_analysis(db, func)` returns
   `CollectionMutationResult` classifying locals and parameters whose
   inferred type is a `List`, `Set`, or `Map` (or subtype thereof via
@@ -195,12 +197,24 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   `use_bindings`. It runs an edge-sensitive forward pass over
   `dataflow::solve`, narrowing along `== null`, `!= null`,
   `instanceof`/`is`/`!is`, safe-call (`?.`), and elvis (`?:`) branch
-  edges, `!!` assertions, and `InferenceResult` smart-cast narrowings,
-  iteratively evaluating Elvis fallback chains, propagating
-  `called_in_place` callback and `NestedExit` effects while
-  conservatively widening mutable captures written by non-in-place
-  lambdas, joining duplicated `finally` copies, and preserving narrowed
-  states across non-in-place lambda captures only for
+  edges, `!!` assertions, and `InferenceResult` smart-cast narrowings.
+  Type-parameter nullability and Kotlin `is`/`!is` target checks
+  preserve explicit nullable syntax, treat poisoned `TypeKind::Error`
+  resolutions as insufficient evidence to prove non-null, and consult
+  declared upper bounds via `holds_null` (treating bounded non-null type
+  parameters such as `<reified T : Any>` and `T & Any` as non-null while
+  keeping unbounded or nullable-bounded type parameters, contextual
+  nullable nested classifiers, and nullable typealiases able to hold
+  `null`; Java `instanceof` always excludes `null` under JLS 15.20.2).
+  Control-valued expressions (`?:`, `?.`, `if`, blocks, `when`/`switch`,
+  `try`) carry their evaluated nullability in value slots along actual
+  CFG edges (across both `Terminator::Branch` and folded
+  `Terminator::Goto` with `dead_successor`) and join them at merge
+  points rather than re-evaluating operands after fallback side effects.
+  The pass propagates `called_in_place` callback and `NestedExit`
+  effects while conservatively widening mutable captures written by
+  non-in-place lambdas, joins duplicated `finally` copies, and preserves
+  narrowed states across non-in-place lambda captures only for
   `single_write_locals`.
 - Per-body Salsa queries (`flow_diagnostics` (`REQ-8585`),
   `not_effectively_final_locals`, `single_write_analysis`,
@@ -237,8 +251,8 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait (with optional forward `edge_transfer` refinement) and `solve` engine (10,000-round cap).                                                                                                                                                                                                                                                                              |
 | `single_write.rs`                                  | `single_write_analysis` Salsa query (`SingleWriteResult`) tracking single-write locals, parameters, and fields for Java and Kotlin bodies.                                                                                                                                                                                                                                                                                |
 | `collection_mutation.rs`                           | `collection_mutation_analysis` Salsa query (`CollectionMutationResult`, `CollectionKind`) identifying `List`/`Set`/`Map` locals and mutating calls/operators for Java and Kotlin bodies.                                                                                                                                                                                                                                  |
-| `nullability_flow.rs`                              | `nullability_flow` Salsa query (`NullabilityFlowResult`, `FlowNullability`, monotone `NullabilityState { normal, exception }` splitting normal and exceptional exits so mid-block null writes before throwing calls remain visible in `catch` blocks) tracking per-use local nullability across branches, narrowings, loops, `try`/`finally`, and lambdas for Java and Kotlin bodies.                                     |
-| `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking with bottom-up `CallbackSummaries`, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                                                                                                                    |
+| `nullability_flow.rs`, `nullability_flow/eval.rs`  | `nullability_flow` Salsa query (`NullabilityFlowResult`, `FlowNullability`, monotone `NullabilityState { normal, exception }` splitting normal and exceptional exits so mid-block null writes before throwing calls remain visible in `catch` blocks), bound-aware type-parameter and `is`/`!is` classification, and iterative edge-sensitive Elvis evaluation for Java and Kotlin bodies.                                |
+| `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking with bottom-up `CallbackSummaries`, `definite_assignment_with_lambdas`, `solve_definite_assignment_with_lambdas`, `final_write_violations`, `kotlin_reassignments`, `not_effectively_final`, `declared_in_all`, `unassigned_at_normal_completion`, `partly_assigned_at_normal_completion`.             |
 | `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, `unreachable_code` and `never_run_exprs` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                                                                                                                                     |
 | `flow_body.rs`                                     | `body_flow_graph` (cached materialized graph), `body_cfg` (explicit-input materialization), and `FlowBody::prepare` and pass methods for timing a body’s graph, definite assignment, Java capture diagnostics, liveness and reachability independently.                                                                                                                                                                   |
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                                                                                                                                 |
@@ -598,9 +612,10 @@ Key CFG lowering invariants and trade-offs:
   subtree. A lambda write to a binding outside that set marks the
   binding non-effectively final.
 - Definite assignment checks every read, reachable or not, and
-  `definitely_assigned_before` answers only for reachable blocks; normal
-  completion (`unassigned_at_normal_completion`) reads only the
-  reachable predecessors of `exit`.
+  `SolvedDefiniteAssignment::definitely_assigned_before` answers only
+  for reachable blocks; normal completion
+  (`unassigned_at_normal_completion`) reads only the reachable
+  predecessors of `exit`.
 - **Reachability (`reachability.rs`)**: Iterative DFS (`Vec::pop`) from
   `cfg.entry`; `unreachable_code` flags an expression only when its
   primary block and all `expr_copy_blocks` copies are unreachable.

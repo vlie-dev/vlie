@@ -9,14 +9,14 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_hir_queries::{
-    BindingId, Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InnerClass,
-    ResourceClose, function_body,
+    BindingId, Body, BodyWithSourceMap, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc,
+    InferenceResult, InnerClass, ResourceClose, function_body,
 };
 use vlie_inference_bodies::inference;
 use vlie_salsa::Db;
 
 use crate::Cfg;
-use crate::flow::expr_range;
+use crate::flow::{expr_range, unannotated};
 
 /// A use of a local by a method of a class its body declares.
 pub(crate) struct CapturedUse<'db> {
@@ -41,12 +41,15 @@ pub(crate) fn inner_class_uses<'db>(
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
 ) -> Vec<CapturedUse<'db>> {
+    let is_kotlin = db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.language(db).is_kotlin());
     let mut uses = Vec::new();
     for (class, creation) in declared_classes(bwsm) {
         for method in vlie_hir_queries::inner_class_bodies(db, func, class) {
             let method_body = function_body(db, method);
             let infer = inference(db, method);
-            let written = write_targets(&method_body.body);
+            let written = write_targets(&method_body.body, &infer, is_kotlin);
             let try_resources: FxHashSet<ExprId<'db>> = method_body
                 .source_map
                 .resource_close_targets()
@@ -120,17 +123,31 @@ fn declared_classes<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<(InnerClass, Opti
 }
 
 /// The expressions of `body` an assignment, increment or decrement writes.
-fn write_targets<'db>(body: &Body<'db>) -> FxHashSet<ExprId<'db>> {
+/// Kotlin mutating compound-assignment calls (`plusAssign`/`minusAssign`) do
+/// not rebind the target variable and are excluded.
+fn write_targets<'db>(
+    body: &Body<'db>,
+    infer: &InferenceResult<'db>,
+    is_kotlin: bool,
+) -> FxHashSet<ExprId<'db>> {
     body.exprs
         .iter()
-        .filter_map(|(_, expr)| match expr {
-            Expr::Assign { target, .. }
-            | Expr::CompoundAssign { target, .. }
-            | Expr::PreIncrement { target }
-            | Expr::PreDecrement { target }
-            | Expr::PostIncrement { target }
-            | Expr::PostDecrement { target } => Some(*target),
-            _ => None,
+        .filter_map(|(expr_id, expr)| {
+            if is_kotlin
+                && infer.compound_assign_operator(expr_id) == Some(CompoundAssignOperator::Assign)
+            {
+                return None;
+            }
+            let target = match expr {
+                Expr::Assign { target, .. }
+                | Expr::CompoundAssign { target, .. }
+                | Expr::PreIncrement { target }
+                | Expr::PreDecrement { target }
+                | Expr::PostIncrement { target }
+                | Expr::PostDecrement { target } => *target,
+                _ => return None,
+            };
+            Some(unannotated(body, target))
         })
         .collect()
 }

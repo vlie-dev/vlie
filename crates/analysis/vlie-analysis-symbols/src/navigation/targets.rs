@@ -136,7 +136,7 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
         }
         // Nor do its members have an item: each is the child of its class
         // body at the member's index.
-        DefKind::Function(member) | DefKind::Property(member)
+        DefKind::Function(member) | DefKind::Field(member) | DefKind::Property(member)
             if matches!(
                 member.owner.origin(db),
                 vlie_salsa::DeclOrigin::Anonymous { .. } | vlie_salsa::DeclOrigin::Local { .. }
@@ -364,11 +364,14 @@ fn declared_property<'db>(
             .green()
             .clone(),
     );
-    let node = body.source_map.binding_node(
-        binding,
-        &root,
-        vlie_hir_queries::body_base_offset(db, body_owner),
-    )?;
+    let base = vlie_hir_queries::body_base_offset(db, body_owner);
+    let node = body
+        .source_map
+        .binding_node(binding, &root, base)
+        .or_else(|| {
+            let &stmt = body.body.local_declarations.get(binding)?;
+            body.source_map.stmt_node(stmt, &root, base)
+        })?;
     let declares = match node.kind() {
         SyntaxKind::KT_PROPERTY_DECL => node
             .parent()
@@ -390,15 +393,13 @@ fn declared_property<'db>(
         vlie_salsa::TypeId::new(db, vlie_salsa::DeclOrigin::Source(body_owner.file(db)), fqn);
     let name = &body.body.bindings[binding].name;
     type_decl(db, vlie_declaration_index::ClassViewKey::POOL, owner)
-        .members(db)
+        .members_by_name(db, &vlie_item_tree::Name::new(name.as_str()))
         .iter()
         .find(|member| {
-            member.name.as_str() == name.as_str()
-                && matches!(
-                    member.kind,
-                    vlie_declaration_types::MemberDeclKind::Property { .. }
-                )
-                && declared_by(db, member, &node)
+            matches!(
+                member.kind,
+                vlie_declaration_types::MemberDeclKind::Property { .. }
+            ) && declared_by(db, member, &node)
         })
         .map(|member| crate::symbol::member_symbol(owner, member))
 }
