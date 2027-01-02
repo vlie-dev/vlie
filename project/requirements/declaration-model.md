@@ -75,8 +75,10 @@ cross-file queries stay memoized.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_id_depth.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_ids.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `FileAstId` allocation order of `ItemTreeCollector` over the diet

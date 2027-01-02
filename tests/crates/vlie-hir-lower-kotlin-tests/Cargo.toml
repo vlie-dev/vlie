@@ -1,0 +1,28 @@
+[package]
+name = "vlie-hir-lower-kotlin-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Kotlin HIR lowering unit tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rowan = "0.17"
+text-size = { workspace = true }
+vlie-hir-lower-kotlin = { path = "../../../crates/frontend/vlie-hir-lower-kotlin" }
+vlie-hir-model = { path = "../../../crates/frontend/vlie-hir-model" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

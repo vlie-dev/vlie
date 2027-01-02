@@ -16,7 +16,7 @@ use crate::{Expr, ExprId, Stmt};
 /// `defaults` holds, a Java annotation interface element's default after its
 /// `default`, into one block of expression statements (ADR-0766), or `None`
 /// when they give no value.
-pub fn lower_annotation_values<'db>(
+pub(super) fn lower_annotation_values<'db>(
     ctx: &mut LoweringCtx<'db>,
     annotations: &[SyntaxNode],
     defaults: &[SyntaxNode],

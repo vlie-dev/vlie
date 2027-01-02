@@ -59,17 +59,18 @@ initializer javac analyzes after it.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_dead_code.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_without_a_result.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_in_dead_code.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java,
-  tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchExpr_inside_loop.java,
-  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
-  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
+  [tests/crates/vlie-hir-queries-tests/tests/it/flow_skeleton_internals.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow_regions.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/java_statement_completion.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
-  tests/layers/flow/java/StagedJumps.java,
-  tests/crates/vlie-name-resolution-tests/tests/it/java_statement_completion.rs]
+  tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchExpr_inside_loop.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_in_dead_code.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_a_switch_without_a_result.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_dead_code.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java,
+  tests/layers/flow/java/StagedJumps.java]
 
 When a value-returning method in a file that parses cleanly can complete
 its body normally, the flow analysis MUST report J20003

@@ -129,9 +129,6 @@ impl<'db> NarrowTarget<'db> {
         extra: impl IntoIterator<Item = smol_str::SmolStr>,
     ) -> NarrowTarget<'db> {
         let mut iter = extra.into_iter().peekable();
-        if iter.peek().is_none() {
-            return base;
-        }
         // An implicit receiver's first property is the same place as a
         // written `this.name` or an unqualified reference to `name`.
         let base = match base {

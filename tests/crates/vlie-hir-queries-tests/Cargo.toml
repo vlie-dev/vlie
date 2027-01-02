@@ -1,0 +1,41 @@
+[package]
+name = "vlie-hir-queries-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for HIR body queries, structural flow and inferred facts."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+la-arena = "0.3"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+rowan = "0.17"
+salsa = "0.28"
+smol_str = { workspace = true }
+text-size = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-hir-model = { path = "../../../crates/frontend/vlie-hir-model" }
+vlie-hir-lower-java = { path = "../../../crates/frontend/vlie-hir-lower-java" }
+vlie-hir-lower-kotlin = { path = "../../../crates/frontend/vlie-hir-lower-kotlin" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

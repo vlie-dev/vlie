@@ -437,10 +437,9 @@ fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
 fn class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles() {
     let make_local = |name: String, parent: Option<u32>| vlie_hir_queries::LocalClassInfo {
         name: SmolStr::new(name),
-        declaration_site: vlie_hir_queries::CstPtr::from_file_range(
+        declaration_site: vlie_hir_queries::CstPtr::new(
             rowan::TextRange::default(),
             vlie_syntax_kind::SyntaxKind::CLASS_DECL,
-            rowan::TextSize::default(),
         ),
         methods: Box::default(),
         bodies: vlie_hir_queries::InnerBodies::default(),

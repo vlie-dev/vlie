@@ -42,6 +42,6 @@ Body {
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
   Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
-  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2)])
   Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(3)])
 }

@@ -27,7 +27,7 @@ pub(super) fn local_header_start<'db>(
         .pat_map_back
         .get(pat)
         .and_then(|p| p.as_ref())
-        .map(|p| p.file_range(body_base))?;
+        .and_then(|p| p.range_in_body().checked_add(body_base))?;
     if !root.text_range().contains_range(name) {
         return None;
     }

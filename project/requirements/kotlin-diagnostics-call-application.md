@@ -125,6 +125,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_implicit-receiver-function-value-errors.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inherited-function-sam-parameter.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_integer-literal-takes-integral-parameter-type.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_invoking_trailing_lambda_call_result.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-incompatible-listener.kt,

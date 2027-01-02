@@ -518,6 +518,17 @@ impl<'db> LoweringCtx<'db> {
         ptr: Option<CstPtr>,
         name: Option<TextRange>,
     ) -> BindingId<'db> {
+        let id = self.alloc_binding_source(binding, ptr, name);
+        self.add_binding_to_scope(id);
+        id
+    }
+
+    fn alloc_binding_source(
+        &mut self,
+        binding: Binding<'db>,
+        ptr: Option<CstPtr>,
+        name: Option<TextRange>,
+    ) -> BindingId<'db> {
         let id = self.bindings.alloc(binding);
         self.source_map.binding_map_back.insert(id, ptr.clone());
         if let Some(name) = name {
@@ -526,7 +537,6 @@ impl<'db> LoweringCtx<'db> {
         if let Some(p) = ptr {
             self.source_map.binding_map.insert(p, id);
         }
-        self.add_binding_to_scope(id);
         id
     }
 
@@ -535,9 +545,18 @@ impl<'db> LoweringCtx<'db> {
     /// identifier spelling the same name never resolves to it: only the
     /// desugaring's own [`Expr::LocalRef`] expressions use it.
     pub fn alloc_synthetic_binding(&mut self, binding: Binding<'db>) -> BindingId<'db> {
-        let id = self.bindings.alloc(binding);
-        self.source_map.binding_map_back.insert(id, None);
-        id
+        self.alloc_binding_source(binding, None, None)
+    }
+
+    /// Allocate an unnamed binding for written syntax, such as a
+    /// destructuring lambda's parameter. It retains its declaration
+    /// pointer, but its synthetic name is absent from lexical lookup.
+    pub fn alloc_synthetic_binding_with_ptr(
+        &mut self,
+        binding: Binding<'db>,
+        ptr: CstPtr,
+    ) -> BindingId<'db> {
+        self.alloc_binding_source(binding, Some(ptr), None)
     }
 
     /// `let $name = initializer;` with a synthetic binding, for a value

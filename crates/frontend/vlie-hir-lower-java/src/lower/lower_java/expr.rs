@@ -16,7 +16,6 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::LoweringCtx;
 use super::binary_op_from_kind;
-use super::is_binary_op;
 use super::is_java_type;
 use super::java_type_ref;
 use super::node_ident_range;
@@ -27,7 +26,10 @@ use crate::{AnonMethodInfo, BinaryOp, Expr, ExprId, Literal, LiteralKind, Path};
 
 /// Lower one Java expression using the explicit heap-backed lowering stack
 /// (`REQ-9889`).
-pub fn lower_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+pub(in crate::lower) fn lower_expr<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> ExprId<'db> {
     super::driver::run_expr(ctx, node)
 }
 
@@ -80,8 +82,11 @@ pub(super) fn lower_literal_expr<'db>(
         }
         _ => None,
     });
-    let kind = kind.unwrap_or(LiteralKind::Null);
-    ctx.alloc_expr_with_ptr(Expr::Literal(Literal { kind }), node)
+    let expr = match kind {
+        Some(kind) => Expr::Literal(Literal { kind }),
+        None => Expr::Missing,
+    };
+    ctx.alloc_expr_with_ptr(expr, node)
 }
 
 pub(super) fn lower_name_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
@@ -150,12 +155,11 @@ fn lower_class_type_as_name<'db>(
 
 /// The operator of a `BINARY_EXPR`, or `None` when error recovery left none.
 pub(super) fn binary_operator(node: &SyntaxNode) -> Option<(BinaryOp, rowan::TextRange)> {
-    node.children_with_tokens()
-        .find_map(|it| match it {
-            rowan::NodeOrToken::Token(t) if is_binary_op(t.kind()) => Some(t),
-            _ => None,
-        })
-        .and_then(|t| binary_op_from_kind(t.kind()).map(|op| (op, t.text_range())))
+    node.children_with_tokens().find_map(|element| {
+        let token = element.into_token()?;
+        let op = binary_op_from_kind(token.kind())?;
+        Some((op, token.text_range()))
+    })
 }
 
 /// Extract explicit type arguments of a call (`obj.<String>m(...)`) from the
@@ -320,6 +324,15 @@ pub fn lower_enum_constant<'db>(
     id
 }
 
+/// The qualifier before a selection operator. The name or type arguments
+/// after the operator cannot substitute for an absent qualifier.
+pub(super) fn selection_qualifier(node: &SyntaxNode, operator: SyntaxKind) -> Option<SyntaxNode> {
+    node.children_with_tokens()
+        .take_while(|element| element.kind() != operator)
+        .filter_map(|element| element.into_node())
+        .find(|child| child.kind() != SyntaxKind::ANNOTATION)
+}
+
 /// Whether a class instance creation's type arguments are a diamond, `<>`.
 pub(super) fn has_diamond(node: &SyntaxNode) -> bool {
     node.children()
@@ -374,10 +387,7 @@ pub(super) fn is_pure_name_chain(node: &SyntaxNode) -> bool {
                     .all(|c| matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::ANNOTATION));
             }
             SyntaxKind::FIELD_ACCESS_EXPR => {
-                let Some(qual) = cur
-                    .children()
-                    .find(|c| !matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::ANNOTATION))
-                else {
+                let Some(qual) = selection_qualifier(&cur, SyntaxKind::DOT) else {
                     return false;
                 };
                 cur = qual;

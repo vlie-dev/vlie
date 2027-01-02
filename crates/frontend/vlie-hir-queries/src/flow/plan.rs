@@ -15,7 +15,7 @@ use crate::{
 /// annotation does not invalidate this projection's consumers unless its
 /// topology changes too.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FlowPlan<'db> {
+pub(super) struct FlowPlan<'db> {
     pub(super) nodes: Vec<Instruction<'db>>,
     indices: FxHashMap<HirNode<'db>, usize>,
     pub(super) jump_targets: JumpTargets<'db>,
@@ -279,8 +279,9 @@ fn span<'db>(node: HirNode<'db>) -> (FlowPoint<'db>, FlowPoint<'db>) {
 /// Active lexical frames maintained on `Enter`/`Exit` of `walk_body`, avoiding
 /// `O(N)` scans over the full ancestor stack on every jump or return.
 struct ActiveFrames<'db> {
-    /// Full ancestor chain, indexed by depth, for O(1) parent / child lookup.
-    ancestors: Vec<HirNode<'db>>,
+    /// Full ancestor chain with its instruction index, for O(1) lexical
+    /// parent and child lookup.
+    ancestors: Vec<(HirNode<'db>, usize)>,
     /// Enclosing `try` expressions with a `finally` clause: `(depth, clause)`.
     trys: Vec<(usize, ExprId<'db>)>,
     /// Enclosing function literals / local functions: `(depth, expr)`.
@@ -299,43 +300,39 @@ impl<'db> ActiveFrames<'db> {
         }
     }
 
-    fn push(&mut self, body: &Body<'db>, node: HirNode<'db>) {
+    fn push(&mut self, node: HirNode<'db>, index: usize, control: &FlowControl<'db>) {
         let depth = self.ancestors.len();
-        self.ancestors.push(node);
+        self.ancestors.push((node, index));
         let Some(id) = node.as_expr() else { return };
-        match &body.exprs[id] {
-            Expr::Try {
+        match control {
+            FlowControl::Try {
                 finally: Some(clause),
                 ..
             } => self.trys.push((depth, *clause)),
-            Expr::Lambda { .. } => {
+            FlowControl::Lambda { .. } => {
                 self.lambdas.push((depth, id));
                 self.jump_targets.push((depth, id));
             }
-            Expr::Loop { .. } | Expr::Block { label: Some(_), .. } | Expr::Match { .. } => {
+            FlowControl::Loop { .. }
+            | FlowControl::Block { label: Some(_), .. }
+            | FlowControl::Match { .. } => {
                 self.jump_targets.push((depth, id));
             }
             _ => {}
         }
     }
 
-    fn pop(&mut self, body: &Body<'db>, node: HirNode<'db>) {
+    fn pop(&mut self) {
         self.ancestors.pop();
-        let Some(id) = node.as_expr() else { return };
-        match &body.exprs[id] {
-            Expr::Try {
-                finally: Some(_), ..
-            } => {
-                self.trys.pop();
-            }
-            Expr::Lambda { .. } => {
-                self.lambdas.pop();
-                self.jump_targets.pop();
-            }
-            Expr::Loop { .. } | Expr::Block { label: Some(_), .. } | Expr::Match { .. } => {
-                self.jump_targets.pop();
-            }
-            _ => {}
+        let depth = self.ancestors.len();
+        if self.trys.last().is_some_and(|(at, _)| *at == depth) {
+            self.trys.pop();
+        }
+        if self.lambdas.last().is_some_and(|(at, _)| *at == depth) {
+            self.lambdas.pop();
+        }
+        if self.jump_targets.last().is_some_and(|(at, _)| *at == depth) {
+            self.jump_targets.pop();
         }
     }
 }
@@ -356,7 +353,7 @@ fn transfer_to<'db>(
         if frames
             .ancestors
             .get(try_depth + 1)
-            .map_or(Some(from), |node| node.as_expr())
+            .map_or(Some(from), |(node, _)| node.as_expr())
             == Some(clause)
         {
             transfer.abandoned.push(clause);
@@ -370,15 +367,11 @@ fn transfer_to<'db>(
 fn structural_jump_owner<'db>(
     body: &Body<'db>,
     jump_targets: &[(usize, ExprId<'db>)],
-    jump: ExprId<'db>,
+    label: Option<LabelId>,
+    continues: bool,
     kotlin: bool,
     is_function_expression: impl Fn(ExprId<'db>) -> bool,
 ) -> Option<(usize, ExprId<'db>)> {
-    let (label, continues) = match body.exprs[jump] {
-        Expr::Break { label, .. } => (label, false),
-        Expr::Continue { label } => (label, true),
-        _ => return None,
-    };
     // javac Attr.findJumpTargetNoError reports crossing a switch expression
     // but still resolves an enclosing jump target for its subsequent flow
     // analysis. Syntax analysis owns that error; flow retains the target.
@@ -409,14 +402,16 @@ fn structural_jump_owner<'db>(
 /// Entering a callable, protected body, catch or finally changes the
 /// exception continuation. Ordinary descendant expressions reuse it.
 fn child_exception<'db>(
-    body: &Body<'db>,
     parent: ExprId<'db>,
+    control: &FlowControl<'db>,
     child: HirNode<'db>,
     outer: &FlowTransfer<'db>,
 ) -> Option<FlowTransfer<'db>> {
-    match &body.exprs[parent] {
-        Expr::Lambda { .. } => Some(FlowTransfer::direct(FlowPoint::LambdaAbruptExit(parent))),
-        Expr::Try {
+    match control {
+        FlowControl::Lambda { .. } => {
+            Some(FlowTransfer::direct(FlowPoint::LambdaAbruptExit(parent)))
+        }
+        FlowControl::Try {
             body,
             catches,
             finally,
@@ -450,6 +445,14 @@ fn invalid_jump<'db>(frames: &ActiveFrames<'db>, from: ExprId<'db>) -> FlowTrans
     )
 }
 
+fn expr_exists<'db>(body: &Body<'db>, expr: ExprId<'db>) -> bool {
+    (expr.into_raw().into_u32() as usize) < body.exprs.len()
+}
+
+fn pat_exists<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
+    (pat.into_raw().into_u32() as usize) < body.pats.len()
+}
+
 fn alternatives<'db>(
     body: &Body<'db>,
     root: PatId<'db>,
@@ -459,7 +462,7 @@ fn alternatives<'db>(
     let mut visited = FxHashSet::default();
     let mut found = Vec::new();
     while let Some(pat) = pending.pop() {
-        if (pat.into_raw().into_u32() as usize) >= body.pats.len() || !visited.insert(pat) {
+        if !pat_exists(body, pat) || !visited.insert(pat) {
             continue;
         }
         if let Pat::Or(parts) = &body.pats[pat]
@@ -471,7 +474,7 @@ fn alternatives<'db>(
         let mut operands = Vec::new();
         each_pat_expr(body, pat, |expr| operands.push(expr));
         let boolean_test = match body.pats[pat] {
-            Pat::Literal(expr) if subject_true => Some(expr),
+            Pat::Literal(_) if subject_true => operands.first().copied(),
             _ => None,
         };
         found.push(PatternTest {
@@ -479,6 +482,16 @@ fn alternatives<'db>(
             operands,
             irrefutable: body.pattern_is_irrefutable(pat),
             boolean_test,
+        });
+    }
+    // A cyclic disjunction without a usable alternative still has its written
+    // pattern point. Its success and failure are both structurally possible.
+    if found.is_empty() {
+        found.push(PatternTest {
+            pat: root,
+            operands: Vec::new(),
+            irrefutable: false,
+            boolean_test: None,
         });
     }
     found
@@ -532,6 +545,7 @@ impl<'db> JumpResolver<'_, 'db> {
         &mut self,
         frames: &ActiveFrames<'db>,
         id: ExprId<'db>,
+        instructions: &[Instruction<'db>],
         jumps: &mut JumpTargets<'db>,
         exception: &FlowTransfer<'db>,
     ) -> FlowControl<'db> {
@@ -541,7 +555,7 @@ impl<'db> JumpResolver<'_, 'db> {
         let unresolved =
             source.is_some_and(|source| source.source_map.unresolved_jump_label(&id).is_some());
         let (kind, value, transfer) = match &body.exprs[id] {
-            Expr::Break { .. } | Expr::Continue { .. } => {
+            Expr::Break { label, .. } | Expr::Continue { label } => {
                 let (kind, value) = match body.exprs[id] {
                     Expr::Break { value, .. } => (FlowJumpKind::Break, value),
                     _ => (FlowJumpKind::Continue, None),
@@ -549,23 +563,31 @@ impl<'db> JumpResolver<'_, 'db> {
                 let owner = if unresolved {
                     None
                 } else {
-                    structural_jump_owner(body, &frames.jump_targets, id, kotlin, |literal| {
-                        source.map_or(
-                            matches!(
-                                body.exprs[literal],
-                                Expr::Lambda {
-                                    signature: Some(_),
-                                    ..
-                                }
-                            ),
-                            |source| source.is_function_expression(literal),
-                        )
-                    })
+                    structural_jump_owner(
+                        body,
+                        &frames.jump_targets,
+                        *label,
+                        kind == FlowJumpKind::Continue,
+                        kotlin,
+                        |literal| {
+                            source.map_or(
+                                matches!(
+                                    body.exprs[literal],
+                                    Expr::Lambda {
+                                        signature: Some(_),
+                                        ..
+                                    }
+                                ),
+                                |source| source.is_function_expression(literal),
+                            )
+                        },
+                    )
                 };
                 let transfer = if let Some((owner_depth, owner)) = owner {
                     jumps.owners.insert(id, owner);
-                    let target = match (kind, &body.exprs[owner]) {
-                        (FlowJumpKind::Continue, Expr::Loop { body, step, .. }) => {
+                    let (_, owner_index) = frames.ancestors[owner_depth];
+                    let target = match (kind, &instructions[owner_index].control) {
+                        (FlowJumpKind::Continue, FlowControl::Loop { body, step, .. }) => {
                             enter(step.unwrap_or(*body))
                         }
                         _ => exit(owner),
@@ -664,34 +686,59 @@ impl<'db> JumpResolver<'_, 'db> {
         };
         FlowControl::Jump {
             kind,
-            value,
+            value: value.filter(|&value| expr_exists(body, value)),
             transfer,
         }
     }
 }
 
-/// Determine which HIR operands are already evaluated by each safe-call
-/// split. The ordinary HIR walk includes them under the selector for type
-/// resolution, but control flow must never evaluate them a second time.
-fn evaluated_receivers<'db>(body: &Body<'db>) -> FxHashMap<ExprId<'db>, ExprId<'db>> {
+/// Assign evaluation sites only for instructions in the lexical body walk.
+/// A safe-call split evaluates its receiver before the selector, and a call
+/// invokes its function literals after all its argument expressions.
+fn finish_evaluation_sites<'db>(body: &Body<'db>, plan: &mut FlowPlan<'db>) {
     let mut evaluated = FxHashMap::default();
-    for (_, expr) in body.exprs.iter() {
-        let Expr::SafeCall { receiver, call } = *expr else {
+    for instruction in &plan.nodes {
+        let Some(id) = instruction.node.as_expr() else {
             continue;
         };
-        match body.safe_selector(receiver, call) {
-            Some(SafeSelector::Property | SafeSelector::Method { .. }) => {
-                evaluated.insert(call, receiver);
+        match &body.exprs[id] {
+            Expr::SafeCall { receiver, call } => match body.safe_selector(*receiver, *call) {
+                Some(SafeSelector::Property | SafeSelector::Method { .. }) => {
+                    evaluated.insert(*call, *receiver);
+                }
+                Some(SafeSelector::Invoke {
+                    receiver: asserted, ..
+                }) => {
+                    evaluated.insert(asserted, *receiver);
+                }
+                None => {}
+            },
+            Expr::Call { args, .. } => {
+                let lambdas: Vec<_> = args
+                    .iter()
+                    .filter_map(|&arg| {
+                        let literal = body.unannotated(arg)?;
+                        let instruction = plan.instruction(HirNode::Expr(literal))?;
+                        matches!(instruction.control, FlowControl::Lambda { .. }).then_some(literal)
+                    })
+                    .collect();
+                if !lambdas.is_empty() {
+                    for &lambda in &lambdas {
+                        plan.lambda_calls.insert(lambda, id);
+                    }
+                    plan.call_lambdas.insert(id, lambdas);
+                }
             }
-            Some(SafeSelector::Invoke {
-                receiver: asserted, ..
-            }) => {
-                evaluated.insert(asserted, receiver);
-            }
-            None => {}
+            _ => {}
         }
     }
-    evaluated
+    for (selector, receiver) in evaluated {
+        if let Some(&index) = plan.indices.get(&HirNode::Expr(selector))
+            && let FlowControl::Sequence(points) = &mut plan.nodes[index].control
+        {
+            points.retain(|(entry, _)| *entry != enter(receiver));
+        }
+    }
 }
 
 pub(super) fn project<'db>(
@@ -726,56 +773,39 @@ fn project_body<'db>(
         kotlin,
         labels: None,
     };
-    let evaluated = if kotlin {
-        evaluated_receivers(body)
-    } else {
-        FxHashMap::default()
-    };
+    let valid = |&expr: &ExprId<'db>| expr_exists(body, expr);
     let mut plan = FlowPlan {
-        root: body.body_expr,
+        root: body.body_expr.filter(valid),
         defaults: body
             .param_defaults
             .iter()
             .map(|&(_, default)| default)
+            .filter(valid)
             .collect(),
         exceptions: vec![FlowTransfer::direct(FlowPoint::AbruptExit)],
         ..FlowPlan::default()
     };
-    // A literal is created during argument evaluation. Its candidate
-    // invocation belongs to the call operation, after every operand runs.
-    for (call, expr) in body.exprs.iter() {
-        let Expr::Call { args, .. } = expr else {
-            continue;
-        };
-        let lambdas: Vec<_> = args
-            .iter()
-            .filter_map(|&arg| {
-                let literal = body.unannotated(arg)?;
-                matches!(body.exprs[literal], Expr::Lambda { .. }).then_some(literal)
-            })
-            .collect();
-        if !lambdas.is_empty() {
-            for &lambda in &lambdas {
-                plan.lambda_calls.insert(lambda, call);
-            }
-            plan.call_lambdas.insert(call, lambdas);
-        }
-    }
     let mut frames = ActiveFrames::new();
     let mut exceptions = vec![0];
     let mut exception_groups = FxHashMap::from_iter([(plan.exceptions[0].clone(), 0)]);
     crate::walk_body(body, |step| {
         let node = match step {
-            WalkStep::Exit(node) => {
-                frames.pop(body, node);
+            WalkStep::Exit(_) => {
+                frames.pop();
                 exceptions.pop();
                 return;
             }
             WalkStep::Enter(node) => node,
         };
         let mut active = exceptions.last().copied().unwrap_or_default();
-        if let Some(parent) = frames.ancestors.last().and_then(|node| node.as_expr())
-            && let Some(transfer) = child_exception(body, parent, node, &plan.exceptions[active])
+        if let Some(&(parent, parent_index)) = frames.ancestors.last()
+            && let Some(parent) = parent.as_expr()
+            && let Some(transfer) = child_exception(
+                parent,
+                &plan.nodes[parent_index].control,
+                node,
+                &plan.exceptions[active],
+            )
         {
             active = *exception_groups.entry(transfer.clone()).or_insert_with(|| {
                 let index = plan.exceptions.len();
@@ -784,24 +814,18 @@ fn project_body<'db>(
             });
         }
         exceptions.push(active);
-        if !plan.indices.contains_key(&node) {
+        let index = if let Some(&index) = plan.indices.get(&node) {
+            index
+        } else {
             if let Some(expr) = node.as_expr() {
                 plan.exception_indices.insert(expr, active);
             }
             let mut children = Vec::new();
             each_child(body, node, |child| children.push(child));
-            let points = || {
-                children
-                    .iter()
-                    .copied()
-                    .filter(|child| {
-                        node.as_expr()
-                            .and_then(|id| evaluated.get(&id).copied())
-                            .is_none_or(|already| child.as_expr() != Some(already))
-                    })
-                    .map(span)
-                    .collect::<Vec<_>>()
-            };
+            let points = || children.iter().copied().map(span).collect::<Vec<_>>();
+            // A malformed synthetic operand has no evaluation point.
+            // With a missing required role, the remaining children form an
+            // ordinary recovery sequence. Optional roles simply disappear.
             let control = match node {
                 HirNode::Stmt(_) => FlowControl::Sequence(points()),
                 HirNode::Expr(id) => match &body.exprs[id] {
@@ -809,14 +833,14 @@ fn project_body<'db>(
                         condition,
                         then_branch,
                         else_branch,
-                    } => FlowControl::If {
+                    } if valid(condition) && valid(then_branch) => FlowControl::If {
                         condition: *condition,
                         then_branch: *then_branch,
-                        else_branch: *else_branch,
+                        else_branch: else_branch.filter(valid),
                     },
-                    Expr::Loop { body, step, label } => FlowControl::Loop {
+                    Expr::Loop { body, step, label } if valid(body) => FlowControl::Loop {
                         body: *body,
-                        step: *step,
+                        step: step.filter(valid),
                         label: *label,
                     },
                     Expr::Break { .. }
@@ -826,35 +850,42 @@ fn project_body<'db>(
                     | Expr::Yield { .. } => resolver.control(
                         &frames,
                         id,
+                        &plan.nodes,
                         &mut plan.jump_targets,
                         &plan.exceptions[active],
                     ),
                     Expr::Lambda {
                         body, signature, ..
-                    } => FlowControl::Lambda {
+                    } if valid(body) => FlowControl::Lambda {
                         body: *body,
                         defaults: signature
                             .iter()
                             .flat_map(|signature| {
                                 signature.param_defaults.iter().map(|&(_, default)| default)
                             })
+                            .filter(valid)
                             .collect(),
                     },
-                    Expr::SafeCall { receiver, call } => FlowControl::NullBranch {
-                        first: *receiver,
-                        second: *call,
-                        run_when_non_null: true,
-                    },
-                    Expr::Elvis { expr, fallback } => FlowControl::NullBranch {
-                        first: *expr,
-                        second: *fallback,
-                        run_when_non_null: false,
-                    },
+                    Expr::Lambda { .. } => FlowControl::Sequence(Vec::new()),
+                    Expr::SafeCall { receiver, call } if valid(receiver) && valid(call) => {
+                        FlowControl::NullBranch {
+                            first: *receiver,
+                            second: *call,
+                            run_when_non_null: true,
+                        }
+                    }
+                    Expr::Elvis { expr, fallback } if valid(expr) && valid(fallback) => {
+                        FlowControl::NullBranch {
+                            first: *expr,
+                            second: *fallback,
+                            run_when_non_null: false,
+                        }
+                    }
                     Expr::BinaryOp {
                         lhs,
                         rhs,
                         op: op @ (BinaryOp::And | BinaryOp::Or),
-                    } => FlowControl::Boolean {
+                    } if valid(lhs) && valid(rhs) => FlowControl::Boolean {
                         lhs: *lhs,
                         rhs: *rhs,
                         and: *op == BinaryOp::And,
@@ -862,15 +893,12 @@ fn project_body<'db>(
                     Expr::UnaryOp {
                         expr,
                         op: UnaryOp::Not,
-                    } => FlowControl::Not(*expr),
+                    } if valid(expr) => FlowControl::Not(*expr),
                     Expr::Match {
                         scrutinee,
                         arms,
                         is_expression,
-                    } => {
-                        let default = arms
-                            .iter()
-                            .any(|arm| arm.guard.is_none() && body.pattern_is_irrefutable(arm.pat));
+                    } if valid(scrutinee) => {
                         let subject_true = kotlin
                             && matches!(
                                 body.exprs[*scrutinee],
@@ -878,8 +906,13 @@ fn project_body<'db>(
                                     kind: crate::LiteralKind::Bool(true)
                                 })
                             );
-                        let arms = arms
+                        let arms: Vec<_> = arms
                             .iter()
+                            .filter(|arm| {
+                                pat_exists(body, arm.pat)
+                                    && valid(&arm.body)
+                                    && arm.guard.is_none_or(|guard| valid(&guard))
+                            })
                             .map(|arm| {
                                 let alternatives = alternatives(body, arm.pat, subject_true);
                                 let entry = if kotlin {
@@ -904,6 +937,10 @@ fn project_body<'db>(
                                 }
                             })
                             .collect();
+                        let default = arms.iter().any(|arm| {
+                            arm.guard.is_none()
+                                && arm.alternatives.iter().any(|test| test.irrefutable)
+                        });
                         FlowControl::Match {
                             scrutinee: *scrutinee,
                             arms,
@@ -917,15 +954,20 @@ fn project_body<'db>(
                         catches,
                         finally,
                         ..
-                    } => {
+                    } if valid(protected) => {
+                        let finally = finally.filter(valid);
                         let mut unhandled = plan.exceptions[active].clone();
                         if let Some(clause) = finally {
-                            unhandled.finally.insert(0, *clause);
+                            unhandled.finally.insert(0, clause);
                         }
                         FlowControl::Try {
                             body: *protected,
-                            catches: catches.iter().map(|catch| catch.body).collect(),
-                            finally: *finally,
+                            catches: catches
+                                .iter()
+                                .map(|catch| catch.body)
+                                .filter(valid)
+                                .collect(),
+                            finally,
                             unhandled,
                         }
                     }
@@ -937,33 +979,52 @@ fn project_body<'db>(
                         points.push((point, point));
                         FlowControl::Sequence(points)
                     }
-                    Expr::Block { stmts, tail, label } => FlowControl::Block {
-                        stmts: stmts.clone(),
-                        tail: *tail,
-                        label: *label,
-                        points: block_points(source, classes, id, stmts, *tail),
-                    },
-                    Expr::Synchronized { lock, body } => FlowControl::Synchronized {
-                        lock: *lock,
-                        body: *body,
-                    },
-                    Expr::Assert { condition, message } => FlowControl::Assert {
-                        condition: *condition,
-                        message: *message,
-                        failure: plan.exceptions[active].clone(),
-                    },
+                    Expr::Block { label, .. } => {
+                        // Use the model's validated child projection so
+                        // malformed block lists cannot publish dangling IDs.
+                        let stmts: Box<[_]> = children
+                            .iter()
+                            .filter_map(|child| match *child {
+                                HirNode::Stmt(stmt) => Some(stmt),
+                                HirNode::Expr(_) => None,
+                            })
+                            .collect();
+                        let tail = children.last().and_then(|child| child.as_expr());
+                        FlowControl::Block {
+                            points: block_points(source, classes, id, &stmts, tail),
+                            stmts,
+                            tail,
+                            label: *label,
+                        }
+                    }
+                    Expr::Synchronized { lock, body } if valid(lock) && valid(body) => {
+                        FlowControl::Synchronized {
+                            lock: *lock,
+                            body: *body,
+                        }
+                    }
+                    Expr::Assert { condition, message } if valid(condition) => {
+                        FlowControl::Assert {
+                            condition: *condition,
+                            message: message.filter(valid),
+                            failure: plan.exceptions[active].clone(),
+                        }
+                    }
                     _ => FlowControl::Sequence(points()),
                 },
             };
-            plan.indices.insert(node, plan.nodes.len());
+            let index = plan.nodes.len();
+            plan.indices.insert(node, index);
             plan.nodes.push(Instruction {
                 node,
                 control,
                 children: children.into_boxed_slice(),
             });
-        }
-        frames.push(body, node);
+            index
+        };
+        frames.push(node, index, &plan.nodes[index].control);
     });
+    finish_evaluation_sites(body, &mut plan);
     collect_tests(&mut plan);
     plan
 }

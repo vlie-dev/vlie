@@ -322,7 +322,8 @@ analyze their successors, so later diagnostics still surface.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
+- tests: [tests/crates/vlie-statement-flow-tests/tests/it/reader.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
 
 The flow analyzer MUST report every flow finding in a function body, not
 stop at the first.
@@ -388,8 +389,9 @@ control-flow graph.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
-  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/flow_skeleton_internals.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow_regions.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -403,8 +405,10 @@ graph with a single entry and a single exit.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
-  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/flow_recovery.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/flow_skeleton_internals.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow_regions.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_elvis_null_only.kt,

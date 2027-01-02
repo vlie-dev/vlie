@@ -13,16 +13,19 @@ use vlie_syntax_kind::SyntaxKind;
 use crate::{BindingId, ExprId, PatId, StmtId};
 
 // Coordinates stored in a body are relative to its declaring syntax.
-pub fn to_file_range(range: TextRange, body_base: TextSize) -> TextRange {
-    range + body_base
+fn to_file_range(range: TextRange, body_base: TextSize) -> TextRange {
+    range.checked_add(body_base).unwrap_or_default()
 }
 
-pub fn to_file_offset(offset: TextSize, body_base: TextSize) -> TextSize {
-    offset + body_base
+/// The final byte of a source range, or the empty range itself.
+/// Used for a block-end diagnostic when no closing brace token is available.
+pub fn last_byte_range(range: TextRange) -> TextRange {
+    let length = range.len().min(TextSize::from(1));
+    TextRange::at(range.end() - length, length)
 }
 
 /// The position within a body of a range in its file.
-pub fn range_in_body(range: TextRange, body_base: TextSize) -> Option<TextRange> {
+fn range_in_body(range: TextRange, body_base: TextSize) -> Option<TextRange> {
     (range.start() >= body_base).then(|| range - body_base)
 }
 
@@ -31,14 +34,15 @@ pub fn range_in_body(range: TextRange, body_base: TextSize) -> Option<TextRange>
 pub fn diagnostic_at(mut diagnostic: Diagnostic, body_base: TextSize) -> Diagnostic {
     diagnostic.range = to_file_range(diagnostic.range, body_base);
     if let Some(context) = diagnostic.context.as_mut() {
-        context.reported_at = context.reported_at.map(|at| to_file_offset(at, body_base));
+        context.reported_at = context.reported_at.and_then(|at| at.checked_add(body_base));
         context.suppression_at = context
             .suppression_at
-            .map(|at| to_file_offset(at, body_base));
-        context.checked_at = context.checked_at.map(|at| to_file_offset(at, body_base));
-        if let Some(replacement) = context.replacement.as_mut() {
-            replacement.range = to_file_range(replacement.range, body_base);
-        }
+            .and_then(|at| at.checked_add(body_base));
+        context.checked_at = context.checked_at.and_then(|at| at.checked_add(body_base));
+        context.replacement = context.replacement.take().and_then(|mut replacement| {
+            replacement.range = replacement.range.checked_add(body_base)?;
+            Some(replacement)
+        });
     }
     diagnostic
 }
@@ -105,7 +109,7 @@ impl CstPtr {
         self.range
     }
 
-    pub fn make_relative(&mut self, body_base: TextSize) {
+    pub(crate) fn make_relative(&mut self, body_base: TextSize) {
         self.range -= body_base;
     }
 
@@ -136,13 +140,7 @@ impl CstPtr {
 
     /// Construct a pointer for `node` in the body at `body_base`.
     pub fn from_node(node: &vlie_parse_queries::SyntaxNode, body_base: TextSize) -> Self {
-        Self::from_file_range(node.text_range(), node.kind(), body_base)
-    }
-
-    /// Construct a pointer from file coordinates against the owning body.
-    /// The range must start at or after the body base.
-    pub fn from_file_range(range: TextRange, kind: SyntaxKind, body_base: TextSize) -> Self {
-        Self::new(range - body_base, kind)
+        Self::new(node.text_range() - body_base, node.kind())
     }
 
     /// Resolve this body's pointer in the current file tree.
@@ -151,14 +149,36 @@ impl CstPtr {
         root: &vlie_parse_queries::SyntaxNode,
         body_base: TextSize,
     ) -> Option<vlie_parse_queries::SyntaxNode> {
-        let range = self.file_range(body_base);
+        let range = self.range.checked_add(body_base)?;
         if !root.text_range().contains_range(range) {
             return None;
         }
-        std::iter::successors(Some(root.clone()), |node| {
+        let matches = |node: &vlie_parse_queries::SyntaxNode| {
+            node.text_range() == range && node.kind() == self.kind
+        };
+        let resolved = std::iter::successors(Some(root.clone()), |node| {
             node.child_or_token_at_range(range)?.into_node()
         })
-        .find(|node| node.text_range() == range && node.kind() == self.kind)
+        .find(matches);
+        if resolved.is_some() || !range.is_empty() {
+            return resolved;
+        }
+        // Several recovery nodes can meet at the same byte. Rowan's range
+        // descent selects just one of them, so search the remaining paths
+        // at that boundary for the recorded kind.
+        let mut pending = vec![root.clone()];
+        while let Some(node) = pending.pop() {
+            if matches(&node) {
+                return Some(node);
+            }
+            let start = pending.len();
+            pending.extend(
+                node.children()
+                    .filter(|child| child.text_range().contains_range(range)),
+            );
+            pending[start..].reverse();
+        }
+        None
     }
 }
 
@@ -296,7 +316,7 @@ pub enum ResourceClose<'db> {
 }
 
 impl<'db> BodySourceMap<'db> {
-    pub fn make_relative(&mut self, base: TextSize) {
+    pub(crate) fn make_relative(&mut self, base: TextSize) {
         if base == TextSize::default() {
             return;
         }
@@ -399,7 +419,7 @@ impl<'db> BodySourceMap<'db> {
         body_base: TextSize,
     ) -> Option<TextRange> {
         self.binding_name_range_in_body(binding)
-            .map(|range| to_file_range(range, body_base))
+            .and_then(|range| range.checked_add(body_base))
     }
 
     /// The file ranges of source-declared binding names, in arena order.
@@ -409,19 +429,19 @@ impl<'db> BodySourceMap<'db> {
     ) -> impl Iterator<Item = (BindingId<'db>, TextRange)> + '_ {
         self.binding_names
             .iter()
-            .map(move |(binding, &range)| (binding, to_file_range(range, body_base)))
+            .filter_map(move |(binding, &range)| Some((binding, range.checked_add(body_base)?)))
     }
 
     /// The property name, if this body types one, in the current file.
     pub fn implicit_property_name_at(&self, body_base: TextSize) -> Option<TextRange> {
         self.implicit_property_name
-            .map(|range| to_file_range(range, body_base))
+            .and_then(|range| range.checked_add(body_base))
     }
 
     /// The offset of an omitted function return type in the current file.
     pub fn implicit_return_anchor_at(&self, body_base: TextSize) -> Option<TextSize> {
         self.implicit_return_anchor
-            .map(|at| to_file_offset(at, body_base))
+            .and_then(|at| at.checked_add(body_base))
     }
 
     /// Local functions with implicit return types, and their optional file anchors.
@@ -431,14 +451,14 @@ impl<'db> BodySourceMap<'db> {
     ) -> impl Iterator<Item = (ExprId<'db>, Option<TextSize>)> {
         self.implicit_return_funs
             .iter()
-            .map(move |(&id, &at)| (id, at.map(|at| to_file_offset(at, body_base))))
+            .map(move |(&id, &at)| (id, at.and_then(|at| at.checked_add(body_base))))
     }
 
     /// The expression's range in the current file, or an empty range for synthetic HIR.
     pub fn expr_range_at(&self, expr: ExprId<'db>, body_base: TextSize) -> TextRange {
         self.expr_source(expr)
             .and_then(Option::as_ref)
-            .map(|ptr| ptr.file_range(body_base))
+            .and_then(|ptr| ptr.range_in_body().checked_add(body_base))
             .unwrap_or_default()
     }
 
@@ -453,7 +473,7 @@ impl<'db> BodySourceMap<'db> {
         if range == TextRange::default() {
             range
         } else {
-            to_file_range(range, body_base)
+            range.checked_add(body_base).unwrap_or_default()
         }
     }
 
@@ -461,7 +481,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn pat_range_at(&self, pat: PatId<'db>, body_base: TextSize) -> TextRange {
         self.pat_source(pat)
             .and_then(Option::as_ref)
-            .map(|ptr| ptr.file_range(body_base))
+            .and_then(|ptr| ptr.range_in_body().checked_add(body_base))
             .unwrap_or_default()
     }
 
@@ -469,7 +489,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn binding_range_at(&self, binding: BindingId<'db>, body_base: TextSize) -> TextRange {
         self.binding_source(binding)
             .and_then(Option::as_ref)
-            .map(|ptr| ptr.file_range(body_base))
+            .and_then(|ptr| ptr.range_in_body().checked_add(body_base))
             .unwrap_or_default()
     }
 
@@ -487,7 +507,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn catch_keyword_at(&self, id: &BindingId<'db>, body_base: TextSize) -> Option<TextRange> {
         self.catch_keywords
             .get(id)
-            .map(|&range| to_file_range(range, body_base))
+            .and_then(|&range| range.checked_add(body_base))
     }
 
     /// The keyword that opens the statement.
@@ -499,7 +519,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn statement_keyword_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
         self.statement_keywords
             .get(id)
-            .map(|&range| to_file_range(range, body_base))
+            .and_then(|&range| range.checked_add(body_base))
     }
 
     /// The first label of a binding-pattern switch group, and whether it falls through.
@@ -516,7 +536,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn member_name_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
         self.member_names
             .get(id)
-            .map(|&range| to_file_range(range, body_base))
+            .and_then(|&range| range.checked_add(body_base))
     }
 
     /// The diagnostic site of the invocation.
@@ -528,7 +548,7 @@ impl<'db> BodySourceMap<'db> {
     pub fn invocation_site_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
         self.invocation_sites
             .get(id)
-            .map(|&range| to_file_range(range, body_base))
+            .and_then(|&range| range.checked_add(body_base))
     }
 
     /// The diagnostic site of the value selection.
@@ -554,7 +574,7 @@ impl<'db> BodySourceMap<'db> {
     ) -> Option<TextRange> {
         self.parenthesized
             .get(id)
-            .map(|&range| to_file_range(range, body_base))
+            .and_then(|&range| range.checked_add(body_base))
     }
 
     /// The opening brace of a block written with braces.
@@ -589,7 +609,7 @@ impl<'db> BodySourceMap<'db> {
     ) -> impl Iterator<Item = (TextRange, &SmolStr)> {
         self.conflicting_pattern_variables
             .iter()
-            .map(move |(range, name)| (to_file_range(*range, body_base), name))
+            .filter_map(move |(range, name)| Some((range.checked_add(body_base)?, name)))
     }
 
     /// The diagnostics recorded by lowering.
@@ -630,18 +650,6 @@ impl<'db> BodySourceMap<'db> {
         self.unlowered_capture_names.contains(name)
     }
 
-    /// Find the binding that was lowered from `node` in this body.
-    pub fn binding_for_node(
-        &self,
-        node: &vlie_parse_queries::SyntaxNode,
-        body_base: TextSize,
-    ) -> Option<BindingId<'db>> {
-        let range = range_in_body(node.text_range(), body_base)?;
-        self.binding_map
-            .get(&CstPtr::new(range, node.kind()))
-            .copied()
-    }
-
     /// Locate the binding's source node in the current file tree.
     pub fn binding_node(
         &self,
@@ -654,28 +662,6 @@ impl<'db> BodySourceMap<'db> {
             .node_in_file(root, body_base)
     }
 
-    /// Find the statement that was lowered from `node` in this body.
-    pub fn stmt_for_node(
-        &self,
-        node: &vlie_parse_queries::SyntaxNode,
-        body_base: TextSize,
-    ) -> Option<StmtId<'db>> {
-        let range = range_in_body(node.text_range(), body_base)?;
-        self.stmt_map.get(&CstPtr::new(range, node.kind())).copied()
-    }
-
-    /// Locate the statement's source node in the current file tree.
-    pub fn stmt_node(
-        &self,
-        id: StmtId<'db>,
-        root: &vlie_parse_queries::SyntaxNode,
-        body_base: TextSize,
-    ) -> Option<vlie_parse_queries::SyntaxNode> {
-        self.stmt_source(id)?
-            .as_ref()?
-            .node_in_file(root, body_base)
-    }
-
     /// Find the pattern that was lowered from `node` in this body.
     pub fn pat_for_node(
         &self,
@@ -684,16 +670,6 @@ impl<'db> BodySourceMap<'db> {
     ) -> Option<PatId<'db>> {
         let range = range_in_body(node.text_range(), body_base)?;
         self.pat_map.get(&CstPtr::new(range, node.kind())).copied()
-    }
-
-    /// Locate the pattern's source node in the current file tree.
-    pub fn pat_node(
-        &self,
-        id: PatId<'db>,
-        root: &vlie_parse_queries::SyntaxNode,
-        body_base: TextSize,
-    ) -> Option<vlie_parse_queries::SyntaxNode> {
-        self.pat_source(id)?.as_ref()?.node_in_file(root, body_base)
     }
 
     /// Find an expression by a file range and syntax kind in the body at `body_base`.
@@ -748,35 +724,15 @@ impl<'db> BodySourceMap<'db> {
         self.stmt_map_back.get(id)
     }
 
-    /// The statement assigned to a pointer from this body's source map.
-    pub fn stmt_for_source(&self, ptr: &CstPtr) -> Option<&StmtId<'db>> {
-        self.stmt_map.get(ptr)
-    }
-
     /// Source-backed statements in the forward map.
     pub fn stmt_sources(&self) -> impl Iterator<Item = (&CstPtr, &StmtId<'db>)> {
         self.stmt_map.iter()
-    }
-
-    /// Source entries in statement arena order, including synthetic entries.
-    pub fn stmt_source_entries(&self) -> impl Iterator<Item = (StmtId<'db>, &Option<CstPtr>)> {
-        self.stmt_map_back.iter()
     }
 
     /// The source entry of a pattern, if an entry was recorded. An entry
     /// containing `None` represents synthetic HIR.
     pub fn pat_source(&self, id: PatId<'db>) -> Option<&Option<CstPtr>> {
         self.pat_map_back.get(id)
-    }
-
-    /// The pattern assigned to a pointer from this body's source map.
-    pub fn pat_for_source(&self, ptr: &CstPtr) -> Option<&PatId<'db>> {
-        self.pat_map.get(ptr)
-    }
-
-    /// Source entries in pattern arena order, including synthetic entries.
-    pub fn pat_source_entries(&self) -> impl Iterator<Item = (PatId<'db>, &Option<CstPtr>)> {
-        self.pat_map_back.iter()
     }
 
     /// The source entry of a expression, if an entry was recorded. An entry

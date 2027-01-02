@@ -19,9 +19,8 @@ use crate::lower::lower_java::stmt::{
     lower_break_stmt, lower_continue_stmt, record_introductions, record_loop_introductions,
 };
 use crate::lower::lower_java::{
-    declarator_initializer, extract_java_type_ref, introduced_when, is_java_type,
-    lower_local_type_decl_expr, node_ident_range, node_ident_text, open_introduced_scopes, ptr_of,
-    with_declarator_dims,
+    declarator_initializer, extract_java_type_ref, introduced_when, lower_local_type_decl_expr,
+    node_ident_range, node_ident_text, open_introduced_scopes, ptr_of, with_declarator_dims,
 };
 use crate::scopes::{IntroductionRule, ScopeKind};
 use crate::{Binding, Expr, ExprId, Pat, Stmt, StmtId};
@@ -61,10 +60,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 SyntaxKind::LOCAL_VAR_DECL => {
                     self.ctx.push_scope(ScopeKind::Declaration);
                     state.opened_for_locals += 1;
-                    self.tasks.push(JavaLowerTask::BlockAfterLocalVar {
-                        state,
-                        child: child.clone(),
-                    });
+                    self.tasks.push(JavaLowerTask::BlockAfterLocalVar(state));
                     self.start_local_var_decl(child);
                     return;
                 }
@@ -80,15 +76,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                         .expect("invariant: Block has active stmt buffer");
                     buf.push(stmt);
                     if !ann_exprs.is_empty() {
-                        self.tasks
-                            .push(JavaLowerTask::BlockAfterLocalVar { state, child });
+                        self.tasks.push(JavaLowerTask::BlockAfterLocalVar(state));
                         self.push_java_ann_exprs(ann_exprs);
                         return;
-                    }
-                    if let Some((_, ins)) =
-                        state.insert.as_ref().filter(|(after, _)| *after == child)
-                    {
-                        buf.push(*ins);
                     }
                 }
                 _ => {
@@ -118,20 +108,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         );
         self.ctx.pop_scope();
         self.exprs.push(id);
-    }
-
-    pub(super) fn step_block_after_local_var(
-        &mut self,
-        state: Box<BlockLowerState<'db>>,
-        child: &SyntaxNode,
-    ) {
-        if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| after == child) {
-            self.stmts
-                .last_mut()
-                .expect("invariant: Block has active stmt buffer")
-                .push(*ins);
-        }
-        self.step_block_loop(state);
     }
 
     pub(super) fn step_block_after_stmt(
@@ -267,11 +243,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 return;
             }
             state.index = 1;
-            let init_node = state.node.children().find(|c| {
-                c.kind() != SyntaxKind::MODIFIER_LIST
-                    && c.kind() != SyntaxKind::ANNOTATION
-                    && !is_java_type(c.kind())
-            });
+            let init_node = declarator_initializer(&state.node);
             let decl = state.node.clone();
             if let Some(init) = init_node {
                 self.tasks.push(JavaLowerTask::LocalVarAfterInit {

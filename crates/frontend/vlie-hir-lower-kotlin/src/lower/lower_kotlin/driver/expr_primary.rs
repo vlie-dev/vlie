@@ -242,7 +242,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         });
         if let Some(inner) = inner_node {
             self.tasks.push(KtLowerTask::AnnotatedAfterInner(state));
-            self.tasks.push(KtLowerTask::StmtOrExpr(inner));
+            self.tasks.push(KtLowerTask::Expr(inner));
         } else {
             let absent = self.ctx.absent_expr(node);
             self.exprs.push(absent);

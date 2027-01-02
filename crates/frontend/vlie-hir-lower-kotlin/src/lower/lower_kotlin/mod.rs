@@ -17,7 +17,7 @@ use crate::{
 };
 
 pub mod driver;
-pub mod expr;
+mod expr;
 mod kind;
 pub mod members;
 pub mod sites;
@@ -27,7 +27,10 @@ mod when;
 // ── Entry points ──────────────────────────────────────────────────────────────
 
 /// Lower Kotlin function parameters to HIR PatId list.
-pub fn lower_params<'db>(ctx: &mut LoweringCtx<'db>, func_node: &SyntaxNode) -> Box<[PatId<'db>]> {
+pub(crate) fn lower_params<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    func_node: &SyntaxNode,
+) -> Box<[PatId<'db>]> {
     let Some(param_list) =
         child_node(func_node, SyntaxKind::KT_PARAM_LIST).and_then(KtParamList::cast)
     else {
@@ -149,7 +152,7 @@ pub(in crate::lower) fn param_default_node(node: &SyntaxNode) -> Option<SyntaxNo
 /// Returns `None` for declaration-only functions (abstract, `expect`, primary constructors,
 /// operator declarations, etc. — no block or expression body in the CST).
 /// Returns `Some(id)` when a body was found and lowered.
-pub fn lower_function_body<'db>(
+pub(crate) fn lower_function_body<'db>(
     ctx: &mut LoweringCtx<'db>,
     func_node: &SyntaxNode,
     has_expression_body: bool,
@@ -285,11 +288,11 @@ pub fn lower_script_statements<'db>(ctx: &mut LoweringCtx<'db>, root: &SyntaxNod
             | SyntaxKind::KT_DO_WHILE_STMT
             | SyntaxKind::KT_BLOCK
             | SyntaxKind::ERROR => {
-                let expr = lower_stmt_or_expr(ctx, &child);
+                let expr = expr::lower_expr(ctx, &child);
                 stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
             }
             _ if vlie_parse_queries::ast::kotlin::KtExpr::cast(child.clone()).is_some() => {
-                let expr = lower_stmt_or_expr(ctx, &child);
+                let expr = expr::lower_expr(ctx, &child);
                 stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
             }
             _ => {}
@@ -341,7 +344,7 @@ pub(super) fn param_list_end(node: &SyntaxNode) -> Option<rowan::TextSize> {
 
 /// The implicit return anchor of the declaration
 /// `node`, which has an expression body when `has_expression_body`.
-pub fn implicit_return_anchor(
+pub(crate) fn implicit_return_anchor(
     node: &SyntaxNode,
     has_expression_body: bool,
 ) -> Option<rowan::TextSize> {
@@ -398,13 +401,6 @@ fn is_vararg(param: &SyntaxNode) -> bool {
             .filter_map(NodeOrToken::into_token)
             .any(|token| token.text() == "vararg")
     })
-}
-
-pub(super) fn lower_stmt_or_expr<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-) -> ExprId<'db> {
-    driver::run_stmt_or_expr(ctx, node)
 }
 
 // ── Local declarations ────────────────────────────────────────────────────────

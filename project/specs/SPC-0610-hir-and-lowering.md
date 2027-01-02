@@ -60,11 +60,11 @@ states:
 
 ## Scope
 
-`vlie-hir-queries` defines Vlie's language-neutral High-level
-Intermediate Representation (HIR) for Java and Kotlin executable bodies
-(`REQ-8362`) and performs one-way dehydration from full Rowan CSTs
-(`full_cst`) and `ItemTree`s into arena-allocated `Body` values. Using
-one shared HIR rather than running semantic consumers directly on
+`vlie-hir-model` defines Vlie's language-neutral High-level Intermediate
+Representation (HIR) for Java and Kotlin executable bodies (`REQ-8362`).
+The Java and Kotlin lowerers perform one-way dehydration from full Rowan
+CSTs (`full_cst`) and `ItemTree`s into arena-allocated `Body` values.
+Using one shared HIR rather than running semantic consumers directly on
 per-language CSTs avoids duplicating desugaring, name resolution, type
 inference, CFG construction, and analysis across Java and Kotlin in
 `vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`,
@@ -84,18 +84,17 @@ field initializers, Java enum constant creations, Java implicit default
 constructors, annotation element values, anonymous and local class
 members, Kotlin class initialization sequences, and Kotlin property
 accessors—while declaration structure belongs to
-`vlie-declaration-index`. `vlie-hir-queries` also defines
-`BodySourceMap`, `BodyScopes` (defined in
-`crates/frontend/vlie-hir-model/src/scopes.rs` and re-exported by
-`crates/frontend/vlie-name-resolution/src/scopes.rs` to keep the crate
-dependency strictly one-way from `vlie-name-resolution` to
-`vlie-hir-queries`, `REQ-2539`), `DefId`/`MemberId`, the non-recursive
-traversal primitives (`walk.rs`), local and anonymous class signature
-lookup (`local_anon_lookup.rs`), and the compact `InferenceResult`
-side-table types populated downstream by `vlie-inference-bodies`.
-Lowering leaves names, calls, field accesses, and type references
-unresolved as text for `vlie-name-resolution` and
-`vlie-inference-bodies`.
+`vlie-declaration-index`. `vlie-hir-model` defines `BodySourceMap`,
+`BodyScopes` (defined in `crates/frontend/vlie-hir-model/src/scopes.rs`
+and re-exported by `crates/frontend/vlie-name-resolution/src/scopes.rs`
+to keep the crate dependency strictly one-way from
+`vlie-name-resolution` to `vlie-hir-queries`, `REQ-2539`),
+`DefId`/`MemberId`, the non-recursive traversal primitives (`walk.rs`).
+`vlie-hir-queries` owns local and anonymous class signature lookup
+(`local_anon_lookup.rs`) and the compact `InferenceResult` side-table
+types populated downstream by `vlie-inference-bodies`. Lowering leaves
+names, calls, field accesses, and type references unresolved as text for
+`vlie-name-resolution` and `vlie-inference-bodies`.
 
 ## Boundary
 
@@ -151,8 +150,20 @@ illegal jump diagnostic, and later flow analysis uses the recovery
 target. The cached control instructions expose region structure through
 `control`, `children`, and `controls`. Java completion reads these
 instructions and applies its own reachability policy to loop tests,
-switch arms and cleanup regions. Synthetic bodies compute the same graph
-from their own HIR: `FlowSkeleton::of_body` recovers local class
+switch arms and cleanup regions. The structural plan omits dangling
+roots, block statements, tail expressions, and optional operands,
+including defaults, catch bodies and finally clauses. A synthetic branch
+or region with a dangling required operand uses the remaining lexical
+children as an ordinary sequence. An abrupt jump retains its transfer
+when its value is unresolved. A function literal without a body has no
+invocation. Match arms with invalid addresses are omitted. A cyclic
+pattern without a resolvable alternative retains its own decision point,
+with both success and failure possible. Lexical jump and exception
+frames derive from these same control instructions. Safe-call receiver
+evaluation and candidate lambda invocation derive from instructions
+reached by the lexical body walk, so unused arena entries cannot
+redirect their evaluation. Synthetic bodies compute the same graph from
+their own HIR: `FlowSkeleton::of_body` recovers local class
 `FlowPoint::Class` nodes via an `O((B + L) log B)` sorted sweep using
 `BodySourceMap::block_scope_range_in_body` (which falls back to
 `BodySourceMap::switch_group_ranges` so Java colon-form switch group
@@ -162,19 +173,20 @@ unmatched `Expr::NewAnonymous` creations via an `O(A + C)` exact-range
 hash-map fast path followed by an `O((A + C) log^2 (A + C))` sorted
 stack sweep with small-to-large `BinaryHeap` merges for strict
 containment so nested anonymous creations never misattribute an inner
-class to an outer one. Plain signatureless Kotlin local and anonymous
-functions block non-local jumps just like functions with explicit
-signatures. `FlowSkeleton::reachable` and
+class to an outer one. A stale or absent forward-map expression ID
+participates in the same reverse-map range recovery. Plain signatureless
+Kotlin local and anonymous functions block non-local jumps just like
+functions with explicit signatures. `FlowSkeleton::reachable` and
 `FlowSkeleton::reachable_with_potential_exceptions` return
 `Reachable { points, budget_exhausted }`:
 `FlowSkeleton::reachable_using` bounds nested-`finally` state
 exploration with `MAX_REACHABLE_STATES`, sets `budget_exhausted` and
 drops the context-sensitive visited set upon entering the context-free
-fallback, shares unchanged `FlowContext` route slices without cloning,
-and guards `FlowContext` against cyclic duplicate `(clause, route)`
-re-entry. Callers such as Kotlin capture analysis can inspect
-`budget_exhausted` to avoid reporting speculative diagnostics from
-infeasible context-free `finally` routes.
+fallback, shares unchanged internal route context slices without
+cloning, and guards that context against cyclic duplicate
+`(clause, route)` re-entry. Callers such as Kotlin capture analysis can
+inspect `budget_exhausted` to avoid reporting speculative diagnostics
+from infeasible context-free `finally` routes.
 
 ### Source Kotlin contracts
 
@@ -205,7 +217,7 @@ a full parse for files that cannot contain a contract.
     receivers at non-`inner` boundaries) and top-level functions named
     `contract` shadow only when `receiver_type.is_none()` and their
     parameters accept one non-primitive argument (`required <= 1`, with
-    at least one parameter or a `vararg` parameter).
+    at least one parameter and a non-primitive first parameter).
   - Enclosing or top-level properties named `contract` shadow only when
     `receiver_type.is_none()` and their syntactic `type_ref` is a
     non-extension 1-arg `TypeRef::Function` (non-callable properties
@@ -230,17 +242,17 @@ a full parse for files that cannot contain a contract.
 | `function_loc.rs`                          | Salsa-interned `FunctionLoc` body address and owner/inner-step helpers (`Annotated`, `BodyOwner`, `InnerClass`, `InnerMember`, `InnerStep`).                                                                                                                                                                                                                                                                                                                       |
 | `validate.rs`                              | `validate_body` structural arena-bounds and `SafeSelector` validator (`REQ-2601`, `REQ-2603`).                                                                                                                                                                                                                                                                                                                                                                     |
 | `bodies.rs`                                | Body enumerators and anchor projections: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies`, `class_init_property_values`, `inner_class_bodies`, `body_base_offset`, `body_offset_in_ancestor`, and `body_syntax`.                                                                                                                                                                                       |
-| `call_labels.rs`                           | `Body::unannotated` and `Body::call_argument_labels` for Kotlin implicit lambda return labels.                                                                                                                                                                                                                                                                                                                                                                     |
+| `call_labels.rs`                           | `Body::unannotated` and `Body::call_argument_labels` for Kotlin implicit lambda return labels; lambda unwrapping reuses the bounded annotation walk and returns no lambda for dangling targets or cycles.                                                                                                                                                                                                                                                          |
 | `contracts.rs`                             | Source Kotlin `contract { ... }` block extraction (`function_contract`, `file_contracts`).                                                                                                                                                                                                                                                                                                                                                                         |
 | `expr.rs`                                  | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`, `ClassRefTarget`, `FunctionSignature`, `MISSING_NAME`.                                                                                                                                                                                                                                                                                                                               |
 | `stmt.rs`, `pat.rs`, `binding.rs`          | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                                                                                                                                                                     |
 | `def_id.rs`                                | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `scopes.rs`, `scope_index.rs`              | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-name-resolution::scopes`), and `ScopeIndex`.                                                                                                                                                                                                                                                       |
+| `scopes.rs`, `scope_index.rs`              | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-name-resolution::scopes`), and the internal scope index.                                                                                                                                                                                                                                           |
 | `source_map.rs`, `sites.rs`                | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                                                                                                                                                           |
 | `inference.rs`, `inference/flow.rs`        | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`, `TypedFlow`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `narrowing.rs`                             | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`, `ValueAliases`, `WhenCase`.                                                                                                                                                                                                                                                                                                                                                                |
 | `sparse.rs`                                | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `flow.rs`, `flow/plan.rs`, `flow/build.rs` | Structural control-flow points and edges (`FlowSkeleton`, `FlowPoint`, `FlowEdgeKind`), control-region instructions (`FlowControl`, `FlowArm`, `PatternTest`), continuation routes (`FlowTransfer`, `FlowContext`, `finally_clauses`), the `JumpTargets` relation, `WhenCoverage`, and the cached `flow_plan` and `flow_skeleton` queries.                                                                                                                         |
+| `flow.rs`, `flow/plan.rs`, `flow/build.rs` | Structural control-flow points and edges (`FlowSkeleton`, `FlowPoint`, `FlowEdgeKind`), control-region instructions (`FlowControl`, `FlowArm`, `PatternTest`), continuation routes (`FlowTransfer`, internal route context, `finally_clauses`), the `JumpTargets` relation, `WhenCoverage`, and the cached `flow_plan` and `flow_skeleton` queries.                                                                                                                |
 | `walk.rs`                                  | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                                                                                                                                                                 |
 | `java_body_class_signature.rs`             | `java_body_class_signatures`, `BodyClassSignatureType`, `BodyClassSignaturePlace` for Java local and anonymous class signature type lookup.                                                                                                                                                                                                                                                                                                                        |
 | `local_anon_lookup.rs`                     | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                                                                                                                                                               |
@@ -271,13 +283,13 @@ pub fn body_sites<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<BodySites
 pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
 
 #[salsa::tracked(lru = 128, returns(clone))]
-pub(crate) fn declaration_ptrs(db: &dyn Db, file: SourceFile) -> Arc<[CstPtr]>;
+fn declaration_ptrs(db: &dyn Db, file: SourceFile) -> Arc<[CstPtr]>;
 
 #[salsa::tracked(lru = 128, returns(clone))]
 fn declaration_starts(db: &dyn Db, file: SourceFile) -> Arc<[u32]>;
 
 #[salsa::tracked(lru = 128, returns(copy))]
-fn body_base_offset_value(db: &dyn Db, func: FunctionLoc<'_>) -> u32;
+fn body_base_offset_value(db: &dyn Db, func: FunctionLoc<'_>) -> Option<u32>;
 
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn body_syntax(db: &dyn Db, func: FunctionLoc<'_>) -> Option<rowan::GreenNode>;
@@ -328,7 +340,8 @@ pub struct FunctionLoc {
   constructor, initializer block, Java field initializer, or enum
   constant creation (`REQ-9313`, `vlie_hir_queries::is_enum_constant`);
   a top-level function, or the value of a top-level Kotlin property, is
-  member 0 of itself.
+  member 0 of itself. An address with any other member index yields no
+  declaration or lowered body.
 - **Script statements** (`BodyOwner::Script`, `FunctionLoc::script`):
   The file-scope body (`item_loc: None`) of a Kotlin script's executable
   top-level statements. Declarations retain their own item-tree bodies.
@@ -336,7 +349,11 @@ pub struct FunctionLoc {
   cursor lookup; it is outside `file_functions`' diagnostic enumeration.
 - **Implicit default constructors** (`BodyOwner::DefaultConstructor`):
   Addresses a Java class's implicit default constructor (`super`)
-  without colliding with declared or plugin-synthesized members.
+  without colliding with declared or plugin-synthesized members. A
+  default-constructor address yields an empty body if it names a
+  non-Java file, a non-class declaration, a missing class, an anonymous
+  class, or a class with a written or synthesized constructor. The same
+  local-class predicate governs body enumeration and lowering.
 - **Kotlin class initialization** (`BodyOwner::ClassInit`,
   `FunctionLoc::class_init`): Addresses what creating an instance of a
   Kotlin class or object runs of its own: superclass constructor
@@ -350,7 +367,8 @@ pub struct FunctionLoc {
 - **Kotlin accessors** (`BodyOwner::Accessor { property, setter }`,
   `FunctionLoc::accessor`): Address the getter or setter with a body of
   the property at `property` of the class, or of a top-level property
-  when `property` is 0.
+  when `property` is 0. Property lookup requires a member or accessor
+  owner, and function lookup requires a member owner.
 - **Annotation element-value bodies** use `FunctionLoc::annotations` and
   `BodyOwner::Annotations(Annotated::{Member, RecordComponents, Package})`
   to resolve the values in the scope of the annotated declaration (JLS
@@ -634,20 +652,23 @@ no `InferenceResult` (`REQ-2700`).
 
 `CstPtr` (`crates/frontend/vlie-hir-model/src/source_map.rs`) holds an
 owned range and syntax kind. Its `kind`, `range_in_body`, `file_range`,
-and `node_in_file` accessors read the position and kind without exposing
-its fields. `node_in_file` resolves the pointer in the current file's
-CST in `O(depth)` by descending via `child_or_token_at_range`.
-`file_range` and `node_in_file` receive the declaring body's base
-offset; `from_node` takes the same base when constructing a search
-pointer. The stored ranges are relative to the full declaring syntax.
-Lowering records its source sites before normalizing them against the
-anchor; file-facing readers add the current base and lookups subtract
-it. The body and site results can backdate when earlier text shifts
-their declaration without changing its syntax. Inference diagnostics use
-the same body-relative coordinates, including reported, suppression, and
-check positions and replacement ranges. `type_diagnostics` materializes
-them at the file boundary through `InferenceResult::diagnostics_at`.
-Related locations retain their own file coordinates.
+and `node_in_file` accessors read the position and kind. `node_in_file`
+resolves the pointer in the current file's CST in `O(depth)` by
+descending via `child_or_token_at_range`. If an empty range meets
+multiple recovery nodes at one offset, it searches the containing paths
+for the recorded kind. It returns `None` when the rebased range
+overflows or lies outside the supplied tree. `file_range` and
+`node_in_file` receive the declaring body's base offset; `from_node`
+takes the same base when constructing a search pointer. The stored
+ranges are relative to the full declaring syntax. Lowering records its
+source sites before normalizing them against the anchor; file-facing
+readers add the current base and lookups subtract it. The body and site
+results can backdate when earlier text shifts their declaration without
+changing its syntax. Inference diagnostics use the same body-relative
+coordinates, including reported, suppression, and check positions and
+replacement ranges. `type_diagnostics` materializes them at the file
+boundary through `InferenceResult::diagnostics_at`. Related locations
+retain their own file coordinates.
 
 `body_base_offset(db, func)` projects the declaration's start from the
 current CST. A file-level declaration is indexed by its `FileAstId`
@@ -659,21 +680,34 @@ record anchors its constructors, because the parameters of a compact one
 are the components in the record's header (JLS 8.10.4.2). An accessor
 uses its property's start, since a getter can supply the type at the
 property name. Nested bodies read their declaration pointers from their
-declaring body. A script or missing declaration uses zero.
+declaring body. A script or missing declaration uses zero as the public
+base offset. Body syntax uses the optional declaration anchor, so a
+missing declaration cannot resolve to an unrelated one at zero.
 
 The forward and back maps are writable within `vlie-hir-queries`.
-Consumers read the forward map through `expr_for_node`, `pat_for_node`,
-`stmt_for_node` and `binding_for_node`, or through the source-pointer
-lookups and iterators. The corresponding node accessors take the body
-base and file root. Source entries distinguish a recorded synthetic node
-from an absent entry. Site metadata is exposed through individual
-lookups and iterators rather than the underlying tables. Positional site
-accessors with the `_in_body` suffix return coordinates relative to the
-owning declaration, for use by inference and other body-local consumers.
-Source-map range accessors use the same `_in_body` suffix for local
-ordering and `_at` for file-coordinate projection. Node lookups reject
-syntax preceding the anchor, and distinguish pointer kind as well as
-range.
+Consumers read expressions and patterns through `expr_for_node` and
+`pat_for_node`, or inspect the maps and source-pointer iterators.
+`expr_node` and `binding_node` take the body base and file root. Other
+source pointers resolve through `CstPtr::node_in_file`. A source range's
+final byte is used for a block-end diagnostic when no closing token is
+available; an empty range remains empty. Source entries distinguish a
+recorded synthetic node from an absent entry. Site metadata is exposed
+through individual lookups and iterators rather than the underlying
+tables. Positional site accessors with the `_in_body` suffix return
+coordinates relative to the owning declaration, for use by inference and
+other body-local consumers. Source-map range accessors use the same
+`_in_body` suffix for local ordering and `_at` for file-coordinate
+projection. Node lookups reject syntax preceding the anchor, and
+distinguish pointer kind as well as range. File-coordinate source-map
+range and position accessors reject offsets that cannot be represented
+by `TextSize`. An optional site is absent, a required range is empty,
+and a local function retains its identity with no return-type anchor. An
+inner body whose member address is invalid has no declaration anchor.
+Diagnostic context offsets and replacements that cannot be represented
+are absent, while related locations retain their own anchors. Inner body
+site enumeration omits unrepresentable ranges. The Java and Kotlin site
+recorders skip unrepresentable source coordinates before consulting the
+CST.
 
 `BodySourceMap<'db>` stores:
 
@@ -758,10 +792,15 @@ range.
 `HirNode::{Expr, Stmt}`, `each_child`, `each_pat_expr`, and `walk_body`
 so analyses traverse arbitrarily deep HIR trees (including
 pattern-embedded expressions) using an explicit worklist without risking
-stack overflow. `each_child` yields each expression from one parent: the
-receiver of a `SafeCall` is a child within its selector only, as the
-selector's own receiver or, for `x?.(f)()`, under the `NotNullAssert`
-that is its first argument, so a walk visits each link of a chain once.
+stack overflow. Child lookup, pattern expression projection and the walk
+ignore dangling arena IDs. The walk guards the active ancestor path
+against cycles and preserves separate source-order visits to a shared
+child. `each_child` yields each expression from one parent: the receiver
+of a `SafeCall` is a child within its selector only, as the selector's
+own receiver or, for `x?.(f)()`, under the `NotNullAssert` that is its
+first argument, so a walk visits each link of a chain once. A synthetic
+safe call without a valid selector shape visits its remaining receiver
+directly.
 
 ### Lowering driver and language lowering
 
@@ -889,11 +928,11 @@ empty block statement, so flow analysis can report it unreachable.
   `new` creation site (reported at `new` and at the class body's `{`).
 - **Annotation element values**: `lower/annotations.rs` selects a
   declaration's annotations in both languages, a Kotlin declaration's
-  use-site targets included. `lower_annotation_values` lowers element
-  values (including array elements, recursive nested-annotation values,
-  and annotation-interface `default` values) as `Stmt::Expr` inside a
-  synthetic `Expr::Block`, omitting annotation names and `key = value`
-  element keys (which stay on
+  use-site targets included. The annotation lowering implementation
+  gives element values (including array elements, recursive
+  nested-annotation values, and annotation-interface `default` values)
+  as `Stmt::Expr` inside a synthetic `Expr::Block`, omitting annotation
+  names and `key = value` element keys (which stay on
   `vlie_ide_symbol_queries::navigation::in_annotation` header-path
   resolution). Multi-declarator fields attach annotations only to the
   first declarator's body. The annotations on what a body itself
@@ -909,9 +948,10 @@ empty block statement, so flow analysis can report it unreachable.
   pushing `ScopeKind::Pattern` scopes for conditional operands,
   branches, loops, switch guards, and switch bodies, and recording JLS
   6.3.1 conflicts in the source map, read through
-  `BodySourceMap::conflicting_pattern_variables_at`. Statement-level
-  introductions (after `if`, `while`, `do`, `for`, and labeled
-  statements) are recorded as `PatternIntroduction` on
+  `BodySourceMap::conflicting_pattern_variables_at`. Each operator
+  records each conflicting name once across its paired introduction
+  sets. Statement-level introductions (after `if`, `while`, `do`, `for`,
+  and labeled statements) are recorded as `PatternIntroduction` on
   `ScopeData::introduced_by` and evaluated on demand by
   `vlie-name-resolution::completion::introduction_in_force`.
 - **Java switch lowering (`lower_java/switch.rs`)**: Both statement and
@@ -924,9 +964,12 @@ empty block statement, so flow analysis can report it unreachable.
   lower directly with `falls_through: false` (`REQ-2623`). Colon-form
   groups merge label-only prefixes (`case 1: case 2:`) into `Pat::Or`
   and lower each group's statements **once** into its own `MatchArm`
-  with `falls_through: i + 1 < n` (`REQ-2625`); lowering never
-  duplicates later groups' statements into earlier arms, because
-  duplicating statements breaks `vlie-cfg-queries`'s one-to-one
+  with fallthrough only into the next colon-form group (`REQ-2625`).
+  Recovery for mixed switch styles preserves the order of colon groups
+  and arrow rules, and a label-only prefix preceding a rule receives its
+  own empty group. Neither falls through across an arrow rule. Lowering
+  never duplicates the statements of later groups into earlier arms.
+  Such duplication breaks `vlie-cfg-queries`'s one-to-one
   `expr_block_map` invariant, disagrees with constant-aware JLS 14.22
   completion, and would create duplicate `BindingId`s for switch-block
   locals. An empty statement `;` inside a colon-form switch group is
@@ -946,7 +989,10 @@ empty block statement, so flow analysis can report it unreachable.
   condition is a `Pat::Literal` of `Expr::WhenIn`, which holds the
   subject, the operand and the negation. A Kotlin `when` used as a
   `when` subject or as an entry condition or guard lowers with
-  `is_expression: true`.
+  `is_expression: true`. Value position also propagates through the tail
+  of a lambda's value-producing try and catch blocks. A standalone
+  earlier `when` or one directly in a finally block uses statement
+  position.
 - **Java loops and `assert`**: A basic `for` lowers to
   `{ init; loop { if (!cond) break; body } step { update } }` and
   `do body while (cond)` to `loop { body } step { if (!cond) break }`,
@@ -1005,15 +1051,20 @@ empty block statement, so flow analysis can report it unreachable.
 
 Lambda destructuring reads the `KT_DESTRUCTURING_COMPONENT` nodes in
 source order. The synthetic lambda parameter supplies the receiver for
-each component access. The entry's name supplies the binding and its
-source range, and an optional type or `var` applies to that binding. An
-explicit selected property supplies the field name. A positional access
-uses the entry's original index, including skipped underscore entries.
-For lambda parameters, local declarations, and loop variables, an
-untyped underscore suppresses its component access. A typed underscore
-retains a synthetic component access and an annotated `Stmt::Let` with
-`Pat::Wild`, so inference receives the component's written type
-constraint without introducing a binding (SPC-0580).
+each component access through `Expr::LocalRef`. It retains the
+parameter's source pointer without publishing a lexical binding, so a
+written identifier cannot resolve to the synthetic parameter. A type
+written after the destructuring list belongs to that parameter.
+Individual component type annotations apply to their own bindings. The
+entry's name supplies the binding and its source range, and an optional
+type or `var` applies to that binding. An explicit selected property
+supplies the field name. A positional access uses the entry's original
+index, including skipped underscore entries. For lambda parameters,
+local declarations, and loop variables, an untyped underscore suppresses
+its component access. A typed underscore retains a synthetic component
+access and an annotated `Stmt::Let` with `Pat::Wild`, so inference
+receives the component's written type constraint without introducing a
+binding (SPC-0580).
 
 - **Bodies and ordering**: `lower_kotlin::lower_function_body` checks
   `EXPRESSION_BODY_STUB`, direct `= expr`, `KT_BLOCK`, or an `ERROR`
@@ -1038,14 +1089,17 @@ constraint without introducing a binding (SPC-0580).
   (`KT_SAFE_ACCESS_EXPR`) to `SafeCall { receiver, call: Call }` with
   the inner call reporting at the whole safe call through
   `report_sites`, as the `FieldAccess` of `a?.b` does, nested
-  `f<T> { ... }` unwraps `KT_CALL_EXPR` without `KT_VALUE_ARG_LIST` in
-  `call_target`, trailing lambdas append to `args` (`f(a) { ... }`,
-  which parses as an outer `KT_CALL_EXPR` holding the lambda around an
-  inner one holding the parenthesized arguments, lowers as one `Call`
-  whose head `call_head` finds in the inner node, so its `args` are the
-  parenthesized arguments followed by the lambda, `REQ-2265`), named
-  arguments populate `arg_names`, infix calls lower to receiver `Call`,
-  `a..b` lowers to `Call("rangeTo")` and `a..<b` to
+  `f<T> { ... }` folds the bare type-argument call shell into its
+  invocation. Only a wrapper with no actual call arguments or trailing
+  lambda can serve as that shell. An invocation of a trailing-lambda
+  call's result (`make { ... }()`) retains both invocations and their
+  separate arguments and source sites. Trailing lambdas append to `args`
+  (`f(a) { ... }`, which parses as an outer `KT_CALL_EXPR` holding the
+  lambda around an inner one holding the parenthesized arguments, lowers
+  as one `Call` whose head `call_head` finds in the inner node, so its
+  `args` are the parenthesized arguments followed by the lambda,
+  `REQ-2265`), named arguments populate `arg_names`, infix calls lower
+  to receiver `Call`, `a..b` lowers to `Call("rangeTo")` and `a..<b` to
   `Call("rangeUntil")`, `type_args` holds the call's own
   `KT_TYPE_ARG_LIST`, multi-index access lowers to `Call("get")`, and
   arbitrary callable expressions lower to an explicit `invoke` call; a
@@ -1169,7 +1223,10 @@ Each Java anonymous class or Kotlin object literal receives a canonical
 - `LocalClassInfo` records `name`, `declaration_site`, `methods`,
   `bodies`, `parent_local_index`, `parent_anonymous_index` (for member
   types inside local or anonymous classes), `type_params`, `superclass`,
-  `interfaces`, and `kind`.
+  `interfaces`, and `kind`. Kotlin registration reads class header
+  metadata through `kotlin_class_header_from_node` and visits nested
+  member types on the lowerer's explicit stack. The full on-demand
+  collector supplies members when a query needs them.
 - A Java local enum's members come from its `ENUM_BODY`, any other
   class's from its `CLASS_BODY`.
 - `local_anon_lookup.rs` extracts member items, fields, methods, nested
@@ -1197,8 +1254,8 @@ pub struct InferenceResult<'db> {
 
 Because `inference_cyclic` retains body results without an LRU
 (`REQ-1065`), `InferenceResult<'db>` stays compact (`<= 128` bytes
-inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
-`tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs`):
+inline, enforced by `inference_result_stays_compact` in
+`tests/crates/vlie-hir-queries-tests/tests/it/inference_facts.rs`):
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per
   slot) with trailing `None` entries trimmed and zero heap allocation
@@ -1380,20 +1437,34 @@ ordinary operand, to `Expr::Missing`.
   forward entry. A present operator with an absent operand keeps the
   operator and lowers the operand to `Missing` at the parser's `ERROR`
   node, or, where the parser adds none (Java at end of file), at the
-  enclosing expression's node.
+  enclosing expression's node. An absent basic `for` body has a
+  backward-only recovery pointer at the loop statement, preserving the
+  statement's forward owner. A recovered flat Java local declaration or
+  try resource selects its initializer only from the syntax after `=`,
+  leaving the declaration name, dimensions and type annotations outside
+  the initializer. A recovered Java method reference selects its
+  qualifier only from syntax before `::`; a name after that token
+  remains its selected method. Java field selections and qualified calls
+  similarly take their receiver from syntax before the selection dot. A
+  recovered call with no written callee name has `MISSING_NAME` and
+  keeps its argument list independent. A Java or Kotlin literal node
+  without a recognized literal token lowers to `Missing`, with its
+  recovery source pointer.
 - A Kotlin function with a CST `ERROR` where a body is expected lowers
   to `Some(Expr::Missing)` mapped to that error node.
 - Abstract, interface, native, `expect`, and Kotlin primary-constructor
   declarations lower with `body_expr: None` (`REQ-2605`).
 - A declaration whose CST node cannot be located yields
   `empty_body_with_source_map` (`body_expr: None`).
-- `validate_body` (`crates/frontend/vlie-hir-queries/src/lib.rs`) checks
-  arena index bounds (`REQ-2601`) and that `Body::safe_selector`
-  recognizes every `Expr::SafeCall`'s `call` (`REQ-2603`): an
-  `Expr::Call` or `Expr::FieldAccess` on the same receiver, or the call
-  named `invoke` that `x?.(f)(a)` lowers to, whose receiver is the
-  function `f` and whose first argument is `NotNullAssert(x)`. A call
-  with another name or another first argument is a violation;
+- `validate_body` (`crates/frontend/vlie-hir-model/src/validate.rs`)
+  checks arena index bounds, including the overflowing-literal side
+  table (`REQ-2601`), and that `Body::safe_selector` recognizes every
+  `Expr::SafeCall`'s `call` (`REQ-2603`): an `Expr::Call` or
+  `Expr::FieldAccess` on the same receiver, or the call named `invoke`
+  that `x?.(f)(a)` lowers to, whose receiver is the function `f` and
+  whose first argument is `NotNullAssert(x)`. A call with another name
+  or another first argument is a violation. Selector classification
+  rejects an out-of-arena receiver or functional receiver.
   `lower_kt_safe_access_expr` always builds a `FieldAccess` on the
   receiver, so `a?.` with no member name lowers to `SafeCall` over a
   `FieldAccess` named `MISSING_NAME`; corpus checking

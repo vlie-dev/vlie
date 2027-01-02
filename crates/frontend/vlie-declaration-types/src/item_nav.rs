@@ -64,7 +64,7 @@ pub fn function_item<'a>(
     if loc.nesting.is_empty()
         && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
     {
-        return Some(f);
+        return (member_index == 0).then_some(f);
     }
     match class_member(tree, loc, member_index)? {
         MemberItem::Method(m) => Some(m),

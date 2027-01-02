@@ -27,7 +27,7 @@ pub(super) use lambda::{
 
 /// Lower one Kotlin expression using the explicit heap-backed lowering stack
 /// (`REQ-9889`).
-pub fn lower_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+pub(crate) fn lower_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     super::driver::run_expr(ctx, node)
 }
 
@@ -67,16 +67,17 @@ pub(super) fn lower_kt_literal_expr<'db>(
                     double_literal_value(text).unwrap_or(0.0),
                 )),
                 SyntaxKind::CHAR_LITERAL => Some(LiteralKind::Char(kotlin_char_value(text))),
-                SyntaxKind::BOOL_LITERAL => Some(LiteralKind::Bool(text == "true")),
                 SyntaxKind::KT_TRUE_KW => Some(LiteralKind::Bool(true)),
                 SyntaxKind::KT_FALSE_KW => Some(LiteralKind::Bool(false)),
-                SyntaxKind::NULL_LITERAL => Some(LiteralKind::Null),
+                SyntaxKind::KT_NULL_KW => Some(LiteralKind::Null),
                 _ => None,
             }
         }
         _ => None,
     });
-    let kind = kind.unwrap_or(LiteralKind::Null);
+    let Some(kind) = kind else {
+        return ctx.alloc_expr_with_ptr(Expr::Missing, node);
+    };
     let id = ctx.alloc_expr_with_ptr(Expr::Literal(Literal { kind }), node);
     if overflowed {
         ctx.overflowing_literals.push(id);
@@ -97,6 +98,31 @@ pub(super) fn lower_kt_name_expr<'db>(
     )
 }
 
+/// Find a trailing lambda through its annotation and label wrappers.
+pub(super) fn trailing_lambda(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.children().skip(1).find(|child| {
+        let mut lambda = child.clone();
+        while matches!(
+            lambda.kind(),
+            SyntaxKind::KT_ANNOTATED_EXPR | SyntaxKind::KT_LABELED_EXPR
+        ) {
+            let Some(inner) = lambda.last_child() else {
+                return false;
+            };
+            lambda = inner;
+        }
+        lambda.kind() == SyntaxKind::KT_LAMBDA_EXPR
+    })
+}
+
+/// Whether a call-shaped node holds only a callee and its type arguments.
+/// A trailing lambda is an argument even without a parenthesized list.
+pub(super) fn bare_type_argument_call(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::KT_CALL_EXPR
+        && child_node(node, SyntaxKind::KT_VALUE_ARG_LIST).is_none()
+        && trailing_lambda(node).is_none()
+}
+
 /// The type arguments of a call. `f<T> { }` holds them on an inner call node
 /// with no value arguments.
 pub(super) fn call_type_args(
@@ -104,10 +130,7 @@ pub(super) fn call_type_args(
     flattened: Option<&SyntaxNode>,
     target: Option<&SyntaxNode>,
 ) -> Box<[TypeRef]> {
-    let bare_callee = target.filter(|t| {
-        t.kind() == SyntaxKind::KT_CALL_EXPR
-            && child_node(t, SyntaxKind::KT_VALUE_ARG_LIST).is_none()
-    });
+    let bare_callee = target.filter(|target| bare_type_argument_call(target));
     [Some(node), flattened, bare_callee]
         .into_iter()
         .flatten()
@@ -193,9 +216,7 @@ pub(super) fn record_member_name<'db>(
                 }
                 return;
             }
-            SyntaxKind::KT_CALL_EXPR
-                if child_node(&callee, SyntaxKind::KT_VALUE_ARG_LIST).is_none() =>
-            {
+            SyntaxKind::KT_CALL_EXPR if bare_type_argument_call(&callee) => {
                 callee.children().next()
             }
             _ => return,

@@ -8,8 +8,8 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{
-    CaseLabelsState, JavaLowerDriver, JavaLowerTask, SwitchColonState, SwitchRuleOneState,
-    SwitchRulesState,
+    CaseLabelsState, JavaLowerDriver, JavaLowerTask, SwitchColonState, SwitchPart,
+    SwitchRuleOneState, SwitchRulesState,
 };
 use crate::lower::lower_java::switch::{
     RawGroup, SwitchKind, binding_pattern_head, case_keyword, case_labels, collect_case_body_nodes,
@@ -67,13 +67,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let children: Vec<SyntaxNode> = arm_parent.children().collect();
         let state = Box::new(SwitchColonState {
             node,
-            arm_parent,
             is_expression,
             kind,
             switch_scope,
             children,
             child_index: 0,
             raw_cases: Vec::new(),
+            parts: Default::default(),
             label_pats: Vec::new(),
             pending_bindings: SmallVec::new(),
             pending_label_scopes: SmallVec::new(),
@@ -88,8 +88,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             opened: 0,
             declared: Vec::new(),
             decl_scope_idx: None,
-            trailing_rules: Vec::new(),
-            rule_index: 0,
         });
         self.step_switch_colon_phase1(state);
     }
@@ -297,10 +295,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             state.child_index += 1;
             match child.kind() {
                 SyntaxKind::SWITCH_RULE => {
-                    state.label_pats.clear();
-                    state.pending_bindings.clear();
-                    state.pending_label_scopes.clear();
-                    state.first_keyword = None;
+                    self.finish_pending_switch_labels(&mut state);
+                    state.after_empty_case = false;
+                    state.parts.push_back(SwitchPart::Rule(child));
                 }
                 SyntaxKind::SWITCH_CASE => {
                     self.tasks.push(JavaLowerTask::SwitchColonAfterCaseLabels {
@@ -313,11 +310,17 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 _ => {}
             }
         }
-        if !state.label_pats.is_empty() {
-            let merged_pat = if state.label_pats.len() == 1 {
-                state.label_pats[0]
+        self.finish_pending_switch_labels(&mut state);
+        state.guards = Vec::with_capacity(state.raw_cases.len());
+        self.step_switch_colon_guards(state);
+    }
+
+    fn finish_pending_switch_labels(&mut self, state: &mut SwitchColonState<'db>) {
+        let pats = std::mem::take(&mut state.label_pats);
+        if !pats.is_empty() {
+            let merged_pat = if pats.len() == 1 {
+                pats[0]
             } else {
-                let pats = std::mem::take(&mut state.label_pats);
                 self.ctx.alloc_pat(Pat::Or(pats.into_boxed_slice()), None)
             };
             state.raw_cases.push(RawGroup {
@@ -330,9 +333,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 pattern_head: None,
                 case_range: None,
             });
+            state.parts.push_back(SwitchPart::Group);
         }
-        state.guards = Vec::with_capacity(state.raw_cases.len());
-        self.step_switch_colon_guards(state);
     }
 
     pub(super) fn step_switch_colon_after_case_labels(
@@ -376,6 +378,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 pattern_head,
                 case_range: Some(case_node.text_range()),
             });
+            state.parts.push_back(SwitchPart::Group);
         }
         self.step_switch_colon_phase1(state);
     }
@@ -403,15 +406,18 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn step_switch_colon_groups(&mut self, mut state: Box<SwitchColonState<'db>>) {
-        if state.group_index >= state.raw_cases.len() {
-            state.trailing_rules = state
-                .arm_parent
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::SWITCH_RULE)
-                .collect();
-            state.rule_index = 0;
-            self.step_switch_colon_trailing_rules(state);
-            return;
+        match state.parts.pop_front() {
+            Some(SwitchPart::Group) => {}
+            Some(SwitchPart::Rule(rule)) => {
+                let kind = state.kind;
+                self.tasks.push(JavaLowerTask::SwitchColonGroups(state));
+                self.start_switch_rule(&rule, kind);
+                return;
+            }
+            None => {
+                self.finish_switch_colon(&state);
+                return;
+            }
         }
         let i = state.group_index;
         if state.carried > 0 {
@@ -481,7 +487,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         if let Some(head) = group.pattern_head {
             self.ctx.source_map.binding_pattern_heads.insert(body, head);
         }
-        let falls_through = i + 1 < state.raw_cases.len();
+        let falls_through = matches!(state.parts.front(), Some(SwitchPart::Group));
         self.arms
             .last_mut()
             .expect("invariant: Switch has active arms buffer")
@@ -514,19 +520,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.step_switch_colon_group_stmt(state);
     }
 
-    pub(super) fn step_switch_colon_trailing_rules(
-        &mut self,
-        mut state: Box<SwitchColonState<'db>>,
-    ) {
-        if state.rule_index < state.trailing_rules.len() {
-            let rule = state.trailing_rules[state.rule_index].clone();
-            let kind = state.kind;
-            state.rule_index += 1;
-            self.tasks
-                .push(JavaLowerTask::SwitchColonTrailingRulesStep(state));
-            self.start_switch_rule(&rule, kind);
-            return;
-        }
+    fn finish_switch_colon(&mut self, state: &SwitchColonState<'db>) {
         for _ in 0..state.carried {
             self.ctx.pop_scope();
         }

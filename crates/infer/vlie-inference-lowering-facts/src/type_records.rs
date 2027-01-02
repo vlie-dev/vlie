@@ -16,6 +16,7 @@ use vlie_hir_queries::{
     BinaryOp, BindingId, Body, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc,
     LiteralKind, Pat, PatId, Stmt, UnaryOp,
 };
+use vlie_parse_queries::{AstNode, ast::java::Stmt as JavaStmt};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
@@ -224,6 +225,14 @@ impl<'db> Collector<'_, 'db> {
                 continue;
             };
             let node = &body.exprs[expr];
+            // A missing child can borrow its enclosing statement's pointer
+            // for recovery diagnostics. It has no written expression there.
+            if self.language == Language::Java
+                && matches!(node, Expr::Missing)
+                && JavaStmt::can_cast(ptr.kind())
+            {
+                continue;
+            }
             // Lowered artificial expressions have no source. Java statement
             // blocks and loop/jump statements are not expressions in javac.
             if self.language == Language::Java

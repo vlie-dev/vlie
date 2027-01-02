@@ -140,7 +140,7 @@ impl<'db> InferenceResult<'db> {
     /// required invocation bypasses, and invocation bounds introduce the
     /// repeat edge. The structural prefix retains each edge in its original
     /// order, followed by any new edges.
-    pub fn typed_successors(
+    fn typed_successors(
         &self,
         skeleton: &FlowSkeleton<'db>,
         point: FlowPoint<'db>,

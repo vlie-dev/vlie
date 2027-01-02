@@ -7,15 +7,15 @@
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
+use super::child_node;
 use super::lower_kotlin::members::initialized_by_class;
 use super::lower_kotlin::param_default_node;
-use super::util::child_node;
 
 /// Find a `by` delegation clause on a `KT_DELEGATION_SPECIFIER` in a single
 /// pass: `None` when no `by` soft keyword is present, `Some(Some(expr))` when
 /// a delegate expression follows `by`, and `Some(None)` for a malformed
 /// trailing `by` with no expression.
-pub fn supertype_by_delegate(specifier: &SyntaxNode) -> Option<Option<SyntaxNode>> {
+pub(crate) fn supertype_by_delegate(specifier: &SyntaxNode) -> Option<Option<SyntaxNode>> {
     let mut seen_by = false;
     for child in specifier.children_with_tokens() {
         match child {

@@ -313,14 +313,23 @@ a check that reports any code configuration can't turn off.
 of `WalkStep::Enter(HirNode)` and `WalkStep::Exit(HirNode)` over
 `HirNode::{Expr, Stmt}`:
 
-1. Popping `Enter(node)` delivers `Enter(node)` to every visitor
-   (`HirVisitor::enter`), pushes `Exit(node)`, and pushes `Enter(child)`
-   for each child from `each_child` in reverse so children execute in
-   source order, each completely before its next sibling (`REQ-2909`).
-2. Popping `Exit(node)` delivers `Exit(node)` after all children have
-   completed (`HirVisitor::exit`, `REQ-2910`).
+1. Popping `Enter(node)` checks the owning arena and active ancestor
+   path, then delivers `Enter(node)` to every visitor
+   (`HirVisitor::enter`) for a valid node that is not already active. It
+   pushes `Exit(node)`, then pushes `Enter(child)` for each child from
+   `each_child` in reverse so children execute in source order, each
+   completely before its next sibling (`REQ-2909`).
+2. Popping `Exit(node)` removes the node from the active path and
+   delivers `Exit(node)` after all valid children have completed
+   (`HirVisitor::exit`, `REQ-2910`).
 3. After the walk finishes, `HirVisitor::finish` flushes whole-body
    diagnostics.
+
+Exact enter and exit traces for binary expressions, blocks, calls, and
+qualified creations are checked in
+`tests/crates/vlie-hir-model-tests/tests/it/walk.rs`. The visitor
+callbacks, including `finish`, are checked in
+`tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs`.
 
 ### Aggregation, suppressions, and batch driver (`vlie-analysis`)
 

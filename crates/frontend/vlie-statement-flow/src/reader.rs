@@ -14,9 +14,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir_queries::flow::{FlowArm, FlowControl, FlowJumpKind, FlowSkeleton, flow_skeleton};
-use vlie_hir_queries::{
-    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, Pat, PatId, Stmt, StmtId,
-};
+use vlie_hir_queries::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, Pat, Stmt, StmtId};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
@@ -99,7 +97,8 @@ struct TryProgress<'g, 'db> {
 
 struct SwitchProgress<'g, 'db> {
     switch: ExprId<'db>,
-    arms: &'g [FlowArm<'db>],
+    arm: &'g FlowArm<'db>,
+    rest: &'g [FlowArm<'db>],
     after: Liveness,
     has_default: bool,
     enhanced: bool,
@@ -117,6 +116,7 @@ struct OperandRegions<'db> {
 /// operand switch arms without recursive traversal of HIR.
 enum Read<'g, 'db> {
     Expr(ExprId<'db>, Liveness),
+    LeaveExpr(ExprId<'db>),
     Stmt(StmtId<'db>, Liveness),
     OperandRegions(OperandRegions<'db>),
     AfterOperandArm {
@@ -216,8 +216,9 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
         let graph = Arc::clone(&self.skeleton);
         let mut pending = vec![Read::Expr(expr, entered)];
         let mut result = entered;
+        let mut active = FxHashSet::default();
         while let Some(read) = pending.pop() {
-            self.read(read, &graph, &mut pending, &mut result);
+            self.read(read, &graph, &mut pending, &mut result, &mut active);
         }
         result
     }
@@ -228,9 +229,16 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
         graph: &'g FlowSkeleton<'db>,
         pending: &mut Reads<'g, 'db>,
         result: &mut Liveness,
+        active: &mut FxHashSet<ExprId<'db>>,
     ) {
         match read {
             Read::Expr(expr, entered) => {
+                if !active.insert(expr) {
+                    // A malformed back edge has no independently evaluated region.
+                    *result = entered;
+                    return;
+                }
+                pending.push(Read::LeaveExpr(expr));
                 if !self.has_switch_exprs {
                     self.enter_region(graph, expr, entered, pending, result);
                     return;
@@ -253,6 +261,9 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
                     pending,
                     result,
                 );
+            }
+            Read::LeaveExpr(expr) => {
+                active.remove(&expr);
             }
             Read::Stmt(stmt, entered) => {
                 tracing::trace!(target: "vlie_statement_flow::walk", "Reading statement region");
@@ -444,11 +455,12 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
                 is_expression: false,
                 ..
             }) => {
-                if let Some(first) = arms.first() {
+                if let Some((first, rest)) = arms.split_first() {
                     self.state.targets.push(expr);
                     pending.push(Read::AfterSwitchArm(SwitchProgress {
                         switch: expr,
-                        arms,
+                        arm: first,
+                        rest,
                         after: Liveness::Dead,
                         has_default: *default,
                         enhanced: false,
@@ -543,7 +555,7 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
     }
 
     /// Value operands of a region, excluding independently evaluated
-    /// statements. Conditions, loop tests, `try` header operands, and monitor
+    /// statements. Conditions, loop tests, and monitor
     /// locks are evaluated outside the contained statements, so switch
     /// expression jumps in those operands reach the enclosing region just as
     /// jumps in local initializers do.
@@ -582,23 +594,11 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
                 }
                 operands
             }
-            Some(FlowControl::Try {
-                body,
-                catches,
-                finally,
-                ..
-            }) => graph
-                .children(node)
-                .iter()
-                .copied()
-                .filter(|child| {
-                    let child_expr = child.as_expr();
-                    child_expr != Some(*body)
-                        && child_expr != *finally
-                        && !child_expr.is_some_and(|e| catches.contains(&e))
-                })
-                .collect(),
-            Some(FlowControl::Block { .. } | FlowControl::Lambda { .. }) => Vec::new(),
+            // A resource initializer is already its own preceding `let`;
+            // a try's children are solely its independently read regions.
+            Some(
+                FlowControl::Block { .. } | FlowControl::Lambda { .. } | FlowControl::Try { .. },
+            ) => Vec::new(),
             _ => vec![node],
         }
     }
@@ -809,10 +809,9 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
         pending: &mut Reads<'g, 'db>,
         result: &mut Liveness,
     ) {
-        let Some((arm, rest)) = progress.arms.split_first() else {
-            return;
-        };
-        progress.enhanced |= self.has_enhanced_label(arm.pat);
+        let arm = progress.arm;
+        let rest = progress.rest;
+        progress.enhanced |= self.has_enhanced_label(arm);
         let completes = !result.is_dead();
         match rest.first() {
             Some(next) if arm.falls_through => {
@@ -831,8 +830,9 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
             }
             _ => progress.after = progress.after.or(*result),
         }
-        if let Some(next) = rest.first() {
-            progress.arms = rest;
+        if let Some((next, rest)) = rest.split_first() {
+            progress.arm = next;
+            progress.rest = rest;
             pending.push(Read::AfterSwitchArm(progress));
             pending.push(Read::Expr(next.body, Liveness::Alive));
         } else {
@@ -860,26 +860,24 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
 
     /// Whether a written label makes the switch enhanced (JLS 14.11.2).
     /// The structural graph supplies the no-match continuation and default.
-    fn has_enhanced_label(&self, pat: PatId<'db>) -> bool {
+    fn has_enhanced_label(&self, arm: &FlowArm<'db>) -> bool {
         let body = &self.bwsm.body;
-        let mut pending = vec![pat];
-        while let Some(pat) = pending.pop() {
-            match &body.pats[pat] {
-                Pat::TypeTest { .. } | Pat::Destructure { .. } | Pat::Bind { .. } => return true,
+        // The graph already flattens disjunctions and rejects dangling or
+        // repeated pattern IDs. Read those same alternatives for completion.
+        arm.alternatives()
+            .iter()
+            .any(|test| match &body.pats[test.pattern()] {
+                Pat::TypeTest { .. } | Pat::Destructure { .. } | Pat::Bind { .. } => true,
                 Pat::Literal(expr) => {
-                    if matches!(
-                        body.exprs[*expr],
-                        Expr::Literal(vlie_hir_queries::Literal {
-                            kind: vlie_hir_queries::LiteralKind::Null,
-                        })
-                    ) {
-                        return true;
-                    }
+                    (expr.into_raw().into_u32() as usize) < body.exprs.len()
+                        && matches!(
+                            body.exprs[*expr],
+                            Expr::Literal(vlie_hir_queries::Literal {
+                                kind: vlie_hir_queries::LiteralKind::Null,
+                            })
+                        )
                 }
-                Pat::Or(pats) => pending.extend(pats.iter().copied()),
-                Pat::Wild | Pat::Missing => {}
-            }
-        }
-        false
+                Pat::Or(_) | Pat::Wild | Pat::Missing => false,
+            })
     }
 }

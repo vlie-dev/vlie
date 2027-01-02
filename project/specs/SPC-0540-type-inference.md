@@ -769,19 +769,19 @@ During fixup:
   records whether an attributed lambda completes normally, including a
   reachable local return. The typed stage in
   `vlie-hir-queries/src/inference/flow.rs` specializes the structural
-  graph's edges through `InferenceResult::typed_successors`.
-  `TypedFlow::new` takes the structural skeleton and inference result.
-  Its `successors`, `value_exception`, `nonlocal_loop_jumps` and
-  `skeleton` methods expose the attributed graph and its routes to the
-  diagnostic materializer. `structural_edge` finds the typed counterpart
-  of an edge's original kind, preserving the port identity even when
-  attribution closes that edge. A literal's creation is independent of
-  its invocation. A required invocation kills the bypass at its call's
-  invocation point, after all arguments have evaluated. A repeated or
-  unknown invocation adds the back edge to the body entry when normal
-  completion is possible. A non-completing lambda kills its invocation's
-  normal continuation. Escaping callable bodies do not supply flow facts
-  to their creation sites. `capture_in_place_closures` records the
+  graph's edges through `TypedFlow::successors`. `TypedFlow::new` takes
+  the structural skeleton and inference result. Its `successors`,
+  `value_exception`, `nonlocal_loop_jumps` and `skeleton` methods expose
+  the attributed graph and its routes to the diagnostic materializer.
+  `structural_edge` finds the typed counterpart of an edge's original
+  kind, preserving the port identity even when attribution closes that
+  edge. A literal's creation is independent of its invocation. A
+  required invocation kills the bypass at its call's invocation point,
+  after all arguments have evaluated. A repeated or unknown invocation
+  adds the back edge to the body entry when normal completion is
+  possible. A non-completing lambda kills its invocation's normal
+  continuation. Escaping callable bodies do not supply flow facts to
+  their creation sites. `capture_in_place_closures` records the
   classification used by capture analysis (`SPC-0610`, `SPC-0620`). The
   diagnostic `body_flow_graph` query in `vlie-cfg-queries` caches
   materialization of the completed structural and typed flow.

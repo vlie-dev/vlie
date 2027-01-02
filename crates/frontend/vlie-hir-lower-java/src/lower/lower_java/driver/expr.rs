@@ -15,8 +15,8 @@ use crate::lower::lower_java::expr::{
     binary_operator, keyword_qualifier, lower_literal_expr, lower_name_expr,
 };
 use crate::lower::lower_java::{
-    compound_assign_op, introduced_when, is_compound_assign_op, is_java_type, java_type_ref,
-    lower_pattern_node, node_ident_range, node_ident_text, ptr_of, record_conflicts,
+    compound_assign_op, introduced_when, is_java_type, java_type_ref, lower_pattern_node,
+    node_ident_range, node_ident_text, ptr_of, record_conflicts,
 };
 use crate::lower::util::pattern_is_final;
 use crate::scopes::ScopeKind;
@@ -291,24 +291,21 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let mut children = node.children();
         let target_node = children.next();
         let value_node = children.next();
-        let op_kind = node.children_with_tokens().find_map(|it| match it {
-            rowan::NodeOrToken::Token(t) if is_compound_assign_op(t.kind()) => Some(t.kind()),
-            _ => None,
-        });
+        let op = node
+            .children_with_tokens()
+            .find_map(|element| compound_assign_op(element.into_token()?.kind()));
         self.tasks.push(JavaLowerTask::FinishAssign {
             node: node.clone(),
-            op_kind,
+            op,
         });
         self.push_expr_or_absent(value_node, node);
         self.push_expr_or_absent(target_node, node);
     }
 
-    pub(super) fn step_finish_assign(&mut self, node: &SyntaxNode, op_kind: Option<SyntaxKind>) {
+    pub(super) fn step_finish_assign(&mut self, node: &SyntaxNode, op: Option<BinaryOp>) {
         let value = self.pop_expr();
         let target = self.pop_expr();
-        let expr = if let Some(op_kind) = op_kind {
-            let op = compound_assign_op(op_kind)
-                .expect("invariant: op_kind passes is_compound_assign_op");
+        let expr = if let Some(op) = op {
             Expr::CompoundAssign { target, value, op }
         } else {
             Expr::Assign { target, value }

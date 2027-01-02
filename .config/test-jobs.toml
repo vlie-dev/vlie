@@ -17,8 +17,16 @@ name = "Declarations and library indexes"
 packages = ["vlie-declaration-tests", "vlie-binary-library-tests"]
 
 [[group]]
-name = "HIR and name resolution"
-packages = ["vlie-hir-tests", "vlie-name-resolution-tests"]
+name = "HIR model and lowering"
+packages = ["vlie-hir-model-tests", "vlie-hir-lower-java-tests", "vlie-hir-lower-kotlin-tests"]
+
+[[group]]
+name = "HIR queries and statement flow"
+packages = ["vlie-hir-queries-tests", "vlie-statement-flow-tests"]
+
+[[group]]
+name = "Name resolution"
+packages = ["vlie-name-resolution-tests"]
 
 [[group]]
 name = "Analysis and control flow"

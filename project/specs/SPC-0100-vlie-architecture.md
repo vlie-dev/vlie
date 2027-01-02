@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 69 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 73 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -308,7 +308,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 180 member crates grouped in ten
-directories under `crates/<group>/`, and 69 test crates under
+directories under `crates/<group>/`, and 73 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -581,7 +581,10 @@ the companion test boundaries.
 | `vlie-formatter-tests`                           | Public Java and Kotlin formatting and import layout tests.                                                            |
 | `vlie-gold`                                      | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
 | `vlie-gold-tests`                                | Public gold rendering, fixture header, verdict agreement, layer discovery, and type-record comparison tests.          |
-| `vlie-hir-tests`                                 | Public HIR lowering, body query, source map, and HIR data model tests.                                                |
+| `vlie-hir-lower-java-tests`                      | Public Java HIR lowering unit tests.                                                                                  |
+| `vlie-hir-lower-kotlin-tests`                    | Public Kotlin HIR lowering unit tests.                                                                                |
+| `vlie-hir-model-tests`                           | Unit tests of the public HIR model and shared lowering context.                                                       |
+| `vlie-hir-queries-tests`                         | Public contract tests for HIR body queries, structural flow and inferred facts.                                       |
 | `vlie-ide-tests`                                 | Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures.      |
 | `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
 | `vlie-inference-branch-coverage-tests`           | Public contract tests for vlie-inference-branch-coverage.                                                             |
@@ -605,6 +608,7 @@ the companion test boundaries.
 | `vlie-script-api-tests`                          | Script API catalog, description, ranking, reference and skill contract tests.                                         |
 | `vlie-script-execution-tests`                    | Script execution state, selection, resource limits and staged edit contract tests.                                    |
 | `vlie-script-tests`                              | Starlark script host, owned values, argument binding and workspace call contract tests.                               |
+| `vlie-statement-flow-tests`                      | Public Java statement completion reader unit tests.                                                                   |
 | `vlie-store-tests`                               | Public persistent workspace and shared library storage tests.                                                         |
 | `vlie-sync-inputs-tests`                         | Public build input discovery, content snapshot, and model freshness tests.                                            |
 | `vlie-syntax-check-java-tests`                   | Public Java CST syntax check unit tests.                                                                              |
@@ -939,7 +943,7 @@ projects. The local benchmarks measure performance on other workspaces
 ### Workspace lints and Rust hygiene
 
 Every workspace crate (the root `vlie` package, all 180 crates grouped
-under `crates/`, and all 69 test crates under `tests/crates/`) inherits
+under `crates/`, and all 73 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

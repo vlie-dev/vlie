@@ -286,12 +286,14 @@ parameter.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_backticked_dollar_parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_recovery.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_typed_destructuring_lambda_parameter.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-local-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-member-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_kotlin-callback-competing-any.kt,

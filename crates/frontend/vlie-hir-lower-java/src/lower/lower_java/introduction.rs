@@ -106,24 +106,15 @@ fn pattern_bindings<'db>(
     stack.push(pat);
     while let Some(pat) = stack.pop() {
         match &ctx.pats[pat] {
-            Pat::Bind { binding, subpat } => {
-                out.push(*binding);
-                if let Some(sub) = subpat {
-                    stack.push(*sub);
-                }
-            }
             Pat::TypeTest { binding, .. } => out.extend(*binding),
             Pat::Destructure { fields, .. } => {
                 for &field in fields.iter().rev() {
                     stack.push(field);
                 }
             }
-            Pat::Or(alternatives) => {
-                for &alternative in alternatives.iter().rev() {
-                    stack.push(alternative);
-                }
-            }
-            Pat::Missing | Pat::Wild | Pat::Literal(_) => {}
+            // The Java record-pattern builder creates only type tests,
+            // nested record patterns, and wild or recovered missing leaves.
+            _ => {}
         }
     }
 }

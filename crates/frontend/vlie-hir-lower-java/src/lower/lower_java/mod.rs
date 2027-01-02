@@ -4,8 +4,8 @@
 //! Java CST → HIR lowering.
 
 pub mod driver;
-pub mod expr;
-pub mod field_init;
+mod expr;
+mod field_init;
 mod introduction;
 mod kind;
 pub mod sites;
@@ -31,7 +31,7 @@ use crate::{AnonMethodInfo, Binding, Expr, ExprId, LocalClassInfo, Pat, PatId, S
 
 // Private glob imports bring submodule items into `lower_java` namespace,
 // visible to all descendant submodules via `super::`.
-use expr::lower_expr;
+pub(super) use expr::lower_expr;
 use introduction::{introduced_when, record_conflicts};
 use kind::*;
 
@@ -368,7 +368,6 @@ fn register_local_class_inner<'db>(
             SyntaxKind::INTERFACE_DECL => vlie_item_tree::ClassKind::Interface,
             SyntaxKind::ENUM_DECL => vlie_item_tree::ClassKind::Enum,
             SyntaxKind::RECORD_DECL => vlie_item_tree::ClassKind::Record,
-            SyntaxKind::ANNOTATION_DECL => vlie_item_tree::ClassKind::AnnotationDecl,
             _ => vlie_item_tree::ClassKind::Class,
         };
         let my_index = ctx.alloc_local_class(LocalClassInfo {
@@ -483,9 +482,9 @@ pub(super) fn with_declarator_dims(
     ))
 }
 
-/// Find the initializer expression inside a DECLARATOR: the first child node that
-/// appears after the `=` token. Annotated dims (`x @TA [] = e`) place ANNOTATION
-/// nodes before the `=`, so taking the first child node would be wrong.
+/// Find the initializer of a declarator, including a recovered flat local
+/// declaration: the first child node after its `=` token. The name and
+/// annotated dimensions can occur before `=`, so they are not initializers.
 pub(crate) fn declarator_initializer(decl: &SyntaxNode) -> Option<SyntaxNode> {
     let mut saw_eq = false;
     for child in decl.children_with_tokens() {
