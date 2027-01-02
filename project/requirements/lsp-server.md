@@ -812,16 +812,15 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/references.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/reference_retries.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs]
 
 When an internal state change, such as a project model reload,
 invalidates a running request that the server may not cancel, the LSP
@@ -2211,8 +2210,8 @@ keystroke, so an edit's cost has to stay with the documents it affects.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
   .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
@@ -2229,10 +2228,9 @@ default I chose.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/public_api/command.rs,
   .github/workflows/lsp-budgets.yml]
 
 Once the server is at full semantic availability, definition, type
@@ -2251,14 +2249,13 @@ that goal on its own.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
-  tests/crates/vlie-runtime-tests/tests/scheduler.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/scheduler.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs,
-  .github/workflows/lsp-budgets.yml,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs]
+  tests/crates/vlie-bench-tests/tests/bench_api/keystroke.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/session.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/public_api/command.rs,
+  .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's syntax tree SHOULD be current
@@ -2293,7 +2290,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/memory.rs,
   tests/crates/vlied-tests/tests/it/workspace_bench.rs,
   tests/crates/vlied-tests/tests/allocator_contract.rs]
 
@@ -2309,7 +2306,7 @@ No figure for these queries exists, and one of them alone can exceed the
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/workspace.rs]
 
 `vlie bench` MUST measure a workspace of at least 100,000 source files
 and report peak memory after indexing, time to full parse availability
@@ -2379,8 +2376,7 @@ time it runs.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/tools/vlie-bench-interactive/src/lsp.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/session.rs,
   .github/workflows/lsp-budgets.yml]
 
 Within one second of `initialized`, the LSP server SHOULD answer the
@@ -2503,7 +2499,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/keystroke.rs,
   .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
@@ -3433,8 +3429,9 @@ renaming the setter leaves the Kotlin code broken.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests:
+  [tests/crates/vlie-bench-servers-tests/tests/answers/formatting.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
 The server MUST advertise only newline and `}` as on-type formatting

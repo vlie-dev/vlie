@@ -5,7 +5,7 @@ use vlie_bench_harness::facts::Facts;
 use vlie_bench_harness::facts::positions::{Category, Expected, rule_description};
 use vlie_bench_harness::facts::schema::{Pos, Span};
 
-const SUMMARY: &str = r#"{"k":"summary","project":"p","jdk":"25","files":1,"errors":0,"unresolved":0,"max_unresolved":0}"#;
+const SUMMARY: &str = r#"{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#;
 
 /// Servers differ on whether they list `Object` among a class's
 /// supertypes, so the expectation names the others and a class with no
@@ -20,7 +20,7 @@ fn a_type_hierarchy_site_expects_every_supertype_but_object() {
     let text = [
         sup("A", r#"["java.lang.Object","p.Base","java.io.Serializable"]"#),
         sup("B", r#"["java.lang.Object"]"#),
-        r#"{"k":"summary","project":"p","jdk":"25","files":1,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
+        r#"{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
     ]
     .join("\n");
     let facts = Facts::parse(std::path::Path::new("/p"), &text).unwrap();
@@ -94,7 +94,7 @@ fn an_override_site_prefers_a_method_object_does_not_declare() {
 fn a_label_is_asked_at_its_declaration_and_every_use() {
     let text = [
         r#"{"k":"label","file":"A.java","name":"outer","name_range":[3,8,3,13],"uses":[[5,22,5,27],[6,25,6,30]]}"#,
-        r#"{"k":"summary","project":"p","jdk":"25","files":1,"errors":0,"unresolved":0,"max_unresolved":0}"#,
+        r#"{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#,
     ]
     .join("\n");
     let facts = Facts::parse(std::path::Path::new("/p"), &text).unwrap();
@@ -156,7 +156,7 @@ fn a_member_inside_a_body_is_not_an_expected_symbol() {
         decl("field", "count", [1, 4, 1, 14]),
         decl("method", "run", [2, 4, 10, 5]),
         decl("method", "call", [4, 12, 6, 13]),
-        r#"{"k":"summary","project":"p","jdk":"25","files":1,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
+        r#"{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
     ]
     .join("\n");
     let facts = Facts::parse(std::path::Path::new("/p"), &text).unwrap();

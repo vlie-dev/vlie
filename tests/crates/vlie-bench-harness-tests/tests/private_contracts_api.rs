@@ -129,7 +129,7 @@ mod facts_file {
     use std::path::PathBuf;
     use vlie_bench_harness::facts::Facts;
     #[cfg(unix)]
-    use vlie_bench_harness::facts::derive_into;
+    use vlie_bench_harness::facts::derive_with;
     use vlie_bench_harness::facts::schema::{Pos, Span};
 
     /// One fact of every kind, as the oracle writes them.
@@ -192,7 +192,15 @@ mod facts_file {
     fn cached_facts_are_read_again_and_damaged_ones_are_derived_again() {
         let project = stub_project(ONE_FILE);
         let cache = tempfile::tempdir().unwrap();
-        let derive = || derive_into(project.path(), &stub_jdk(), 0, cache.path());
+        let derive = || {
+            derive_with(
+                &vlie_core::OsProcessRunner,
+                project.path(),
+                &stub_jdk(),
+                0,
+                cache.path(),
+            )
+        };
         let first = derive().unwrap();
         assert_eq!(derive().unwrap(), first);
         assert_eq!(runs(project.path()), 1);
@@ -217,10 +225,17 @@ mod facts_file {
     #[test]
     fn a_project_javac_compiles_no_file_of_is_rejected() {
         let project = stub_project(
-            r#"{"k":"summary","project":"p","jdk":"25","files":0,"errors":0,"unresolved":0,"max_unresolved":0}"#,
+            r#"{"k":"summary","project":"p","jdk":"25","files":0,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#,
         );
         let cache = tempfile::tempdir().unwrap();
-        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
+        let error = derive_with(
+            &vlie_core::OsProcessRunner,
+            project.path(),
+            &stub_jdk(),
+            0,
+            cache.path(),
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("no Java source"), "{error}");
     }
 
@@ -232,7 +247,14 @@ mod facts_file {
         let output = ONE_FILE.replace(r#""file":1"#, r#""file":1,"scan_failures":1"#);
         let project = stub_project(&output);
         let cache = tempfile::tempdir().unwrap();
-        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
+        let error = derive_with(
+            &vlie_core::OsProcessRunner,
+            project.path(),
+            &stub_jdk(),
+            0,
+            cache.path(),
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("the scan of 1 file"), "{error}");
     }
 
@@ -263,10 +285,10 @@ mod facts_oracle {
     use std::process::Command;
     use std::sync::OnceLock;
 
-    use vlie_bench_harness::facts::documents::VarHint;
+    use vlie_bench_harness::facts::documents::{Fold, VarHint};
     use vlie_bench_harness::facts::positions::{Category, Expected, Location, Site};
     use vlie_bench_harness::facts::schema::{Pos, Span};
-    use vlie_bench_harness::facts::{Facts, derive_into};
+    use vlie_bench_harness::facts::{Facts, derive_with};
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/facts-project")
@@ -315,7 +337,9 @@ mod facts_oracle {
                     return None;
                 };
                 let cache = std::env::temp_dir().join("vlie-bench-facts-tests");
-                Some(derive_into(&fixture(), &home, 0, &cache).unwrap())
+                Some(
+                    derive_with(&vlie_core::OsProcessRunner, &fixture(), &home, 0, &cache).unwrap(),
+                )
             })
             .as_ref()
     }
@@ -370,6 +394,38 @@ mod facts_oracle {
         );
         let shape = facts.folds(&file("Shape.java"));
         assert_eq!(shape.len(), 1, "{shape:?}");
+        assert_static_initializer(&jdk_home().expect("the fixture had a JDK"));
+    }
+
+    /// The JDK locates a static initializer at its modifier. Its actual
+    /// brace starts the fold, and its local class is not in the outline.
+    fn assert_static_initializer(home: &Path) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("demo");
+        std::fs::create_dir_all(project.join(".vlie")).unwrap();
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::write(
+            project.join(".vlie/project.json"),
+            r#"{"version": 2, "modules": [{"id": ":", "source_roots": [
+                {"path": "src", "kind": "source", "language": "java"}]}]}"#,
+        )
+        .unwrap();
+        let source = "class A {\n    static\n    {\n        class Local {}\n\n    }\n}\n";
+        std::fs::write(project.join("src/A.java"), source).unwrap();
+
+        let facts = derive_with(
+            &vlie_core::OsProcessRunner,
+            &project,
+            home,
+            0,
+            &dir.path().join("cache"),
+        )
+        .unwrap();
+
+        let folds = facts.folds(&project.join("src/A.java"));
+        assert!(folds.contains(&Fold { first: 1, last: 2 }), "{folds:?}");
+        let outline = facts.positions(Category::SourceFile, 1);
+        assert_eq!(outline[0].expected, Expected::Symbols(vec!["A".into()]));
     }
 
     #[test]
@@ -635,7 +691,14 @@ mod facts_oracle {
         )
         .unwrap();
         std::fs::write(source.join("Models.java"), OVERRIDE_MODELS).unwrap();
-        let facts = derive_into(&project, &home, 0, &dir.path().join("cache")).unwrap();
+        let facts = derive_with(
+            &vlie_core::OsProcessRunner,
+            &project,
+            &home,
+            0,
+            &dir.path().join("cache"),
+        )
+        .unwrap();
         let mut overriding: Vec<String> = facts
             .decls()
             .iter()
@@ -716,7 +779,14 @@ class Uses {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        derive_into(&project, &home, 0, &dir.join("cache")).unwrap()
+        derive_with(
+            &vlie_core::OsProcessRunner,
+            &project,
+            &home,
+            0,
+            &dir.join("cache"),
+        )
+        .unwrap()
     }
 
     /// REQ-3998, REQ-4010: the oracle reports each method's overridden methods
@@ -877,7 +947,14 @@ class Uses {
         let Some(facts) = facts() else { return };
         let home = jdk_home().unwrap();
         let cache = tempfile::tempdir().unwrap();
-        let first = derive_into(&fixture(), &home, 0, cache.path()).unwrap();
+        let first = derive_with(
+            &vlie_core::OsProcessRunner,
+            &fixture(),
+            &home,
+            0,
+            cache.path(),
+        )
+        .unwrap();
         let written: Vec<PathBuf> = std::fs::read_dir(cache.path())
             .unwrap()
             .map(|e| e.unwrap().path())
@@ -893,7 +970,14 @@ class Uses {
             "{name}"
         );
         let modified = std::fs::metadata(&written[0]).unwrap().modified().unwrap();
-        let again = derive_into(&fixture(), &home, 0, cache.path()).unwrap();
+        let again = derive_with(
+            &vlie_core::OsProcessRunner,
+            &fixture(),
+            &home,
+            0,
+            cache.path(),
+        )
+        .unwrap();
         assert_eq!(again, first);
         assert_eq!(&again, facts);
         assert_eq!(
@@ -922,12 +1006,12 @@ class Uses {
         )
         .unwrap();
         let cache = dir.path().join("cache");
-        let error = derive_into(&project, &home, 0, &cache)
+        let error = derive_with(&vlie_core::OsProcessRunner, &project, &home, 0, &cache)
             .unwrap_err()
             .to_string();
         assert!(error.contains("broken-project"), "{error}");
         assert!(error.contains("--max-unresolved 0"), "{error}");
-        let allowed = derive_into(&project, &home, 1, &cache).unwrap();
+        let allowed = derive_with(&vlie_core::OsProcessRunner, &project, &home, 1, &cache).unwrap();
         assert_eq!(allowed.summary().unresolved, 1);
         assert_eq!(allowed.error_lines(&source.join("A.java")), vec![1]);
     }
@@ -939,11 +1023,23 @@ mod install {
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use vlie_bench_harness::install::{
-        JDK_PIN, JdkPin, JdkPlatform, NOTICE_BYTES, cache_size, ensure_in, ensure_jdk_in, fetch,
-        fetch_within, jdk_pin, jdk_release, platform_key, prune_in, root, sha256_file, size,
-        size_notice,
+        InstallRunner, JdkPin, JdkPlatform, ensure_in, ensure_jdk_in, fetch_within, jdk_pin,
+        jdk_release, platform_key, prune_in, root,
     };
     use vlie_bench_harness::servers::{Description, validate_download};
+
+    const JDK_PIN: &str =
+        include_str!("../../../../crates/tools/vlie-bench-harness/servers/jdk.toml");
+
+    /// The digest of the file at `path`, computed here rather than by the
+    /// installer under test.
+    fn digest(path: &Path) -> String {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(fs::read(path).unwrap())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
 
     /// A description of a server shipped as the archive at `archive`, a
     /// `file://` URL, pinned to `sha256`.
@@ -1002,7 +1098,7 @@ mod install {
         let url = format!("http://{}/server.tar.gz", listener.local_addr().unwrap());
         let dir = tempfile::tempdir().unwrap();
         let to = dir.path().join("server.tar.gz");
-        assert!(fetch_within(&url, &to, 1).is_err());
+        assert!(fetch_within(&url, &to, 1, &InstallRunner).is_err());
         assert!(!to.exists());
     }
 
@@ -1033,7 +1129,8 @@ mod install {
             stream.write_all(&encoded.stdout).unwrap();
         });
         let saved = dir.path().join("saved");
-        fetch(&format!("http://{address}/vspackage"), &saved).unwrap();
+        let url = format!("http://{address}/vspackage");
+        fetch_within(&url, &saved, 60, &InstallRunner).unwrap();
         server.join().unwrap();
         assert_eq!(fs::read(&saved).unwrap(), b"the package");
     }
@@ -1044,10 +1141,16 @@ mod install {
         let archive = archive(dir.path());
         let wrong = "1".repeat(64);
         let root = dir.path().join("install");
-        let error = ensure_in(&root, &description(&archive, &wrong), dir.path(), None)
-            .unwrap_err()
-            .to_string();
-        let actual = sha256_file(&archive).unwrap();
+        let error = ensure_in(
+            &root,
+            &description(&archive, &wrong),
+            dir.path(),
+            None,
+            &InstallRunner,
+        )
+        .unwrap_err()
+        .to_string();
+        let actual = digest(&archive);
         assert!(error.contains(&wrong) && error.contains(&actual), "{error}");
         assert!(!root.join("fake/1.0.0.download").exists());
         assert!(!root.join("fake/1.0.0").exists());
@@ -1057,10 +1160,10 @@ mod install {
     fn an_installed_version_is_not_downloaded_again() {
         let dir = tempfile::tempdir().unwrap();
         let archive = archive(dir.path());
-        let sha = sha256_file(&archive).unwrap();
+        let sha = digest(&archive);
         let root = dir.path().join("install");
         let desc = description(&archive, &sha);
-        let installed = ensure_in(&root, &desc, dir.path(), None).unwrap();
+        let installed = ensure_in(&root, &desc, dir.path(), None, &InstallRunner).unwrap();
         assert_eq!(installed, root.join("fake/1.0.0"));
         assert!(installed.join("bin/fake-1").is_file());
         assert_eq!(
@@ -1070,7 +1173,7 @@ mod install {
         // With the archive gone, only the marker can make this succeed.
         fs::remove_file(&archive).unwrap();
         assert_eq!(
-            ensure_in(&root, &desc, dir.path(), None).unwrap(),
+            ensure_in(&root, &desc, dir.path(), None, &InstallRunner).unwrap(),
             installed
         );
     }
@@ -1079,11 +1182,11 @@ mod install {
     fn a_failed_build_leaves_no_installation() {
         let dir = tempfile::tempdir().unwrap();
         let archive = archive(dir.path());
-        let sha = sha256_file(&archive).unwrap();
+        let sha = digest(&archive);
         let root = dir.path().join("install");
         let mut desc = description(&archive, &sha);
         desc.install.build = vec![vec!["false".to_string()]];
-        assert!(ensure_in(&root, &desc, dir.path(), None).is_err());
+        assert!(ensure_in(&root, &desc, dir.path(), None, &InstallRunner).is_err());
         assert!(!root.join("fake/1.0.0").exists());
     }
 
@@ -1109,7 +1212,6 @@ mod install {
         assert!(!root.join("gone").exists());
         assert!(root.join("jdk/jdk-25+1").exists());
         assert!(!root.join("jdk/jdk-24+1").exists());
-        assert_eq!(size(root), 10);
     }
 
     #[test]
@@ -1150,19 +1252,19 @@ mod install {
                 platform_key(),
                 JdkPlatform {
                     url: format!("file://{}", archive.display()),
-                    sha256: Some(sha256_file(&archive).unwrap()),
+                    sha256: Some(digest(&archive)),
                     strip: 1,
                     home: String::new(),
                 },
             )]),
         };
         let root = dir.path().join("install");
-        let home = ensure_jdk_in(&root, &pin).unwrap();
+        let home = ensure_jdk_in(&root, &pin, &InstallRunner).unwrap();
         assert!(home.join("bin/java").is_file());
-        assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
+        assert_eq!(ensure_jdk_in(&root, &pin, &InstallRunner).unwrap(), home);
         // A JDK whose files were removed is installed again, not returned.
         fs::remove_file(home.join("bin/java")).unwrap();
-        assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
+        assert_eq!(ensure_jdk_in(&root, &pin, &InstallRunner).unwrap(), home);
         assert!(home.join("bin/java").is_file());
     }
 
@@ -1187,10 +1289,6 @@ mod install {
     #[test]
     fn the_install_root_is_under_the_user_cache() {
         assert!(root().ends_with("vlie/bench/install"));
-        // Only a cache above 10 GB gets a notice, and reading its size
-        // changes nothing.
-        let notice = size_notice();
-        assert_eq!(notice.is_some(), cache_size() > NOTICE_BYTES);
     }
 }
 
@@ -1310,7 +1408,10 @@ mod outbox {
 
         let (open, release) = channel();
         let (taken, written) = channel();
-        let mut outbox = Outbox::new(Held { release, taken });
+        let mut outbox = Outbox::new(
+            Held { release, taken },
+            std::sync::Arc::new(vlie_bench_harness::lsp_client::SystemEventClock),
+        );
         outbox.queue(&json!("one"));
         let short = Duration::from_millis(20);
         assert_eq!(outbox.flush(short), Err(WaitError::Timeout));

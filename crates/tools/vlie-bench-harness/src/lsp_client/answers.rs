@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use vlie_bench_harness::facts::check;
-use vlie_bench_harness::facts::schema::Pos;
+use crate::facts::check;
+use crate::facts::schema::Pos;
 
 /// The byte offset of `at` in `text`, its column counted in UTF-16 units as
 /// LSP counts it; a column past the line's end clamps to the line's end, and
@@ -36,15 +36,11 @@ pub fn offset(text: &str, at: Pos) -> Option<usize> {
 
 /// The position LSP gives the byte offset `at` of `text`.
 pub fn position(text: &str, at: usize) -> Pos {
-    let before = &text[..at.min(text.len())];
-    let line = before.matches('\n').count() as u32;
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    let column: usize = before[start..].chars().map(char::len_utf16).sum();
-    Pos(line, column as u32)
+    super::text::pos_of(text, text.floor_char_boundary(at.min(text.len())))
 }
 
 /// The JSON form of a position.
-pub(super) fn lsp_position(at: Pos) -> Value {
+pub fn lsp_position(at: Pos) -> Value {
     serde_json::json!({"line": at.line(), "character": at.character()})
 }
 
@@ -60,7 +56,7 @@ fn read_position(value: &Value) -> Option<Pos> {
 }
 
 /// The start and end of an LSP range.
-pub(super) fn read_range(value: &Value) -> Option<(Pos, Pos)> {
+pub fn read_range(value: &Value) -> Option<(Pos, Pos)> {
     Some((
         read_position(value.get("start")?)?,
         read_position(value.get("end")?)?,
@@ -106,7 +102,7 @@ pub fn apply_edits(text: &str, edits: &[Value]) -> Option<String> {
 
 /// The text edits of a `WorkspaceEdit`, by the file each names, from
 /// `changes` and from the text-document edits of `documentChanges`.
-pub(super) fn workspace_edits(edit: &Value) -> Vec<(PathBuf, Vec<Value>)> {
+fn workspace_edits(edit: &Value) -> Vec<(PathBuf, Vec<Value>)> {
     let mut out: Vec<(PathBuf, Vec<Value>)> = Vec::new();
     let mut push = |uri: &str, list: &Value| {
         let Some(path) = check::uri_path(uri) else {
@@ -165,7 +161,7 @@ pub fn edits_for(edit: &Value, file: &Path) -> Vec<Value> {
 
 /// The one spelling of `path` its other spellings are compared by, or `path`
 /// itself when there is no such file.
-pub(super) fn canonical(path: &Path) -> PathBuf {
+pub fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -186,7 +182,10 @@ pub fn apply_token_delta(previous: &[u64], edits: &[Value]) -> Option<Vec<u64>> 
                 .map(Value::as_u64)
                 .collect::<Option<_>>()?,
         };
-        if start + delete > previous.len() {
+        if start
+            .checked_add(delete)
+            .is_none_or(|end| end > previous.len())
+        {
             return None;
         }
         spans.push((start, delete, data));
@@ -207,7 +206,7 @@ pub fn apply_token_delta(previous: &[u64], edits: &[Value]) -> Option<Vec<u64>> 
 }
 
 /// The integers of a semantic-tokens answer's `data`.
-pub(super) fn token_data(answer: &Value) -> Option<Vec<u64>> {
+pub fn token_data(answer: &Value) -> Option<Vec<u64>> {
     answer
         .get("data")?
         .as_array()?
@@ -221,24 +220,23 @@ pub(super) fn token_data(answer: &Value) -> Option<Vec<u64>> {
 pub type Token = (u64, u64, u64, u64, u64);
 
 /// The tokens relative-encoded `data` holds, at their absolute places, or
-/// `None` when its length isn't a multiple of five.
+/// `None` when its length isn't a multiple of five or a token's place
+/// overflows.
 pub fn decode_tokens(data: &[u64]) -> Option<Vec<Token>> {
     if !data.len().is_multiple_of(5) {
         return None;
     }
-    let (mut line, mut start) = (0, 0);
-    Some(
-        data.chunks(5)
-            .map(|t| {
-                if t[0] > 0 {
-                    start = 0;
-                }
-                line += t[0];
-                start += t[1];
-                (line, start, t[2], t[3], t[4])
-            })
-            .collect(),
-    )
+    let (mut line, mut start) = (0u64, 0u64);
+    data.chunks(5)
+        .map(|t| {
+            if t[0] > 0 {
+                start = 0;
+            }
+            line = line.checked_add(t[0])?;
+            start = start.checked_add(t[1])?;
+            Some((line, start, t[2], t[3], t[4]))
+        })
+        .collect()
 }
 
 /// A type name's capital letters, as an editor's abbreviation query types
@@ -262,29 +260,6 @@ pub fn uri_kind(uri: &str) -> String {
     }
 }
 
-/// `uri` percent-decoded.
-fn decoded(uri: &str) -> String {
-    let bytes = uri.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let escaped = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
-        match (bytes[i], escaped) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                i += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// Whether `uri` names the class whose binary name is `binary`: it holds
 /// the outermost class's simple name as a file name, `.java` or `.class`,
 /// and its package spelled with dots or slashes. A source jar's extracted
@@ -293,7 +268,8 @@ fn decoded(uri: &str) -> String {
 pub fn uri_names_class(uri: &str, binary: &str) -> bool {
     let outer = binary.split('$').next().unwrap_or(binary);
     let (package, simple) = outer.rsplit_once('.').unwrap_or(("", outer));
-    let uri = decoded(uri);
+    let bytes = check::percent_decoded(uri);
+    let uri = String::from_utf8_lossy(&bytes);
     let named = !simple.is_empty()
         && [".java", ".class"].iter().any(|ext| {
             uri.match_indices(&format!("{simple}{ext}")).any(|(at, _)| {
@@ -319,9 +295,4 @@ pub fn first_uri(answer: &Value) -> Option<&str> {
         Value::Object(_) => one(answer),
         _ => None,
     }
-}
-
-/// The number of items in a list answer, zero for `null`.
-pub(super) fn count(answer: &Value) -> usize {
-    answer.as_array().map_or(0, Vec::len)
 }

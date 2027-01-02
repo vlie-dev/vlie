@@ -26,7 +26,7 @@ const STOPPED: &str = r#"{"k":"decl","file":"A.java","kind":"method","name":"m",
 {"k":"ref","file":"A.java","range":[9,8,9,9],"name":"x","sym":"local:A.java:2:12","target_kind":"local","origin":"source","target_file":"A.java","qualified":false,"ctx":"other"}
 {"k":"ref","file":"A.java","range":[9,12,9,13],"name":"y","sym":"local:A.java:8:12","target_kind":"local","origin":"source","target_file":"A.java","qualified":false,"ctx":"other"}
 {"k":"ref","file":"A.java","range":[10,8,10,9],"name":"y","sym":"local:A.java:8:12","target_kind":"local","origin":"source","target_file":"A.java","qualified":false,"ctx":"other"}
-{"k":"summary","project":"p","jdk":"25","files":1,"errors":0,"unresolved":0,"max_unresolved":0}"#;
+{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#;
 
 /// REQ-4006, REQ-9853: stopped on one line, an inline-value request
 /// expects the method's locals and parameters referenced up to that

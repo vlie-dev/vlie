@@ -113,9 +113,9 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         projects,
     };
     if args.checks_only {
-        record.print_checks();
+        record.write_checks(&mut std::io::stdout().lock());
     } else {
-        report(&record);
+        write!(std::io::stdout(), "{}", render_report(&record)).expect("failed printing to stdout");
     }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
@@ -461,39 +461,32 @@ pub(super) fn keystroke_line(uri: &str, text: &str) -> usize {
         .map_or(midpoint, |&(line, _)| line)
 }
 
-fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe())
-        .expect("failed printing to stdout");
+/// Each file's figures, then the budget they are read against.
+pub fn render_report(record: &Record) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", record.conditions.describe());
     for project in &record.projects {
-        writeln!(std::io::stdout()).expect("failed printing to stdout");
-        writeln!(std::io::stdout(), "{}", project.name).expect("failed printing to stdout");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "{}", project.name);
         for figure in &project.figures {
             let Some(stats) = figure.stats() else {
                 continue;
             };
             match figure.unit {
-                Unit::Count => writeln!(
-                    std::io::stdout(),
-                    "  {:<32} {:>9.0}",
-                    figure.name,
-                    stats.min
-                )
-                .expect("failed printing to stdout"),
-                _ => writeln!(
-                    std::io::stdout(),
-                    "  {:<32} {:>7.2} ms",
-                    figure.name,
-                    stats.min * 1000.0
-                )
-                .expect("failed printing to stdout"),
+                Unit::Count => {
+                    let _ = writeln!(out, "  {:<32} {:>9.0}", figure.name, stats.min);
+                }
+                _ => {
+                    let _ = writeln!(out, "  {:<32} {:>7.2} ms", figure.name, stats.min * 1000.0);
+                }
             }
         }
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "budget: a keystroke's reparse under {:.0} ms (ADR-0431), none declined",
         vlie_bench_interactive::lsp::KEYSTROKE_BUDGET.limit * 1000.0
-    )
-    .expect("failed printing to stdout");
+    );
+    out
 }

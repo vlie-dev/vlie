@@ -508,7 +508,7 @@ name.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/requirements.rs]
 
 Published binaries and benchmark measurements MUST be built with the
 `dist` profile, which carries fat LTO and one codegen unit.

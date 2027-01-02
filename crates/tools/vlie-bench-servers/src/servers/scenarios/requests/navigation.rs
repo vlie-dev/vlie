@@ -14,11 +14,12 @@ use crate::servers::catalog::{self, Spec};
 use crate::servers::session::Session;
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
+use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_harness::judge::{self, failed, satisfies};
 use vlie_bench_harness::outcome::Outcome;
 
-use super::text::{first_uri, offset, uri_kind, uri_names_class};
 use super::{at, file_text, judge_since, not_offered, offered, per_site, to_last_byte};
+use vlie_bench_harness::lsp_client::answers::{first_uri, offset, uri_kind, uri_names_class};
 
 pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
     definition(session, plan);
@@ -68,10 +69,6 @@ fn outside_definition(session: &mut Session<'_>, plan: &Plan, id: &str, category
     let sites = session.facts.positions(category, plan.positions);
     for round in 0..plan.rounds {
         for site in &sites {
-            let class = match &site.expected {
-                Expected::Target(t) => t.class_name.clone().unwrap_or_default(),
-                _ => String::new(),
-            };
             let uri = match session.open(&site.file) {
                 Ok(uri) => uri,
                 Err(e) => {
@@ -80,22 +77,54 @@ fn outside_definition(session: &mut Session<'_>, plan: &Plan, id: &str, category
                 }
             };
             let response = session.request("textDocument/definition", at(&uri, site));
-            let kind = response
-                .as_ref()
-                .ok()
-                .and_then(|r| r.result.as_ref().ok())
-                .and_then(first_uri)
-                .map(uri_kind);
-            let outcome = judge::judge(response, false, |a| {
-                first_uri(a).is_some_and(|u| uri_names_class(u, &class))
-            });
-            let figure = match kind {
-                Some(kind) => format!("{} ({kind})", spec.title),
-                None => spec.title.to_string(),
-            };
+            let figure = outside_figure(
+                spec.title,
+                response.as_ref().ok().and_then(|r| r.result.as_ref().ok()),
+            );
+            let outcome = judge::judge(response, false, |a| names_class(a, &site.expected));
             session.record(spec, &figure, round, outcome);
         }
     }
+}
+
+/// G2 and G3: whether the answer's first location names the class the site
+/// uses.
+pub fn names_class(answer: &Value, expected: &Expected) -> bool {
+    let Expected::Target(target) = expected else {
+        return false;
+    };
+    let class = target.class_name.as_deref().unwrap_or_default();
+    first_uri(answer).is_some_and(|uri| uri_names_class(uri, class))
+}
+
+/// The figure of a definition outside the project: `title`, with the kind of
+/// URI the answer names when it names one.
+fn outside_figure(title: &str, answer: Option<&Value>) -> String {
+    match answer.and_then(first_uri) {
+        Some(uri) => format!("{title} ({})", uri_kind(uri)),
+        None => title.to_string(),
+    }
+}
+
+/// G4: whether the answer is the expected type's declaration.
+pub fn at_declaration(answer: &Value, expected: &Expected) -> bool {
+    match expected {
+        Expected::Target(target) => target
+            .location
+            .as_ref()
+            .is_some_and(|l| check::location_matches(answer, l)),
+        _ => false,
+    }
+}
+
+/// Up to `count` of `sites`, those with the most implementors first.
+pub fn most_implemented(mut sites: Vec<Site>, count: usize) -> Vec<Site> {
+    sites.sort_by_key(|s| match &s.expected {
+        Expected::Implementors(classes) => std::cmp::Reverse(classes.len()),
+        _ => std::cmp::Reverse(0),
+    });
+    sites.truncate(count);
+    sites
 }
 
 /// G4: type definition at a variable of a project interface type, and
@@ -116,13 +145,7 @@ fn type_definition(session: &mut Session<'_>, plan: &Plan) {
             &figure,
             &sites,
             "textDocument/typeDefinition",
-            |site, a| match &site.expected {
-                Expected::Target(t) => t
-                    .location
-                    .as_ref()
-                    .is_some_and(|l| check::location_matches(a, l)),
-                _ => false,
-            },
+            |site, a| at_declaration(a, &site.expected),
         );
     } else {
         not_offered(session, spec, &figure);
@@ -155,11 +178,7 @@ fn implementation(session: &mut Session<'_>, plan: &Plan) {
     let mut sites = session
         .facts
         .positions(Category::InterfaceWithImplementors, usize::MAX);
-    sites.sort_by_key(|s| match &s.expected {
-        Expected::Implementors(classes) => std::cmp::Reverse(classes.len()),
-        _ => std::cmp::Reverse(0),
-    });
-    sites.truncate(plan.positions);
+    sites = most_implemented(sites, plan.positions);
     per_site(
         session,
         plan,
@@ -184,7 +203,7 @@ fn references(session: &mut Session<'_>, plan: &Plan) {
         .facts
         .positions(Category::PrivateMember, usize::MAX)
         .into_iter()
-        .filter(is_call)
+        .filter(|s| file_text(s).is_some_and(|text| is_call(&text, s.position)))
         .collect();
     let private = super::evenly(&private, plan.positions);
     let common = common_name_sites(
@@ -226,13 +245,10 @@ fn references_at(
     }
 }
 
-/// Whether the identifier at `site` is followed by `(`, so it names a
+/// Whether the identifier at `at` in `text` is followed by `(`, so it names a
 /// method rather than a field.
-fn is_call(site: &Site) -> bool {
-    let Some(text) = file_text(site) else {
-        return false;
-    };
-    let Some(start) = offset(&text, site.position) else {
+pub fn is_call(text: &str, at: Pos) -> bool {
+    let Some(start) = offset(text, at) else {
         return false;
     };
     let rest = &text[start..];
@@ -336,6 +352,16 @@ fn type_hierarchy(session: &mut Session<'_>, plan: &Plan) {
     );
 }
 
+/// The item a prepare request's result gives the follow-up, or how the sample
+/// ends without one.
+pub fn first_item(prepared: &Result<Value, Value>) -> Result<Value, Outcome> {
+    match prepared {
+        Err(_) => Err(Outcome::Error),
+        Ok(Value::Array(items)) if !items.is_empty() => Ok(items[0].clone()),
+        Ok(_) => Err(Outcome::Failed),
+    }
+}
+
 /// A prepare request and the follow-up on its first item, judged by the
 /// follow-up's expectation.
 fn hierarchy(
@@ -367,10 +393,9 @@ fn hierarchy_at(
         Ok(response) => response,
         Err(e) => return failed(&e),
     };
-    let item = match &prepared.result {
-        Err(_) => return (Outcome::Error, None),
-        Ok(Value::Array(items)) if !items.is_empty() => items[0].clone(),
-        Ok(_) => return (Outcome::Failed, None),
+    let item = match first_item(&prepared.result) {
+        Ok(item) => item,
+        Err(outcome) => return (outcome, None),
     };
     let response = session.request(follow, json!({"item": item}));
     judge_since(prepared.sent, response, |a| {

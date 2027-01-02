@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["benchmark"] }
 serde_json = { workspace = true }
 vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness" }
 
@@ -28,7 +29,6 @@ sha2 = "0.10"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
 toml = "1"
-vlie-bench-servers = { path = "../../../crates/tools/vlie-bench-servers" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }

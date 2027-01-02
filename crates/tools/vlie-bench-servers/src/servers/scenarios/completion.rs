@@ -18,10 +18,19 @@ use serde_json::{Value, json};
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
 use super::super::session::Session;
-use vlie_bench_harness::facts::check;
+use vlie_bench_harness::facts::check::{
+    self, find_item, hover_names_target, is_incomplete, listed_after_prefix, resolves_with_import,
+};
+use vlie_bench_harness::facts::import_removal;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
+use vlie_bench_harness::java_source::{is_lone_import, statement_end};
 use vlie_bench_harness::judge;
+use vlie_bench_harness::lsp_client::text::{
+    char_before, is_written, keystroke, line_insertion, line_text, offset, pos_of, prefix, replace,
+    utf16_len,
+};
+use vlie_bench_harness::lsp_client::{sync_kind, trigger_context};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
 
@@ -364,7 +373,7 @@ fn e15_resolve(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
                     let list = session
                         .request(COMPLETION, completion_params(&buffer.uri, cursor, context));
                     resolve_item(session, list, name, package, |resolved, item| {
-                        has_import_edit(resolved, package) || has_import_edit(item, package)
+                        resolves_with_import(resolved, item, package)
                     })
                 })
             else {
@@ -387,10 +396,7 @@ fn resolve_member(session: &mut Session<'_>, site: &Site, name: &str) -> (Outcom
     };
     let at = site.position;
     let end = at.shifted(utf16_len(name));
-    let written = offset(&buffer.text, at)
-        .zip(offset(&buffer.text, end))
-        .is_some_and(|(from, to)| buffer.text[from..to] == *name);
-    if !written {
+    if !is_written(&buffer.text, at, name) {
         return (Outcome::Error, None);
     }
     if let Err(e) = buffer.edit(session, at, end, "") {
@@ -426,9 +432,7 @@ fn resolve_member(session: &mut Session<'_>, site: &Site, name: &str) -> (Outcom
     let outcome = match found {
         Some((_, item)) => {
             let response = session.request(RESOLVE, item);
-            judge::judge(response, false, |resolved| {
-                resolved.get("label").and_then(Value::as_str).is_some()
-            })
+            judge::judge(response, false, check::completion_label)
         }
         None => (failure.unwrap_or(Outcome::Failed), None),
     };
@@ -538,16 +542,7 @@ fn f3_hover_project(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec)
 
 /// F4: hover on a use of a JDK type, expecting the type's name.
 fn f4_hover_jdk_type(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    hover_at_sites(
-        session,
-        plan,
-        spec,
-        Category::JdkType,
-        |answer, expected| match expected {
-            Expected::Target(target) => check::hover_contains(answer, &target.name),
-            _ => false,
-        },
-    );
+    hover_at_sites(session, plan, spec, Category::JdkType, hover_names_target);
 }
 
 /// F5: hover on a use of a local of a parameterized type, expecting the type
@@ -634,7 +629,7 @@ fn signature_help_at_sites(
                 let triggers =
                     trigger_characters(&session.provider_options("signatureHelpProvider"));
                 let mut context =
-                    trigger_context(buffer.char_before(site.position), &triggers, false);
+                    trigger_context(char_before(&buffer.text, site.position), &triggers, false);
                 context["isRetrigger"] = json!(false);
                 let params = json!({
                     "textDocument": {"uri": buffer.uri},
@@ -687,13 +682,13 @@ fn with_line_inserted(
         Err(e) => return judge::failed(&e),
     };
     let at = site.position;
-    let indent = buffer.indent_before(at);
-    let inserted = format!("{line}\n{indent}");
+    let Some((inserted, end)) = line_insertion(&buffer.text, at, line) else {
+        return (Outcome::NoSite, None);
+    };
     if let Err(e) = buffer.edit(session, at, at, &inserted) {
         return judge::failed(&e);
     }
     let outcome = body(session, &buffer);
-    let end = Pos(at.line() + 1, utf16_len(&indent));
     let _ = buffer.edit(session, at, end, "");
     outcome
 }
@@ -706,30 +701,29 @@ fn with_import_removed(
     site: &Site,
     body: impl FnOnce(&mut Session<'_>, &Buffer, &str, Pos, &str) -> (Outcome, Option<f64>),
 ) -> Option<(Outcome, Option<f64>)> {
-    let Expected::Target(target) = &site.expected else {
-        return None;
-    };
     let line = site.position.line();
-    let used = target.occurrences.iter().find(|o| o.range.0 > line)?;
-    let package = target
-        .class_name
-        .as_deref()
-        .and_then(|c| c.rsplit_once('.'))
-        .map_or("", |(package, _)| package);
+    let removal = import_removal(&site.expected, &site.file, line)?;
     let mut buffer = match Buffer::open(session, &site.file) {
         Ok(buffer) => buffer,
         Err(e) => return Some(judge::failed(&e)),
     };
-    let import = buffer.line(line)?;
-    if !(import.trim_start().starts_with("import ") && import.trim_end().ends_with(';')) {
+    let import = line_text(&buffer.text, line)?.to_string();
+    if !is_lone_import(&import) {
         return None;
     }
-    let import = format!("{import}\n");
+    let start = offset(&buffer.text, Pos(line, 0))?;
+    let end = offset(&buffer.text, Pos(line + 1, 0))?;
+    let import = buffer.text[start..end].to_owned();
     if let Err(e) = buffer.edit(session, Pos(line, 0), Pos(line + 1, 0), "") {
         return Some(judge::failed(&e));
     }
-    let cursor = Pos(used.range.2 - 1, used.range.3);
-    let outcome = body(session, &buffer, &target.name, cursor, package);
+    let outcome = body(
+        session,
+        &buffer,
+        removal.name,
+        removal.cursor,
+        removal.package,
+    );
     let _ = buffer.edit(session, Pos(line, 0), Pos(line, 0), &import);
     Some(outcome)
 }
@@ -790,42 +784,8 @@ impl Buffer {
         new: &str,
     ) -> Result<Instant> {
         self.text = replace(&self.text, start, end, new).context("an edit outside the document")?;
-        let change = if self.full {
-            json!([{"text": self.text}])
-        } else {
-            json!([{"range": {"start": position(start), "end": position(end)}, "text": new}])
-        };
+        let change = content_change(self.full, &self.text, (start, end), new);
         session.client.change(&self.uri, change)
-    }
-
-    /// The character just before `at`.
-    fn char_before(&self, at: Pos) -> Option<char> {
-        let end = offset(&self.text, at)?;
-        self.text[..end].chars().next_back()
-    }
-
-    /// Line `line`'s text, without its line break.
-    fn line(&self, line: u32) -> Option<String> {
-        let start = offset(&self.text, Pos(line, 0))?;
-        let rest = &self.text[start..];
-        Some(rest[..rest.find('\n').unwrap_or(rest.len())].to_string())
-    }
-
-    /// The whitespace before `at` on its line, or nothing when other text
-    /// precedes it.
-    fn indent_before(&self, at: Pos) -> String {
-        let (Some(start), Some(end)) = (
-            offset(&self.text, Pos(at.line(), 0)),
-            offset(&self.text, at),
-        ) else {
-            return String::new();
-        };
-        let before = &self.text[start..end];
-        if before.chars().all(char::is_whitespace) {
-            before.to_string()
-        } else {
-            String::new()
-        }
     }
 
     /// The completion context at `at`: a re-query after an incomplete list,
@@ -833,7 +793,17 @@ impl Buffer {
     /// invocation.
     fn completion_context(&self, session: &mut Session<'_>, at: Pos, incomplete: bool) -> Value {
         let triggers = trigger_characters(&session.provider_options("completionProvider"));
-        trigger_context(self.char_before(at), &triggers, incomplete)
+        trigger_context(char_before(&self.text, at), &triggers, incomplete)
+    }
+}
+
+/// The `contentChanges` of an edit: the whole new `text` for a server that
+/// syncs whole documents, else `new` at `range`.
+pub(super) fn content_change(full: bool, text: &str, (start, end): (Pos, Pos), new: &str) -> Value {
+    if full {
+        json!([{"text": text}])
+    } else {
+        json!([{"range": {"start": position(start), "end": position(end)}, "text": new}])
     }
 }
 
@@ -849,18 +819,6 @@ fn position(at: Pos) -> Value {
     json!({"line": at.line(), "character": at.character()})
 }
 
-/// A context with `triggerKind` 3 after an incomplete list, 2 with the
-/// character before the cursor when it is one of `triggers`, and 1 otherwise.
-pub fn trigger_context(before: Option<char>, triggers: &[String], incomplete: bool) -> Value {
-    if incomplete {
-        return json!({"triggerKind": 3});
-    }
-    match before.map(String::from) {
-        Some(c) if triggers.contains(&c) => json!({"triggerKind": 2, "triggerCharacter": c}),
-        _ => json!({"triggerKind": 1}),
-    }
-}
-
 /// The `triggerCharacters` of a provider's options.
 fn trigger_characters(provider: &Value) -> Vec<String> {
     provider["triggerCharacters"]
@@ -872,181 +830,4 @@ fn trigger_characters(provider: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// The `TextDocumentSyncKind` a server advertises for changes.
-pub fn sync_kind(capabilities: &Value) -> u64 {
-    let sync = &capabilities["textDocumentSync"];
-    sync.as_u64()
-        .or_else(|| sync["change"].as_u64())
-        .unwrap_or(0)
-}
-
-/// Whether a completion answer is a list marked incomplete.
-pub fn is_incomplete(result: &std::result::Result<Value, Value>) -> bool {
-    result
-        .as_ref()
-        .is_ok_and(|a| a["isIncomplete"].as_bool() == Some(true))
-}
-
-/// The item labeled `label` in a completion answer, preferring one whose
-/// detail or label details name `package`.
-pub fn find_item(answer: &Value, label: &str, package: &str) -> Option<Value> {
-    let items = match answer {
-        Value::Array(items) => items.as_slice(),
-        _ => answer["items"].as_array().map_or(&[][..], Vec::as_slice),
-    };
-    let matching: Vec<&Value> = items
-        .iter()
-        .filter(|item| check::completion_has(&json!([item]), label))
-        .collect();
-    let names_package = |item: &Value| {
-        !package.is_empty()
-            && [&item["detail"], &item["labelDetails"]["description"]]
-                .iter()
-                .filter_map(|v| v.as_str())
-                .any(|text| text.contains(package))
-    };
-    matching
-        .iter()
-        .find(|item| names_package(item))
-        .or(matching.first())
-        .map(|item| (*item).clone())
-}
-
-/// The item labeled `label` in the first list that holds it, with the
-/// characters of `label` typed when it was asked: `list(k)` answers with
-/// the first `k` typed, from none to the whole label, so a server that cuts
-/// a long list by its ranking still lists the label once its prefix narrows
-/// the list (REQ-4008).
-pub fn listed_after_prefix(
-    label: &str,
-    mut list: impl FnMut(usize) -> Option<Value>,
-) -> Option<(usize, Value)> {
-    for k in 0..=label.chars().count() {
-        let answer = list(k)?;
-        if let Some(item) = find_item(&answer, label, "") {
-            return Some((k, item));
-        }
-    }
-    None
-}
-
-/// Whether an item's `additionalTextEdits` add an import naming `package`.
-pub fn has_import_edit(item: &Value, package: &str) -> bool {
-    item["additionalTextEdits"].as_array().is_some_and(|edits| {
-        edits
-            .iter()
-            .filter_map(|e| e["newText"].as_str())
-            .any(|text| text.contains("import") && text.contains(package))
-    })
-}
-
-/// The first `n` characters of `name`.
-pub fn prefix(name: &str, n: usize) -> String {
-    name.chars().take(n).collect()
-}
-
-/// The length of `text` in UTF-16 code units.
-pub fn utf16_len(text: &str) -> u32 {
-    text.chars().map(|c| c.len_utf16() as u32).sum()
-}
-
-/// The `k`th keystroke of typing `name` at `at`, counting from 1: where it
-/// inserts, after the `k - 1` characters already typed, and what.
-pub fn keystroke(at: Pos, name: &str, k: usize) -> (Pos, String) {
-    let typed = prefix(name, k - 1);
-    let key: String = name.chars().skip(k - 1).take(1).collect();
-    (at.shifted(utf16_len(&typed)), key)
-}
-
-/// The byte offset of the UTF-16 position `at` in `text`, or `None` when it
-/// is past the line's end or splits a character.
-pub fn offset(text: &str, at: Pos) -> Option<usize> {
-    let mut start = 0;
-    for _ in 0..at.line() {
-        start += text[start..].find('\n')? + 1;
-    }
-    let rest = &text[start..];
-    let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-    let mut units = 0;
-    for (i, c) in line.char_indices() {
-        if units == at.character() {
-            return Some(start + i);
-        }
-        units += c.len_utf16() as u32;
-    }
-    (units == at.character()).then_some(start + line.len())
-}
-
-/// The UTF-16 position of the byte offset `at` in `text`.
-pub fn pos_of(text: &str, at: usize) -> Pos {
-    let before = &text[..at];
-    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-    let line = before.matches('\n').count() as u32;
-    Pos(line, utf16_len(&before[line_start..]))
-}
-
-/// The byte offset of the `;` that ends the statement holding byte `from`:
-/// the first one outside strings and comments at the statement's level,
-/// once every parenthesis or bracket open at `from` has closed, so a select
-/// among a call's arguments ends with the call's statement. `None` when a
-/// `}` closes the statement's block first, or when a `{` opens at its level
-/// after a parenthesis open at `from` closed, as after a `for` header.
-pub fn statement_end(text: &str, from: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut open: Vec<u8> = Vec::new();
-    // The nesting of the statement's level, and whether `from` is inside
-    // parentheses or brackets on it.
-    let mut level: Option<(usize, bool)> = None;
-    let mut i = 0;
-    while i < bytes.len() {
-        if level.is_none() && i >= from {
-            let inner = open.iter().rev().take_while(|b| **b != b'{').count();
-            level = Some((open.len() - inner, inner > 0));
-        }
-        match bytes[i] {
-            quote @ (b'"' | b'\'') => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != quote && bytes[i] != b'\n' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-            }
-            b'/' if bytes.get(i + 1) == Some(&b'/') => {
-                i += text[i..].find('\n')?;
-            }
-            b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                i += text[i + 2..].find("*/")? + 3;
-            }
-            bracket @ (b'(' | b'[' | b'{') => {
-                if bracket == b'{'
-                    && let Some((depth, true)) = level
-                    && open.len() == depth
-                {
-                    return None;
-                }
-                open.push(bracket);
-            }
-            b')' | b']' | b'}' => {
-                open.pop();
-                if level.is_some_and(|(depth, _)| open.len() < depth) {
-                    return None;
-                }
-            }
-            b';' if level.is_some_and(|(depth, _)| open.len() == depth) => return Some(i),
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Replace `start..end` of `text` with `new`, or `None` when the range is
-/// outside the text or reversed.
-pub fn replace(text: &str, start: Pos, end: Pos, new: &str) -> Option<String> {
-    let (from, to) = (offset(text, start)?, offset(text, end)?);
-    if from > to {
-        return None;
-    }
-    Some(format!("{}{new}{}", &text[..from], &text[to..]))
 }

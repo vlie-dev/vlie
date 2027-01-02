@@ -6,12 +6,54 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
-use super::tokens;
+use super::{SHORT_DOCUMENT_LINES, tokens};
 
 /// The most lines of a document the requests are measured on.
 pub const LARGEST_DOCUMENT_LINES: usize = 5000;
+
+/// The LSP language identifier `file` is opened under.
+pub fn language_id(file: &Path) -> &'static str {
+    if file.extension().is_some_and(|extension| extension == "kt") {
+        "kotlin"
+    } else {
+        "java"
+    }
+}
+
+/// The files of one language a session opens.
+pub struct Documents<'a> {
+    /// The file every request but the ones below is measured on.
+    pub measured: &'a Path,
+    /// The largest file of at most [`SHORT_DOCUMENT_LINES`] lines.
+    pub short: Option<&'a Path>,
+    /// The file semantic tokens are measured on.
+    pub tokens: Option<&'a Path>,
+}
+
+impl<'a> Documents<'a> {
+    /// The documents of `project` among `sources`, every source file of one
+    /// language, or `None` when none is small enough to measure.
+    pub fn choose(project: &str, sources: &'a [(usize, PathBuf)], gaps: &mut Gaps) -> Option<Self> {
+        let measured = largest_up_to(sources, LARGEST_DOCUMENT_LINES)?;
+        Some(Self {
+            measured,
+            short: largest_up_to(sources, SHORT_DOCUMENT_LINES),
+            tokens: gaps.tokens_file(project, sources),
+        })
+    }
+
+    /// The file formatting is measured on: the measured one, which has
+    /// `measured_lines`, unless it is longer than [`SHORT_DOCUMENT_LINES`].
+    pub fn formatting_file(&self, measured_lines: usize) -> Option<&'a Path> {
+        if measured_lines <= SHORT_DOCUMENT_LINES {
+            Some(self.measured)
+        } else {
+            self.short
+        }
+    }
+}
 
 /// The largest source file of `language` under `dir` with at most
 /// `LARGEST_DOCUMENT_LINES` lines. `Ok(None)` when every source was read and
@@ -23,7 +65,7 @@ pub fn measured_file(dir: &Path, language: &str) -> Result<Option<PathBuf>> {
 
 /// The largest of `sources` with at most `max_lines` lines, ties broken by
 /// path, so two runs measure the same file.
-pub fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> Option<&Path> {
+fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> Option<&Path> {
     sources
         .iter()
         .filter(|(lines, _)| *lines <= max_lines)
@@ -85,6 +127,38 @@ pub struct Gaps {
 }
 
 impl Gaps {
+    /// Whether project `name` can be measured: its directory is `present`,
+    /// and under the `gate` it has a prepared project model.
+    pub fn admits(&mut self, name: &str, gate: bool, present: bool, modeled: bool) -> bool {
+        let gap = if !present {
+            format!("missing project {name}")
+        } else if gate && !modeled {
+            format!("missing prepared project model for {name}")
+        } else {
+            return true;
+        };
+        self.failures.push(gap);
+        false
+    }
+
+    /// Record that project `name` at `dir` gave no file to measure.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when the command names the project and nothing gates the
+    /// run, which would otherwise succeed without measuring it.
+    pub fn unmeasured(&mut self, name: &str, dir: &Path, named: bool, gate: bool) -> Result<()> {
+        if named && !gate {
+            bail!(
+                "no Java or Kotlin file of up to {LARGEST_DOCUMENT_LINES} lines \
+                 in {name} at {}",
+                dir.display()
+            );
+        }
+        self.failures.push(format!("no source file in {name}"));
+        Ok(())
+    }
+
     /// What a selection of `project`'s source files found. One that failed
     /// tells nothing of what is there, so under the `gate` it counts as a
     /// failure and gives `None`, and otherwise it ends the command.

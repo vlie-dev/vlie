@@ -34,7 +34,7 @@ fn facts() -> Facts {
         call(1, "plain", 1),
         call(2, "implemented", 1),
         call(3, "overloaded", 2),
-        r#"{"k":"summary","project":"p","jdk":"25","files":2,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
+        r#"{"k":"summary","project":"p","jdk":"25","files":2,"compilations":1,"errors":0,"unresolved":0,"max_unresolved":0}"#.to_string(),
     ]
     .join("\n");
     Facts::parse(Path::new("/p"), &text).unwrap()

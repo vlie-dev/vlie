@@ -180,7 +180,7 @@ packages = ["vlie-fixtures-tests", "vlie-oracle-tests", "vlie-corpus-tests"]
 
 [[group]]
 name = "Benchmark and release tooling contracts"
-packages = ["vlie-bench-tests", "vlie-bench-harness-tests", "vlie-bench-interactive-tests", "vlie-release-check-tests"]
+packages = ["vlie-bench-tests", "vlie-bench-harness-tests", "vlie-bench-interactive-tests", "vlie-bench-servers-tests", "vlie-release-check-tests"]
 
 [[group]]
 name = "Development tooling unit contracts"

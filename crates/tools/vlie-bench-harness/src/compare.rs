@@ -20,7 +20,6 @@
 //! both.
 
 use std::fmt::Write as _;
-use std::io::Write as _;
 
 use anyhow::{Result, bail};
 use clap::Args;
@@ -256,26 +255,39 @@ fn validate_records(base: &Record, change: &Record) -> Result<()> {
     Ok(())
 }
 
-pub fn run(args: &CompareArgs) -> Result<()> {
-    let root = workspace_root()?;
-    let base = Record::load(&root, &args.base)?;
-    let change = Record::load(&root, &args.change)?;
-    validate_records(&base, &change)?;
+impl CompareArgs {
+    /// Read the two selected records.
+    ///
+    /// # Errors
+    /// Returns an error when the workspace or a record cannot be read.
+    pub fn load(&self) -> Result<(Record, Record)> {
+        let root = workspace_root()?;
+        Ok((
+            Record::load(&root, &self.base)?,
+            Record::load(&root, &self.change)?,
+        ))
+    }
+}
 
-    let _ = writeln!(std::io::stdout(), "base:   {}", base.conditions.describe());
-    let _ = writeln!(
-        std::io::stdout(),
-        "change: {}",
-        change.conditions.describe()
-    );
-    let _ = write!(
-        std::io::stdout(),
+/// Write to `out` the comparison of `change` against `base`, or refuse the
+/// two records when they can't be compared. A regression doesn't fail the
+/// comparison: the page names it.
+///
+/// # Errors
+/// Returns an error for incompatible records or a failed write.
+pub fn report(base: &Record, change: &Record, out: &mut dyn std::io::Write) -> Result<()> {
+    validate_records(base, change)?;
+
+    writeln!(out, "base:   {}", base.conditions.describe())?;
+    writeln!(out, "change: {}", change.conditions.describe())?;
+    write!(
+        out,
         "{}",
         conditions_note(&base.conditions, &change.conditions)
-    );
+    )?;
 
-    let rows = compare(&base, &change);
-    let unmatched = unmatched(&base, &change);
+    let rows = compare(base, change);
+    let unmatched = unmatched(base, change);
     if rows.is_empty() {
         bail!(
             "the records share no timing or memory figure to compare; measured in one alone: {}",
@@ -286,42 +298,36 @@ pub fn run(args: &CompareArgs) -> Result<()> {
             }
         );
     }
-    let _ = writeln!(std::io::stdout());
-    let _ = writeln!(
-        std::io::stdout(),
+    writeln!(out)?;
+    writeln!(
+        out,
         "| project | figure | base | change | difference | threshold | verdict |\n\
          | --- | --- | --- | --- | --- | --- | --- |"
-    );
+    )?;
     for row in &rows {
-        let _ = writeln!(std::io::stdout(), "{}", row.render());
+        writeln!(out, "{}", row.render())?;
     }
 
     if !unmatched.is_empty() {
-        let _ = writeln!(std::io::stdout());
-        let _ = writeln!(
-            std::io::stdout(),
-            "Measured in one record alone, so not compared:"
-        );
-        let _ = writeln!(std::io::stdout());
+        writeln!(out)?;
+        writeln!(out, "Measured in one record alone, so not compared:")?;
+        writeln!(out)?;
         for figure in &unmatched {
-            let _ = writeln!(std::io::stdout(), "- {figure}");
+            writeln!(out, "- {figure}")?;
         }
     }
 
-    let counts = changed_counts(&base, &change);
+    let counts = changed_counts(base, change);
     if !counts.is_empty() {
-        let _ = writeln!(std::io::stdout());
-        let _ = writeln!(std::io::stdout(), "Counted work that changed:");
-        let _ = writeln!(std::io::stdout());
-        let _ = writeln!(
-            std::io::stdout(),
+        writeln!(out)?;
+        writeln!(out, "Counted work that changed:")?;
+        writeln!(out)?;
+        writeln!(
+            out,
             "| project | counter | base | change |\n| --- | --- | --- | --- |"
-        );
+        )?;
         for (project, counter, before, after) in &counts {
-            let _ = writeln!(
-                std::io::stdout(),
-                "| {project} | {counter} | {before} | {after} |"
-            );
+            writeln!(out, "| {project} | {counter} | {before} | {after} |")?;
         }
     }
 
@@ -331,30 +337,29 @@ pub fn run(args: &CompareArgs) -> Result<()> {
         .map(|r| r.project.as_str())
         .collect();
     regressed.dedup();
-    let _ = writeln!(std::io::stdout());
+    writeln!(out)?;
     if regressed.is_empty() {
-        let _ = writeln!(std::io::stdout(), "No regression under REQ-3918.");
+        writeln!(out, "No regression under REQ-3918.")?;
         return Ok(());
     }
     // REQ-7413: a regression goes into the pull request with a flamegraph of
     // the regressed run.
-    let _ = writeln!(
-        std::io::stdout(),
+    writeln!(
+        out,
         "Regressed: attach a flamegraph of each regressed run to the pull request:"
-    );
+    )?;
     let jobs = if change.conditions.jobs == "auto" {
         String::new()
     } else {
         format!(" --jobs {}", change.conditions.jobs)
     };
     for project in regressed {
-        let _ = writeln!(
-            std::io::stdout(),
+        writeln!(
+            out,
             "  cargo flamegraph --profile dist -p vlied --bin vlied -o target/bench/{}-{}-{project}.svg \
              -- --oneshot check tests/.cache/check-corpus/{project}{jobs}",
-            change.conditions.revision,
-            change.label
-        );
+            change.conditions.revision, change.label
+        )?;
     }
     Ok(())
 }

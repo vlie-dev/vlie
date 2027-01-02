@@ -413,7 +413,7 @@ to return inconsistent query results for the same workspace state.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/daemon.rs]
 
 On each of the five daemon benchmark projects (`disruptor`, `hikaricp`,
 `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon

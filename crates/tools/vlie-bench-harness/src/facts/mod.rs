@@ -11,6 +11,7 @@ pub mod cache;
 pub mod check;
 pub mod documents;
 mod edits;
+pub use edits::{ImportRemoval, import_removal};
 pub mod positions;
 mod rename;
 pub mod schema;
@@ -18,10 +19,10 @@ pub mod schema;
 use std::io::Write as _;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
+use vlie_core::{OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
 
 use self::schema::{
     Block, Call, Comment, Decl, Diag, Fact, FileFact, Import, Label, Lit, Ref, ScopeFact, Select,
@@ -273,7 +274,8 @@ impl Facts {
             .replace('\\', "/")
     }
 
-    /// The facts file's text, one line per fact, in the order the oracle writes.
+    /// The facts file's text, one line per fact: grouped by kind, each kind in
+    /// the order read, and the summary last.
     ///
     /// # Errors
     /// Returns an error if a fact cannot be serialized as JSON.
@@ -317,11 +319,15 @@ impl Facts {
 /// every server against wrong answers.
 pub fn derive(project: &Path, jdk_home: &Path, max_unresolved: usize) -> Result<Facts> {
     let cache = vlie_core::user_cache_dir().join("bench").join("facts");
-    derive_into(project, jdk_home, max_unresolved, &cache)
+    derive_with(&OsProcessRunner, project, jdk_home, max_unresolved, &cache)
 }
 
-/// [`derive()`], caching under `dir`.
-pub fn derive_into(
+/// [`derive()`], caching under `dir` and running `java` through `runner`.
+///
+/// # Errors
+/// Fails as [`derive()`] does.
+pub fn derive_with(
+    runner: &dyn ProcessRunner,
     project: &Path,
     jdk_home: &Path,
     max_unresolved: usize,
@@ -335,14 +341,14 @@ pub fn derive_into(
         )
     })?;
     let java = jdk_home.join("bin").join("java");
-    let version = java_version(&java)?;
+    let version = java_version(runner, &java)?;
     let key = cache::key(project, &config, &version, &oracle_program())?;
     let path = dir.join(format!("{name}-{key:032x}.jsonl"));
     let facts = match cached(project, &path) {
         Some(facts) => facts,
         None => {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-            run_oracle(&java, project, &path, max_unresolved)?;
+            run_oracle(runner, &java, project, &path, max_unresolved)?;
             let facts = Facts::load(project, &path)?;
             facts.check_counts()?;
             facts
@@ -402,39 +408,53 @@ fn project_name(project: &Path) -> String {
 }
 
 /// The whole text `java -version` prints, which names the JDK's build.
-fn java_version(java: &Path) -> Result<String> {
-    let output = Command::new(java)
-        .arg("-version")
-        .output()
+fn java_version(runner: &dyn ProcessRunner, java: &Path) -> Result<String> {
+    let output = runner
+        .output(&ProcessRequest::new(java).arg("-version"))
         .with_context(|| format!("running {} -version; is a JDK installed?", java.display()))?;
-    if !output.status.success() {
-        bail!("{} -version exited with {}", java.display(), output.status);
+    if !output.success {
+        bail!("{} -version {}", java.display(), ending(&output));
     }
     Ok(String::from_utf8_lossy(&output.stderr).trim().to_string())
 }
 
-/// Runs the oracle, which writes `out` only when the compile is within the threshold.
-fn run_oracle(java: &Path, project: &Path, out: &Path, max_unresolved: usize) -> Result<()> {
-    let mut command = Command::new(java);
-    for export in ORACLE_EXPORTS {
-        command.arg("--add-exports").arg(export);
+/// How a failed process ended.
+fn ending(output: &ProcessOutput) -> String {
+    match output.code {
+        Some(code) => format!("exited with status {code}"),
+        None => "was terminated by a signal".to_string(),
     }
-    let output = command
+}
+
+/// Runs the oracle, which writes `out` only when the compile is within the threshold.
+fn run_oracle(
+    runner: &dyn ProcessRunner,
+    java: &Path,
+    project: &Path,
+    out: &Path,
+    max_unresolved: usize,
+) -> Result<()> {
+    let mut request = ProcessRequest::new(java);
+    for export in ORACLE_EXPORTS {
+        request = request.arg("--add-exports").arg(export);
+    }
+    let request = request
         .arg(oracle_program())
         .arg(project)
         .arg(out)
         .arg("--max-unresolved")
-        .arg(max_unresolved.to_string())
-        .output()
+        .arg(max_unresolved.to_string());
+    let output = runner
+        .output(&request)
         .with_context(|| format!("running {}", java.display()))?;
-    if !output.status.success() {
+    if !output.success {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let tail: Vec<&str> = stderr.lines().rev().take(25).collect();
         let tail: Vec<&str> = tail.into_iter().rev().collect();
         bail!(
-            "the javac oracle failed on project {} ({}):\n{}",
+            "the javac oracle {} on project {}:\n{}",
+            ending(&output),
             project_name(project),
-            output.status,
             tail.join("\n")
         );
     }

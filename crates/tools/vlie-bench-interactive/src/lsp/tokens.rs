@@ -19,6 +19,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
+use super::sources::language_id;
 use super::{REQUEST_TIMEOUT, file_uri, readiness};
 use vlie_bench_harness::budgets::Budget as Threshold;
 use vlie_bench_harness::lsp_client::Client;
@@ -79,12 +80,9 @@ pub fn nearest(sources: &[(usize, PathBuf)]) -> Option<&Path> {
 }
 
 /// Time `rounds` rounds of full, delta and range requests on `file`, which
-/// is opened unless it is `open` already.
-pub fn sample(client: &mut Client, file: &Path, open: &str, rounds: usize) -> Result<Samples> {
-    sample_mode(client, file, open, rounds, false)
-}
-
-pub(super) fn sample_mode(
+/// is opened unless it is `open` already. A `checks_only` run keeps a zero for
+/// each answer it would time.
+pub fn sample(
     client: &mut Client,
     file: &Path,
     open: &str,
@@ -94,12 +92,7 @@ pub(super) fn sample_mode(
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
     if uri != open {
-        let language = if file.extension().is_some_and(|e| e == "kt") {
-            "kotlin"
-        } else {
-            "java"
-        };
-        client.open(&uri, language, &text)?;
+        client.open(&uri, language_id(file), &text)?;
     }
     let mut document = Document {
         client,

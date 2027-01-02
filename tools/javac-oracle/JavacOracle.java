@@ -1067,7 +1067,9 @@ public final class JavacOracle {
                 boolean own = parent instanceof BlockTree || parent instanceof ClassTree
                     || parent instanceof IfTree i && i.getElseStatement() == node
                     || parent instanceof TryTree t && t.getFinallyBlock() == node;
-                block("block", start(node), end(node) - 1, own ? start(node) : start(parent));
+                // javac starts a static initializer at its `static`.
+                int open = node.isStatic() ? text.findBrace(start(node), end(node)) : start(node);
+                block("block", open, end(node) - 1, own ? start(node) : start(parent));
             }
             return super.visitBlock(node, p);
         }

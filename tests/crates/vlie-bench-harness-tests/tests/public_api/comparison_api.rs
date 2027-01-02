@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use clap::Parser;
-use vlie_bench_harness::compare::{CompareArgs, run};
+use vlie_bench_harness::compare::{CompareArgs, report};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Stats, Unit};
 
 #[derive(Parser)]
@@ -13,7 +13,8 @@ struct Cli {
 }
 
 fn compare_paths(base: &str, change: &str) -> Result<()> {
-    run(&Cli::parse_from(["compare", base, change]).args)
+    let (base, change) = Cli::parse_from(["compare", base, change]).args.load()?;
+    report(&base, &change, &mut std::io::sink())
 }
 
 fn compare_records(base: &Record, change: &Record) -> Result<()> {
@@ -136,28 +137,6 @@ fn nightly_records_compare_only_on_the_same_runner_class() {
     );
 }
 
-/// Re-enter the actual public comparison in a child test process, isolating
-/// stdout capture from other tests. No benchmark or external compiler runs.
-const OUTPUT_BASE: &str = "VLIE_TEST_COMPARISON_BASE";
-const OUTPUT_CHANGE: &str = "VLIE_TEST_COMPARISON_CHANGE";
-const OUTPUT_RESULT: &str = "VLIE_TEST_COMPARISON_RESULT ";
-
-fn run_output_child() -> bool {
-    use std::io::Write as _;
-
-    let Ok(base) = std::env::var(OUTPUT_BASE) else {
-        return false;
-    };
-    let change = std::env::var(OUTPUT_CHANGE).unwrap();
-    let result = compare_paths(&base, &change);
-    let result = match result {
-        Ok(()) => "ok".to_string(),
-        Err(error) => format!("error: {error}"),
-    };
-    writeln!(std::io::stdout(), "\n{OUTPUT_RESULT}{result}").unwrap();
-    true
-}
-
 struct ComparisonOutput {
     page: String,
     result: String,
@@ -235,28 +214,15 @@ impl ComparisonOutput {
 }
 
 fn comparison_output(base: &Record, change: &Record) -> ComparisonOutput {
-    let dir = tempfile::tempdir().unwrap();
-    let mut before = base.clone();
-    before.label = "base".into();
-    let mut after = change.clone();
-    after.label = "change".into();
-    let before = before.save(dir.path()).unwrap();
-    let after = after.save(dir.path()).unwrap();
-    let name = std::thread::current().name().unwrap().to_string();
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &name, "--nocapture"])
-        .env(OUTPUT_BASE, before)
-        .env(OUTPUT_CHANGE, after)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let page = String::from_utf8(output.stdout).unwrap();
-    let result = page
-        .lines()
-        .find_map(|line| line.strip_prefix(OUTPUT_RESULT))
-        .expect("the child actually ran the public comparison")
-        .to_string();
-    ComparisonOutput { page, result }
+    let mut page = Vec::new();
+    let result = match report(base, change, &mut page) {
+        Ok(()) => "ok".to_string(),
+        Err(error) => format!("error: {error}"),
+    };
+    ComparisonOutput {
+        page: String::from_utf8(page).unwrap(),
+        result,
+    }
 }
 
 fn stats(min: f64, spread: f64) -> Stats {
@@ -303,9 +269,6 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
 /// 14% with one: the spread, not the 5% floor, sets the threshold.
 #[test]
 fn a_noisy_base_raises_the_threshold_to_its_spread() {
-    if run_output_child() {
-        return;
-    }
     let base = stats(1.0, 0.13);
     assert!(!is_regression(&base, &stats(1.12, 0.01)));
     assert!(is_regression(&base, &stats(1.14, 0.01)));
@@ -314,9 +277,6 @@ fn a_noisy_base_raises_the_threshold_to_its_spread() {
 /// A noisy change raises the threshold the same way a noisy base does.
 #[test]
 fn a_noisy_change_raises_the_threshold_to_its_spread() {
-    if run_output_child() {
-        return;
-    }
     let base = stats(1.0, 0.01);
     assert!(!is_regression(&base, &stats(1.09, 0.10)));
     assert!(is_regression(&base, &stats(1.11, 0.10)));
@@ -325,9 +285,6 @@ fn a_noisy_change_raises_the_threshold_to_its_spread() {
 /// Two quiet runs still need more than 5% to flag.
 #[test]
 fn quiet_runs_are_held_to_the_five_percent_floor() {
-    if run_output_child() {
-        return;
-    }
     let base = stats(2.0, 0.01);
     assert!(!is_regression(&base, &stats(2.09, 0.02)));
     assert!(is_regression(&base, &stats(2.11, 0.02)));
@@ -336,9 +293,6 @@ fn quiet_runs_are_held_to_the_five_percent_floor() {
 /// A change faster than its base is never a regression.
 #[test]
 fn an_improvement_is_not_a_regression() {
-    if run_output_child() {
-        return;
-    }
     assert!(!is_regression(&stats(1.0, 0.0), &stats(0.5, 0.0)));
 }
 
@@ -346,9 +300,6 @@ fn an_improvement_is_not_a_regression() {
 /// one, another processor is another machine.
 #[test]
 fn a_changed_processor_is_named_and_warns_only_without_a_runner_class() {
-    if run_output_child() {
-        return;
-    }
     let mut base = with_timing(record("4", vec![]));
     let mut change = base.clone();
     let same = comparison_output(&base, &change);
@@ -375,9 +326,6 @@ fn a_changed_processor_is_named_and_warns_only_without_a_runner_class() {
 /// A share moves with the figure it's of, so it's never a row of its own.
 #[test]
 fn compare_leaves_out_shares() {
-    if run_output_child() {
-        return;
-    }
     let with_growth = |growth| {
         let figures = vec![Figure::new("growth", Unit::Percent, vec![growth])];
         record("4", figures)
@@ -398,9 +346,6 @@ fn compare_leaves_out_shares() {
 /// are never judged as timings.
 #[test]
 fn compare_skips_phase_times_off_one_worker_and_counts() {
-    if run_output_child() {
-        return;
-    }
     let figures = |total: f64, phase: f64| {
         vec![
             Figure::new("total", Unit::Seconds, vec![total, total]),
@@ -437,9 +382,6 @@ fn compare_skips_phase_times_off_one_worker_and_counts() {
 /// An error in a later run counts as much as one in the first.
 #[test]
 fn changed_counts_reads_every_run() {
-    if run_output_child() {
-        return;
-    }
     let errors = |samples: &[f64]| {
         record(
             "1",
@@ -459,9 +401,6 @@ fn changed_counts_reads_every_run() {
 
 #[test]
 fn a_base_of_zero_has_no_percentage() {
-    if run_output_child() {
-        return;
-    }
     let of = |samples: &[f64]| {
         record(
             "1",
@@ -487,9 +426,6 @@ fn a_base_of_zero_has_no_percentage() {
 
 #[test]
 fn a_figure_one_record_lacks_is_named_with_its_record() {
-    if run_output_child() {
-        return;
-    }
     let total = Figure::new("total", Unit::Seconds, vec![1.0]);
     let mut base = record(
         "4",
@@ -520,9 +456,6 @@ fn a_figure_one_record_lacks_is_named_with_its_record() {
 
 #[test]
 fn changed_counts_reports_removed_base_counters() {
-    if run_output_child() {
-        return;
-    }
     let base = record(
         "1",
         vec![
@@ -539,9 +472,6 @@ fn changed_counts_reports_removed_base_counters() {
 
 #[test]
 fn compare_treats_parse_bytes_metadata_as_count_not_memory_regression() {
-    if run_output_child() {
-        return;
-    }
     let make = |secs: f64, bytes: f64| Record {
         kind: "parse".into(),
         label: "parse".into(),
@@ -577,5 +507,24 @@ fn compare_treats_parse_bytes_metadata_as_count_not_memory_regression() {
     assert_eq!(
         result.changed_counts(),
         vec![("kotlin (full)".into(), "bytes".into(), 1000.0, 5000.0)]
+    );
+}
+
+#[test]
+fn comparison_reports_a_writer_failure() {
+    struct FailedWriter;
+    impl std::io::Write for FailedWriter {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let base = with_timing(record("1", vec![]));
+    let error = report(&base, &base, &mut FailedWriter).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::BrokenPipe
     );
 }

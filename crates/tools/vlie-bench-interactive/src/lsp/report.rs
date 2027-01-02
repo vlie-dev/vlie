@@ -6,7 +6,7 @@
 use super::sample::{FAILED_LOOKUPS, METHODS};
 use super::tokens;
 use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
-use std::io::Write as _;
+use std::fmt::Write as _;
 use vlie_bench_harness::budgets::Budget;
 use vlie_bench_harness::record::{Bound, Figure, ProjectRecord, Record, Stats};
 
@@ -45,17 +45,18 @@ fn verdict(p95: f64, budget: Option<Bound>, limit: Option<Bound>) -> String {
 }
 
 /// The verdict on `p95` seconds against one budget.
-pub fn judged(p95: f64, budget: Bound) -> String {
+fn judged(p95: f64, budget: Bound) -> String {
     let word = if budget.admits(p95) { "within" } else { "OVER" };
     format!("{word} {:.0}ms", budget.limit * 1000.0)
 }
 
 /// The report: each method's p50 and p95 against its class's budget.
-pub(super) fn print(record: &Record) {
-    let _ = writeln!(std::io::stdout(), "{}", record.conditions.describe());
+pub fn render(record: &Record) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", record.conditions.describe());
     for project in &record.projects {
-        let _ = writeln!(std::io::stdout());
-        let _ = writeln!(std::io::stdout(), "{}", project.name);
+        let _ = writeln!(out);
+        let _ = writeln!(out, "{}", project.name);
         if let Some(stats) = project
             .figure("cold start: syntax answer")
             .and_then(Figure::stats)
@@ -66,7 +67,7 @@ pub(super) fn print(record: &Record) {
                 "OVER"
             };
             let _ = writeln!(
-                std::io::stdout(),
+                out,
                 "  cold start, syntax answer: {:.0} ms (spread {:.0}%), \
                  {verdict} the {:.0} ms budget",
                 stats.min * 1000.0,
@@ -74,11 +75,12 @@ pub(super) fn print(record: &Record) {
                 COLD_START_BUDGET.limit * 1000.0
             );
         }
-        if let Some(index) = project.figure("index: time to indexed") {
-            let first = index.samples.first().copied().unwrap_or(f64::NAN);
+        if let Some(index) = project.figure("index: time to indexed")
+            && let Some(&first) = index.samples.first()
+        {
             let warm = Stats::of(index.samples.get(1..).unwrap_or(&[]));
             let _ = writeln!(
-                std::io::stdout(),
+                out,
                 "  index: {:.0} ms on the first run{}",
                 first * 1000.0,
                 warm.map_or(String::new(), |w| format!(
@@ -93,7 +95,7 @@ pub(super) fn print(record: &Record) {
             .and_then(Figure::stats)
         {
             let _ = writeln!(
-                std::io::stdout(),
+                out,
                 "  keystroke, p95 of reparse and syntax answer: {:.1} ms (spread {:.0}%), \
                  budget {:.0} ms",
                 stats.min * 1000.0,
@@ -106,30 +108,26 @@ pub(super) fn print(record: &Record) {
             .and_then(Figure::stats)
         {
             let _ = writeln!(
-                std::io::stdout(),
+                out,
                 "  warm-up after diagnostics: {:.0} ms (spread {:.0}%), before the figures below",
                 stats.min * 1000.0,
                 stats.spread() * 100.0
             );
         }
         let _ = writeln!(
-            std::io::stdout(),
+            out,
             "  {:<34} {:<26} {:>8} {:>8} {:>8} {:>7}",
-            "method",
-            "class",
-            "budget",
-            "p50",
-            "p95",
-            "spread"
+            "method", "class", "budget", "p50", "p95", "spread"
         );
         for row in method_rows(project).into_iter().chain(token_rows(project)) {
-            let _ = writeln!(std::io::stdout(), "{row}");
+            let _ = writeln!(out, "{row}");
         }
     }
+    out
 }
 
 /// The report's row for each method `project` has figures or errors for.
-pub fn method_rows(project: &ProjectRecord) -> Vec<String> {
+fn method_rows(project: &ProjectRecord) -> Vec<String> {
     let mut rows = Vec::new();
     for &(method, class, _) in METHODS {
         let stats = |label: &str| {
@@ -186,7 +184,7 @@ pub fn method_rows(project: &ProjectRecord) -> Vec<String> {
 
 /// The report's row for each semantic-tokens request `project` has figures
 /// for, with a verdict against its budget.
-pub fn token_rows(project: &ProjectRecord) -> Vec<String> {
+fn token_rows(project: &ProjectRecord) -> Vec<String> {
     tokens::ROWS
         .iter()
         .filter_map(|&(row, budget)| {

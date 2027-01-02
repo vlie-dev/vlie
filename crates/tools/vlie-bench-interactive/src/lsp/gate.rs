@@ -9,15 +9,18 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, ensure};
 use serde_json::json;
 
+use super::sources::language_id;
 use super::{Class, REQUEST_TIMEOUT, percentile, report, sample, tokens};
 use vlie_bench_harness::budgets::Budget;
 use vlie_bench_harness::facts::check::completion_has;
 use vlie_bench_harness::facts::positions::{Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
-use vlie_bench_harness::lsp_client::{Client, InFlight, Response};
+use vlie_bench_harness::lsp_client::{Client, InFlight};
 use vlie_bench_harness::record::{Bound, Figure, Record, Unit};
-use vlie_bench_harness::sampler::{Sampler, resident_at};
-use vlie_bench_harness::soak::{COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit};
+use vlie_bench_harness::sampler::{Sampler, window_rss};
+use vlie_bench_harness::soak::{
+    COMPLETION_EVERY, EDITS, GROWTH, PACE, WINDOW, collect_completions, growth_figure, space_edit,
+};
 use vlie_bench_harness::summary;
 
 fn completion_figure(window: usize) -> String {
@@ -28,9 +31,6 @@ fn completion_figure(window: usize) -> String {
 pub fn memory_figure(window: usize) -> String {
     format!("soak RSS window {window}")
 }
-
-/// Name of the soak memory-growth figure.
-pub const GROWTH: &str = "soak RSS growth";
 
 /// How far the last RSS window of one session's soak is above its first, in
 /// percent, or `None` when the session lacks a window. Only the windows of one
@@ -46,11 +46,6 @@ pub fn growth(figures: &[Figure]) -> Option<Figure> {
     let windows = windows?;
     let (first, last) = (windows.first()?, windows.last()?);
     Some(growth_figure(vec![100.0 * (last - first) / first]))
-}
-
-/// Builds the budgeted soak growth figure from recorded session samples.
-pub fn growth_figure(samples: Vec<f64>) -> Figure {
-    Figure::new(GROWTH, Unit::Percent, samples).with_budget(Budget::MemoryGrowth.bound())
 }
 
 /// Complete the `figures` of all sessions with the budgeted ones of the soak
@@ -79,20 +74,16 @@ pub(super) fn soak(
 ) -> Result<()> {
     let target = completion_site(client, opened_uri, candidates)?;
     let mut previous_window = Instant::now();
-    soak_edits_mode(
+    soak_edits(
         client,
         &target,
         PACE,
         EDITS,
         |window| {
             let at = Instant::now();
-            let readings = sampler.samples();
-            ensure!(
-                readings.iter().any(|sample| sample.at > previous_window),
-                "no new RSS sample in window {window}"
-            );
+            let rss = window_rss(&sampler.samples(), previous_window, at, window)?;
             previous_window = at;
-            resident_at(&readings, at).ok_or_else(|| anyhow::anyhow!("missing RSS window {window}"))
+            Ok(rss)
         },
         figures,
         checks_only,
@@ -124,12 +115,7 @@ pub fn completion_site(
         let opened = uri != opened_uri;
         if opened {
             let text = std::fs::read_to_string(&site.file)?;
-            let language = if site.file.extension().is_some_and(|ext| ext == "kt") {
-                "kotlin"
-            } else {
-                "java"
-            };
-            client.open(&uri, language, &text)?;
+            client.open(&uri, language_id(&site.file), &text)?;
         }
         let here = json!({"line": site.position.0, "character": site.position.1});
         let response = client.request(
@@ -156,19 +142,9 @@ pub fn completion_site(
 }
 
 /// Record each completed RSS window immediately and retain completed latency
-/// windows even if a later request or memory reading fails.
+/// windows even if a later request or memory reading fails. `edits` is a whole
+/// number of windows.
 pub fn soak_edits(
-    client: &mut Client,
-    target: &SoakTarget,
-    pace: Duration,
-    edits: usize,
-    rss: impl FnMut(usize) -> Result<u64>,
-    figures: &mut Vec<Figure>,
-) -> Result<()> {
-    soak_edits_mode(client, target, pace, edits, rss, figures, false)
-}
-
-fn soak_edits_mode(
     client: &mut Client,
     target: &SoakTarget,
     pace: Duration,
@@ -177,6 +153,10 @@ fn soak_edits_mode(
     figures: &mut Vec<Figure>,
     checks_only: bool,
 ) -> Result<()> {
+    ensure!(
+        edits.is_multiple_of(WINDOW),
+        "a soak of {edits} edits doesn't end with a window of {WINDOW}"
+    );
     let started = Instant::now();
     let here = json!({"line": target.position.0, "character": target.position.1});
     let mut samples = vec![Vec::new(); edits / WINDOW];
@@ -199,7 +179,7 @@ fn soak_edits_mode(
                     edit / WINDOW,
                 )?;
             }
-            collect_completions_mode(
+            collect_completions(
                 &mut samples,
                 flight.harvest(client),
                 &target.label,
@@ -216,7 +196,7 @@ fn soak_edits_mode(
         }
         Ok(())
     })();
-    let drained = collect_completions_mode(
+    let drained = collect_completions(
         &mut samples,
         flight.drain(client),
         &target.label,
@@ -245,56 +225,6 @@ fn soak_edits_mode(
     Ok(())
 }
 
-/// Records valid completion latencies by window, reporting the first failure.
-pub fn collect_completions(
-    samples: &mut [Vec<f64>],
-    answers: Vec<(usize, Result<Response>)>,
-    label: &str,
-) -> Result<()> {
-    collect_completions_mode(samples, answers, label, false)
-}
-
-fn collect_completions_mode(
-    samples: &mut [Vec<f64>],
-    answers: Vec<(usize, Result<Response>)>,
-    label: &str,
-    checks_only: bool,
-) -> Result<()> {
-    let mut failure = None;
-    for (window, answer) in answers {
-        let response = match answer {
-            Ok(response) => response,
-            Err(error) => {
-                failure.get_or_insert(error);
-                continue;
-            }
-        };
-        if !(response
-            .result
-            .as_ref()
-            .is_ok_and(|answer| completion_has(answer, label)))
-        {
-            failure.get_or_insert_with(|| {
-                anyhow::anyhow!(
-                    "soak completion failed in window {} for {label}: {}",
-                    window + 1,
-                    match &response.result {
-                        Ok(_) => "expected label missing".to_string(),
-                        Err(error) => error.to_string(),
-                    }
-                )
-            });
-            continue;
-        }
-        samples[window].push(if checks_only {
-            0.0
-        } else {
-            response.latency().as_secs_f64()
-        });
-    }
-    failure.map_or(Ok(()), Err)
-}
-
 /// Evaluate all recorded budgets, emitting the summary before failing CI.
 pub(super) fn check(passed: bool, summary: &str) -> Result<()> {
     summary::emit(summary)?;
@@ -305,13 +235,9 @@ pub(super) fn check(passed: bool, summary: &str) -> Result<()> {
     Ok(())
 }
 
-/// Evaluates the recorded budgets and returns the verdict and summary.
-pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> (bool, String) {
-    evaluate_mode(record, failures, without_tokens, false)
-}
-
-/// Check required successful replies and memory, optionally omitting latency thresholds.
-pub fn evaluate_mode(
+/// Judges the recorded budgets and returns the verdict and summary. A
+/// `checks_only` run requires successful replies and memory, not latencies.
+pub fn evaluate(
     record: &Record,
     failures: &[String],
     without_tokens: &[String],

@@ -300,3 +300,24 @@ Reports J05016 Third.
     assert!(!missing_reqs.contains(&"J05014"));
     assert!(missing_reqs.contains(&"J06004"));
 }
+
+/// REQ-7032 and REQ-7426: release builds use the portable distribution profile.
+#[test]
+fn distribution_profile_is_portable_and_uses_fat_lto() {
+    let root = workspace_root();
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let config: toml::Value = toml::from_str(&manifest).unwrap();
+    let profile = &config["profile"]["dist"];
+    assert_eq!(profile["lto"].as_str(), Some("fat"));
+    assert_eq!(profile["codegen-units"].as_integer(), Some(1));
+    let workflow =
+        std::fs::read_to_string(root.join(".github/workflows/release-build.yml")).unwrap();
+    for package in ["vlie", "vlied"] {
+        assert!(workflow.contains(&format!("--profile dist -p {package} --target")));
+    }
+    let cargo_config = std::fs::read_to_string(root.join(".cargo/config.toml")).unwrap();
+    for text in [&manifest, &workflow, &cargo_config] {
+        assert!(!text.contains("target-cpu=native"));
+        assert!(!text.contains("target-cpu native"));
+    }
+}

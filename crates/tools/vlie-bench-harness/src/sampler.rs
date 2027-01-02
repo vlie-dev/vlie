@@ -18,8 +18,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, RefreshKind, System};
 
+use crate::lsp_client::tree::Running;
 use crate::lsp_client::{Tree, refresh};
 
 /// How often the sampler reads the process tree.
@@ -105,9 +107,52 @@ impl Drop for Sampler {
     }
 }
 
+/// One process of the machine, as a [`Reader`] reads it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Observed {
+    /// Identity of the process that was observed.
+    pub process: Running,
+    /// Whether it has ended and only waits to be waited for.
+    pub exited: bool,
+    /// Its resident memory, in bytes.
+    pub memory: u64,
+    /// The user and system processor time it has used, in milliseconds.
+    pub cpu_ms: u64,
+}
+
+/// The machine's processes, as a [`Reader`] reads them.
+pub trait ProcessTable {
+    /// Every process listed now.
+    fn look(&mut self) -> Vec<Observed>;
+}
+
+/// The process table of this machine.
+pub struct SystemTable(System);
+
+impl ProcessTable for SystemTable {
+    fn look(&mut self) -> Vec<Observed> {
+        let running = refresh(
+            &mut self.0,
+            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+        );
+        running
+            .into_iter()
+            .filter_map(|process| {
+                let read = self.0.process(process.pid)?;
+                Some(Observed {
+                    process,
+                    exited: matches!(read.status(), ProcessStatus::Zombie | ProcessStatus::Dead),
+                    memory: read.memory(),
+                    cpu_ms: read.accumulated_cpu_time(),
+                })
+            })
+            .collect()
+    }
+}
+
 /// Reads one process tree, remembering what it saw of it.
-pub struct Reader {
-    system: System,
+pub struct Reader<T = SystemTable> {
+    table: T,
     root: Pid,
     /// The tree, from the first reading on.
     tree: Option<Tree>,
@@ -117,48 +162,55 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// A reader of the tree under `root`, or `None` on a platform whose
+    /// processes can't be read.
+    pub fn new(root: u32) -> Option<Self> {
+        let system = System::new_with_specifics(RefreshKind::nothing()).ok()?;
+        Some(Self::over(SystemTable(system), root))
+    }
+}
+
+impl<T: ProcessTable> Reader<T> {
+    /// A reader of the tree under `root` among the processes of `table`.
+    pub fn over(table: T, root: u32) -> Self {
+        Self {
+            table,
+            root: Pid::from_u32(root),
+            tree: None,
+            cpu: BTreeMap::new(),
+        }
+    }
+
     /// Last CPU time in milliseconds of each observed process identity.
     pub fn cpu_times(&self) -> impl Iterator<Item = ((Pid, u64), u64)> + '_ {
         self.cpu.iter().map(|(&identity, &ms)| (identity, ms))
     }
 
-    /// A reader of the tree under `root`, or `None` on a platform whose
-    /// processes can't be read.
-    pub fn new(root: u32) -> Option<Self> {
-        Some(Self {
-            system: System::new_with_specifics(RefreshKind::nothing()).ok()?,
-            root: Pid::from_u32(root),
-            tree: None,
-            cpu: BTreeMap::new(),
-        })
-    }
-
     /// Read the tree once, or return `None` when its root has exited, also
     /// when nobody has waited for it yet.
     pub fn read(&mut self) -> Option<Sample> {
-        let running = refresh(
-            &mut self.system,
-            ProcessRefreshKind::nothing().with_memory().with_cpu(),
-        );
-        let root = self.system.process(self.root)?;
-        if matches!(root.status(), ProcessStatus::Zombie | ProcessStatus::Dead) {
+        let observed = self.table.look();
+        let by_pid: FxHashMap<Pid, &Observed> =
+            observed.iter().map(|o| (o.process.pid, o)).collect();
+        let root = by_pid.get(&self.root)?;
+        if root.exited {
             return None;
         }
-        let start = root.start_time();
+        let start = root.process.start;
         let tree = self.tree.get_or_insert_with(|| Tree::new(self.root, start));
         // Another process has the root's number now.
         if !tree.members().any(|m| m == (self.root, start)) {
             return None;
         }
+        let running: Vec<Running> = observed.iter().map(|o| o.process).collect();
         tree.grow(&running);
         let mut resident = 0;
         for (pid, start) in tree.members() {
-            if let Some(process) = self.system.process(pid)
-                && process.start_time() == start
+            if let Some(process) = by_pid.get(&pid)
+                && process.process.start == start
             {
-                resident += process.memory();
-                self.cpu
-                    .insert((pid, start), process.accumulated_cpu_time());
+                resident += process.memory;
+                self.cpu.insert((pid, start), process.cpu_ms);
             }
         }
         Some(Sample {
@@ -183,6 +235,14 @@ fn last_at(samples: &[Sample], at: Instant) -> Option<&Sample> {
 /// The resident memory of the last sample at or before `at`.
 pub fn resident_at(samples: &[Sample], at: Instant) -> Option<u64> {
     last_at(samples, at).map(|s| s.resident)
+}
+
+/// The resident memory of the last sample inside the window, excluding the
+/// previous window's closing instant and including this window's end.
+pub fn resident_in_window(samples: &[Sample], since: Instant, at: Instant) -> Option<u64> {
+    last_at(samples, at)
+        .filter(|sample| sample.at > since)
+        .map(|sample| sample.resident)
 }
 
 /// The resident memory of the first sample at or after `at`: a milestone
@@ -237,4 +297,49 @@ pub fn stable_after(samples: &[Sample], from: Instant) -> Option<u64> {
         held.last().is_some_and(|s| s.at >= end)
     });
     settled.map(|(_, start)| start.resident)
+}
+
+/// The resident memory that closes soak `window` at `at`: refused when no
+/// reading is newer than `since`, the previous window's end, because a stopped
+/// sampler would give every later window the same memory.
+///
+/// # Errors
+/// Returns an error if no reading covers the window.
+pub fn window_rss(
+    readings: &[Sample],
+    since: Instant,
+    at: Instant,
+    window: usize,
+) -> anyhow::Result<u64> {
+    if let Some(rss) = resident_in_window(readings, since, at) {
+        return Ok(rss);
+    }
+    anyhow::ensure!(
+        resident_at(readings, at).is_some(),
+        "missing RSS window {window}"
+    );
+    anyhow::bail!("no new RSS sample in window {window}")
+}
+
+/// The resident memory of a session at each milestone and its peak, with what
+/// the readings don't cover.
+pub fn milestone_figures(
+    readings: &[Sample],
+    milestones: &[(&str, Instant)],
+) -> (Vec<crate::record::Figure>, Vec<String>) {
+    let mut figures = Vec::new();
+    let mut missing = Vec::new();
+    let mut keep = |name: String, value: Option<u64>| match value {
+        Some(value) => figures.push(crate::record::Figure::new(
+            name,
+            crate::record::Unit::Bytes,
+            vec![value as f64],
+        )),
+        None => missing.push(format!("missing {name}")),
+    };
+    for &(name, at) in milestones {
+        keep(format!("RSS at {name}"), resident_after(readings, at));
+    }
+    keep("peak RSS".to_string(), peak(readings));
+    (figures, missing)
 }

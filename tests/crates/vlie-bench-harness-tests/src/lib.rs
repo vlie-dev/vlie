@@ -4,10 +4,10 @@
 //! Public benchmark harness facts, answer judging, protocol client, process lifecycle, and
 //! comparison contract tests.
 
-/// Loopback LSP client and framing helpers shared by unit tests across bench crates.
 #[cfg(test)]
 use vlie_test_support as _;
 
+/// LSP client and framing helpers shared by benchmark unit tests.
 pub mod lsp {
     use std::io::BufRead;
     use std::net::{TcpListener, TcpStream};
@@ -54,6 +54,16 @@ pub mod lsp {
             .set_nodelay(true)
             .expect("disable Nagle on test client socket");
         (client_end, server_end)
+    }
+
+    pub use vlie_test_mocks::{ChannelReader, ChannelWriter};
+
+    /// A client connected to an in-memory server's input and output.
+    pub fn memory_connected() -> (Client, ChannelReader, ChannelWriter) {
+        let (client_read, server_write) = vlie_test_mocks::channel_pipe();
+        let (server_read, client_write) = vlie_test_mocks::channel_pipe();
+        let client = Client::over(client_read, client_write, Box::new(|_| Value::Null));
+        (client, server_read, server_write)
     }
 
     /// A connected client and the server end of its socket.

@@ -212,8 +212,8 @@ references to its overrides and implementations.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-tests/tests/bench_api/references.rs]
 
 With an empty store and a usable workspace index, the first complete
 references answer for the common public symbol in the 2,000-source mixed
@@ -226,9 +226,9 @@ benchmark runner (`SPC-0830`).
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-tests/tests/bench_api/references.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Find references on a package-private symbol SHOULD complete in under 50
 ms.
@@ -239,9 +239,9 @@ ms.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-tests/tests/bench_api/references.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Find references on a public symbol with a common name SHOULD complete in
 under 200 ms.
@@ -289,9 +289,8 @@ otherwise crowd it out of a capped result list.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml,
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 A completion request SHOULD return within 50 ms wall clock at p95,
@@ -456,9 +455,8 @@ of the values the user expects to inspect.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs]
 
 Hover SHOULD respond within 100 ms.
 
@@ -468,9 +466,9 @@ Hover SHOULD respond within 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Signature help SHOULD respond within 50 ms, because it fires on every
 keystroke inside an argument list.
@@ -560,9 +558,8 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/tokens.rs]
 
 A cold full-semantic token request for a 1,000-line file SHOULD complete
 within 30 ms at p95.
@@ -573,9 +570,9 @@ within 30 ms at p95.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  .github/workflows/lsp-budgets.yml]
+- tests: [.github/workflows/lsp-budgets.yml,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/tokens.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 A cached semantic-token delta request SHOULD complete within 5 ms at
 p95.

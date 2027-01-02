@@ -1700,8 +1700,8 @@ run in the background.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/check.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The phase report MUST state whether the classpath prefetch was joined
 before analysis.

@@ -431,7 +431,7 @@ its first version.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/check.rs]
 
 Parallel analysis MUST NOT raise the peak memory of `vlie check` without
 the increase being measured and reported.
@@ -637,7 +637,7 @@ quadratically with the size of that body.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/requirements.rs]
 
 A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 
@@ -925,7 +925,7 @@ wherever the language specification requires them.
 - revised: 2026-12-24
 - verification: evaluation
 - tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/tokens.rs,
   .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.

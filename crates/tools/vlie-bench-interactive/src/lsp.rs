@@ -44,7 +44,7 @@ use vlie_bench_harness::record::{
     Bound, Conditions, Figure, ProbeLanguage, ProjectRecord, Record, Unit, benchmark_binary,
     release_binary, workspace_root,
 };
-use vlie_bench_harness::sampler::{Sampler, peak, resident_after};
+use vlie_bench_harness::sampler::Sampler;
 
 /// Compiler-backed hooks supplied by `vlie-bench` so `vlie-bench-interactive`
 /// stays free of Vlie compiler crate dependencies.
@@ -73,7 +73,7 @@ pub mod tokens;
 pub use gate::{SoakTarget, completion_site};
 use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 pub use sources::measured_file;
-use sources::{Gaps, LARGEST_DOCUMENT_LINES, largest_up_to, source_files};
+use sources::{Documents, Gaps, language_id, source_files};
 pub use vlie_bench_harness::lsp_client::file_uri;
 
 /// The budget of a count of failures: none.
@@ -194,7 +194,12 @@ pub struct Target {
 ///
 /// Returns `Err` when a project the command names isn't there, before anything
 /// is measured. The gate records it as a failure of the run instead.
-pub fn targets(args: &LspArgs, corpus: &Path, default_probes: &[&str]) -> Result<Vec<Target>> {
+pub fn targets(
+    args: &LspArgs,
+    corpus: &Path,
+    default_probes: &[&str],
+    filesystem: &dyn vlie_bench_harness::filesystem::Filesystem,
+) -> Result<Vec<Target>> {
     let target = |name: String, dir: PathBuf, named: bool| Target { name, dir, named };
     let mut targets: Vec<Target> = match &args.project {
         Some(name) => vec![target(name.clone(), corpus.join(name), true)],
@@ -222,7 +227,9 @@ pub fn targets(args: &LspArgs, corpus: &Path, default_probes: &[&str]) -> Result
         ));
     }
     if !args.gate
-        && let Some(missing) = targets.iter().find(|t| t.named && !t.dir.is_dir())
+        && let Some(missing) = targets
+            .iter()
+            .find(|t| t.named && !filesystem.is_dir(&t.dir))
     {
         bail!(
             "no project {} to measure: {} isn't a directory",
@@ -245,7 +252,12 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
         .corpus
         .clone()
         .unwrap_or_else(|| root.join("tests/.cache/check-corpus"));
-    let targets = targets(&args, &corpus, hooks.default_probes)?;
+    let targets = targets(
+        &args,
+        &corpus,
+        hooks.default_probes,
+        &vlie_bench_harness::filesystem::OsFilesystem,
+    )?;
     let (binary, profile) = if args.gate {
         (release_binary(&root)?, "release")
     } else {
@@ -257,18 +269,16 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
     let mut gaps = Gaps::default();
     for Target { name, dir, named } in targets {
         let before = projects.len();
-        if !dir.is_dir() {
-            gaps.failures.push(format!("missing project {name}"));
+        let present = dir.is_dir();
+        if !present {
             let _ = writeln!(
                 std::io::stderr(),
                 "skipping {name} — {} isn't there",
                 dir.display()
             );
-            continue;
         }
-        if args.gate && !dir.join(".vlie/project.json").is_file() {
-            gaps.failures
-                .push(format!("missing prepared project model for {name}"));
+        let modeled = dir.join(".vlie/project.json").is_file();
+        if !gaps.admits(&name, args.gate, present, modeled) {
             continue;
         }
         for language in ["java", "kt"] {
@@ -279,9 +289,10 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
             let Some(sources) = gaps.selected(&project, args.gate, sources)? else {
                 continue;
             };
-            let Some(file) = largest_up_to(&sources, LARGEST_DOCUMENT_LINES) else {
+            let Some(documents) = Documents::choose(&project, &sources, &mut gaps) else {
                 continue;
             };
+            let file = documents.measured;
             let _ = writeln!(
                 std::io::stderr(),
                 "measuring {name} ({} runs, {})...",
@@ -302,11 +313,6 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
                     "  no private-references figure for Kotlin: javac derives no facts for it"
                 );
                 JavaSites::default()
-            };
-            let documents = Documents {
-                measured: file,
-                short: largest_up_to(&sources, SHORT_DOCUMENT_LINES),
-                tokens: gaps.tokens_file(&project, &sources),
             };
             match documents.tokens {
                 Some(file) => {
@@ -348,14 +354,7 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
             });
         }
         if projects.len() == before {
-            if named && !args.gate {
-                bail!(
-                    "no Java or Kotlin file of up to {LARGEST_DOCUMENT_LINES} lines \
-                     in {name} at {}",
-                    dir.display()
-                );
-            }
-            gaps.failures.push(format!("no source file in {name}"));
+            gaps.unmeasured(&name, &dir, named, args.gate)?;
         }
     }
     if projects.is_empty() && !args.gate {
@@ -369,7 +368,7 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
         projects,
     };
     let verdict = if args.gate {
-        Some(gate::evaluate_mode(
+        Some(gate::evaluate(
             &record,
             &gaps.failures,
             &gaps.without_tokens,
@@ -380,9 +379,9 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
     };
     if args.checks_only {
         record.retain_checks();
-        record.print_checks();
+        record.write_checks(&mut std::io::stdout().lock());
     } else {
-        report::print(&record);
+        let _ = write!(std::io::stdout(), "{}", report::render(&record));
     }
     let path = record.save(&root)?;
     let _ = writeln!(std::io::stdout());
@@ -452,17 +451,6 @@ pub struct Run {
     pub failures: Vec<String>,
 }
 
-/// The files of one language a session opens.
-struct Documents<'a> {
-    /// The file every request but the ones below is measured on.
-    measured: &'a Path,
-    /// The file formatting is measured on, when the measured one is longer
-    /// than [`SHORT_DOCUMENT_LINES`].
-    short: Option<&'a Path>,
-    /// The file semantic tokens are measured on.
-    tokens: Option<&'a Path>,
-}
-
 /// One whole session on the `documents` of the project at `dir`, asking for
 /// references to a private symbol at each of the private `sites`.
 fn session(
@@ -520,11 +508,7 @@ fn session(
         bail!("the server refused initialize: {error}");
     }
     let started = client.notify("initialized", json!({}))?;
-    let language = if file.extension().is_some_and(|e| e == "kt") {
-        "kotlin"
-    } else {
-        "java"
-    };
+    let language = language_id(file);
     client.open(&uri, language, &text)?;
     // The cold start: the first byte of an answer the document's own tree
     // gives before any indexing (`Lexical`), timed from `initialized`.
@@ -556,23 +540,20 @@ fn session(
         }
     };
     let warm_up = collecting.map_or(0.0, |at| seconds(collected.first, at));
-    let short_file = if text.lines().count() <= SHORT_DOCUMENT_LINES {
-        None
-    } else {
-        documents.short
-    };
+    let formatting = documents.formatting_file(text.lines().count());
+    let short_file = formatting.filter(|&short| short != file);
     let short_uri = short_file.map(file_uri);
     if let Some((file, secondary_uri)) = short_file.zip(short_uri.as_ref()) {
         client.open(secondary_uri, language, &std::fs::read_to_string(file)?)?;
         readiness(&mut client, secondary_uri, REQUEST_TIMEOUT)
             .context("short benchmark document did not become ready")?;
     }
-    let short_target = if text.lines().count() <= SHORT_DOCUMENT_LINES {
+    let short_target = if formatting == Some(file) {
         Some(uri.as_str())
     } else {
         short_uri.as_deref()
     };
-    let sampled = sample::sample_mode(
+    let sampled = sample::sample(
         &mut client,
         &uri,
         &text,
@@ -581,12 +562,12 @@ fn session(
         short_target,
         checks_only,
     )?;
-    let keystrokes = keystrokes_mode(&mut client, &uri, &text, hooks.keystroke_line, checks_only)?;
+    let keystrokes = keystrokes_with(&mut client, &uri, &text, hooks.keystroke_line, checks_only)?;
     if let Some(secondary_uri) = short_uri {
         client.close(&secondary_uri)?;
     }
     let tokens = match documents.tokens {
-        Some(file) => tokens::sample_mode(&mut client, file, &uri, positions, checks_only)?,
+        Some(file) => tokens::sample(&mut client, file, &uri, positions, checks_only)?,
         None => Vec::new(),
     };
     let mut failures = Vec::new();
@@ -609,28 +590,18 @@ fn session(
             failures.push(format!("soak: {error:#}"));
         }
         let reads = sampler.stop();
-        for (name, at) in [
-            ("initialize", initialized.first),
-            ("first syntax", folding.first),
-            ("indexed", indexed.first),
-            ("diagnostics", diagnostics.first),
-            ("settled", collected.first),
-        ] {
-            if let Some(value) = resident_after(&reads, at) {
-                figures.push(Figure::new(
-                    format!("RSS at {name}"),
-                    Unit::Bytes,
-                    vec![value as f64],
-                ));
-            } else {
-                failures.push(format!("missing RSS at {name}"));
-            }
-        }
-        if let Some(peak) = peak(&reads) {
-            figures.push(Figure::new("peak RSS", Unit::Bytes, vec![peak as f64]));
-        } else {
-            failures.push("missing peak RSS".into());
-        }
+        let (resident, missing) = vlie_bench_harness::sampler::milestone_figures(
+            &reads,
+            &[
+                ("initialize", initialized.first),
+                ("first syntax", folding.first),
+                ("indexed", indexed.first),
+                ("diagnostics", diagnostics.first),
+                ("settled", collected.first),
+            ],
+        );
+        figures.extend(resident);
+        failures.extend(missing);
         if let Err(error) = client.finish_checked(REQUEST_TIMEOUT) {
             failures.push(format!("shutdown: {error:#}"));
         }
@@ -698,15 +669,6 @@ pub fn readiness_with_clock(
 /// timing so keystroke 0 measures incremental reparsing rather than an
 /// LRU-evicted full parse.
 pub fn keystrokes_with(
-    client: &mut Client,
-    uri: &str,
-    text: &str,
-    keystroke_line: fn(&str, &str) -> usize,
-) -> Result<Vec<f64>> {
-    keystrokes_mode(client, uri, text, keystroke_line, false)
-}
-
-fn keystrokes_mode(
     client: &mut Client,
     uri: &str,
     text: &str,

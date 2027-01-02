@@ -1,0 +1,26 @@
+[package]
+name = "vlie-bench-servers-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public server comparison scenario, judge and session contract tests."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness" }
+vlie-bench-harness-tests = { path = "../vlie-bench-harness-tests" }
+vlie-bench-servers = { path = "../../../crates/tools/vlie-bench-servers" }
+
+[dev-dependencies]
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["benchmark"] }
+parking_lot = { workspace = true }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+vlie-test-support = { path = "../vlie-test-support" }

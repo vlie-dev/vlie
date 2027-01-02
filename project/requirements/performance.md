@@ -18,8 +18,8 @@ tracked in [#4142](https://github.com/vlie-dev/vlie/issues/4142).
 - revised: 2026-12-24
 - verification: evaluation
 - tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/public_api/figures.rs,
   .github/workflows/lsp-budgets.yml]
 
 Find references on a private symbol within a single file SHOULD answer
@@ -31,7 +31,7 @@ in under 20 ms.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/infer.rs]
 
 Type inference for a typical function SHOULD complete in under 1 ms.
 
@@ -41,9 +41,9 @@ Type inference for a typical function SHOULD complete in under 1 ms.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/format.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/public_api/command.rs,
   .github/workflows/lsp-budgets.yml]
 
 Formatting a 1000-line file SHOULD complete in under 100 ms.
@@ -76,7 +76,7 @@ complete in under 2 s.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/check.rs]
 
 `cargo xtask bench check` MUST report the minimum and the spread of its
 runs for each project and warn when a project's spread exceeds 5%.
@@ -131,8 +131,8 @@ file first forces a memoized query.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests: [tests/crates/vlied-tests/tests/it/body_edit.rs,
-  crates/tools/vlie-bench/src/bench/edit.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/edit.rs,
+  tests/crates/vlied-tests/tests/it/body_edit.rs]
 
 A benchmark MUST measure, in a probe project loaded and analyzed once,
 the time to updated diagnostics and the queries re-executed in each
@@ -149,7 +149,7 @@ re-executes.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/memory.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 A memory measurement of `vlie check` MUST report the peak resident set,
@@ -207,9 +207,10 @@ exposes it.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  crates/tools/vlie-bench-harness/src/compare.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/compare.rs,
+  tests/crates/vlie-bench-tests/tests/bench_api/check.rs,
   tests/crates/vlie-runtime-tests/tests/it/phase_spans.rs]
 
 A comparison of phase timings MUST use runs at `--jobs 1`, which leaves
@@ -226,10 +227,11 @@ scheduling, not its cost.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-harness/src/compare.rs,
-  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/record_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/compare.rs,
   tests/crates/vlie-xtask-core-tests/tests/it/report_api/comparison.rs]
 
 A benchmark comparison MUST flag a timing or memory figure as a
@@ -298,8 +300,7 @@ a server whose answers are larger.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/catalog.rs]
 
 Every figure a server comparison reports MUST name the protocol event
 that starts its clock and the one that stops it.
@@ -313,7 +314,8 @@ it names the edit it starts at and the message it ends at.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/tokens.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 For a request whose result is a list, such as document symbols, semantic
@@ -330,7 +332,7 @@ first bytes early can still keep the editor waiting for the rest.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST report the time from process spawn to each of
@@ -349,7 +351,7 @@ symbols in a second and resolve nothing in it for a minute.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 When a server comparison waits for a readiness milestone, the milestone
@@ -368,8 +370,7 @@ servers.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/driver.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A cold figure in a server comparison MUST come only from runs that
@@ -386,8 +387,7 @@ stub cache leaves every other server warm.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/driver.rs]
 
 Each server-comparison run MUST record the operating-system page-cache
 state it started from and the size of the server's persisted state
@@ -404,7 +404,8 @@ grows on every run is a cost the timing alone doesn't show.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/servers.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 When a compared server persists no state between processes, a server
@@ -422,7 +423,7 @@ repeat its cold one.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/answers/symbols.rs]
 
 A server comparison MUST precede each warm figure with untimed warm-up
 rounds of the same requests.
@@ -438,7 +439,7 @@ server.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST report each server's build import or
@@ -456,8 +457,7 @@ file read.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/session.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST run every JVM-hosted server on the same JDK
@@ -474,8 +474,7 @@ the memory figure and the collection pauses inside every latency.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/session.rs]
 
 A server comparison MUST send every server the same client capabilities
 in `initialize`, the same trace setting and the same network state, with
@@ -523,8 +522,7 @@ that gave up first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/session.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 When a request times out, the server crashes or the server answers with
@@ -542,8 +540,9 @@ answer as if it answered them all.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests:
+  [tests/crates/vlie-bench-servers-tests/tests/answers/requests.rs,
+  tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs]
 
 A server comparison MUST report a scenario whose request the server
 doesn't advertise as not offered, apart from both its timed samples and
@@ -559,8 +558,9 @@ feature the user doesn't get.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests:
+  [tests/crates/vlie-bench-servers-tests/tests/stress/concurrency.rs,
+  tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs]
 
 When a server answers a request with a result computed for an older
 version of the document, the server comparison MUST count the sample as
@@ -577,7 +577,7 @@ not a faster answer to the question asked.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs]
 
 When a server can't import a project's build, the server comparison MUST
 still run every scenario on that project, count each failed check, and
@@ -593,8 +593,7 @@ capability into a missing measurement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/record.rs,
   tests/crates/vlie-bench-harness-tests/tests/stats_api.rs]
 
 A server comparison MUST report each request's latency as p50, p95, p99
@@ -611,8 +610,8 @@ slow one a user meets.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/report.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/public_api/figures.rs,
   tests/crates/vlie-bench-harness-tests/tests/stats_api.rs]
 
 A server comparison MUST report a p95 from fewer than 20 samples, or a
@@ -627,8 +626,7 @@ it p95 claims a tail estimate the data can't give.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/record.rs,
   tests/crates/vlie-bench-harness-tests/tests/stats_api.rs]
 
 A server comparison MUST report each once-per-run figure, such as a
@@ -646,7 +644,7 @@ distribution and is pooled instead.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-harness-tests/tests/facts/positions.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_parse_api.rs]
 
@@ -665,8 +663,9 @@ one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests:
+  [tests/crates/vlie-bench-servers-tests/tests/answers/formatting.rs,
+  tests/crates/vlie-bench-harness-tests/tests/outcome_api.rs]
 
 A server comparison MUST report a whole-document request sent again with
 no edit to the document since its last send as a cached answer, never as
@@ -682,7 +681,10 @@ user never runs.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/facts/positions.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/servers.rs,
+  tests/crates/vlie-bench-servers-tests/tests/driver/milestones.rs]
 
 A server comparison MUST measure the startup milestones, cold and warm,
 with each of four kinds of first opened file: the project's largest
@@ -699,8 +701,7 @@ measures one case of the startup a user meets.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/stress/edits.rs]
 
 A server comparison MUST send every edit through
 `textDocument/didChange`, once in each text-document sync kind the
@@ -717,7 +718,8 @@ whole file on each keystroke where an incremental one sends a range.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/edit_operations.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/edit_scenarios.rs]
 
 A server comparison MUST type into a method body at 10 ms, 50 ms and 150
 ms between keystrokes, and report the server's CPU time per keystroke
@@ -735,7 +737,8 @@ an automated edit.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/edit_operations.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/edit_scenarios.rs]
 
 A server comparison MUST time, from an edit, the arrival of correct
 diagnostics for the edited file and for every file that depends on the
@@ -753,7 +756,8 @@ the user needs.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/edit_operations.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/edit_scenarios.rs]
 
 A server comparison MUST report, for each edit, the time to the server's
 first diagnostics message apart from the time to diagnostics that pass
@@ -770,7 +774,8 @@ two can't be told apart unless both are on the page.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-harness-tests/tests/units/completion.rs,
+  tests/crates/vlie-bench-servers-tests/tests/answers/completion.rs]
 
 A server comparison MUST measure completion at an empty prefix and at
 each of one, two, and three typed characters, re-querying whenever the
@@ -796,7 +801,8 @@ incorrect regardless of latency.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-harness-tests/tests/units/completion.rs,
+  tests/crates/vlie-bench-servers-tests/tests/answers/completion.rs]
 
 A server comparison MUST time `completionItem/resolve` on a selected
 item, including the import edit for a type that isn't imported yet.
@@ -836,7 +842,7 @@ is easiest to disguise as low latency.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/concurrency.rs]
 
 A server comparison MUST time, for a long-running request it cancels
 with `$/cancelRequest`, the interval from the cancellation to the
@@ -853,7 +859,7 @@ waiting behind it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/concurrency.rs]
 
 A server comparison MUST send syntax and completion requests before the
 server reaches its indexed milestone, and time and check their answers
@@ -870,7 +876,7 @@ minutes.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/stress/concurrency.rs]
 
 A server comparison MUST include scenarios that keep several requests in
 flight at once, including edits sent while a request is pending, and
@@ -887,9 +893,8 @@ time measures a server no editor talks to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/stress/soak.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/gate.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST run a session of at least 5,000 edits and
@@ -906,8 +911,7 @@ about twelve minutes of typing, a default chosen for this requirement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/catalog.rs]
 
 A server comparison MUST measure document symbols, completion and
 diagnostics on files that contain a syntax error, such as a missing
@@ -923,8 +927,7 @@ usually picks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/stress/files.rs]
 
 A server comparison MUST time how long each server takes to answer
 correctly after files change on disk outside the editor: one file
@@ -942,10 +945,10 @@ several times a day.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/gate.rs,
+  tests/crates/vlie-bench-servers-tests/tests/driver/session.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST sample the resident memory of each server's
@@ -964,8 +967,8 @@ at exit misses the import entirely.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  tests/crates/vlie-bench-servers-tests/tests/driver/session.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs]
 
 A server comparison MUST report each server's resident memory once it
 settles after every open document is closed.
@@ -1014,8 +1017,7 @@ other two.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/units/install.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 When a server comparison runs and a compared server isn't installed at
@@ -1066,8 +1068,8 @@ includes a download would make the first server measured look slowest.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/install.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST run JVM-hosted servers on a JDK of the version
@@ -1118,8 +1120,7 @@ point.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/record.rs]
 
 A server comparison MUST report each scenario's first round after server
 start as a figure of its own, beside the warm figure.
@@ -1134,8 +1135,7 @@ describes neither.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/catalog.rs]
 
 A server comparison MUST by default measure five corpus projects whose
 modules hold only Java sources, built by Maven or Gradle with no native
@@ -1156,7 +1156,7 @@ neither reaches a module's sources.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/driver.rs]
 
 A server comparison MUST report each cold milestone as the time from a
 project with no model, which for a server that reads a model prepared
@@ -1171,8 +1171,7 @@ A milestone alone compares a file read with a build.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/driver.rs]
 
 The preparation a server comparison runs before any session MUST build a
 Maven project's main and test classes, as it does for a Gradle project.
@@ -1187,8 +1186,7 @@ project uses.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/driver.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
@@ -1206,8 +1204,7 @@ comparison's own preparation has already run it.
 - verification: behavioural
 - elaborates: [SPC-0831]
 - imposed: the owner's instruction of 2026-12-06
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/session.rs]
 
 A server comparison MUST append to a progress file beside the run's
 logs, as it happens, a line for each session's start and end and for
@@ -1268,8 +1265,7 @@ index.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/session.rs]
 
 A server comparison MUST read each LSP provider's capability options
 from either the `initialize` response or a subsequent
@@ -1291,8 +1287,9 @@ those dynamically registered features as not offered.
   comparison scenario
 - tests: [tests/crates/vlie-bench-harness-tests/tests/judge_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_checks_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  tests/crates/vlie-bench-servers-tests/tests/answers/completion.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/completion.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_checks_api.rs]
 
 A server comparison MUST accept an `isIncomplete` completion list that
 omits the expected label only in a multi-step scenario that re-queries
@@ -1310,8 +1307,9 @@ server that never offers the expected name to record a false pass.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_edits_api.rs,
+  [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_edits_api.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/edit_operations.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/edit_scenarios.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 A server comparison MUST expect a diagnostic error after a method
@@ -1331,8 +1329,7 @@ time out and record a false failure.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/stress/files.rs]
 
 A server comparison MUST measure external file discovery without a
 `workspace/didChangeWatchedFiles` notification only in a session whose
@@ -1353,8 +1350,8 @@ rather than its own disk watcher behaves correctly by waiting for them.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  tests/crates/vlie-bench-servers-tests/tests/answers/refactoring.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_rename_api.rs]
 
 A server comparison MUST require rename edits to match complete Java
@@ -1376,7 +1373,7 @@ or penalize a server for refusing non-renameable symbols.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/answers/refactoring.rs]
 
 A server comparison MUST pass an unresolved-import `quickfix` code
 action scenario when any of the server's returned code-action candidates
@@ -1395,7 +1392,7 @@ falsely rejects valid `quickfix` code action lists.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/answers/requests.rs]
 
 A server comparison MUST record a scenario as not offered when the
 server's advertised capabilities do not include the specific sub-kind of
@@ -1415,7 +1412,7 @@ failing an extraction refactoring it never claimed to support.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
+  [tests/crates/vlie-bench-servers-tests/tests/answers/formatting.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_documents_api.rs]
 
 A server comparison MUST judge on-type formatting after a newline by the
@@ -1437,8 +1434,9 @@ values outside the active debug stop.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests:
-  [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+  [tests/crates/vlie-bench-servers-tests/tests/answers/completion.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/completion.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs]
 
 A server comparison MUST fail a completion scenario check only for
 defects in the specific capability that scenario measures.
@@ -1478,8 +1476,7 @@ where no linked ranges are required.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests:
-  [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests: [tests/crates/vlie-bench-servers-tests/tests/driver/record.rs]
 
 A server comparison MUST record an explicit outcome for every sample
 site a scenario selects, including a `no site` outcome whenever no
@@ -1505,7 +1502,7 @@ repeated runs, never as their mean., high)
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/probe.rs]
 
 A cold benchmark measurement MUST clear the stub cache under
 `~/.cache/vlie/stubs` before every run, not once per project. A failure
@@ -1551,7 +1548,7 @@ corpus project alone.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-harness/src/compare.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/units/compare.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs]
 
 When a local benchmark run shows a regression, the developer measuring
@@ -1634,9 +1631,10 @@ be answered with an operation counter rather than a wall-clock timer.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+  tests/crates/vlie-bench-servers-tests/tests/stress/soak.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api/gate.rs,
+  tests/crates/vlie-bench-harness-tests/tests/units/processes.rs,
   .github/workflows/lsp-budgets.yml]
 
 Over an editing session of 5,000 edits to open documents, the language
@@ -1649,9 +1647,10 @@ server's resident memory in the last 500-edit window MUST stay within
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_membership.rs,
-  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
+- tests:
+  [tests/crates/vlie-bench-servers-tests/tests/stress/concurrency.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_membership.rs]
 
 When every document is closed and the language server has received no
 request for 5 seconds, the server MUST release the analysis it held for
@@ -1664,7 +1663,7 @@ it held once indexing finished.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/api_change.rs]
 
 A benchmark MUST make the same Java API change with one verified
 transaction and with text edits in three pinned projects that mix Java

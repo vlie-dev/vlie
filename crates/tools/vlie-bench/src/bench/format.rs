@@ -106,7 +106,7 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
         conditions,
         projects,
     };
-    report(&record);
+    write!(std::io::stdout(), "{}", render_report(&record)).expect("failed printing to stdout");
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
@@ -214,37 +214,38 @@ pub fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
     ])
 }
 
-fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe())
-        .expect("failed printing to stdout");
+/// Each file's figures, then the budget they are read against.
+pub fn render_report(record: &Record) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", record.conditions.describe());
     for project in &record.projects {
-        writeln!(std::io::stdout()).expect("failed printing to stdout");
-        writeln!(std::io::stdout(), "{}", project.name).expect("failed printing to stdout");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "{}", project.name);
         for figure in &project.figures {
             let Some(stats) = figure.stats() else {
                 continue;
             };
             match figure.unit {
                 Unit::Count => {
-                    writeln!(std::io::stdout(), "  {:<8} {:>9.0}", figure.name, stats.min)
-                        .expect("failed printing to stdout");
+                    let _ = writeln!(out, "  {:<8} {:>9.0}", figure.name, stats.min);
                 }
-                _ => writeln!(
-                    std::io::stdout(),
-                    "  {:<8} {:>7.2} ms  (spread {:.0}%)",
-                    figure.name,
-                    stats.min * 1000.0,
-                    stats.spread() * 100.0
-                )
-                .expect("failed printing to stdout"),
+                _ => {
+                    let _ = writeln!(
+                        out,
+                        "  {:<8} {:>7.2} ms  (spread {:.0}%)",
+                        figure.name,
+                        stats.min * 1000.0,
+                        stats.spread() * 100.0
+                    );
+                }
             }
         }
     }
-    writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "budget: a 1,000-line file formatted in under {:.0} ms (REQ-3902, REQ-8200)",
         BUDGET * 1000.0
-    )
-    .expect("failed printing to stdout");
+    );
+    out
 }

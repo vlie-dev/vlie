@@ -437,7 +437,13 @@ impl<'a> Session<'a> {
 
     /// Record a once-per-session figure in another unit that has no value,
     /// under the unit its other runs are in.
-    fn record_once_failed_in(&mut self, id: &str, figure: &str, unit: Unit, outcome: Outcome) {
+    pub(crate) fn record_once_failed_in(
+        &mut self,
+        id: &str,
+        figure: &str,
+        unit: Unit,
+        outcome: Outcome,
+    ) {
         let figure = format!("{figure} ({})", self.state);
         let entry = self.entry(id, &figure, None);
         entry.unit = unit;
@@ -497,7 +503,9 @@ impl<'a> Session<'a> {
         }
         let closed = Instant::now();
         let deadline = closed + sampler::SETTLE_LIMIT;
-        while Instant::now() < deadline
+        // With no sampler there is no reading to wait for.
+        while self.sampler.is_some()
+            && Instant::now() < deadline
             && self.client.ended().is_none()
             && self
                 .with_samples(|s| sampler::stable_after(s, closed))
@@ -544,33 +552,36 @@ impl<'a> Session<'a> {
             .notify("exit", Value::Null)
             .map_err(|e| failure(&e))?;
         let deadline = Instant::now() + limit;
-        while !self.client.exited() {
+        loop {
+            if let Some(exited) = self.client.exited_at() {
+                return Ok(seconds(exited, answer.sent));
+            }
             if Instant::now() > deadline {
                 return Err(Outcome::Timeout);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        Ok(seconds(Instant::now(), answer.sent))
     }
 
-    /// Whether scenario `id` has recorded anything in this session.
     /// Recorded scenario results so far.
     pub fn results(&self) -> &[ScenarioResult] {
         &self.results
     }
 
+    /// Whether scenario `id` has recorded anything in this session.
     pub(crate) fn has_result(&self, id: &str) -> bool {
         self.results().iter().any(|r| r.id == id)
     }
 
-    /// The resident memory of the server's tree at `at`.
-    pub(crate) fn resident_at(&self, at: Instant) -> Option<u64> {
-        self.with_samples(|s| sampler::resident_at(s, at))
+    /// The resident memory of the server's tree from a new window reading.
+    pub(crate) fn resident_in_window(&self, since: Instant, at: Instant) -> Option<u64> {
+        self.with_samples(|s| sampler::resident_in_window(s, since, at))
     }
 
     /// The resident memory of the server's tree from the first sample at or
     /// after `at`, waiting up to a second for the sampler to take it.
     pub(crate) fn resident_after(&self, at: Instant) -> Option<u64> {
+        self.sampler.as_ref()?;
         let deadline = Instant::now() + Duration::from_secs(1);
         loop {
             if let Some(bytes) = self.with_samples(|s| sampler::resident_after(s, at)) {

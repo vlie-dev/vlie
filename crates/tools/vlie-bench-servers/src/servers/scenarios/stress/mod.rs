@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::servers::Plan;
 use crate::servers::catalog::{self, Spec};
+use crate::servers::scenarios::edits::{is_retry, offset_at, position_at};
 use crate::servers::session::{Session, file_uri};
 use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_harness::judge;
@@ -75,36 +76,18 @@ fn at_position(uri: &str, at: Pos) -> Value {
 /// The byte offset of the LSP position `at`, UTF-16 columns, in `text`,
 /// clamped to the end of its line and of the text.
 pub fn offset(text: &str, at: Pos) -> usize {
-    let mut start = 0;
-    for _ in 0..at.0 {
-        match text[start..].find('\n') {
-            Some(newline) => start += newline + 1,
-            None => return text.len(),
-        }
-    }
-    let mut units = 0;
-    for (i, c) in text[start..].char_indices() {
-        if units >= at.1 as usize || c == '\n' {
-            return start + i;
-        }
-        units += c.len_utf16();
-    }
-    text.len()
+    offset_at(text, at.0, at.1).unwrap_or(text.len())
 }
 
 /// The LSP position, UTF-16 columns, of byte offset `at` in `text`.
 pub fn position_of(text: &str, at: usize) -> Pos {
-    let before = &text[..at];
-    let line = before.matches('\n').count() as u32;
-    let line_start = before.rfind('\n').map_or(0, |n| n + 1);
-    let column = text[line_start..at].encode_utf16().count() as u32;
-    Pos(line, column)
+    let (line, character) = position_at(text, at);
+    Pos(line, character)
 }
 
 /// Whether the server takes only whole-document changes.
 pub fn full_sync(capabilities: &Value) -> bool {
-    let sync = &capabilities["textDocumentSync"];
-    sync.as_u64().or_else(|| sync["change"].as_u64()) == Some(1)
+    vlie_bench_harness::lsp_client::sync_kind(capabilities) == 1
 }
 
 /// An open document as the editor holds it, so each edit can go out as a
@@ -202,7 +185,8 @@ fn poll_until(
 /// The first diagnostics for `uri` reported after `since` that `ready`
 /// accepts, with the instant their first byte arrived: pulled every
 /// `POLL` where the server offers pull, else pushed; `timeout` once
-/// `limit` has passed since `since`.
+/// `limit` has passed since `since`, and `error` for a pull the server
+/// answers with an error other than a request to ask again.
 fn diagnostics_after(
     session: &mut Session<'_>,
     uri: &str,
@@ -219,13 +203,12 @@ fn diagnostics_after(
                 .client
                 .request("textDocument/diagnostic", params, left)
             {
-                Ok(r) => {
-                    if let Ok(answer) = r.result
-                        && ready(&answer)
-                    {
-                        return Ok((r.first, answer));
-                    }
-                }
+                Ok(r) => match r.result {
+                    Ok(answer) if ready(&answer) => return Ok((r.first, answer)),
+                    Ok(_) => {}
+                    Err(error) if is_retry(&error) => {}
+                    Err(_) => return Err(Outcome::Error),
+                },
                 Err(e) => return Err(judge::failure(&e)),
             }
             if Instant::now() > deadline {

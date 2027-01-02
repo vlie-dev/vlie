@@ -54,6 +54,17 @@ pub struct WorktreeDelta {
     pub files_read: usize,
 }
 
+impl WorktreeDelta {
+    /// Whether this index-based delta contains exactly the given sorted
+    /// modified paths and no additions or deletions.
+    pub fn is_index_modification_of(&self, changed: &[PathBuf]) -> bool {
+        self.method == DeltaMethod::GitIndex
+            && self.modified == changed
+            && self.added.is_empty()
+            && self.deleted.is_empty()
+    }
+}
+
 /// One of the two worktrees.
 struct Side {
     root: PathBuf,

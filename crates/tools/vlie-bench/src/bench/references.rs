@@ -14,7 +14,7 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde_json::{Value, json};
 
-use vlie_bench_harness::lsp_client::Client;
+use vlie_bench_harness::lsp_client::{Client, Message, Response};
 
 use vlie_bench_harness::budgets::Budget;
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
@@ -52,15 +52,16 @@ pub(super) struct ReferencesArgs {
     checks_only: bool,
 }
 
-#[derive(Copy, Clone)]
-enum Project {
+/// The language mix of a generated workload.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Project {
     Java,
     Kotlin,
     Mixed,
 }
 
 impl Project {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Java => "Java",
             Self::Kotlin => "Kotlin",
@@ -68,13 +69,103 @@ impl Project {
         }
     }
 
-    fn kotlin(self, file: usize) -> bool {
+    pub fn kotlin(self, file: usize) -> bool {
         match self {
             Self::Java => false,
             Self::Kotlin => true,
             Self::Mixed => file % 2 == 1,
         }
     }
+}
+
+/// The scope and language comparison: each generated project, its file count
+/// and the names searched in it.
+pub fn workloads(mixed_files: usize) -> [(Project, usize, &'static [&'static str]); 3] {
+    const PUBLIC: &[&str] = &["rareMarker", "value"];
+    [
+        (
+            Project::Java,
+            SMALL_FILES,
+            &["rareMarker", "value", "packageOnly"],
+        ),
+        (Project::Kotlin, SMALL_FILES, PUBLIC),
+        (Project::Mixed, mixed_files, PUBLIC),
+    ]
+}
+
+/// Whether the workload is the fixed mixed one that the cold budget names.
+pub fn is_reference(project: Project, files: usize) -> bool {
+    project == Project::Mixed && files == REFERENCE_MIXED_FILES
+}
+
+/// Rejects settings that can't be measured or gated.
+pub fn validate(mixed_files: usize, gate: bool) -> Result<()> {
+    ensure!(
+        mixed_files >= 3,
+        "the mixed workspace needs at least three files"
+    );
+    ensure!(
+        !gate || mixed_files == REFERENCE_MIXED_FILES,
+        "the gate requires the {REFERENCE_MIXED_FILES}-file mixed workspace"
+    );
+    Ok(())
+}
+
+/// The sources of a generated project of `files` files that calls `name`: the
+/// declaration, two callers, and files that spell `value` for their own class.
+/// Each is its file name and text, in that order.
+pub fn project_sources(project: Project, files: usize, name: &str) -> Vec<(String, String)> {
+    let file = |class: &str, kotlin: bool| {
+        let extension = if kotlin { "kt" } else { "java" };
+        format!("{class}.{extension}")
+    };
+    let kotlin = project.kotlin(0);
+    let api = if kotlin {
+        "package bench\nclass Api { fun value(): Int = 1; fun rareMarker(): Int = 2 }"
+    } else {
+        "package bench;\npublic class Api { public int value() { return 1; } public int rareMarker() { return 2; } int packageOnly() { return 3; } }"
+    };
+    let mut sources = vec![(file("Api", kotlin), api.to_string())];
+    for (class, index) in [("Caller", 1), ("Other", 2)] {
+        let kotlin = project.kotlin(index);
+        let expr = format!("a.{name}()");
+        let text = if kotlin {
+            format!("package bench\nclass {class} {{ fun call(a: Api): Int = {expr} }}")
+        } else {
+            format!("package bench;\nclass {class} {{ int call(Api a) {{ return {expr}; }} }}")
+        };
+        sources.push((file(class, kotlin), text));
+    }
+    for index in 3..files {
+        let kotlin = project.kotlin(index);
+        let class = format!("Noise{index}");
+        // Every file spells the common name, but resolves it to a different owner.
+        let text = if kotlin {
+            format!(
+                "package bench.noise\nclass {class} {{ fun value(): Int = {index}; fun read(): Int = value() }}"
+            )
+        } else {
+            format!(
+                "package bench.noise;\nclass {class} {{ int value() {{ return {index}; }} int read() {{ return value(); }} }}"
+            )
+        };
+        sources.push((file(&class, kotlin), text));
+    }
+    sources
+}
+
+/// The location a server names for the first `name` in `text`.
+pub fn location(uri: &str, text: &str, name: &str) -> Result<Value> {
+    let offset = text
+        .find(name)
+        .context("generated source does not name the symbol")?;
+    let prefix = &text[..offset];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count();
+    let character = prefix.rsplit('\n').next().map_or(0, str::len);
+    Ok(json!({"uri": uri, "range": {
+        "start": {"line": line, "character": character},
+        "end": {"line": line, "character": character + name.len()}
+    }}))
 }
 
 struct Source {
@@ -84,29 +175,23 @@ struct Source {
 }
 
 impl Source {
-    fn write(dir: &Path, name: &str, kotlin: bool, text: String) -> Result<Self> {
-        let ext = if kotlin { "kt" } else { "java" };
-        let path = dir.join(format!("{name}.{ext}"));
+    fn write(dir: &Path, file: &str, text: String) -> Result<Self> {
+        let path = dir.join(file);
         fs::write(&path, &text)?;
+        let language = if file.ends_with(".kt") {
+            "kotlin"
+        } else {
+            "java"
+        };
         Ok(Self {
             uri: file_uri(&path),
             text,
-            language: if kotlin { "kotlin" } else { "java" },
+            language,
         })
     }
 
     fn location(&self, name: &str) -> Result<Value> {
-        let offset = self
-            .text
-            .find(name)
-            .context("generated source does not name the symbol")?;
-        let prefix = &self.text[..offset];
-        let line = prefix.bytes().filter(|&b| b == b'\n').count();
-        let character = prefix.rsplit('\n').next().map_or(0, str::len);
-        Ok(json!({"uri": self.uri, "range": {
-            "start": {"line": line, "character": character},
-            "end": {"line": line, "character": character + name.len()}
-        }}))
+        location(&self.uri, &self.text, name)
     }
 }
 
@@ -121,48 +206,12 @@ impl Fixture {
     fn generate(root: &Path, project: Project, files: usize, name: &'static str) -> Result<Self> {
         let dir = root.join("src/main/java");
         fs::create_dir_all(&dir)?;
-        let kotlin = project.kotlin(0);
-        let api = if kotlin {
-            "package bench\nclass Api { fun value(): Int = 1; fun rareMarker(): Int = 2 }".into()
-        } else {
-            "package bench;\npublic class Api { public int value() { return 1; } public int rareMarker() { return 2; } int packageOnly() { return 3; } }".into()
-        };
-        let declaration = Source::write(&dir, "Api", kotlin, api)?;
-        let caller = |class: &str, kotlin: bool| {
-            let expr = format!("a.{name}()");
-            if kotlin {
-                format!("package bench\nclass {class} {{ fun call(a: Api): Int = {expr} }}")
-            } else {
-                format!("package bench;\nclass {class} {{ int call(Api a) {{ return {expr}; }} }}")
-            }
-        };
-        let user = Source::write(
-            &dir,
-            "Caller",
-            project.kotlin(1),
-            caller("Caller", project.kotlin(1)),
-        )?;
-        let other = Source::write(
-            &dir,
-            "Other",
-            project.kotlin(2),
-            caller("Other", project.kotlin(2)),
-        )?;
-        for file in 3..files {
-            let kotlin = project.kotlin(file);
-            let class = format!("Noise{file}");
-            // Every file spells the common name, but resolves it to a different owner.
-            let text = if kotlin {
-                format!(
-                    "package bench.noise\nclass {class} {{ fun value(): Int = {file}; fun read(): Int = value() }}"
-                )
-            } else {
-                format!(
-                    "package bench.noise;\nclass {class} {{ int value() {{ return {file}; }} int read() {{ return value(); }} }}"
-                )
-            };
-            Source::write(&dir, &class, kotlin, text)?;
-        }
+        let mut sources = project_sources(project, files, name)
+            .into_iter()
+            .map(|(file, text)| Source::write(&dir, &file, text));
+        let mut next = || sources.next().context("a generated source")?;
+        let (declaration, user, other) = (next()?, next()?, next()?);
+        sources.collect::<Result<Vec<_>>>()?;
         Ok(Self {
             declaration,
             user,
@@ -180,11 +229,66 @@ impl Fixture {
     }
 }
 
-struct Timing {
-    started: Instant,
-    first: f64,
-    complete: f64,
-    interruptions: usize,
+/// One answered reference search.
+pub struct Timing {
+    pub started: Instant,
+    /// Seconds to the first location.
+    pub first: f64,
+    /// Seconds to the complete answer.
+    pub complete: f64,
+    /// The times the server interrupted the request before answering.
+    pub interruptions: usize,
+}
+
+/// Whether the server gave up a request because the content changed, which the
+/// client answers by asking again.
+pub fn is_interrupted(result: &std::result::Result<Value, Value>) -> bool {
+    matches!(result, Err(error) if error["code"] == -32801)
+}
+
+/// The locations of one answer: those in the response and those in the
+/// partial result batches that `token` names, with the instant the first of
+/// them arrived.
+pub fn answered(
+    answer: &Response,
+    notifications: &[Message],
+    token: &str,
+) -> Result<(Vec<Value>, Option<Instant>)> {
+    let result = answer
+        .result
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("references: {error}"))?;
+    let mut actual = result
+        .as_array()
+        .context("references did not return an array")?
+        .clone();
+    let mut first = (!actual.is_empty()).then_some(answer.first);
+    for event in notifications {
+        if event.value["method"] != "$/progress" || event.value["params"]["token"] != token {
+            continue;
+        }
+        ensure!(
+            event.last <= answer.last,
+            "reference batch arrived after the response"
+        );
+        let locations = event.value["params"]["value"]
+            .as_array()
+            .context("invalid reference batch")?;
+        if !locations.is_empty() {
+            first = Some(first.map_or(event.first, |at| at.min(event.first)));
+            actual.extend(locations.iter().cloned());
+        }
+    }
+    Ok((actual, first))
+}
+
+/// Fails unless `actual` holds each of `expected` once, in any order.
+pub fn check_answer(name: &str, expected: &[Value], actual: &[Value]) -> Result<()> {
+    ensure!(
+        actual.len() == expected.len() && expected.iter().all(|loc| actual.contains(loc)),
+        "{name}: expected {expected:?}, got {actual:?}"
+    );
+    Ok(())
 }
 
 fn request(
@@ -209,46 +313,12 @@ fn request(
             deadline.saturating_duration_since(Instant::now()),
         )?;
         let start = *started.get_or_insert(answer.sent);
-        let retry = matches!(&answer.result, Err(error) if error["code"] == -32801);
-        if retry && Instant::now() < deadline {
+        if is_interrupted(&answer.result) && Instant::now() < deadline {
             interruptions += 1;
             continue;
         }
-        let result = answer
-            .result
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("references: {error}"))?;
-        let mut actual = result
-            .as_array()
-            .context("references did not return an array")?
-            .clone();
-        let mut first = if actual.is_empty() {
-            None
-        } else {
-            Some(answer.first)
-        };
-        for event in client.notifications() {
-            if event.value["method"] != "$/progress" || event.value["params"]["token"] != progress {
-                continue;
-            }
-            ensure!(
-                event.last <= answer.last,
-                "reference batch arrived after the response"
-            );
-            let locations = event.value["params"]["value"]
-                .as_array()
-                .context("invalid reference batch")?;
-            if !locations.is_empty() {
-                first = Some(first.map_or(event.first, |at| at.min(event.first)));
-                actual.extend(locations.iter().cloned());
-            }
-        }
-        let expected = fixture.expected()?;
-        ensure!(
-            actual.len() == expected.len() && expected.iter().all(|loc| actual.contains(loc)),
-            "{}: expected {expected:?}, got {actual:?}",
-            fixture.name
-        );
+        let (actual, first) = answered(&answer, client.notifications(), &progress)?;
+        check_answer(fixture.name, &fixture.expected()?, &actual)?;
         let first = first.context("reference search had no first result")?;
         return Ok(Timing {
             started: start,
@@ -346,48 +416,43 @@ fn session(
             vec![interruptions as f64],
         )]);
     }
+    Ok(session_figures(
+        indexing,
+        opened,
+        [&first, &after_edit],
+        &repeated,
+        edit_delay.unwrap_or_default(),
+    ))
+}
+
+/// The figures of one session: the wait for the index, the first search and the
+/// one after the edit, and the percentiles of the repeated ones. `opened` is
+/// when the first document was opened.
+pub fn session_figures(
+    indexing: f64,
+    opened: Instant,
+    [first, after_edit]: [&Timing; 2],
+    repeated: &[Timing],
+    edit_delay: f64,
+) -> Vec<Figure> {
+    let interruptions = first.interruptions
+        + after_edit.interruptions
+        + repeated.iter().map(|r| r.interruptions).sum::<usize>();
+    let since_open = first
+        .started
+        .saturating_duration_since(opened)
+        .as_secs_f64();
+    let seconds = |name: &str, value| Figure::new(name, Unit::Seconds, vec![value]);
     let mut figures = vec![
-        Figure::new("index wait", Unit::Seconds, vec![indexing]),
-        Figure::new(
-            "open to first result",
-            Unit::Seconds,
-            vec![
-                first
-                    .started
-                    .saturating_duration_since(opened)
-                    .as_secs_f64()
-                    + first.first,
-            ],
-        ),
-        Figure::new(
-            "open to complete",
-            Unit::Seconds,
-            vec![
-                first
-                    .started
-                    .saturating_duration_since(opened)
-                    .as_secs_f64()
-                    + first.complete,
-            ],
-        ),
-        Figure::new(
-            "edit to complete",
-            Unit::Seconds,
-            vec![edit_delay.unwrap_or_default()],
-        ),
+        seconds("index wait", indexing),
+        seconds("open to first result", since_open + first.first),
+        seconds("open to complete", since_open + first.complete),
+        seconds("edit to complete", edit_delay),
         Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64]),
     ];
     for (phase, timing) in [("first", first), ("edited", after_edit)] {
-        figures.push(Figure::new(
-            format!("{phase} first result"),
-            Unit::Seconds,
-            vec![timing.first],
-        ));
-        figures.push(Figure::new(
-            format!("{phase} complete"),
-            Unit::Seconds,
-            vec![timing.complete],
-        ));
+        figures.push(seconds(&format!("{phase} first result"), timing.first));
+        figures.push(seconds(&format!("{phase} complete"), timing.complete));
     }
     for (name, samples) in [
         (
@@ -399,29 +464,14 @@ fn session(
             repeated.iter().map(|r| r.complete).collect(),
         ),
     ] {
-        figures.push(Figure::new(
-            format!("p95 {name}"),
-            Unit::Seconds,
-            vec![percentile(&samples, 0.95)],
-        ));
-        figures.push(Figure::new(
-            format!("p50 {name}"),
-            Unit::Seconds,
-            vec![percentile(&samples, 0.50)],
-        ));
+        figures.push(seconds(&format!("p95 {name}"), percentile(&samples, 0.95)));
+        figures.push(seconds(&format!("p50 {name}"), percentile(&samples, 0.50)));
     }
-    Ok(figures)
+    figures
 }
 
 pub(super) fn run(args: ReferencesArgs) -> Result<()> {
-    ensure!(
-        args.mixed_files >= 3,
-        "the mixed workspace needs at least three files"
-    );
-    ensure!(
-        !args.gate || args.mixed_files == REFERENCE_MIXED_FILES,
-        "the gate requires the {REFERENCE_MIXED_FILES}-file mixed workspace"
-    );
+    validate(args.mixed_files, args.gate)?;
     let root = super::probe::workspace_root()?;
     let (binary, profile) = if args.gate {
         (super::probe::release_binary(&root)?, "release")
@@ -432,21 +482,11 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
     writeln!(std::io::stdout(), "{}", conditions.describe()).expect("failed printing to stdout");
     let mut projects = Vec::new();
     let mut failures = Vec::new();
-    for (project, files) in [
-        (Project::Java, SMALL_FILES),
-        (Project::Kotlin, SMALL_FILES),
-        (Project::Mixed, args.mixed_files),
-    ] {
-        let names: &[&str] = if matches!(project, Project::Java) {
-            &["rareMarker", "value", "packageOnly"]
-        } else {
-            &["rareMarker", "value"]
-        };
+    for (project, files, names) in workloads(args.mixed_files) {
         for &name in names {
             let title = format!("{} ({files} files), {name}", project.name());
             writeln!(std::io::stdout(), "{title}").expect("failed printing to stdout");
-            let reference = matches!(project, Project::Mixed) && files == REFERENCE_MIXED_FILES;
-            let mut budgets = budgets(name, reference);
+            let mut budgets = budgets(name, is_reference(project, files));
             if args.checks_only {
                 budgets.retain(|(name, _)| *name == INTERRUPTED);
             }
@@ -579,7 +619,8 @@ pub fn render_summary(record: &Record, failures: &[String]) -> String {
     render_summary_mode(record, failures, false)
 }
 
-fn render_summary_mode(record: &Record, failures: &[String], checks_only: bool) -> String {
+/// [`render_summary`], with only the interruption column in a checks-only run.
+pub fn render_summary_mode(record: &Record, failures: &[String], checks_only: bool) -> String {
     let mut out = format!(
         "## Reference search\n\n{}\n\n",
         record.conditions.describe()

@@ -5,6 +5,7 @@
 //! analysis around it. `--mode compare` times the full and the diet parse of the
 //! same in-memory files in alternating, paired iterations.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::hint::black_box;
 use std::io::Write as _;
@@ -290,41 +291,30 @@ pub fn compute_stats(
     }
 }
 
-fn print_summary(stats: &BenchStats, total_bytes: u64) {
+/// The summary of one parse mode's measured iterations.
+pub fn render_summary(stats: &BenchStats, total_bytes: u64) -> String {
+    let mut out = String::new();
     let median_secs = stats.median.as_secs_f64();
-    writeln!(
-        std::io::stdout(),
-        "\n--- Summary (vlie {} parser) ---",
-        stats.parser_name
-    )
-    .expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "  Files:      {}", stats.file_count)
-        .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    let _ = writeln!(out, "\n--- Summary (vlie {} parser) ---", stats.parser_name);
+    let _ = writeln!(out, "  Files:      {}", stats.file_count);
+    let _ = writeln!(
+        out,
         "  Total size: {:.2} MB ({total_bytes} bytes)",
         stats.total_mb
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    );
+    let _ = writeln!(
+        out,
         "  Best:       {:.1} ms",
         stats.best.as_secs_f64() * 1000.0
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "  Median:     {:.1} ms",
-        median_secs * 1000.0
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    );
+    let _ = writeln!(out, "  Median:     {:.1} ms", median_secs * 1000.0);
+    let _ = writeln!(
+        out,
         "  Throughput: {:.1} MB/s  ({:.0} files/s)",
         per_sec(stats.total_mb, median_secs),
         per_sec(stats.file_count as f64, median_secs)
-    )
-    .expect("failed printing to stdout");
+    );
+    out
 }
 
 /// How many times faster `diet` is than `full`, by median: above 1.0 the diet parse wins.
@@ -332,32 +322,24 @@ pub fn diet_speedup(full: &BenchStats, diet: &BenchStats) -> f64 {
     per_sec(full.median.as_secs_f64(), diet.median.as_secs_f64())
 }
 
-fn print_comparison(full: &BenchStats, diet: &BenchStats) {
-    writeln!(
-        std::io::stdout(),
-        "\n--- Comparison (median, diet vs full) ---"
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+/// The medians of the two modes side by side, and the diet speedup.
+pub fn render_comparison(full: &BenchStats, diet: &BenchStats) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "\n--- Comparison (median, diet vs full) ---");
+    let _ = writeln!(
+        out,
         "  full: {:.1} ms  ({:.1} MB/s)",
         full.median.as_secs_f64() * 1000.0,
         per_sec(full.total_mb, full.median.as_secs_f64())
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
+    );
+    let _ = writeln!(
+        out,
         "  diet: {:.1} ms  ({:.1} MB/s)",
         diet.median.as_secs_f64() * 1000.0,
         per_sec(diet.total_mb, diet.median.as_secs_f64())
-    )
-    .expect("failed printing to stdout");
-    writeln!(
-        std::io::stdout(),
-        "  full / diet: {:.2}x",
-        diet_speedup(full, diet)
-    )
-    .expect("failed printing to stdout");
+    );
+    let _ = writeln!(out, "  full / diet: {:.2}x", diet_speedup(full, diet));
+    out
 }
 
 pub fn run(args: ParseArgs) -> Result<()> {
@@ -412,29 +394,13 @@ pub fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
     writeln!(std::io::stdout()).expect("failed printing to stdout");
 
     let mut durations = run_passes(&sources, &language, modes, args.iterations, "iter");
-    let mut figures = Vec::with_capacity(modes.len() + 3);
-    for (mode, mode_durations) in modes.iter().zip(&durations) {
-        figures.push(Figure::new(
-            mode_label(*mode),
-            Unit::Seconds,
-            mode_durations.iter().map(Duration::as_secs_f64).collect(),
-        ));
-    }
-    figures.push(Figure::new(
-        "iterations",
-        Unit::Count,
-        vec![args.iterations as f64],
-    ));
-    figures.push(Figure::new(
-        "files",
-        Unit::Count,
-        vec![sources.len() as f64],
-    ));
-    figures.push(Figure::new(
-        "bytes",
-        Unit::Count,
-        vec![sources.total_bytes as f64],
-    ));
+    let figures = parse_figures(
+        modes,
+        &durations,
+        args.iterations,
+        sources.len(),
+        sources.total_bytes,
+    );
 
     let stats: Vec<BenchStats> = durations
         .iter_mut()
@@ -443,10 +409,16 @@ pub fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
     for (mode, stats) in modes.iter().zip(&stats) {
         writeln!(std::io::stdout(), "\n[{} parse]", mode_label(*mode))
             .expect("failed printing to stdout");
-        print_summary(stats, sources.total_bytes);
+        write!(
+            std::io::stdout(),
+            "{}",
+            render_summary(stats, sources.total_bytes)
+        )
+        .expect("failed printing to stdout");
     }
     if let [full, diet] = stats.as_slice() {
-        print_comparison(full, diet);
+        write!(std::io::stdout(), "{}", render_comparison(full, diet))
+            .expect("failed printing to stdout");
     }
 
     let record = Record {
@@ -467,4 +439,33 @@ pub fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(path)
+}
+
+/// One timing figure per mode, then the iteration, file and byte counts.
+pub fn parse_figures(
+    modes: &[ParseMode],
+    durations: &[Vec<Duration>],
+    iterations: usize,
+    files: usize,
+    bytes: u64,
+) -> Vec<Figure> {
+    let mut figures: Vec<Figure> = modes
+        .iter()
+        .zip(durations)
+        .map(|(mode, durations)| {
+            Figure::new(
+                mode_label(*mode),
+                Unit::Seconds,
+                durations.iter().map(Duration::as_secs_f64).collect(),
+            )
+        })
+        .collect();
+    for (name, count) in [
+        ("iterations", iterations as f64),
+        ("files", files as f64),
+        ("bytes", bytes as f64),
+    ] {
+        figures.push(Figure::new(name, Unit::Count, vec![count]));
+    }
+    figures
 }

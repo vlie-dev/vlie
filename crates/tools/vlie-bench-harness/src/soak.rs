@@ -5,6 +5,11 @@
 
 use std::time::Duration;
 
+use crate::facts::check::completion_has;
+use crate::lsp_client::Response;
+use crate::record::{Figure, Unit};
+use anyhow::Result;
+
 use crate::facts::schema::Pos;
 
 /// The required edit count in a full soak.
@@ -34,4 +39,64 @@ pub fn space_edit(n: usize, line: u32) -> (Pos, Pos, &'static str) {
     } else {
         (Pos(line, 0), Pos(line, 1), "")
     }
+}
+
+/// Records valid completion latencies by window, reporting the first failure.
+/// A `checks_only` run keeps a zero for each valid answer.
+///
+/// # Errors
+/// Returns the first invalid response or window, after collecting other valid answers.
+pub fn collect_completions(
+    samples: &mut [Vec<f64>],
+    answers: Vec<(usize, Result<Response>)>,
+    label: &str,
+    checks_only: bool,
+) -> Result<()> {
+    let mut failure = None;
+    for (window, answer) in answers {
+        let Some(window_samples) = samples.get_mut(window) else {
+            failure
+                .get_or_insert_with(|| anyhow::anyhow!("soak answer has invalid window {window}"));
+            continue;
+        };
+        let response = match answer {
+            Ok(response) => response,
+            Err(error) => {
+                failure.get_or_insert(error);
+                continue;
+            }
+        };
+        if !(response
+            .result
+            .as_ref()
+            .is_ok_and(|answer| completion_has(answer, label)))
+        {
+            failure.get_or_insert_with(|| {
+                anyhow::anyhow!(
+                    "soak completion failed in window {} for {label}: {}",
+                    window.saturating_add(1),
+                    match &response.result {
+                        Ok(_) => "expected label missing".to_string(),
+                        Err(error) => error.to_string(),
+                    }
+                )
+            });
+            continue;
+        }
+        window_samples.push(if checks_only {
+            0.0
+        } else {
+            response.latency().as_secs_f64()
+        });
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+/// Name of the soak memory-growth figure.
+pub const GROWTH: &str = "soak RSS growth";
+
+/// Builds the budgeted soak growth figure from recorded session samples.
+pub fn growth_figure(samples: Vec<f64>) -> Figure {
+    Figure::new(GROWTH, Unit::Percent, samples)
+        .with_budget(crate::budgets::Budget::MemoryGrowth.bound())
 }

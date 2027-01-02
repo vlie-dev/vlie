@@ -101,11 +101,18 @@ pub fn run(args: &WorkspaceBenchArgs) -> Result<()> {
 }
 
 /// One corpus project's synced model and the source files its roots hold.
-struct Template {
-    name: String,
-    config: ProjectConfig,
+pub struct Template {
+    pub name: String,
+    pub config: ProjectConfig,
     /// The files under each source root of each module, in the model's order.
-    files: Vec<Vec<Vec<PathBuf>>>,
+    pub files: Vec<Vec<Vec<PathBuf>>>,
+}
+
+/// The combined model of an assembled workspace and the links that fill it.
+pub struct Plan {
+    pub config: ProjectConfig,
+    /// Each source file and the path it is linked at.
+    pub links: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Template {
@@ -134,14 +141,36 @@ pub fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
         out.display()
     );
     let templates = templates(corpus)?;
-    let per_copy: usize = templates.iter().map(Template::file_count).sum();
-    if per_copy == 0 {
+    if templates.iter().all(|template| template.file_count() == 0) {
         bail!(
             "no synced corpus sources under {}; run `mise run corpus-prepare` first",
             corpus.display()
         );
     }
+    let Plan { config, links } = plan(&templates, out, target)?;
+    for (file, path) in &links {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        link(file, path)?;
+    }
+    vlie_sync_dispatch::write_project_config(out, &config)
+        .with_context(|| format!("writing workspace model under {}", out.display()))?;
+    Ok(links.len())
+}
 
+/// The workspace under `out` that repeats the `templates` until it holds
+/// `target` source files.
+///
+/// # Errors
+///
+/// Returns `Err` when the templates hold no file, which would never reach the
+/// target.
+pub fn plan(templates: &[Template], out: &Path, target: usize) -> Result<Plan> {
+    ensure!(
+        templates.iter().any(|template| template.file_count() > 0),
+        "the templates hold no source file"
+    );
     let mut combined = ProjectConfig {
         model_features: 0,
         version: PROJECT_CONFIG_VERSION,
@@ -160,18 +189,18 @@ pub fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     // Each project's jar pool enters the combined pool once; its copies share
     // the entries, so the pool stays the size of one corpus.
     let mut pool_offsets = Vec::with_capacity(templates.len());
-    for template in &templates {
+    for template in templates {
         pool_offsets.push(combined.jar_pool.len());
         combined
             .jar_pool
             .extend(template.config.jar_pool.iter().cloned());
     }
 
-    let mut files = 0;
+    let mut links = Vec::new();
     let mut round = 0;
-    while files < target {
+    while links.len() < target {
         for (template, &offset) in templates.iter().zip(&pool_offsets) {
-            if files == target {
+            if links.len() == target {
                 break;
             }
             let prefix = format!("c{round}/{}", template.name);
@@ -180,19 +209,18 @@ pub fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
                     dest: &out.join(&prefix),
                     prefix: &prefix,
                     pool_offset: offset,
-                    limit: target - files,
+                    limit: target - links.len(),
                 };
-                let (module, linked) = copy_module(module, sources, &placement)?;
-                files += linked;
+                let module = copy_module(module, sources, &placement, &mut links)?;
                 combined.modules.push(module);
             }
         }
         round += 1;
     }
-
-    vlie_sync_dispatch::write_project_config(out, &combined)
-        .with_context(|| format!("writing workspace model under {}", out.display()))?;
-    Ok(files)
+    Ok(Plan {
+        config: combined,
+        links,
+    })
 }
 
 /// The synced corpus projects, in name order, with their file counts.
@@ -297,13 +325,15 @@ struct Placement<'a> {
     limit: usize,
 }
 
-/// `module` with `sources`, the files under each of its source roots, linked
-/// as `placement` says and its ids prefixed, and the number of files linked.
+/// `module` with `sources`, the files under each of its source roots, placed
+/// as `placement` says and its ids prefixed. The links that place them are
+/// added to `links`.
 fn copy_module(
     module: &ModuleConfig,
     sources: &[Vec<PathBuf>],
     placement: &Placement<'_>,
-) -> Result<(ModuleConfig, usize)> {
+    links: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<ModuleConfig> {
     let &Placement {
         dest,
         prefix,
@@ -319,11 +349,7 @@ fn copy_module(
         let before = linked;
         for file in files.iter().take(limit - linked) {
             let relative = file.strip_prefix(from)?;
-            let target = to.join(relative);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            link(file, &target)?;
+            links.push((file.clone(), to.join(relative)));
             linked += 1;
         }
         if linked > before {
@@ -376,7 +402,7 @@ fn copy_module(
             dep
         })
         .collect();
-    Ok((copied, linked))
+    Ok(copied)
 }
 
 /// Hard-link `file` to the new path `target`, or copy it where the filesystem

@@ -313,8 +313,10 @@ fn a_large_answer_is_not_parsed_before_the_next_read() {
         chunks: chunks.into_iter(),
         calls,
     };
-    let messages =
-        vlie_bench_harness::lsp_client::framing::messages_with_decoder(reader, move |bytes| {
+    let messages = vlie_bench_harness::lsp_client::framing::messages_with_decoder(
+        reader,
+        std::sync::Arc::new(vlie_bench_harness::lsp_client::SystemEventClock),
+        move |bytes| {
             // Decoding holds this thread until the reader has returned for EOF.
             // A combined reader/decoder thread would deadlock at this barrier.
             for _ in 0..reads {
@@ -323,7 +325,8 @@ fn a_large_answer_is_not_parsed_before_the_next_read() {
                     .expect("the reader did not continue while decoding");
             }
             serde_json::from_slice(bytes)
-        });
+        },
+    );
     let answer = messages
         .recv_timeout(Duration::from_secs(60))
         .unwrap()

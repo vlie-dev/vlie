@@ -202,9 +202,10 @@ engine hosted by `vlied`.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
-  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
+  tests/crates/vlie-bench-tests/tests/bench_api/memory.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
@@ -233,8 +234,8 @@ Vlie SHOULD start cold in under one second.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api/sample.rs,
   .github/workflows/lsp-budgets.yml]
 
 Warm interactive responses SHOULD complete in under 50 ms.
@@ -440,7 +441,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/edit.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,

@@ -157,7 +157,7 @@ panics.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/flow.rs]
 
 CFG construction for one function body SHOULD take less than 1 ms.
 
@@ -167,7 +167,7 @@ CFG construction for one function body SHOULD take less than 1 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/flow.rs]
 
 Definite-assignment analysis of one function body SHOULD take less than
 0.5 ms.
@@ -178,7 +178,7 @@ Definite-assignment analysis of one function body SHOULD take less than
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/flow.rs]
 
 Liveness analysis of one function body SHOULD take less than 0.5 ms.
 
@@ -188,7 +188,7 @@ Liveness analysis of one function body SHOULD take less than 0.5 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/flow.rs]
 
 Reachability analysis of one function body SHOULD take less than 0.1 ms.
 

@@ -16,10 +16,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use vlie_workspace_git::{DeltaMethod, worktree_delta};
+use vlie_workspace_git::worktree_delta;
 
-use super::worktree_pair::commit_with_worktree;
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use vlie_bench_harness::worktree_pair::commit_with_worktree;
+use vlie_bench_harness::worktree_pair::{
+    FILES_PER_PACKAGE, changed_sources, delta_summary, java_source_path,
+};
+use vlie_core::OsProcessRunner;
 
 /// The budget for one delta, in seconds.
 const BUDGET: f64 = 0.020;
@@ -27,8 +31,6 @@ const BUDGET: f64 = 0.020;
 const FILES: usize = 10_000;
 /// The files changed in the linked worktree.
 const CHANGES: usize = 10;
-/// The files in one package directory.
-const PACKAGE: usize = 20;
 
 #[derive(Args)]
 pub(crate) struct DeltaArgs {
@@ -54,10 +56,7 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
         let delta = worktree_delta(&base, &target, &[])?;
         let elapsed = start.elapsed().as_secs_f64();
         ensure!(
-            delta.method == DeltaMethod::GitIndex
-                && delta.modified == changed
-                && delta.added.is_empty()
-                && delta.deleted.is_empty(),
+            delta.is_index_modification_of(&changed),
             "the delta of the generated pair is wrong: {delta:?}"
         );
         if run > 0 {
@@ -65,9 +64,7 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
         }
     }
 
-    let mut sorted = samples.clone();
-    sorted.sort_by(f64::total_cmp);
-    let median = sorted[sorted.len() / 2];
+    let summary = delta_summary(FILES, CHANGES, BUDGET, &samples);
     let record = Record {
         kind: "delta".to_string(),
         label: args.label.unwrap_or_else(|| "delta".to_string()),
@@ -80,18 +77,7 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
             figures: vec![Figure::new("delta", Unit::Seconds, samples)],
         }],
     };
-    let within = sorted.iter().filter(|&&sample| sample < BUDGET).count();
-    writeln!(
-        std::io::stdout(),
-        "delta of {FILES} files with {CHANGES} changes: median {:.1} ms, min {:.1} ms, \
-         max {:.1} ms, {within} of {} runs within the {:.0} ms budget",
-        median * 1e3,
-        sorted[0] * 1e3,
-        sorted[sorted.len() - 1] * 1e3,
-        sorted.len(),
-        BUDGET * 1e3
-    )
-    .expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{summary}").expect("failed printing to stdout");
     let path = record.save(&root)?;
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(())
@@ -100,19 +86,17 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
 /// A committed repository at `base` and a linked worktree at `target` with
 /// [`CHANGES`] modified files, whose paths are returned sorted.
 fn generate(base: &Path, target: &Path) -> Result<Vec<PathBuf>> {
-    let file = |i: usize| format!("src/main/java/p{}/C{i}.java", i / PACKAGE);
     for i in 0..FILES {
-        let path = base.join(file(i));
+        let path = base.join(java_source_path(i));
         fs::create_dir_all(path.parent().context("a package directory")?)?;
         fs::write(
             path,
-            format!("package p{};\nclass C{i} {{}}\n", i / PACKAGE),
+            format!("package p{};\nclass C{i} {{}}\n", i / FILES_PER_PACKAGE),
         )?;
     }
-    commit_with_worktree(base, target)?;
-    let mut changed: Vec<PathBuf> = (0..FILES)
-        .step_by(FILES / CHANGES)
-        .map(|i| file(i).into())
+    commit_with_worktree(&OsProcessRunner, base, target)?;
+    let mut changed: Vec<PathBuf> = changed_sources(FILES, CHANGES)
+        .map(|(_, path)| path)
         .collect();
     for path in &changed {
         fs::write(target.join(path), "class Changed {}\n")?;

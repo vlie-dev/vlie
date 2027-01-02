@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Server descriptions: everything the comparison knows about a language
-//! server, read from `crates/vlie-bench/servers/<id>.toml` (ADR-0486,
+//! server, read from `crates/tools/vlie-bench-harness/servers/<id>.toml` (ADR-0486,
 //! SPC-0831).
 //!
 //! No code path names a server (REQ-3970). A description says how the
@@ -256,6 +256,18 @@ pub struct State {
     /// The paths a cold run deletes, with placeholders (REQ-3935).
     #[serde(default)]
     pub paths: Vec<String>,
+}
+
+impl State {
+    /// Startup cache states in measurement order. A server without persisted
+    /// state has only a cold process; its later request rounds are warm.
+    pub fn startup_sessions(&self) -> &'static [&'static str] {
+        if self.persists {
+            &["cold", "warm"]
+        } else {
+            &["cold"]
+        }
+    }
 }
 
 /// How a server's build is imported (REQ-3939).

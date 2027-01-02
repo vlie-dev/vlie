@@ -101,6 +101,24 @@ pub(crate) fn select_from<'a>(
     only: Option<&str>,
     probes: impl Iterator<Item = &'a Probe>,
 ) -> Result<Vec<Selected>> {
+    let (present, skipped) = select_with(root, only, probes, |dir| dir.is_dir());
+    for note in skipped {
+        writeln!(std::io::stderr(), "{note}").expect("failed printing to stderr");
+    }
+    if present.is_empty() {
+        bail!("no corpus project to measure; download them with `mise run corpus-prepare`");
+    }
+    Ok(present)
+}
+
+/// The projects of [`select`] that `downloaded` says are present, and a note
+/// for each one that isn't.
+pub fn select_with<'a>(
+    root: &Path,
+    only: Option<&str>,
+    probes: impl Iterator<Item = &'a Probe>,
+    downloaded: impl Fn(&Path) -> bool,
+) -> (Vec<Selected>, Vec<String>) {
     let corpus = root.join("tests/.cache/check-corpus");
     let selected: Vec<Selected> = match only {
         Some(name) => {
@@ -123,26 +141,22 @@ pub(crate) fn select_from<'a>(
             })
             .collect(),
     };
-    let present: Vec<Selected> = selected
+    let mut skipped = Vec::new();
+    let present = selected
         .into_iter()
         .filter(|s| {
-            let found = s.dir.is_dir();
+            let found = downloaded(&s.dir);
             if !found {
-                writeln!(
-                    std::io::stderr(),
+                skipped.push(format!(
                     "skipping {} — not downloaded ({}). Run `mise run corpus-prepare`.",
                     s.name,
                     s.dir.display()
-                )
-                .expect("failed printing to stderr");
+                ));
             }
             found
         })
         .collect();
-    if present.is_empty() {
-        bail!("no corpus project to measure; download them with `mise run corpus-prepare`");
-    }
-    Ok(present)
+    (present, skipped)
 }
 
 /// The build profile this benchmark binary was compiled with, read from the

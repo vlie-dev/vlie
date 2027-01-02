@@ -5,12 +5,13 @@
 //! thread.
 
 use std::io::Write;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::WaitError;
+use super::{EventClock, WaitError};
 
 /// Frames queued for the thread that writes them. The thread stamps each
 /// frame as it starts to write it, and a server that stops reading blocks
@@ -24,12 +25,12 @@ pub struct Outbox {
 
 impl Outbox {
     /// Starts a writer for framed messages.
-    pub fn new(mut writer: impl Write + Send + 'static) -> Self {
+    pub fn new(mut writer: impl Write + Send + 'static, clock: Arc<dyn EventClock>) -> Self {
         let (frames, queued) = channel::<Vec<u8>>();
         let (done, written) = channel();
         std::thread::spawn(move || {
             for frame in queued {
-                let at = Instant::now();
+                let at = clock.now();
                 let result = writer.write_all(&frame).and_then(|()| writer.flush());
                 if done.send(result.map(|()| at)).is_err() {
                     return;

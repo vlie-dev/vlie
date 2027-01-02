@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::session::{Session, milestone_timeout, seconds};
+use super::session::{Session, seconds};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
 use vlie_bench_harness::judge::{failure, satisfies};
@@ -32,7 +32,8 @@ pub fn plant(first: &Path) -> std::io::Result<PathBuf> {
     let package = text
         .lines()
         .find_map(|l| l.trim().strip_prefix("package "))
-        .map(|p| format!("package {};\n", p.trim_end_matches(';').trim()))
+        // A comment after the `;` or a declaration on the same line stays out.
+        .map(|p| format!("package {};\n", p.split(';').next().unwrap_or(p).trim()))
         .unwrap_or_else(|| "\n".to_string());
     let path = first.with_file_name(format!("{PLANTED}.java"));
     std::fs::write(
@@ -45,11 +46,12 @@ pub fn plant(first: &Path) -> std::io::Result<PathBuf> {
 /// The 0-based line of the planted error.
 pub const PLANTED_LINE: u32 = 2;
 
-/// Open `first` and time every milestone, recording groups A and B.
-pub fn run(session: &mut Session<'_>, first: &Site, planted: &Path) {
+/// Open `first` and time every milestone, each within `limit`, recording
+/// groups A and B.
+pub fn run(session: &mut Session<'_>, first: &Site, planted: &Path, limit: Duration) {
     let (spawned, initialized) = (session.spawned, session.initialized);
     // B2 and A2: the first passing syntax answer.
-    let syntax = first_symbols(session, first);
+    let syntax = first_symbols(session, first, limit);
     record(session, "B2", "first syntax answer", syntax, spawned);
     if let Ok(at) = syntax {
         session.record_once(
@@ -72,30 +74,34 @@ pub fn run(session: &mut Session<'_>, first: &Site, planted: &Path) {
         .next();
     match semantic {
         Some(site) => {
-            let at = definition_passes(session, &site);
+            let at = definition_passes(session, &site, limit);
             record(session, "B3", "first semantic answer", at, spawned);
         }
         None => session.record_once_failed("B3", "first semantic answer", Outcome::NoSite),
     }
     // B4: the planted error, pulled or pushed.
-    let diagnostics = first_diagnostics(session, planted);
+    let diagnostics = first_diagnostics(session, planted, limit);
     record(session, "B4", "first diagnostics", diagnostics, spawned);
     // B5 and B6: the description's signals, then a workspace probe.
     for (id, milestone, figure) in [
         ("B5", Milestone::Indexed, "indexed"),
         ("B6", Milestone::Settled, "settled"),
     ] {
-        let at = signals_and_probe(session, milestone);
+        let at = signals_and_probe(session, milestone, limit);
         record(session, id, figure, at, spawned);
     }
 }
 
 /// Open the file of `site` and return the instant of its first passing
 /// document symbols.
-pub(crate) fn first_symbols(session: &mut Session<'_>, site: &Site) -> Result<Instant, Outcome> {
+pub(crate) fn first_symbols(
+    session: &mut Session<'_>,
+    site: &Site,
+    limit: Duration,
+) -> Result<Instant, Outcome> {
     let uri = session.open(&site.file).map_err(|e| failure(&e))?;
     let mut missing = Vec::new();
-    let reached = poll(session, |s| {
+    let reached = poll_within(session, limit, |s| {
         let response = s.request(
             "textDocument/documentSymbol",
             json!({"textDocument": {"uri": uri}}),
@@ -119,14 +125,6 @@ pub(crate) fn first_symbols(session: &mut Session<'_>, site: &Site) -> Result<In
         );
     }
     reached
-}
-
-/// [`poll_within`] the run's milestone timeout.
-fn poll(
-    session: &mut Session<'_>,
-    probe: impl FnMut(&mut Session<'_>) -> Result<Option<Instant>, Outcome>,
-) -> Result<Instant, Outcome> {
-    poll_within(session, milestone_timeout(), probe)
 }
 
 /// Send `probe` every `POLL` until it returns the instant of an answer
@@ -163,10 +161,14 @@ pub fn passing(
     }
 }
 
-fn definition_passes(session: &mut Session<'_>, site: &Site) -> Result<Instant, Outcome> {
+fn definition_passes(
+    session: &mut Session<'_>,
+    site: &Site,
+    limit: Duration,
+) -> Result<Instant, Outcome> {
     let uri = session.open(&site.file).map_err(|e| failure(&e))?;
     let position = json!({"line": site.position.0, "character": site.position.1});
-    poll(session, |s| {
+    poll_within(session, limit, |s| {
         let response = s.request(
             "textDocument/definition",
             json!({"textDocument": {"uri": uri}, "position": position}),
@@ -179,10 +181,14 @@ fn definition_passes(session: &mut Session<'_>, site: &Site) -> Result<Instant, 
 
 /// The instant the planted error is first reported: by pull where the server
 /// offers it, else by its first `publishDiagnostics` that reports it.
-fn first_diagnostics(session: &mut Session<'_>, planted: &Path) -> Result<Instant, Outcome> {
+fn first_diagnostics(
+    session: &mut Session<'_>,
+    planted: &Path,
+    limit: Duration,
+) -> Result<Instant, Outcome> {
     let uri = session.open(planted).map_err(|e| failure(&e))?;
     if session.offers("diagnosticProvider") {
-        return poll(session, |s| {
+        return poll_within(session, limit, |s| {
             let response = s.request(
                 "textDocument/diagnostic",
                 json!({"textDocument": {"uri": uri}}),
@@ -190,7 +196,7 @@ fn first_diagnostics(session: &mut Session<'_>, planted: &Path) -> Result<Instan
             passing(response, |a| check::error_on_line(a, PLANTED_LINE))
         });
     }
-    let deadline = Instant::now() + milestone_timeout();
+    let deadline = Instant::now() + limit;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let message = session.client.wait_notification(left, |m| {
@@ -208,14 +214,18 @@ fn first_diagnostics(session: &mut Session<'_>, planted: &Path) -> Result<Instan
 /// arrived, then until a workspace-symbol probe for a type declared in
 /// another file passes. A project that declares no type has no site to
 /// probe.
-fn signals_and_probe(session: &mut Session<'_>, milestone: Milestone) -> Result<Instant, Outcome> {
+fn signals_and_probe(
+    session: &mut Session<'_>,
+    milestone: Milestone,
+    limit: Duration,
+) -> Result<Instant, Outcome> {
     let matchers = session
         .desc
         .readiness
         .get(&milestone)
         .cloned()
         .unwrap_or_default();
-    let deadline = Instant::now() + milestone_timeout();
+    let deadline = Instant::now() + limit;
     let mut signalled = session.spawned;
     loop {
         let seen = session.client.notifications();
@@ -264,7 +274,7 @@ fn signals_and_probe(session: &mut Session<'_>, milestone: Milestone) -> Result<
         return Err(Outcome::NoSite);
     };
     let query = &declared.name;
-    let probed = poll(session, |s| {
+    let probed = poll_within(session, limit, |s| {
         let response = s.request("workspace/symbol", json!({"query": query}));
         passing(response, |a| {
             satisfies("workspace/symbol", &target.expected, a)

@@ -5,6 +5,7 @@
 //! pass: formatting the formatted text must return no edits (ADR-0488).
 
 use std::path::PathBuf;
+use vlie_bench_harness::java_source::skipped;
 
 use serde_json::{Value, json};
 
@@ -18,8 +19,8 @@ use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::lsp_client::Message;
 use vlie_bench_harness::outcome::Outcome;
 
-use super::text::{apply_edits, lsp_position, lsp_range, offset};
 use super::{Doc, file_text, not_offered, offered, to_last_byte};
+use vlie_bench_harness::lsp_client::answers::{apply_edits, lsp_position, lsp_range, offset};
 
 /// The formatting options every request sends.
 fn options() -> Value {
@@ -51,6 +52,19 @@ fn send(
     (!repeated).then_some(response)
 }
 
+/// `text` with a formatting `answer`'s edits applied, or `None` when they
+/// don't apply or change nothing.
+pub fn reformatted(text: &str, answer: &Value) -> Option<String> {
+    apply_edits(text, &edits(answer)).filter(|formatted| formatted != text)
+}
+
+/// Where line `last` is once a text of `before` lines has `after` lines, the
+/// lines added or removed above it.
+pub fn moved_line(last: u32, before: usize, after: usize) -> Option<u32> {
+    let moved = i64::try_from(after).ok()? - i64::try_from(before).ok()?;
+    u32::try_from(i64::from(last).checked_add(moved)?).ok()
+}
+
 /// Apply `answer`'s edits to `doc` through `didChange` and send `method`
 /// again with `params`, passing when the first answer changed the text and
 /// the second has no edits.
@@ -61,10 +75,10 @@ fn second_pass_is_empty(
     method: &str,
     params: Value,
 ) -> bool {
-    let Some(formatted) = apply_edits(&doc.text, &edits(answer)) else {
+    let Some(formatted) = reformatted(&doc.text, answer) else {
         return false;
     };
-    if formatted == doc.text || doc.replace(session, formatted).is_err() {
+    if doc.replace(session, formatted).is_err() {
         return false;
     }
     match send(session, doc, method, params) {
@@ -83,10 +97,12 @@ fn document_formatting(session: &mut Session<'_>, plan: &Plan) {
     if let Some(site) = session.facts.largest_file(u32::MAX) {
         files.push(("largest file", site.file));
     }
-    if let Some(file) = nearest_lines(
-        session.facts.positions(Category::SourceFile, usize::MAX),
-        1000,
-    ) {
+    let lengths = session
+        .facts
+        .positions(Category::SourceFile, usize::MAX)
+        .into_iter()
+        .filter_map(|s| Some((file_text(&s)?.lines().count(), s.file)));
+    if let Some(file) = nearest_lines(lengths, 1000) {
         files.push(("1,000-line file", file));
     }
     for round in 0..plan.rounds {
@@ -97,13 +113,17 @@ fn document_formatting(session: &mut Session<'_>, plan: &Plan) {
     }
 }
 
-/// The file whose line count is nearest `lines`.
-fn nearest_lines(sites: Vec<Site>, lines: usize) -> Option<PathBuf> {
-    sites
+/// Of `files`, each with its line count, the one nearest `lines`, the first
+/// in path order among equals.
+pub fn nearest_lines(
+    files: impl IntoIterator<Item = (usize, PathBuf)>,
+    lines: usize,
+) -> Option<PathBuf> {
+    files
         .into_iter()
-        .filter_map(|s| Some((file_text(&s)?.lines().count().abs_diff(lines), s.file)))
+        .map(|(count, file)| (count.abs_diff(lines), file))
         .min()
-        .map(|(_, f)| f)
+        .map(|(_, file)| file)
 }
 
 /// Format `file` with a statement's indentation planted wrong, so there is
@@ -188,17 +208,16 @@ fn format_range(
     let response = session.request(method, before);
     let lines = doc.text.lines().count();
     let outcome = judge::judge(response, to_last_byte(spec), |a| {
-        let Some(formatted) = apply_edits(&doc.text, &edits(a)) else {
+        let Some(formatted) = reformatted(&doc.text, a) else {
             return false;
         };
         // The method's last line moves by the lines the edits added.
-        let moved = formatted.lines().count() as i64 - lines as i64;
-        let Ok(last) = u32::try_from(i64::from(last) + moved) else {
+        let Some(last) = moved_line(last, lines, formatted.lines().count()) else {
             return false;
         };
         let after = json!({"textDocument": {"uri": doc.uri}, "options": options(),
             "range": lsp_range(Pos(first, 0), Pos(last + 1, 0))});
-        if formatted == doc.text || doc.replace(session, formatted).is_err() {
+        if doc.replace(session, formatted).is_err() {
             return false;
         }
         session
@@ -212,24 +231,31 @@ fn format_range(
 /// The lines of the method whose name starts at `at`: its own line to the
 /// line of the brace closing its body, matched by counting braces.
 pub fn method_lines(text: &str, at: Pos) -> Option<(u32, u32)> {
-    let start = offset(text, at)?;
-    let rest = &text[start..];
-    let open = rest.find(['{', ';'])?;
-    if rest.as_bytes()[open] == b';' {
-        return None;
-    }
-    let mut depth = 0;
-    for (i, c) in rest[open..].char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' if depth == 1 => {
-                let end = start + open + i;
-                let line = text[..end].matches('\n').count() as u32;
-                return Some((at.line(), line));
+    let bytes = text.as_bytes();
+    let mut i = offset(text, at)?;
+    // The braces of the body, and the parentheses of the parameters before
+    // it, whose annotations hold braces and semicolons of their own.
+    let (mut braces, mut parentheses) = (0u32, 0u32);
+    while i < bytes.len() {
+        if let Some(end) = skipped(text, i) {
+            i = end;
+            continue;
+        }
+        match bytes[i] {
+            b'(' => parentheses += 1,
+            b')' => parentheses = parentheses.saturating_sub(1),
+            b';' if braces == 0 && parentheses == 0 => return None,
+            b'{' if parentheses == 0 => braces += 1,
+            b'}' if parentheses == 0 => {
+                braces = braces.checked_sub(1)?;
+                if braces == 0 {
+                    let line = text[..i].matches('\n').count() as u32;
+                    return Some((at.line(), line));
+                }
             }
-            '}' => depth -= 1,
             _ => {}
         }
+        i += 1;
     }
     None
 }

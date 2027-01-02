@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::Facts;
+use super::check::type_tokens;
 use super::positions::{Expected, LOCAL_KINDS, Site, spread};
 use super::schema::{Block, Decl, Pos};
 
@@ -53,14 +54,25 @@ pub struct FileExpectation<T> {
     pub expected: T,
 }
 
-/// The simple name of a type as javac prints it, without type arguments or
-/// array brackets: `java.util.List<java.lang.String>` gives `List`, and an
-/// anonymous class's `<anonymous java.lang.Runnable>` gives `Runnable`.
+/// The simple name of a type as javac prints it, without qualifiers,
+/// annotations, type arguments or array brackets:
+/// `java.util.List<java.lang.String>` gives `List`,
+/// `p.Outer<java.lang.String>.Inner` gives `Inner`, and an anonymous class's
+/// `<anonymous java.lang.Runnable>` gives `Runnable`.
 pub fn simple_type_name(text: &str) -> String {
     let text = text.strip_prefix("<anonymous ").unwrap_or(text);
-    let end = text.find(['<', '[', '&', '>', ' ']).unwrap_or(text.len());
-    let head = &text[..end];
-    head.rsplit('.').next().unwrap_or(head).to_string()
+    let mut name = String::new();
+    let mut depth = 0u32;
+    for token in type_tokens(text) {
+        match token.as_str() {
+            "<" => depth += 1,
+            ">" => depth = depth.saturating_sub(1),
+            "[" | "&" if depth == 0 => break,
+            _ if depth == 0 => name = token,
+            _ => {}
+        }
+    }
+    name
 }
 
 impl Facts {

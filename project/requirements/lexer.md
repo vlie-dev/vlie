@@ -318,7 +318,7 @@ zero as octal.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api/parse.rs]
 
 The lexer SHOULD reach a throughput of at least 200 MB/s and lex a 100
 KB file in under 0.5 ms.

@@ -28,6 +28,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -64,6 +65,63 @@ pub mod vfs;
 
 #[cfg(feature = "workspace-writes")]
 pub mod writes;
+
+/// The reading half of a channel-backed byte stream.
+pub struct ChannelReader {
+    chunks: Receiver<Vec<u8>>,
+    remaining: std::io::Cursor<Vec<u8>>,
+}
+
+impl ChannelReader {
+    /// Read bytes written or sent to the channel until its sender closes.
+    pub fn new(chunks: Receiver<Vec<u8>>) -> Self {
+        Self {
+            chunks,
+            remaining: std::io::Cursor::default(),
+        }
+    }
+}
+
+impl io::Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let count = self.remaining.read(buf)?;
+            if count != 0 {
+                return Ok(count);
+            }
+            let Ok(chunk) = self.chunks.recv() else {
+                return Ok(0);
+            };
+            self.remaining = std::io::Cursor::new(chunk);
+        }
+    }
+}
+
+/// The writing half of a channel-backed byte stream.
+pub struct ChannelWriter(pub Sender<Vec<u8>>);
+
+impl io::Write for ChannelWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .send(bytes.to_vec())
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An in-memory unidirectional byte stream. Dropping its writer yields EOF
+/// after all queued bytes are read.
+pub fn channel_pipe() -> (ChannelReader, ChannelWriter) {
+    let (writer, reader) = channel();
+    (ChannelReader::new(reader), ChannelWriter(writer))
+}
 
 /// In-memory [`TextLoader`] substitute that serves a pre-seeded file text and
 /// counts how many times it was loaded.
@@ -427,6 +485,69 @@ impl FakeClock {
 impl Clock for FakeClock {
     fn now_unix_secs(&self) -> Option<u64> {
         Some(self.secs.load(Ordering::Acquire))
+    }
+}
+
+/// A monotonic benchmark clock whose instant the test controls.
+#[cfg(feature = "benchmark")]
+pub struct ManualEventClock(Mutex<std::time::Instant>);
+
+#[cfg(feature = "benchmark")]
+impl ManualEventClock {
+    /// Create a clock at a specified instant.
+    pub fn new(at: std::time::Instant) -> Self {
+        Self(Mutex::new(at))
+    }
+
+    /// Advance the clock by a deterministic duration.
+    pub fn advance(&self, duration: std::time::Duration) {
+        *self.0.lock() += duration;
+    }
+}
+
+#[cfg(feature = "benchmark")]
+impl vlie_bench_harness::lsp_client::EventClock for ManualEventClock {
+    fn now(&self) -> std::time::Instant {
+        *self.0.lock()
+    }
+}
+
+/// In-memory filesystem metadata for benchmark setup and accounting.
+#[cfg(feature = "benchmark")]
+#[derive(Default)]
+pub struct MockFilesystem {
+    directories: FxHashSet<PathBuf>,
+    files: FxHashMap<PathBuf, u64>,
+}
+
+#[cfg(feature = "benchmark")]
+impl MockFilesystem {
+    /// Add a directory and its ancestors.
+    pub fn add_dir(&mut self, path: &Path) {
+        self.directories
+            .extend(path.ancestors().map(Path::to_path_buf));
+    }
+
+    /// Add a file of the given length and its parent directories.
+    pub fn add_file(&mut self, path: &Path, bytes: u64) {
+        if let Some(parent) = path.parent() {
+            self.add_dir(parent);
+        }
+        self.files.insert(path.to_path_buf(), bytes);
+    }
+}
+
+#[cfg(feature = "benchmark")]
+impl vlie_bench_harness::filesystem::Filesystem for MockFilesystem {
+    fn is_dir(&self, path: &Path) -> bool {
+        self.directories.contains(path)
+    }
+
+    fn file_lengths(&self, path: &Path) -> Vec<u64> {
+        self.files
+            .iter()
+            .filter_map(|(file, bytes)| file.starts_with(path).then_some(*bytes))
+            .collect()
     }
 }
 
