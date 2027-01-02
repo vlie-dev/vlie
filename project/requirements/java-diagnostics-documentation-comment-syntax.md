@@ -14,7 +14,8 @@ revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
-  tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs]
+  tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/doc_comment.rs]
 
 When an `&` in a documentation comment javac reads starts no entity
 name, decimal reference or hexadecimal reference, the CST validator MUST

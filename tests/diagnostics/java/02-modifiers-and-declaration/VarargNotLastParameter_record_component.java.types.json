@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"70ebed966292d76b",
+"files":[],
+"records":[
+],
+"capture_notes":{"javac":["javac analysis: java.lang.AssertionError at jdk.compiler/com.sun.tools.javac.util.Assert.error(Assert.java:155)"]}
+}

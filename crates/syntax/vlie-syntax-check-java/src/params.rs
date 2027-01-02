@@ -17,11 +17,15 @@ fn is_vararg(param: &SyntaxNode) -> bool {
         .any(|e| e.kind() == SyntaxKind::ELLIPSIS)
 }
 
-fn is_method_param_list(node: &SyntaxNode) -> bool {
+fn is_callable_or_record_param_list(node: &SyntaxNode) -> bool {
     matches!(
         node.parent().map(|p| p.kind()),
-        Some(SyntaxKind::METHOD_DECL) | Some(SyntaxKind::CONSTRUCTOR_DECL)
+        Some(SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::RECORD_DECL)
     )
+}
+
+fn is_param_entry(kind: SyntaxKind) -> bool {
+    matches!(kind, SyntaxKind::PARAM | SyntaxKind::RECORD_COMPONENT)
 }
 
 pub(super) struct VarargNotLastParameter;
@@ -50,14 +54,14 @@ impl SyntaxCheck for VarargNotLastParameter {
         if node.kind() != SyntaxKind::PARAM_LIST {
             return;
         }
-        if !is_method_param_list(node) {
+        if !is_callable_or_record_param_list(node) {
             return;
         }
         // The error covers the variable arity parameter, where javac reports
         // it, once for each such parameter a fixed arity one follows.
         let params: Vec<SyntaxNode> = node
             .children()
-            .filter(|c| c.kind() == SyntaxKind::PARAM)
+            .filter(|c| is_param_entry(c.kind()))
             .collect();
         let Some(last_fixed) = params.iter().rposition(|param| !is_vararg(param)) else {
             return;
@@ -99,11 +103,11 @@ impl SyntaxCheck for MultipleVarargParameters {
         if node.kind() != SyntaxKind::PARAM_LIST {
             return;
         }
-        if !is_method_param_list(node) {
+        if !is_callable_or_record_param_list(node) {
             return;
         }
         let mut vararg_count = 0;
-        for param in node.children().filter(|c| c.kind() == SyntaxKind::PARAM) {
+        for param in node.children().filter(|c| is_param_entry(c.kind())) {
             if is_vararg(&param) {
                 vararg_count += 1;
                 if vararg_count > 1 {

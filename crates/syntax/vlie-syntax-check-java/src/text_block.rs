@@ -106,6 +106,36 @@ fn has_inconsistent_indentation(content: &str) -> bool {
         .any(|line| !is_blank(line) && !line.starts_with(&start))
 }
 
+/// The raw byte length of the text block's opening `"""` delimiter in source,
+/// accounting for `\u0022` Unicode escapes so the warning range never splits
+/// an escape sequence.
+fn opening_delimiter_len(raw: &str) -> rowan::TextSize {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    let mut quotes = 0;
+    while i < bytes.len() && quotes < 3 {
+        if bytes[i] == b'"' {
+            i += 1;
+            quotes += 1;
+        } else if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'u' {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j] == b'u' {
+                j += 1;
+            }
+            if j + 4 <= bytes.len() && bytes[j..j + 4].eq_ignore_ascii_case(b"0022") {
+                i = j + 4;
+                quotes += 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    let len = if quotes == 3 { i } else { 3.min(bytes.len()) };
+    rowan::TextSize::try_from(len).unwrap_or(rowan::TextSize::from(3))
+}
+
 macro_rules! text_block_check {
     ($check:ident, $kind:ident, $name:literal, $test:ident) => {
         impl SyntaxCheck for $check {
@@ -137,9 +167,10 @@ macro_rules! text_block_check {
                     let flagged = content(&token).is_some_and(|content| $test(&content));
                     if flagged {
                         let start = token.text_range().start();
+                        let len = opening_delimiter_len(token.text());
                         out.push(Diagnostic::new(
                             DiagnosticKind::$kind,
-                            rowan::TextRange::at(start, rowan::TextSize::from(3)),
+                            rowan::TextRange::at(start, len),
                         ));
                     }
                 }

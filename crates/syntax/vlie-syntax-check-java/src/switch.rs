@@ -117,6 +117,7 @@ fn labels(case: &SyntaxNode) -> Vec<Label> {
             {
                 out.push(Label::Null(e));
             }
+            ERROR => {}
             _ if e.as_node().is_some() => out.push(Label::Constant(e)),
             _ => {}
         }
@@ -132,6 +133,7 @@ fn invalid_combination(labels: &[Label]) -> Option<&Label> {
         [Label::Null(_), Label::Default(_), third, ..] => Some(third),
         [Label::Null(_), Label::Default(_)] => None,
         [Label::Null(_), second, ..] => Some(second),
+        [Label::Default(_), rest @ ..] => rest.iter().find(|l| matches!(l, Label::Null(_))),
         [Label::Constant(_), rest @ ..] => rest.iter().find(|l| !matches!(l, Label::Constant(_))),
         [Label::Pattern(..), rest @ ..] => rest
             .iter()
@@ -299,25 +301,34 @@ fn guard_binds(case: &SyntaxNode) -> bool {
                 in_guard = true;
             }
             rowan::NodeOrToken::Node(n) if in_guard => {
-                let binds = n
-                    .descendants()
-                    .filter(|d| {
-                        matches!(
-                            d.kind(),
-                            SyntaxKind::TYPE_PATTERN | SyntaxKind::RECORD_PATTERN
-                        )
-                    })
-                    .any(|p| {
-                        p.descendants()
+                let mut stack = vec![n];
+                while let Some(cur) = stack.pop() {
+                    if matches!(
+                        cur.kind(),
+                        SyntaxKind::LAMBDA_EXPR
+                            | SyntaxKind::CLASS_BODY
+                            | SyntaxKind::SWITCH_EXPR
+                            | SyntaxKind::SWITCH_STMT
+                    ) {
+                        continue;
+                    }
+                    if matches!(
+                        cur.kind(),
+                        SyntaxKind::TYPE_PATTERN | SyntaxKind::RECORD_PATTERN
+                    ) {
+                        let binds = cur
+                            .descendants()
                             .filter(|d| d.kind() == SyntaxKind::NAME)
                             .any(|name| {
                                 name.descendants_with_tokens()
                                     .filter_map(|t| t.into_token())
                                     .any(|t| t.kind() == SyntaxKind::IDENT && t.text() != "_")
-                            })
-                    });
-                if binds {
-                    return true;
+                            });
+                        if binds {
+                            return true;
+                        }
+                    }
+                    stack.extend(cur.children());
                 }
             }
             _ => {}

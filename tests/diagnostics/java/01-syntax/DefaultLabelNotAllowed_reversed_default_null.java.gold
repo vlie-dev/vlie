@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=6d63c28ab51f543b compiler.err.default.label.not.allowed@5:18 compiler.err.invalid.case.label.combination@5:27
+class ReversedDefaultNull {
+    void f(Object x) {
+        switch (x) {
+            case default, null -> {}
+//               ^^^^^^^ J01081 reversed-default-null
+//                        ^^^^ J22011 null-after-default
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01081    JDefaultLabelNotAllowed              'default' cannot appear in a list of case labels. Give it its own label, or write 'case null, default'.  5:18..5:25    "default"
+J22011    InvalidCaseLabelCombination          This label can't share a case with the labels before it. A case may combine constants, patterns, or 'null' with 'default', but not mix them.  5:27..5:31    "null"

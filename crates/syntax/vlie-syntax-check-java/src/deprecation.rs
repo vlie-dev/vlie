@@ -40,6 +40,20 @@ impl SyntaxCheck for MissingDeprecatedAnnotation {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        if !matches!(
+            node.kind(),
+            SyntaxKind::CLASS_DECL
+                | SyntaxKind::INTERFACE_DECL
+                | SyntaxKind::ENUM_DECL
+                | SyntaxKind::RECORD_DECL
+                | SyntaxKind::ANNOTATION_DECL
+                | SyntaxKind::METHOD_DECL
+                | SyntaxKind::CONSTRUCTOR_DECL
+                | SyntaxKind::FIELD_DECL
+                | SyntaxKind::ENUM_CONSTANT
+        ) {
+            return;
+        }
         vlie_runtime::counters::record_check(DiagnosticKind::JMissingDeprecatedAnnotation);
         if !deprecated_by_doc_comment(node) || annotated_deprecated(node) {
             return;

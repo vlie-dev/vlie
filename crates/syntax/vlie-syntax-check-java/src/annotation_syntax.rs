@@ -56,10 +56,12 @@ impl SyntaxCheck for AnnotationInterfaceExtends {
             return;
         };
         let at = list.children().next().unwrap_or(list);
-        out.push(Diagnostic::new(
-            DiagnosticKind::AnnotationInterfaceExtends,
-            at.text_range(),
-        ));
+        let range = at.text_range();
+        out.push(if range.is_empty() {
+            Diagnostic::at_point(DiagnosticKind::AnnotationInterfaceExtends, range.start())
+        } else {
+            Diagnostic::new(DiagnosticKind::AnnotationInterfaceExtends, range)
+        });
     }
 }
 

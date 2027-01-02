@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=dde571a3dfb7d85b compiler.err.expected2@3:31
+class AnonymousWithoutArguments {
+    Object value = new Object {};
+//~^ J01090 anonymous-creation-without-arguments
+}
+
+## Diagnostics
+  (count: 1)
+J01090    JCreationArgumentsExpected           An instance creation needs an argument list '(...)', or an array creation '[...]'. Add one.  3:20..3:33    "new Object {}"
+          reported  3:31

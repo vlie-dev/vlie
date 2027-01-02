@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3e0d938bea53b5cb",
+"files":["TrailingWhitespaceInTextBlock_unicode_escaped_opening_delimiter.java"],
+"records":[
+["6:16-8:16","e","java.lang.String"],
+["6:16-8:16","x","java.lang.String"]
+]
+}

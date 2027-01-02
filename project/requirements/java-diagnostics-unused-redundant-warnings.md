@@ -12,7 +12,8 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs]
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/lint.rs]
 - elaborates: [REQ-9720]
 
 When an `if` statement with no `else` controls only the empty statement

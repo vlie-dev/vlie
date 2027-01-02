@@ -203,7 +203,8 @@ makes the first one dangle.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
-  tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs]
+  tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/dangling.rs]
 - elaborates: [REQ-9720]
 
 When a documentation comment outside a method, constructor, initializer

@@ -22,12 +22,18 @@ enum ParamStyle {
 fn classify_param(param: &SyntaxNode, release: vlie_core::JavaVersion) -> ParamStyle {
     for child in param.children() {
         match child.kind() {
-            SyntaxKind::VAR_TYPE if release.restricts_type_name("var") => return ParamStyle::Var,
+            SyntaxKind::VAR_TYPE
+                if release.restricts_type_name("var")
+                    && !child
+                        .children()
+                        .any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST) =>
+            {
+                return ParamStyle::Var;
+            }
             SyntaxKind::VAR_TYPE => return ParamStyle::Explicit,
-            SyntaxKind::CLASS_TYPE
-            | SyntaxKind::PRIMITIVE_TYPE
-            | SyntaxKind::ARRAY_TYPE
-            | SyntaxKind::WILDCARD_TYPE => return ParamStyle::Explicit,
+            SyntaxKind::CLASS_TYPE | SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::ARRAY_TYPE => {
+                return ParamStyle::Explicit;
+            }
             _ => {}
         }
     }

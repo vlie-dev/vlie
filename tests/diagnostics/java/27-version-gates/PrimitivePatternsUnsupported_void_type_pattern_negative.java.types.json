@@ -1,0 +1,11 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ab688138d4301752",
+"files":["PrimitivePatternsUnsupported_void_type_pattern_negative.java"],
+"records":[
+["6:16-17","e","java.lang.Object"],
+["6:16-35","e",":boolean"],
+["6:16-35","x",":boolean"]
+]
+}

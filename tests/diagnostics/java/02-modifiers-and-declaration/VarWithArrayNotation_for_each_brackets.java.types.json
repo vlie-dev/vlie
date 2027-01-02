@@ -1,0 +1,9 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"e5af7f99a65f7c03",
+"files":["VarWithArrayNotation_for_each_brackets.java"],
+"records":[
+["4:24-26","e",":int[][]"]
+]
+}

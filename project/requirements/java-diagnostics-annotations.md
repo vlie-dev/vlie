@@ -294,6 +294,7 @@ category `deprecation`, off by default, because javac 25 reports
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/varargs.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
@@ -589,7 +590,8 @@ interface inherits from `Object` or `Annotation` (JLS 9.7.1).
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/annotation_syntax.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When an annotation interface declaration has an `extends` clause, the
@@ -604,7 +606,8 @@ type, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/annotation_syntax.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When a method of a class, an enum, a record or an interface that is no
@@ -621,7 +624,8 @@ name, because javac 25 reports
 - revised: 2026-11-17
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/annotation_syntax.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 When an annotation stands ahead of a record pattern, the CST validator
@@ -734,6 +738,7 @@ J15008 alone, because javac attributes no annotation there.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/deprecation.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-9720]
 
@@ -787,6 +792,7 @@ declaration's whole body, initializer, and nested classes.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/varargs.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 - elaborates: [REQ-7200]
 
@@ -804,7 +810,8 @@ it annotates a varargs method that is neither `static`, `final`, nor
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/varargs.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
 - elaborates: [REQ-7200]
 
 The CST validator MUST report J15044 SafeVarargsOnRecordComponent at the

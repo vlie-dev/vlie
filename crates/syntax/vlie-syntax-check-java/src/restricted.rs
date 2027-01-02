@@ -93,7 +93,10 @@ impl SyntaxCheck for RestrictedNameBelowRelease {
             }
             // `var` the parser reads as an inferred type, a local's or a
             // lambda parameter's, names a type `var` below Java 10.
-            VAR_TYPE if !unchecked_type_position(node) => Some(("var".into(), node.text_range())),
+            VAR_TYPE if !unchecked_type_position(node) => Some((
+                "var".into(),
+                single_ident(node).map_or_else(|| node.text_range(), |(_, range)| range),
+            )),
             _ => None,
         };
         if let Some((text, at)) = found
@@ -244,7 +247,9 @@ impl SyntaxCheck for UnderscoreIdentifierBelowRelease9 {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if context.java_version() >= JavaVersion(9) {
+        if !matches!(node.kind(), SyntaxKind::NAME | SyntaxKind::NAME_REF)
+            || context.java_version() >= JavaVersion(9)
+        {
             return;
         }
         vlie_runtime::counters::record_check(DiagnosticKind::UnderscoreIdentifierBelowRelease9);
@@ -285,7 +290,9 @@ impl SyntaxCheck for FutureYieldStatement {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if context.java_version() >= JavaVersion(14) {
+        if !matches!(node.kind(), SyntaxKind::CALL_EXPR | SyntaxKind::YIELD_STMT)
+            || context.java_version() >= JavaVersion(14)
+        {
             return;
         }
         vlie_runtime::counters::record_check(DiagnosticKind::FutureYieldStatement);

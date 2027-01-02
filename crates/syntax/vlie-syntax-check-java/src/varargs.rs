@@ -58,24 +58,86 @@ fn varargs_parameter(method: &SyntaxNode) -> Option<(SyntaxNode, SyntaxNode)> {
     Some((param, element))
 }
 
+/// Whether `node` carries a `static` modifier in its `MODIFIER_LIST`.
+fn has_static_modifier(node: &SyntaxNode) -> bool {
+    node.children()
+        .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
+        .is_some_and(|m| {
+            m.children_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::STATIC_KW)
+        })
+}
+
+/// Collect type parameter names declared directly on `node`.
+fn collect_type_params(node: &SyntaxNode, out: &mut Vec<String>) {
+    for list in node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+    {
+        for param in list
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
+        {
+            if let Some(ident) = param
+                .children()
+                .find(|c| c.kind() == SyntaxKind::NAME)
+                .and_then(|n| ident_of(&n))
+            {
+                out.push(ident.text().to_string());
+            }
+        }
+    }
+}
+
 /// The type variables in scope at a method: its own and its enclosing
-/// classes'.
+/// non-static classes' (JLS 6.5.5.1, 8.1.3).
 fn type_variables(method: &SyntaxNode) -> Vec<String> {
-    method
-        .ancestors()
-        .flat_map(|a| {
-            a.children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-                .collect::<Vec<_>>()
-        })
-        .flat_map(|list| {
-            list.children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-                .collect::<Vec<_>>()
-        })
-        .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
-        .filter_map(|n| ident_of(&n).map(|t| t.text().to_string()))
-        .collect()
+    let mut vars = Vec::new();
+    collect_type_params(method, &mut vars);
+    if has_static_modifier(method) {
+        return vars;
+    }
+    for ancestor in method.ancestors().skip(1) {
+        match ancestor.kind() {
+            SyntaxKind::CLASS_DECL => {
+                collect_type_params(&ancestor, &mut vars);
+                let in_interface = ancestor.parent().and_then(|b| b.parent()).is_some_and(|o| {
+                    matches!(
+                        o.kind(),
+                        SyntaxKind::INTERFACE_DECL | SyntaxKind::ANNOTATION_DECL
+                    )
+                });
+                if has_static_modifier(&ancestor) || in_interface {
+                    break;
+                }
+            }
+            SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+            | SyntaxKind::ANNOTATION_DECL => {
+                collect_type_params(&ancestor, &mut vars);
+                break;
+            }
+            SyntaxKind::METHOD_DECL => {
+                collect_type_params(&ancestor, &mut vars);
+                if has_static_modifier(&ancestor) {
+                    break;
+                }
+            }
+            SyntaxKind::CONSTRUCTOR_DECL => {
+                collect_type_params(&ancestor, &mut vars);
+            }
+            SyntaxKind::INITIALIZER_BLOCK
+                if ancestor
+                    .children_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::STATIC_KW) =>
+            {
+                break;
+            }
+            _ => {}
+        }
+    }
+    vars
 }
 
 /// Whether a type is reifiable, as far as its spelling shows (JLS 4.7).
@@ -102,9 +164,15 @@ fn reifiable(ty: &SyntaxNode, variables: &[String]) -> bool {
                         .collect::<Vec<_>>()
                 })
                 .all(|arg| {
-                    arg.children().all(|c| {
-                        c.kind() == SyntaxKind::WILDCARD_TYPE && c.children().next().is_none()
-                    }) && arg.children().next().is_some()
+                    let non_annotations: Vec<_> = arg
+                        .children()
+                        .filter(|c| c.kind() != SyntaxKind::ANNOTATION)
+                        .collect();
+                    matches!(
+                        non_annotations.as_slice(),
+                        [only] if only.kind() == SyntaxKind::WILDCARD_TYPE
+                            && only.children().next().is_none()
+                    )
                 });
             !is_variable && arguments_unbounded
         }

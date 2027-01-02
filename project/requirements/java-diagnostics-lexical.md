@@ -339,6 +339,7 @@ IllegalLineContinuation.
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/literals.rs,
   tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
   tests/diagnostics/java/00-lexical/FloatUnderflow_hexadecimal_boundaries_negative.java,
   tests/diagnostics/java/00-lexical/IllegalBinaryDigit_long_suffix.java]
@@ -359,6 +360,7 @@ digit for its radix MUST NOT also report J00028.
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/literals.rs,
   tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_double_and_significand.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_precision.java,
@@ -376,6 +378,7 @@ FloatOverflow.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/modules/literals.rs,
   tests/diagnostics/java/00-lexical/FloatOverflow_escaped_numeric_spelling.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_double_and_significand.java,
   tests/diagnostics/java/00-lexical/FloatOverflow_hexadecimal_precision.java,
@@ -401,7 +404,9 @@ every input, advancing on every character and never panicking.
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/text_block.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]
 
 When the lines of a text block whose indentation counts begin with
@@ -552,7 +557,10 @@ point of its value; javac 25.0.5 reports no decoding error for the bytes
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
+- tests:
+  [tests/crates/vlie-syntax-check-java-tests/src/modules/text_block.rs,
+  tests/diagnostics/java/00-lexical/TrailingWhitespaceInTextBlock_unicode_escaped_opening_delimiter.java,
+  tests/crates/vlie-syntax-check-java-tests/src/text_block.rs]
 - elaborates: [REQ-9720]
 
 When a line of a text block's content keeps text past the indentation

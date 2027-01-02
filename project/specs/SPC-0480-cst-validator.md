@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1273,
@@ -257,27 +257,39 @@ one it reports at that token.
 (`REQ-8146`, `REQ-8147`):
 
 - **Declarations, modifiers, and members**: `ModifierListCheck`
-  (`J02008` duplicate, `J02012`–`J02014` for `abstract` with `native`,
-  `synchronized` or `strictfp`, `J02009` conflicts including
+  (`J02008` duplicate including `default`, `sealed`, and `non-sealed`,
+  `J02012`–`J02014` for `abstract` with `native`, `synchronized` or
+  `strictfp` on methods, `J02009` conflicts including
   `native`+`strictfp` at every release,
   `default`+`static`/`private`/`abstract`, and
-  `final`+`sealed`/`non-sealed`, `J02010` misplaced),
-  `RedundantStrictfp` (configurable), `InterfaceMethodBodyCheck`
-  (`J02016` for implicitly or explicitly abstract interface methods with
-  bodies), `ModifierOnLocalVariable` (`J02011`),
-  `CatchParameterWithIllegalModifier` (`J02015`), `MethodDeclCheck`
-  (`J02006` abstract class method with body, `J02007` native with body),
-  `VarCheck` (`J02001`–`J02003`, and `J01001` for the `;` missing after
-  a declaration it rejects), `VarargNotLastParameter` (`J02004`),
-  `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14002`),
-  `TypeMemberCheck` (`J14003`–`J14006`), `AnnotationInterfaceExtends`,
+  `final`+`sealed`/`non-sealed`, `J02010` misplaced including `default`
+  outside interface methods), `RedundantStrictfp` (configurable),
+  `InterfaceMethodBodyCheck` (`J02016` for implicitly or explicitly
+  abstract interface methods with bodies), `ModifierOnLocalVariable`
+  (`J02011`), `CatchParameterWithIllegalModifier` (`J02015`),
+  `MethodDeclCheck` (`J02006` abstract class method with body, `J02007`
+  native with body), `VarCheck` (`J02001`–`J02003` including
+  `for (var x[] : xs)`, and `J01001` for the `;` missing after a
+  declaration it rejects), `VarargNotLastParameter` (`J02004`) and
+  `MultipleVarargParameters` (`J02005`) on methods, constructors, and
+  record components, `TypeDeclCheck` (`J14002`, `J14028`, `J14029` in
+  blocks and `switch` cases covering full `non-sealed` spans),
+  `TypeMemberCheck` (`J14003` on interfaces and annotation interfaces,
+  `J14004`–`J14006`, `J01025`), `AnnotationInterfaceExtends` (emitting a
+  point range on empty recovered `extends` clauses),
   `AnnotatedRecordPattern`, `DefaultValueOutsideAnnotationInterface`.
 - **Statements, switches, lambdas, and control flow**:
-  `MixedSwitchStyles` (`J01065`), `SwitchLabelStructure`,
-  `MixedLambdaParameterTypes` (`J01066`),
-  `UnexpectedFunctionalExpression`, `TryWithoutCatchFinally` (`J01068`),
-  `InvalidTryResourceExpression`, `VoidNotAllowedHere` (`J01072`),
-  `TypeDeclInStatementPosition` (`J01075`), `ControlFlowCheck`
+  `MixedSwitchStyles` (`J01065`), `SwitchLabelStructure` (rejecting
+  `case default, null` with `J22011` and ignoring recovery `ERROR` nodes
+  and nested lambda/class/switch scopes in guard binding scans),
+  `MixedLambdaParameterTypes` (`J01066`, classifying parameterized
+  `var<T>` as explicit), `UnexpectedFunctionalExpression` (covering
+  unary, postfix, binary, `instanceof`, member/array/call/
+  method-reference/creation qualifiers, switch selectors, and
+  enhanced-for iterables), `TryWithoutCatchFinally` (`J01068`),
+  `InvalidTryResourceExpression`, `VoidNotAllowedHere` (`J01072`
+  including record components, type patterns, and `void[]` brackets),
+  `TypeDeclInStatementPosition` (`J01075`, `J01077`), `ControlFlowCheck`
   (`J19001`–`J19006`, `J19008 JReturnOutsideSwitchExpr` for `return`
   inside a switch expression `REQ-8171`, `J19009 JNotLoopLabel`),
   `DuplicateLabel` (`J05004`; sibling same-name labels are legal per JLS
@@ -285,25 +297,38 @@ one it reports at that token.
   `break`/`continue` are checked by `ControlFlowCheck` for
   `JNotLoopLabel` and crossing a `SwitchExpression` (rather than being
   skipped wholesale as in `REQ-1912`).
-- **Parser-shape structural suite (`structure::StructureCheck`)**:
-  reports 23 shape rules including `J01078`
-  (`ArrayCreationDimensionAndInitializer`), `J01079`
-  (`ArrayDimensionMissing`), `J01080` (`ArrayCreationWithDiamond`), and
-  `J01084` (`VarargsAndOldArraySyntax`) (`REQ-8172`), plus
-  `J01081`–`J01082`, `J01085`–`J01094`, `J01101`, `J01103`, `J01104`,
-  `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`. The
-  unnamed-local initializer check (`J01094`) applies from the release
-  that finalizes unnamed variables, including when forced preview is
-  disabled (`SPC-1040`).
+- **Parser-shape structural suite (`structure::StructureCheck` in
+  `structure.rs` and `structure/expressions.rs`)**: reports 25 shape
+  codes including `J01078` (`ArrayCreationDimensionAndInitializer`),
+  `J01079` (`ArrayDimensionMissing`), `J01080`
+  (`ArrayCreationWithDiamond`, including qualified element types),
+  `J01081` (`DefaultLabelNotAllowed`, enforcing ordered
+  `case null, default` independently of any `when` guard), `J01084`
+  (`VarargsAndOldArraySyntax`) (`REQ-8172`), `J01087`
+  (`RestrictedTypeNotAllowed` across all five type declaration kinds
+  including `@interface`), `J01090` (`CreationArgumentsExpected`
+  including anonymous classes missing `()`), plus `J01082`,
+  `J01085`–`J01086`, `J01088`–`J01089`, `J01091`–`J01094`, `J01101`,
+  `J01103`, `J01104`, `J14019`, `J14020`, `J02010`,
+  `JCompactSourceFileWithPackage`, `ReferenceTypeRequired`, and
+  `UnexpectedType`. The unnamed-local initializer check (`J01094`)
+  applies to blocks, switch cases/rules, and `for` headers from the
+  release that finalizes unnamed variables, including when forced
+  preview is disabled (`SPC-1040`).
 - **Literals, text blocks, doc comments, varargs, and lints**:
   `IntegerOverflow` (`J00028`; `-2147483648` does not overflow
   `REQ-4066`), `FloatRangeCheck` (`J00029`, `J00030`),
-  `TrailingWhitespaceInTextBlock`, `InconsistentTextBlockIndentation`,
-  `DanglingDocComment`, `DocCommentSyntax`,
+  `TrailingWhitespaceInTextBlock` and `InconsistentTextBlockIndentation`
+  (preserving the raw byte length of Unicode-escaped opening `"""`
+  delimiters), `DanglingDocComment`, `DocCommentSyntax`,
   `MissingDeprecatedAnnotation`, `EmptyIfBody`,
-  `PossibleHeapPollutionVarargs`, `RedundantSafeVarargs`,
-  `SafeVarargsOnInvalidMethod` (reports `SafeVarargsOnNonVarargs`,
-  `SafeVarargsOnOverridableMethod`, and `SafeVarargsOnRecordComponent`).
+  `PossibleHeapPollutionVarargs` and `RedundantSafeVarargs` (treating
+  annotated unbounded wildcards as reifiable, collecting type variables
+  from enclosing generic types, methods, and constructors, and stopping
+  type-variable lookup at `static`, interface, enum, record, and
+  annotation boundaries), `SafeVarargsOnInvalidMethod` (reports
+  `SafeVarargsOnNonVarargs`, `SafeVarargsOnOverridableMethod`, and
+  `SafeVarargsOnRecordComponent`).
 - **Restricted identifiers and version gates**: 5 `restricted::*` checks
   (`RESTRICTED_BELOW_RELEASE`, `FUTURE_RESTRICTED`,
   `YieldTypeReference`, `UnderscoreIdentifierBelowRelease9`,
@@ -376,7 +401,8 @@ subnormals (`REQ-5518`, `REQ-5519`).
 ### Testing
 
 The Java and Kotlin companion crates under
-`tests/crates/vlie-syntax-check-java-tests/` and
+`tests/crates/vlie-syntax-check-java-tests/` (including per-module
+public-API suites under `src/modules/`) and
 `tests/crates/vlie-syntax-check-kotlin-tests/` exercise syntax-check
 decisions using in-memory CSTs and the public check registry.
 Diagnostics fixtures under `tests/diagnostics/` guard pipeline behavior
