@@ -862,6 +862,7 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs,
   tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt]
 

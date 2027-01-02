@@ -1,0 +1,9 @@
+## Source
+//! varies: long literal suffix
+//! verdict: javac 27.0.1.1 reject h=34c78c1f51507d85 compiler.err.illegal.digit.in.binary.literal@3:22
+class A { long x = 0b102L; }
+//~^ J00015 digit-above-one-after-prefix
+
+## Diagnostics
+  (count: 1)
+J00015    JIllegalBinaryDigit                  Binary literals contain only 0 and 1. Replace the invalid digit.  3:20..3:26    "0b102L"

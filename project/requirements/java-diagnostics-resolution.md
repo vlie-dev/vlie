@@ -29,7 +29,8 @@ receiver of a method invocation falls under REQ-4403.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/06-resolution/UndefinedLabel.java,
+- tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
+  tests/diagnostics/java/06-resolution/UndefinedLabel.java,
   tests/diagnostics/java/06-resolution/UndefinedLabel_class_initializer.java]
 
 When a labeled `break` or `continue` names a label that no enclosing

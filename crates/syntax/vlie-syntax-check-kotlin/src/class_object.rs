@@ -117,24 +117,6 @@ impl SyntaxCheck for ObjectDeclCheck {
         super::LANGUAGES
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -180,16 +162,6 @@ impl SyntaxCheck for InitBlockContextCheck {
 
     fn languages(&self) -> &'static [Language] {
         super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
     }
 
     fn visit_with_context(
@@ -1117,10 +1089,7 @@ impl SyntaxCheck for DataClassOwnMemberConflict {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_CLASS_DECL
-            || !is_data_class(node)
-            || !has_primary_constructor_with_params(node)
-        {
+        if node.kind() != SyntaxKind::KT_CLASS_DECL || !is_data_class(node) {
             return;
         }
         let Some(primary) =
@@ -1136,6 +1105,9 @@ impl SyntaxCheck for DataClassOwnMemberConflict {
             .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
             .collect();
         let n = ctor_params.len();
+        if n == 0 {
+            return;
+        }
         let ctor_types: Vec<Option<String>> = ctor_params.iter().map(param_type_key).collect();
 
         for fun_decl in node

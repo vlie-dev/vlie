@@ -13,7 +13,8 @@ revised: 2026-12-31
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_inline-reified.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_non-inline-function.kt,

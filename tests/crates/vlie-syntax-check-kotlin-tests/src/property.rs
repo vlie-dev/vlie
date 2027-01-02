@@ -222,3 +222,42 @@ fn interface_property_without_initializer_ok() {
         !kinds("interface I { val x: Int }").contains(&DiagnosticKind::KPropertyInitializerError)
     );
 }
+
+#[test]
+fn property_annotations_and_delegate_sources_are_distinguished() {
+    use DiagnosticKind as D;
+    for (source, code, expected) in [
+        ("@A const val x: Int", D::KConstWithoutInitializer, &["@A const val x: Int"][..]),
+        ("@A const val x = 1", D::KConstWithoutInitializer, &[][..]),
+        (
+            "class C { abstract val x: Int }",
+            D::KAbstractPropertyInNonAbstractClass,
+            &["abstract val x: Int"][..],
+        ),
+        (
+            "abstract class C { abstract val x: Int }",
+            D::KAbstractPropertyInNonAbstractClass,
+            &[][..],
+        ),
+        (
+            "fun f() { val (x, y) by delegate }",
+            D::KInitializerRequiredForDestructuringDeclaration,
+            &["val (x, y) by delegate"][..],
+        ),
+        (
+            "fun f() { val (x, y) = pair }",
+            D::KInitializerRequiredForDestructuringDeclaration,
+            &[][..],
+        ),
+        (
+            "fun f() = when (val x by delegate) { else -> x }",
+            D::KVariableWithNoTypeNoInitializer,
+            &["val x by delegate"][..],
+        ),
+        ("val x by delegate", D::KVariableWithNoTypeNoInitializer, &[][..]),
+        ("interface I { val x = 1 }", D::KPropertyInitializerError, &["val x = 1"][..]),
+        ("interface I { val x: Int get() = 1 }", D::KPropertyInitializerError, &[][..]),
+    ] {
+        super::assert_ranges(source, code, expected);
+    }
+}

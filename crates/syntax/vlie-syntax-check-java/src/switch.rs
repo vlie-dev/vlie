@@ -158,24 +158,6 @@ impl SyntaxCheck for SwitchLabelStructure {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,

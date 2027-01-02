@@ -87,7 +87,7 @@ carries the resolved compilation settings per file:
   below. A method whose result type is named `record` is read as a
   record at every release (`SPC-0430`).
 - **Script routing and Kotlin flags**: `builtin_syntax_checks`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) returns the Kotlin
+  (`crates/syntax/vlie-parse-queries/src/analysis.rs`) returns the Kotlin
   checks for `Language::KotlinScript` as for `Language::Kotlin`, so
   `.kts` files run every CST version gate. `TargetVersions` models
   `--enable-preview` and `-XDforcePreview` for Java, and in
@@ -105,7 +105,7 @@ table defining every gated `JavaFeature`'s finalizing `release`,
 `preview` release window, diagnostic `code`, display `name`, and
 `every_use` flag:
 
-- `gate` / `gate_reported_at` (`analysis/java/version_gates.rs:40-105`)
+- `gate` / `gate_reported_at` (`vlie-syntax-check-java/src/version_gates.rs`)
   evaluates `feature.status_in(context.target_versions)` and suppresses
   duplicate reports of the same feature through a per-traversal set
   (matching `javac`'s once-per-file reporting, except
@@ -214,13 +214,13 @@ and accepts companion objects inside interfaces at every Kotlin target
 
 ### Release-dependent conditions on other checks
 
-- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003`, and
+- `VarCheck` (`vlie-syntax-check-java/src/var.rs`) applies `J02001`–`J02003`, and
   `J01001` after a declaration they reject, from Java 10+
   (`JavaVersion::restricts_type_name("var")`).
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
   `native strictfp` (`J02009`) on methods at every Java release (JLS
   8.4.3).
-- `RedundantStrictfp` (`analysis/java/modifier.rs:286-328`) is gated via
+- `RedundantStrictfp` (`vlie-syntax-check-java/src/modifier.rs`) is gated via
   `vlie_salsa::check_enabled`, defaulting to enabled from Java 17+.
 - `queries::syntax_diagnostics` (`SPC-0470`) rewrites
   `JExtraneousSemicolon` to `JExtraneousSemicolonBeforeImport` below

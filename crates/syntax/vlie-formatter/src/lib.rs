@@ -114,6 +114,26 @@
 //! | Kotlin empty lambda is tight and header only lambda has no body indent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_empty_lambda_is_tight_and_header_only_lambda_has_no_body_indent` |
 //! | A comment-only Kotlin root preserves its normalized comment text and source order. | a pure data structure or algorithm | REQ-8203 | `tests/it/comment_attachment.rs::kotlin_comment_only_root_owns_dangling_comments_in_source_order` |
 //! | Parsing entry points report unsupported languages and format supported source. | an error path that no source file can reach | — | `tests/it/formatting.rs::parser_entry_point_rejects_unsupported_language` |
+//! | A splice deletion at a file edge removes only surrounding trivia. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_splice_deletion_at_a_file_edge_removes_only_layout_trivia` |
+//! | A deletion inside an ordinary identifier has no isolatable span. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_deletion_inside_an_ordinary_identifier_cannot_isolate_a_span` |
+//! | A replaced region dedents lines relative to its first token. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_spliced_region_rebases_dedented_lines_relative_to_its_first_token` |
+//! | Multiple trailing lambdas remain separated in a recovered call. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_recovered_trailing_lambda_sequence_keeps_every_lambda_separated` |
+//! | Java generic method annotations keep a separating space after the type parameters. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::java_generic_method_keeps_annotation_after_type_parameters` |
+//! | Kotlin property accessors retain a following semicolon. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_property_accessors_preserve_the_following_semicolon` |
+//! | A Kotlin empty when body remains compact. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::kotlin_empty_when_body_remains_compact` |
+//! | An unfinished empty Java body keeps its trailing comment. | a pure data structure or algorithm | REQ-1421, REQ-8203 | `tests/it/frontend_decisions.rs::java_unclosed_empty_body_retains_its_line_comment_and_final_break` |
+//! | Comment newlines normalize both CRLF and bare CR. | a pure data structure or algorithm | REQ-1421 | `tests/it/comment_attachment.rs::multiline_comment_normalizes_crlf_and_lone_carriage_return` |
+//! | Leading comments of direct recovery tokens retain separate source spans. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/it/comment_attachment.rs::a_comment_leading_a_direct_recovery_token_keeps_its_own_mapping` |
+//! | Detached comment-only fragments preserve their dangling comment. | a pure data structure or algorithm | REQ-1421 | `tests/it/comment_attachment.rs::a_detached_comment_only_fragment_formats_without_an_owner_token` |
+//! | Untrimmed final newline insertion preserves existing blank lines. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::requested_final_newline_does_not_trim_existing_blank_lines` |
+//! | Untrimmed whitespace keeps its association across deferred comments. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::untrimmed_whitespace_remains_attached_to_a_deferred_comment` |
+//! | A blank-line probe that reparses into recovery has no target indentation. | a pure data structure or algorithm | REQ-9860 | `tests/it/range.rs::a_blank_line_probe_that_reenters_recovery_has_no_indentation` |
+//! | Indentation inside a multiline mapped span uses its mapped end. | a pure data structure or algorithm | REQ-9860 | `tests/it/range.rs::indentation_inside_multiline_verbatim_text_uses_its_mapped_end` |
+//! | Leading byte order marks have independent mapped spans. | a pure data structure or algorithm | REQ-1420 | `tests/it/formatting.rs::a_leading_byte_order_mark_has_its_own_span_and_no_separator` |
+//! | Repaired siblings use general callable-reference and closing-brace spacing. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::recovered_siblings_keep_general_reference_and_closing_brace_spacing` |
+//! | Repaired operator and call nodes without links preserve their operand. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::a_repaired_call_or_operator_without_its_operator_keeps_the_operand` |
+//! | Repaired expression operands remain separated when operators are absent. | a pure data structure or algorithm | REQ-1420 | `tests/it/frontend_decisions.rs::repaired_expression_siblings_without_operator_tokens_remain_separated` |
+//! | Repaired string pieces and lambdas preserve their contents. | a pure data structure or algorithm | REQ-1422 | `tests/it/frontend_decisions.rs::repaired_string_pieces_and_lambda_without_opener_keep_their_contents` |
 
 mod comments;
 mod cst;
@@ -333,13 +353,8 @@ fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions
             );
         }
         for pair in gaps.windows(2) {
-            let [
-                (_, end_output, end_source, next_source),
-                (next_output, _, _, _),
-            ] = pair
-            else {
-                continue;
-            };
+            let (_, end_output, end_source, next_source) = &pair[0];
+            let (next_output, _, _, _) = &pair[1];
             if let Some(next_source) = next_source
                 && end_source <= next_source
                 && end_output <= next_output
@@ -398,7 +413,9 @@ fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions
             if !options.trim_trailing_whitespace {
                 if let Some(whitespace) = lines.get(index) {
                     printed.code.push_str(whitespace);
-                } else if index == lines.len() {
+                } else {
+                    // Final-newline insertion adds at most one line beyond
+                    // those retained from the source.
                     printed.code.push_str(tail);
                 }
             }

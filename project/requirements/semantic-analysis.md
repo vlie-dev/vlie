@@ -714,7 +714,8 @@ the changed file.
 - revised: 2026-12-26
 - verification: judgement
 - verifier: person
-- tests: [tests/crates/vlie-parser-tests/tests/it/java_make.rs,
+- tests: [tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_make.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
   tests/crates/vlie-ide-tests/tests/it/splice.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_types.rs,

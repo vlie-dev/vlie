@@ -440,7 +440,10 @@ current entries (`SPC-0770`).
   (formatting directly for non-empty lines and using an in-memory
   line-comment probe for blank lines), returning `None` inside `ERROR`
   recovery regions so `vlie_ide_edit::on_type::indent_edit` falls back
-  cleanly to open-bracket depth.
+  cleanly to open-bracket depth. It looks up the first non-whitespace
+  source offset in the source map, using the next mapped endpoint when
+  that offset falls within a multiline span. The on-type caller leaves
+  lines starting inside literals or comments untouched.
 
 ### CLI (`vlie fmt`) and service/LSP integration
 

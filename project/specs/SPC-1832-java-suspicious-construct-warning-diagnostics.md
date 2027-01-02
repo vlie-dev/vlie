@@ -29,7 +29,7 @@ states:
   `dangling-doc-comments`, off by default).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parse-queries` (`DanglingDocComment` in
+- `vlie-syntax-check-java` (`DanglingDocComment` in
   `crates/syntax/vlie-syntax-check-java/src/dangling.rs` for `J32005`).
 - `vlie-inference-bodies`
   (`crates/infer/vlie-inference-bodies/src/lib.rs` for `J32001`;

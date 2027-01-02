@@ -91,6 +91,7 @@ token.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java,
@@ -112,6 +113,8 @@ once for the first conflict.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/modifier.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractMethodWithBody_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers_interface_member_type_access.java,

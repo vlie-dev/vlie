@@ -785,7 +785,8 @@ impl<'a> Printer<'a> {
             order[next].2 = breaks;
             next += 1;
         }
-        while let Some((element, parent, breaks)) = order.pop() {
+        for index in (0..order.len()).rev() {
+            let (element, parent, breaks) = order[index];
             if matches!(
                 element,
                 FormatElement::Group { .. }
@@ -795,12 +796,12 @@ impl<'a> Printer<'a> {
             ) {
                 self.breaks.insert(std::ptr::from_ref(element), breaks);
             }
-            if order.is_empty() {
-                return breaks;
+            if index != 0 {
+                order[parent].2 |= breaks;
             }
-            order[parent].2 |= breaks;
         }
-        false
+        // The root is always the first element in the worklist.
+        order[0].2
     }
 
     fn finish(mut self) -> Printed {

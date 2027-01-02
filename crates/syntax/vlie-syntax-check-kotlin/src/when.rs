@@ -97,9 +97,6 @@ impl SyntaxCheck for MultipleElseBranches {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_WHEN_EXPR {
-            return;
-        }
         let Some(when_expr) = KtWhenExpr::cast(node.clone()) else {
             return;
         };
@@ -142,9 +139,6 @@ impl SyntaxCheck for ElseBranchNotLast {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_WHEN_EXPR {
-            return;
-        }
         let Some(when_expr) = KtWhenExpr::cast(node.clone()) else {
             return;
         };
@@ -179,16 +173,6 @@ impl SyntaxCheck for IllegalDeclarationInWhenSubject {
 
     fn languages(&self) -> &'static [Language] {
         super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
     }
 
     fn visit_with_context(
@@ -283,9 +267,9 @@ impl SyntaxCheck for NoElseInWhen {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_WHEN_EXPR {
+        let Some(when_expr) = KtWhenExpr::cast(node.clone()) else {
             return;
-        }
+        };
         // Only subjectless `when` — a subject-ful one may be exhaustive by type.
         if node
             .children()
@@ -293,9 +277,6 @@ impl SyntaxCheck for NoElseInWhen {
         {
             return;
         }
-        let Some(when_expr) = KtWhenExpr::cast(node.clone()) else {
-            return;
-        };
         let mut has_entry = false;
         let mut has_else = false;
         for entry in when_expr.when_entries() {
@@ -355,15 +336,12 @@ impl SyntaxCheck for WhenStructureError {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
-        if node.kind() != SyntaxKind::KT_WHEN_EXPR {
-            return;
-        }
-        let subjectless = !node
-            .children()
-            .any(|c| c.kind() == SyntaxKind::KT_WHEN_SUBJECT);
         let Some(when_expr) = KtWhenExpr::cast(node.clone()) else {
             return;
         };
+        let subjectless = !node
+            .children()
+            .any(|c| c.kind() == SyntaxKind::KT_WHEN_SUBJECT);
         for entry in when_expr.when_entries() {
             let entry = entry.syntax();
             let has_guard = entry

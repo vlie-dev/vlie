@@ -23,7 +23,8 @@ syntax analysis MUST report J14001 EnumWithExtendsClause.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs]
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs]
 
 When a record declaration carries an explicit `extends` clause, the
 syntax analysis MUST report J14002 RecordWithExtendsClause.

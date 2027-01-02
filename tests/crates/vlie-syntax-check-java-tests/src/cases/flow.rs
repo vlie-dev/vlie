@@ -266,7 +266,11 @@ fn continue_checks_label_kind_before_crossing_switch_expression() {
         ("outer: while (true) {", JContinueOutsideSwitchExpr),
     ] {
         let source = format!(
-            "class A {{ void m(int n) {{ {statement} int x = switch (n) {{ default -> {{continue outer;}} }}; }} }} }}"
+            concat!(
+                "class A {{ void m(int n) {{ {} int x = switch (n) {{",
+                " default -> {{continue outer;}} }}; }} }} }}"
+            ),
+            statement
         );
         let owner = vlie_syntax_check_java::all_checks()
             .iter()
@@ -283,11 +287,87 @@ fn continue_checks_label_kind_before_crossing_switch_expression() {
             vlie_core::TargetVersions::default(),
         );
         assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
-        assert_eq!(diagnostics[0].kind, expected);
+        assert_eq!(diagnostics[0].kind, expected, "{source}");
         let range = diagnostics[0].range;
         assert_eq!(
             &source[usize::from(range.start())..usize::from(range.end())],
-            "continue outer;"
+            "continue outer;",
+            "{source}"
         );
     }
+}
+
+#[test]
+fn guarded_unnamed_patterns_only_bind_variables_declared_by_the_guard() {
+    for (guard, expected) in [
+        ("o instanceof Number num", 1),
+        ("(o instanceof Number num)", 1),
+        ("o instanceof Number _", 0),
+        ("o != null", 0),
+    ] {
+        let source = format!(
+            concat!("class A {{ void m(Object o) {{ switch(o) {{ ",
+                "case Integer _ when {}: case String _: break; default: break; }} }} }}"),
+            guard
+        );
+        let diagnostics = super::check(
+            &source, "SwitchLabelStructure", FallthroughFromPattern,
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), expected, "{source}: {diagnostics:?}");
+        if expected != 0 {
+            let range = diagnostics[0].range;
+            assert_eq!(source[usize::from(range.start())..usize::from(range.end())].trim(),
+                "Integer _", "{source}");
+        }
+    }
+}
+
+#[test]
+fn undefined_labels_are_not_unlabelled_jumps_and_old_yield_calls_are_not_statements() {
+    let source = "class A { void m() { break missing; continue missing; } }";
+    for diagnostic in [JBreakOutsideSwitchOrLoop, JContinueOutsideLoop, JNotLoopLabel] {
+        count(source, "ControlFlow", diagnostic, 0);
+    }
+    count(source, "JUndefinedLabel", JUndefinedLabel, 2);
+    for source in [
+        "class A { void m() { yield(1); } }",
+        "class A { void m() { yield(1, 2); } }",
+    ] {
+        super::count_at(source, "ControlFlow", JYieldOutsideSwitchExpr,
+            super::at_release(13), 0);
+        super::count_at(source, "JFutureYieldStatement", FutureYieldStatement,
+            super::at_release(13), 1);
+    }
+    super::count_at("class A { void m() { yield(1); } }", "ControlFlow", JYieldOutsideSwitchExpr,
+        super::at_release(14), 1);
+    super::count_at("class A { void m() { yield 1; } }", "ControlFlow", JYieldOutsideSwitchExpr,
+        super::at_release(13), 1);
+    count("class A { void m() { return; } }", "ControlFlow", JReturnOutsideMethod, 0);
+}
+
+#[test]
+fn context_only_check_requires_the_traversal_context() {
+    use vlie_core::{FileId, Language, TargetVersions};
+    use vlie_parser_java::parse_java_raw;
+    use vlie_syntax::analysis::{ParentMap, run_checks};
+    use vlie_syntax::parser::{ParseMode, SyntaxNode};
+    use vlie_syntax_check_java::all_checks;
+    use vlie_syntax_kind::SyntaxKind;
+
+    let source = "class A { void m() { break; } }";
+    let parse = parse_java_raw(source, ParseMode::Full);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let parents = ParentMap::build(&root);
+    let owner = all_checks().iter().find(|check| check.name() == "ControlFlow").unwrap();
+    let jump = root.descendants().find(|node| node.kind() == SyntaxKind::BREAK_STMT).unwrap();
+    let mut diagnostics = Vec::new();
+    owner.visit(&jump, &parents, FileId::new(0), Language::Java, &mut diagnostics);
+    assert!(diagnostics.is_empty());
+    let diagnostics = run_checks(&root, &parents, FileId::new(0), Language::Java,
+        std::slice::from_ref(owner), TargetVersions::default());
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].kind, JBreakOutsideSwitchOrLoop);
+    let range = diagnostics[0].range;
+    assert_eq!(source[usize::from(range.start())..usize::from(range.end())].trim(), "break;");
 }

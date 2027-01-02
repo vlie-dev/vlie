@@ -160,3 +160,68 @@ fn if_statement_without_else_ok() {
     );
     assert!(diags.is_empty());
 }
+
+#[test]
+fn super_operator_receiver_and_argument_positions_are_distinct() {
+    use DiagnosticKind as D;
+    for (expression, expected) in [
+        ("super[0]", &[][..]),
+        ("x[super]", &["super"][..]),
+        ("super..x", &[][..]),
+        ("x..super", &["super"][..]),
+        ("-super", &[][..]),
+        ("x in super", &[][..]),
+        ("super in x", &["super"][..]),
+        ("super + x", &[][..]),
+        ("x + super", &["super"][..]),
+    ] {
+        let source = format!("class C : B() {{ fun f() = {expression} }}");
+        super::assert_ranges(&source, D::KSuperIsNotAnExpression, expected);
+    }
+}
+
+#[test]
+fn incremented_non_lvalue_and_other_unary_operators() {
+    for (source, expected) in [
+        ("fun f() { ++1 }", &["1"][..]),
+        ("fun f() { 1-- }", &["1"][..]),
+        ("fun f() { +1 }", &[][..]),
+        ("fun f() { x++ }", &[][..]),
+    ] {
+        super::assert_ranges(source, DiagnosticKind::KVariableExpected, expected);
+    }
+}
+
+#[test]
+fn partial_assignment_nodes_defer_missing_context_and_operands() {
+    use vlie_ast_kotlin::parse_kotlin;
+    use vlie_core::{FileId, Language};
+    use vlie_syntax::analysis::ParentMap;
+    use vlie_syntax::parser::{AstNode, ParseMode};
+    use vlie_syntax_kind::SyntaxKind;
+
+    let source = "fun f() = (x) = 1";
+    let tree = parse_kotlin(source, ParseMode::Full);
+    let assignment = tree.tree().syntax().descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_ASSIGNMENT_STMT)
+        .expect("assignment expression recovery");
+    let detached = assignment.clone_subtree();
+    // The parser always provides a left-hand expression, including recovery.
+    // Exercise the public check with a partial CST containing only `=`.
+    let mut builder = rowan::GreenNodeBuilder::new();
+    builder.start_node(rowan::SyntaxKind(SyntaxKind::KT_ASSIGNMENT_STMT as u16));
+    builder.token(rowan::SyntaxKind(SyntaxKind::EQ as u16), "=");
+    builder.finish_node();
+    let partial = vlie_syntax::parser::SyntaxNode::new_root(builder.finish());
+    let checks = vlie_syntax_check_kotlin::all_checks();
+    for (name, node) in [
+        ("KAssignmentInExpressionContext", detached),
+        ("KWrappedLhsInAssignment", partial.clone()),
+        ("KVariableExpected", partial),
+    ] {
+        let check = checks.iter().find(|check| check.name() == name).unwrap();
+        let mut diagnostics = Vec::new();
+        check.visit(&node, &ParentMap::build(&node), FileId::new(0), Language::Kotlin, &mut diagnostics);
+        assert!(diagnostics.is_empty(), "{name}: {source}: {diagnostics:?}");
+    }
+}

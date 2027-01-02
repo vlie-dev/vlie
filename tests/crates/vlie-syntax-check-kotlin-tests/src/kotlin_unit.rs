@@ -637,6 +637,10 @@ fn direct_feature_visits_use_the_default_target() {
         }
         let kinds: Vec<_> = diagnostics.iter().map(|d| d.kind).collect();
         assert_eq!(kinds, expected, "{name}");
+        let contextual = check_kotlin(source, name);
+        let actual: Vec<_> = diagnostics.iter().map(|d| (d.kind, d.range)).collect();
+        let expected: Vec<_> = contextual.iter().map(|d| (d.kind, d.range)).collect();
+        assert_eq!(actual, expected, "{name}: {source}");
     }
 }
 
@@ -714,4 +718,53 @@ fn super_receiver_is_valid_only_for_a_member_operation() {
         let source = format!("class C : Base() {{ fun f() = {expression} }}");
         assert_ranges(&source, D::KSuperIsNotAnExpression, &["super"]);
     }
+}
+
+#[test]
+fn direct_checks_ignore_nodes_outside_their_dispatch_kinds() {
+    use vlie_ast_kotlin::parse_kotlin;
+    use vlie_core::{FileId, Language, TargetVersions};
+    use vlie_syntax::analysis::{ParentMap, SyntaxContext};
+    use vlie_syntax::parser::{AstNode, ParseMode};
+
+    let source = "val value = 1";
+    let parse = parse_kotlin(source, ParseMode::Full);
+    let root = parse.tree().syntax().clone();
+    let parents = ParentMap::build(&root);
+    let context = SyntaxContext::new(TargetVersions::default());
+    for check in vlie_syntax_check_kotlin::all_checks() {
+        if check.interested_kinds().contains(&root.kind()) {
+            continue;
+        }
+        let mut diagnostics = Vec::new();
+        check.visit_with_context(&root, &parents, &context, FileId::new(0), Language::Kotlin, &mut diagnostics);
+        assert!(diagnostics.is_empty(), "{}: {source}: {diagnostics:?}", check.name());
+        check.visit(&root, &parents, FileId::new(0), Language::Kotlin, &mut diagnostics);
+        assert!(diagnostics.is_empty(), "{}: {source}: {diagnostics:?}", check.name());
+    }
+}
+
+#[test]
+fn a_detached_constructor_has_no_object_or_interface_owner() {
+    use vlie_ast_kotlin::parse_kotlin;
+    use vlie_core::{FileId, Language};
+    use vlie_syntax::analysis::ParentMap;
+    use vlie_syntax::parser::{AstNode, ParseMode};
+    use vlie_syntax_kind::SyntaxKind;
+
+    let source = "interface I { constructor() {} }";
+    let tree = parse_kotlin(source, ParseMode::Full);
+    let constructor = tree.tree().syntax().descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR)
+        .expect("a recovered secondary constructor");
+    let check = vlie_syntax_check_kotlin::all_checks().iter()
+        .find(|check| check.name() == "KConstructorInObjectOrInterface")
+        .expect("constructor check");
+    let mut diagnostics = Vec::new();
+    check.visit(&constructor, &ParentMap::build(tree.tree().syntax()), FileId::new(0), Language::Kotlin, &mut diagnostics);
+    assert_eq!(diagnostics.len(), 1, "{source}");
+    let detached = constructor.clone_subtree();
+    diagnostics.clear();
+    check.visit(&detached, &ParentMap::build(&detached), FileId::new(0), Language::Kotlin, &mut diagnostics);
+    assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
 }

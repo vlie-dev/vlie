@@ -568,3 +568,72 @@ fn parser_entry_point_rejects_unsupported_language() {
         "class A {}\n"
     );
 }
+
+#[test]
+fn requested_final_newline_does_not_trim_existing_blank_lines() {
+    let options = FormatOptions {
+        trim_final_newlines: false,
+        ..FormatOptions::default()
+    };
+    for language in [Language::Java, Language::Kotlin] {
+        for (source, expected) in [
+            ("class A{}", "class A {}\n"),
+            ("class A{}\n\n", "class A {}\n\n"),
+            ("", ""),
+        ] {
+            assert_eq!(
+                format_source(source, language, &options).unwrap().code,
+                expected, "{language:?}: {source:?}"
+            );
+        }
+        let preserve = FormatOptions {
+            trim_trailing_whitespace: false,
+            ..options
+        };
+        assert_eq!(
+            format_source("class A{}\n \t", language, &preserve).unwrap().code,
+            "class A {}\n \t\n", "{language:?}"
+        );
+    }
+}
+
+#[test]
+fn untrimmed_whitespace_remains_attached_to_a_deferred_comment() {
+    let options = FormatOptions {
+        trim_trailing_whitespace: false,
+        ..FormatOptions::default()
+    };
+    for (source, expected) in [
+        (
+            "class A { void f() { g(a // why  \n, b); \t\nc(); } }",
+            concat!(
+                "class A {\n    void f() {\n        g(\n            a, // why  \n",
+                "            b\n        ); \t\n        c();\n    }\n}\n"
+            ),
+        ),
+        (
+            "class A { void f() { g(a, // why  \nb); \t\nc(); } }",
+            concat!(
+                "class A {\n    void f() {\n        g(\n            a, // why  \n",
+                "            b\n        ); \t\n        c();\n    }\n}\n"
+            ),
+        ),
+    ] {
+        let printed = format_source(source, Language::Java, &options).unwrap();
+        assert_eq!(printed.code, expected, "{source:?}");
+    }
+}
+
+#[test]
+fn a_leading_byte_order_mark_has_its_own_span_and_no_separator() {
+    for language in [Language::Java, Language::Kotlin] {
+        let source = "\u{feff}class A{}";
+        let printed = format_source(source, language, &FormatOptions::default()).unwrap();
+        assert_eq!(printed.code, "\u{feff}class A {}\n", "{language:?}");
+        let [first,last] = &printed.spans()[0];
+        assert_eq!(usize::from(first.source_offset), 0, "{language:?}");
+        assert_eq!(usize::from(first.output_offset), 0, "{language:?}");
+        assert_eq!(usize::from(last.source_offset), '\u{feff}'.len_utf8(), "{language:?}");
+        assert_eq!(usize::from(last.output_offset), '\u{feff}'.len_utf8(), "{language:?}");
+    }
+}

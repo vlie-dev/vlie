@@ -109,7 +109,7 @@ pub(crate) fn call_chain<F: Frontend>(
 
     let dots = links
         .iter()
-        .filter(|(_, rest)| rest.first().is_some_and(is_dot))
+        .filter(|(_, rest)| is_dot(&rest[0]))
         .count();
     let break_before_dots = dots >= 2;
 
@@ -120,12 +120,12 @@ pub(crate) fn call_chain<F: Frontend>(
     let mut chain = vec![frontend.format_node(&receiver, depth)];
     let mut steps = Vec::new();
     for (node, rest) in links.iter().rev() {
-        if let Some(first) = rest.first() {
-            if break_before_dots && is_dot(first) {
-                steps.push(soft_line());
-            } else {
-                frontend.push_gap(Gap::space_if((rules.spaced)(first)), first, &mut steps);
-            }
+        // Each stored link has at least one element after its receiver.
+        let first = &rest[0];
+        if break_before_dots && is_dot(first) {
+            steps.push(soft_line());
+        } else {
+            frontend.push_gap(Gap::space_if((rules.spaced)(first)), first, &mut steps);
         }
         frontend.push_sequence(
             rest,

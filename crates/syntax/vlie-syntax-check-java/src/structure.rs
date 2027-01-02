@@ -79,24 +79,6 @@ impl SyntaxCheck for StructureCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -123,7 +105,6 @@ impl SyntaxCheck for StructureCheck {
                             .with_reported_at(range.end()),
                     );
                 }
-                diamond_in_array_type(node, out);
             }
             SWITCH_RULE | SWITCH_CASE => case_labels(node, context, out),
             PARAM => parameter(node, release, out),
@@ -477,9 +458,6 @@ fn array_creation(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 
 /// A diamond on the element type of an array creation, `new List<>[3]`.
 fn diamond_in_array_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
-    if node.kind() != SyntaxKind::NEW_ARRAY_EXPR {
-        return;
-    }
     let diamond = node
         .children()
         .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)

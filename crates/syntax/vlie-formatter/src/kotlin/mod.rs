@@ -209,18 +209,20 @@ impl KotlinCtx<'_> {
         let (header, accessors) = children.split_at(accessors);
         let mut out = Vec::with_capacity(children.len() * 2);
         self.push_sequence(header, depth, gap, &mut out);
-        let mut prev = header.last();
-        for element in accessors {
-            let formatted = self.format_element(element, depth);
-            if is_accessor(element) {
-                out.push(indent(list(vec![hard_line(), formatted])));
-            } else {
-                if let Some(prev) = prev {
+        if let Some(first) = accessors.first() {
+            // The first element is an accessor, so a semicolon after one
+            // always has a predecessor in this slice.
+            let mut prev = first;
+            for element in accessors {
+                let formatted = self.format_element(element, depth);
+                if is_accessor(element) {
+                    out.push(indent(list(vec![hard_line(), formatted])));
+                } else {
                     self.push_gap(gap(prev, element), element, &mut out);
+                    out.push(formatted);
                 }
-                out.push(formatted);
+                prev = element;
             }
-            prev = Some(element);
         }
         list(out)
     }

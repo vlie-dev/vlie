@@ -56,6 +56,38 @@
 //! | Integer literals must be within the signed or unsigned range | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::integer_ranges_match_kotlinc` |
 //! | Undefined loop labels are rejected | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::undefined_label_detected` |
 //! | Return statements in expression bodies honor target features | pure data structure or algorithm | REQ-6552 | `tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs::expression_body_returns_follow_explicit_type_feature` |
+//! | Data class recovery marks each stray comma | pure data structure or algorithm | REQ-6256 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::data_class_stray_commas_report_exact_token` |
+//! | Data class generated members ignore signature-distinct overloads | pure data structure or algorithm | REQ-6271 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::generated_data_members_exclude_extension_and_generic_overloads` |
+//! | Data copy recovery cannot match unknown parameter types | pure data structure or algorithm | REQ-6271 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::data_copy_recovery_does_not_match_unknown_parameter_types` |
+//! | A recovered class does not invent members or supertypes | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::recovered_class_members_do_not_invent_declarations_or_supertypes` |
+//! | A detached constructor has no enclosing declaration | pure data structure or algorithm | REQ-6255 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::a_detached_constructor_has_no_object_or_interface_owner` |
+//! | Subject destructuring follows the actual compiler revision | pure data structure or algorithm | REQ-6655 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::destructuring_subject_is_rejected_only_after_compiler_change` |
+//! | Detached when trees have no required expression value | pure data structure or algorithm | REQ-6654 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::detached_when_expression_and_entry_have_no_required_value` |
+//! | Accessor contract gates require the contracts import and feature | pure data structure or algorithm | REQ-6883 | `tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs::accessor_contracts_require_contracts_import_and_feature` |
+//! | Expression returns check accessors and anonymous functions | pure data structure or algorithm | REQ-6552 | `tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs::expression_body_returns_in_accessors_and_anonymous_functions` |
+//! | A labeled return targets only its own function frame | pure data structure or algorithm | REQ-6552 | `tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs::labeled_returns_match_the_expression_body_function_frame` |
+//! | Malformed return labels belong to parser recovery | pure data structure or algorithm | REQ-6506 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::incomplete_return_label_is_owned_by_parser` |
+//! | A non-local loop jump across a function or accessor is rejected | pure data structure or algorithm | REQ-6510 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::jump_target_stops_at_nested_function_and_accessor_boundaries` |
+//! | Reified modifiers require an appropriate declaration | pure data structure or algorithm | REQ-5661 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::reified_and_dangling_modifiers_use_their_owning_declaration` |
+//! | External modifier duplicates are detected | pure data structure or algorithm | REQ-5659 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::external_modifier_is_recognized_in_duplicates` |
+//! | External functions allow exactly the definedExternally expression | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::external_expression_body_only_accepts_the_exact_name` |
+//! | Function-specific parameter checks respect lexical ownership | pure data structure or algorithm | REQ-5679, REQ-6001 | `tests/crates/vlie-syntax-check-kotlin-tests/src/function.rs::reified_type_parameter_and_inline_value_parameter_ownership` |
+//! | Property diagnostics preserve initializer and delegate distinctions | pure data structure or algorithm | REQ-5665 | `tests/crates/vlie-syntax-check-kotlin-tests/src/property.rs::property_annotations_and_delegate_sources_are_distinguished` |
+//! | Operator receivers and arguments give super different validity | pure data structure or algorithm | REQ-5614 | `tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs::super_operator_receiver_and_argument_positions_are_distinct` |
+//! | Increment and decrement require a variable operand | pure data structure or algorithm | REQ-6603 | `tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs::incremented_non_lvalue_and_other_unary_operators` |
+//! | Direct visits reject kinds outside the registered dispatch contract | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::direct_checks_ignore_nodes_outside_their_dispatch_kinds` |
+//! | Class-kind checks distinguish sibling declarations | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::class_specific_checks_ignore_sibling_declaration_kinds` |
+//! | A malformed radix token is not classified as an overflowing integer | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::recovered_hex_token_with_invalid_digit_is_not_an_overflow` |
+//! | Nested recovery tokens are not direct literal operands | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::recovered_literal_ignores_nested_non_literal_tokens` |
+//! | Assignment diagnostics defer missing context and operands | pure data structure or algorithm | REQ-6603 | `tests/crates/vlie-syntax-check-kotlin-tests/src/syntax_shape.rs::partial_assignment_nodes_defer_missing_context_and_operands` |
+//! | A partial supertype list requires a delegation specifier | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::a_partial_supertype_list_without_a_specifier_is_ignored` |
+//! | Missing data constructor parameter names fall back to their own range | pure data structure or algorithm | REQ-6256 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::invalid_data_parameter_without_a_name_uses_its_own_range` |
+//! | Partial enum entries without names do not invent arity errors | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::partial_enum_entry_without_name_does_not_invent_an_arity_error` |
+//! | Partial constructors outside a class or object do not acquire a class diagnostic | pure data structure or algorithm | REQ-6255 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_recovery.rs::a_constructor_under_a_nonclass_recovery_owner_has_no_class_error` |
+//! | An unrecognized modifier token is ignored in a partial list | pure data structure or algorithm | REQ-5661 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::unknown_tokens_in_partial_modifier_list_do_not_become_modifiers` |
+//! | Incomplete label definitions do not become duplicate labels | pure data structure or algorithm | REQ-6548 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::unlabeled_partial_cst_does_not_create_a_duplicate_label` |
+//! | A partial when expression uses its full range when the keyword is absent | pure data structure or algorithm | REQ-6656 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::partial_when_without_keyword_anchors_the_whole_expression` |
+//! | Detached annotation wrappers do not supply a required value | pure data structure or algorithm | REQ-5615 | `tests/crates/vlie-syntax-check-kotlin-tests/src/value_required.rs::a_detached_annotation_wrapper_has_no_required_assignment_value` |
 //!
 //! Type-dependent exhaustiveness and non-local inline jumps are guarded by
 //! flow-analysis tests because those decisions require resolved types.
@@ -78,7 +110,7 @@ use vlie_core::Language;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_syntax::analysis::SyntaxCheck;
-use vlie_syntax::analysis::kind_scoped_check;
+use vlie_syntax::analysis::{kind_scoped_check, kind_scoped_check_with_default_context};
 use vlie_syntax::parser::SyntaxNode;
 
 /// The languages every Kotlin check applies to.
@@ -209,7 +241,10 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     class_object::MultipleCompanionObjects,
                     &[SyntaxKind::KT_CLASS_BODY],
                 ),
-                kind_scoped_check(class_object::ObjectDeclCheck, &[SyntaxKind::KT_OBJECT_DECL]),
+                kind_scoped_check_with_default_context(
+                    class_object::ObjectDeclCheck,
+                    &[SyntaxKind::KT_OBJECT_DECL],
+                ),
                 kind_scoped_check(
                     class_object::InitBlockContextCheck,
                     &[SyntaxKind::KT_INIT_BLOCK],
@@ -324,20 +359,23 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 kind_scoped_check(when::NoElseInWhen, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(when::WhenStructureError, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(literals::IntegerOverflow, &[SyntaxKind::KT_LITERAL_EXPR]),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::WhenGuardVersionCheck,
                     &[SyntaxKind::KT_WHEN_GUARD],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::ContextReceiverVersionCheck,
                     &[SyntaxKind::KT_CONTEXT_RECEIVER_LIST],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::NestedTypeAliasVersionCheck,
                     &[SyntaxKind::KT_TYPEALIAS_DECL],
                 ),
-                kind_scoped_check(feature_gates::FeatureGateCheck, feature_gates::GATED_KINDS),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
+                    feature_gates::FeatureGateCheck,
+                    feature_gates::GATED_KINDS,
+                ),
+                kind_scoped_check_with_default_context(
                     version_gates::NameBasedDestructuringVersionCheck,
                     &[SyntaxKind::KT_DESTRUCTURING_DECL],
                 ),
@@ -380,7 +418,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     syntax_shape::MultipleLabelsForbidden,
                     &[SyntaxKind::KT_LABELED_EXPR],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     syntax_shape::ReturnInFunctionWithExpressionBody,
                     &[
                         SyntaxKind::KT_FUN_DECL,

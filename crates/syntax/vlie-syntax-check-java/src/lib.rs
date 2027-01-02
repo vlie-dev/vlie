@@ -27,6 +27,23 @@
 //! | Only bare empty if bodies without else are flagged | pure data structure or algorithm | REQ-5290 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::empty_if_body_has_no_effect_without_else` |
 //! | Integer bounds include directly negated minimum values | pure data structure or algorithm | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::decimal_integer_bounds_include_only_directly_negated_minimum` |
 //! | Floating-point range uses literal precision and radix | pure data structure or algorithm | REQ-4067, REQ-4068 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::hexadecimal_float_range_checks_rounding_and_nonzero_significand` |
+//! | Nameless labels and parameterless lambda recovery produce no spurious errors | pure data structure or algorithm | REQ-4353, REQ-4166 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::nameless_recovery_label_and_parameterless_lambda_do_not_invent_errors` |
+//! | Missing switch keyword does not produce an invented diagnostic range | pure data structure or algorithm | REQ-5392 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::empty_switch_recovery_requires_its_keyword_for_diagnostic_range` |
+//! | SafeVarargs recovery without a name does not invent an anchor | pure data structure or algorithm | REQ-6029 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::safe_varargs_missing_name_does_not_invent_an_anchor` |
+//! | Method-only conflicts report the later modifier token | pure data structure or algorithm | REQ-4208 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::method_only_modifier_conflicts_report_the_later_token` |
+//! | A leading static local type modifier is owned by the parser | pure data structure or algorithm | REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::a_static_local_type_starting_a_statement_is_owned_by_the_parser` |
+//! | Pattern modifier errors keep the compiler anchor | pure data structure or algorithm | REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::pattern_modifier_errors_keep_the_type_or_unnamed_pattern_offset` |
+//! | A recovered colonless case still checks guard bindings | pure data structure or algorithm | REQ-5386 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_case_without_colon_still_checks_for_guard_bindings` |
+//! | Recovered constructors require an actual name | pure data structure or algorithm | REQ-5323 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::constructor_recovery_requires_an_actual_name` |
+//! | Recovered annotation elements without value nodes keep their ranges | pure data structure or algorithm | REQ-5321 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_annotation_element_without_value_node_keeps_its_own_range` |
+//! | Recovered record extends without a header uses its clause range | pure data structure or algorithm | REQ-4801 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_record_extends_without_header_uses_its_clause_range` |
+//! | A detached underscore has no unnamed declaration owner | pure data structure or algorithm | REQ-6826 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::detached_underscore_does_not_declare_an_unnamed_variable` |
+//! | An incomplete switch rule retains an available gate range | pure data structure or algorithm | REQ-5257 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::incomplete_switch_rule_uses_the_keyword_or_the_whole_rule_range` |
+//! | Malformed integer digits belong to lexical diagnostics | pure data structure or algorithm | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::malformed_integer_literals_are_left_to_lexical_diagnostics` |
+//! | Integer bounds depend on radix and token suffix | pure data structure or algorithm | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::integer_limits_are_based_on_radix_and_token_suffix` |
+//! | Literal checks ignore tokens nested in recovery children | pure data structure or algorithm | REQ-4066, REQ-4067 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::literal_checks_ignore_tokens_inside_recovery_children` |
+//! | An absent long suffix cannot receive the signed minimum exception | error path | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::recovered_long_token_without_suffix_does_not_get_the_minimum_exception` |
+//! | Detached functional expressions have no reaching target context | error path | REQ-5412, REQ-5413 | `tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs::detached_functional_expression_has_no_reaching_target_context` |
 //! | Abstract and native methods cannot declare bodies | pure data structure or algorithm | REQ-4205, REQ-4206, REQ-8146 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::method_bodies_are_forbidden_with_abstract_or_native` |
 //! | Escaped floating-point spelling retains raw diagnostic ranges | pure data structure or algorithm | REQ-4067, REQ-4068 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::escaped_float_spelling_preserves_raw_diagnostic_ranges` |
 //! | Escaped integer spelling preserves bounds and negated minimum | pure data structure or algorithm | REQ-4066 | `tests/crates/vlie-syntax-check-java-tests/src/cases/literals.rs::escaped_integer_spelling_preserves_bounds_and_negated_minimum` |
@@ -47,6 +64,33 @@
 //! | Varargs reifiability guards heap pollution | pure data structure or algorithm | REQ-5794 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::varargs_heap_pollution_depends_on_reifiability` |
 //! | Forced preview reports each accepted use at its compiler offset | pure data structure or algorithm | REQ-6810 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::forced_preview_keeps_the_reported_offset_for_every_use` |
 //! | Dedicated gates accept their final language release | pure data structure or algorithm | REQ-5250, REQ-5251, REQ-5253, REQ-5254, REQ-5255 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::dedicated_feature_gates_distinguish_last_unsupported_and_first_final_release` |
+//! | A direct visit of a context-only check needs traversal state | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::context_only_check_requires_the_traversal_context` |
+//! | Default-context adapters match ordinary traversal at the default target | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::direct_context_adapter_applies_the_default_target_to_registered_nodes` |
+//! | Direct visits leave unrelated syntax kinds alone | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::direct_checks_do_not_report_diagnostics_on_unrelated_kinds` |
+//! | Inner class static members depend on release and constant-variable rules | pure data structure or algorithm | REQ-5257, REQ-4209 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::static_members_of_inner_classes_depend_on_member_and_release` |
+//! | A combined case default is a pattern-switch feature with precedence over label checks | pure data structure or algorithm | REQ-5255, REQ-5381 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::case_default_requires_pattern_switch_and_preserves_feature_precedence` |
+//! | Unnamed patterns and names obey the context and preview release | pure data structure or algorithm | REQ-6823, REQ-6826 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::unnamed_names_and_patterns_obey_declaration_context` |
+//! | Restricted type warnings omit unchecked positions and anchor local names | pure data structure or algorithm | REQ-5264 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::restricted_type_warnings_skip_unchecked_positions_and_anchor_variable_names` |
+//! | A guard binds only variables it actually declares | pure data structure or algorithm | REQ-5386 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::guarded_unnamed_patterns_only_bind_variables_declared_by_the_guard` |
+//! | Undefined labels are separate from jump errors and old yield calls | pure data structure or algorithm | REQ-4401, REQ-5265 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::undefined_labels_are_not_unlabelled_jumps_and_old_yield_calls_are_not_statements` |
+//! | Bare default is checked only where pattern switch exists | pure data structure or algorithm | REQ-4181 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::bare_default_uses_pattern_switch_feature` |
+//! | Contextual record component modifiers retain the entire offending span | pure data structure or algorithm | REQ-4815 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::record_component_contextual_modifier_spans_are_exact` |
+//! | Restricted type uses preserve record header positions and pattern context | pure data structure or algorithm | REQ-4187 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::restricted_simple_type_uses_and_record_header_positions` |
+//! | For headers differ from statement bodies and unavailable types take precedence | pure data structure or algorithm | REQ-4175, REQ-4177 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::variable_statement_body_is_distinct_from_for_header_and_type_feature_gates` |
+//! | Var lambda parameters are explicitly typed below the restriction release | pure data structure or algorithm | REQ-4166 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::old_var_lambda_parameter_is_an_explicit_type` |
+//! | Contextual modifier conflicts and repetitions report the later modifier | pure data structure or algorithm | REQ-4207, REQ-4208 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::contextual_modifiers_detect_repetitions_and_conflicts_in_both_orders` |
+//! | Annotated array pairs and lambda brackets distinguish var rules | pure data structure or algorithm | REQ-4218, REQ-4219, REQ-4220 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::var_arrays_and_annotated_outer_brackets_have_distinct_parser_rules` |
+//! | Native and abstract body diagnostics respect their individual ownership | pure data structure or algorithm | REQ-4205, REQ-4206 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::native_and_abstract_method_body_diagnostics_use_independent_ownership` |
+//! | A local modifier list is independent of lambda varargs parameter rules | pure data structure or algorithm | REQ-4203, REQ-4204, REQ-4210 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::local_modifier_lists_and_lambda_varargs_respect_their_own_context` |
+//! | Enum comment queues depend on annotation and name position | pure data structure or algorithm | REQ-5711 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::enum_comment_queue_depends_on_annotation_and_name_position` |
+//! | Foreach comment queues save inside their header and drop before the keyword | pure data structure or algorithm | REQ-5714 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::foreach_saves_inside_its_header_and_drops_before_the_keyword` |
+//! | Switch comment queues drop after empty and nonempty groups | pure data structure or algorithm | REQ-5714 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::switch_statement_groups_drop_after_empty_and_nonempty_groups` |
+//! | Initializer and anonymous body drops discard pending comments | pure data structure or algorithm | REQ-5714 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::initializer_and_anonymous_body_drop_the_pending_queue` |
+//! | Only one Markdown line at file start is a shebang | pure data structure or algorithm | REQ-5625 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::only_a_single_markdown_line_at_file_start_is_a_shebang` |
+//! | An empty documentation comment does not hide a later declaration | pure data structure or algorithm | REQ-5329 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::empty_doc_comment_does_not_hide_the_next_declaration` |
+//! | Overlapping recovered declarations share one documentation diagnostic | pure data structure or algorithm | REQ-5329 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::overlapping_recovered_declarations_report_a_shared_comment_once` |
+//! | Empty recovery nodes do not consume pending comments | pure data structure or algorithm | REQ-5714 | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::empty_recovery_nodes_do_not_consume_the_comment_queue` |
+//! | Documentation direct checks require a file root | pure data structure or algorithm | — | `tests/crates/vlie-syntax-check-java-tests/src/cases/doc_comments.rs::documentation_checks_require_a_file_root_for_direct_visits` |
 //!
 //! Parser recovery and diagnostic composition are checked separately in
 //! the parser test crate and Java diagnostics fixtures. The isolated
@@ -81,7 +125,7 @@ use std::sync::OnceLock;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_syntax::analysis::SyntaxCheck;
-use vlie_syntax::analysis::kind_scoped_check;
+use vlie_syntax::analysis::{kind_scoped_check, kind_scoped_check_with_default_context};
 
 /// Where a restricted identifier names or uses a type.
 const RESTRICTED_NAME_SITES: &[SyntaxKind] = &[
@@ -101,8 +145,8 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
         .get_or_init(|| {
             vec![
                 kind_scoped_check(switch::MixedSwitchStyles, &[SyntaxKind::SWITCH_BODY]),
-                kind_scoped_check(switch::SwitchLabelStructure, &[SyntaxKind::SWITCH_BODY]),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(switch::SwitchLabelStructure, &[SyntaxKind::SWITCH_BODY]),
+                kind_scoped_check_with_default_context(
                     lambda::MixedLambdaParameterTypes,
                     &[SyntaxKind::LAMBDA_EXPR],
                 ),
@@ -124,7 +168,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     modifier::CatchParameterWithIllegalModifier,
                     &[SyntaxKind::CATCH_CLAUSE],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     var::VarCheck,
                     &[SyntaxKind::VAR_TYPE, SyntaxKind::LOCAL_VAR_DECL],
                 ),
@@ -146,7 +190,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::RESOURCE_LIST],
                 ),
                 kind_scoped_check(statement::VoidNotAllowedHere, &[SyntaxKind::PRIMITIVE_TYPE]),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     statement::TypeDeclInStatementPosition,
                     &[
                         SyntaxKind::LOCAL_VAR_DECL,
@@ -170,14 +214,14 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::ENUM_CONSTANT,
                     ],
                 ),
-                kind_scoped_check(restricted::RESTRICTED_BELOW_RELEASE, RESTRICTED_NAME_SITES),
-                kind_scoped_check(restricted::FUTURE_RESTRICTED, RESTRICTED_NAME_SITES),
-                kind_scoped_check(restricted::YieldTypeReference, &[SyntaxKind::CLASS_TYPE]),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(restricted::RESTRICTED_BELOW_RELEASE, RESTRICTED_NAME_SITES),
+                kind_scoped_check_with_default_context(restricted::FUTURE_RESTRICTED, RESTRICTED_NAME_SITES),
+                kind_scoped_check_with_default_context(restricted::YieldTypeReference, &[SyntaxKind::CLASS_TYPE]),
+                kind_scoped_check_with_default_context(
                     restricted::UnderscoreIdentifierBelowRelease9,
                     &[SyntaxKind::NAME, SyntaxKind::NAME_REF],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     restricted::FutureYieldStatement,
                     &[SyntaxKind::YIELD_STMT, SyntaxKind::CALL_EXPR],
                 ),
@@ -245,20 +289,20 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::FIELD_DECL,
                     ],
                 ),
-                kind_scoped_check(version_gates::TextBlockCheck, &[SyntaxKind::LITERAL_EXPR]),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(version_gates::TextBlockCheck, &[SyntaxKind::LITERAL_EXPR]),
+                kind_scoped_check_with_default_context(
                     version_gates::RecordVersionCheck,
                     &[SyntaxKind::RECORD_DECL],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::SealedClassVersionCheck,
                     &[SyntaxKind::MODIFIER_LIST, SyntaxKind::PERMITS_LIST],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::SwitchExpressionVersionCheck,
                     &[SyntaxKind::SWITCH_EXPR],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::PatternMatchingVersionCheck,
                     &[
                         SyntaxKind::TYPE_PATTERN,
@@ -267,15 +311,15 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::SWITCH_RULE,
                     ],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::ModuleImportVersionCheck,
                     &[SyntaxKind::IMPORT_MODULE_DECL],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::CompactSourceFileVersionCheck,
                     &[SyntaxKind::CLASS_DECL],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     structure::StructureCheck,
                     &[
                         SyntaxKind::ANNOTATION,
@@ -303,7 +347,7 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::SOURCE_FILE,
                     ],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::FeatureGateCheck,
                     &[
                         SyntaxKind::METHOD_DECL,
@@ -314,14 +358,13 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                         SyntaxKind::SWITCH_CASE,
                         SyntaxKind::SWITCH_RULE,
                         SyntaxKind::ENUM_DECL,
-                        SyntaxKind::RECORD_DECL,
                         SyntaxKind::INTERFACE_DECL,
                         SyntaxKind::CONSTRUCTOR_DECL,
                         SyntaxKind::MODULE_DIRECTIVE,
                         SyntaxKind::CLASS_BODY,
                     ],
                 ),
-                kind_scoped_check(
+                kind_scoped_check_with_default_context(
                     version_gates::UnderscoreCheck,
                     &[
                         SyntaxKind::NAME,

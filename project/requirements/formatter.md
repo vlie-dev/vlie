@@ -25,7 +25,8 @@ for every input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+- tests: [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
@@ -113,7 +114,8 @@ hash and recovery, and refuse a file with unsaved editor changes.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-format-document-tests/tests/it/printer.rs,
+- tests: [tests/crates/vlie-format-document-tests/tests/it/ir_contract.rs,
+  tests/crates/vlie-format-document-tests/tests/it/printer.rs,
   tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs,
   tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-formatter-tests/tests/it/properties.rs]

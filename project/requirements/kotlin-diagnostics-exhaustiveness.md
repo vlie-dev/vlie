@@ -44,6 +44,7 @@ the syntax analysis MUST report K22003 ElseBranchNotLast.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt]
 
@@ -57,7 +58,8 @@ the syntax analysis MUST report K22004 EmptyWhenExpression.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubject_destructuring.kt,
+  [tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubject_destructuring.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_negative.kt,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]

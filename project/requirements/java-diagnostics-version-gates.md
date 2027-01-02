@@ -115,7 +115,8 @@ the target version, leaving the version check to the syntax analysis.
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_prologue_before_this_call_below_release_25.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_expression_resource_below_release_9.java,
   tests/diagnostics/java/27-version-gates/FeatureBelowMinVersion.java]
@@ -217,6 +218,7 @@ report J27016.
 - elaborates: [REQ-9720]
 - tests: [tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_legacy_yield.java,
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
@@ -509,7 +511,8 @@ member, because javac 25's `JavacParser.parseCompilationUnit` calls
 - verification: behavioural
 - elaborates: REQ-7200
 - tests:
-  [tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
+  [tests/crates/vlie-syntax-check-java-tests/src/cases/recovery.rs,
+  tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_modified_unnamed_patterns_negative.java,
   tests/diagnostics/java/27-version-gates/UnderscoreNotAllowed_negative.java]

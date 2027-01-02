@@ -31,16 +31,6 @@ impl SyntaxCheck for UndefinedLabel {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -84,16 +74,6 @@ impl SyntaxCheck for DuplicateLabel {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
-    }
-
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
     }
 
     fn visit_with_context(

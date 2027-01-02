@@ -177,10 +177,8 @@ impl Comments {
             }
 
             // Significant token reached: flush any accumulated comments before it.
-            if !run.is_empty() {
-                if let Some(last) = run.last_mut() {
-                    last.lines_after = newlines_since_last;
-                }
+            if let Some(last) = run.last_mut() {
+                last.lines_after = newlines_since_last;
                 this.attach_run(root, prev_sig.as_ref(), Some(&token), &mut run);
             }
             prev_sig = Some(token);
@@ -188,10 +186,8 @@ impl Comments {
             saw_newline_since_prev_sig = false;
         }
 
-        if !run.is_empty() {
-            if let Some(last) = run.last_mut() {
-                last.lines_after = newlines_since_last;
-            }
+        if let Some(last) = run.last_mut() {
+            last.lines_after = newlines_since_last;
             this.attach_run(root, prev_sig.as_ref(), None, &mut run);
         }
 

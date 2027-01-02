@@ -133,3 +133,18 @@ fn is_value_required_walks_nested_annotated_exprs_iteratively() {
         }
     }
 }
+
+#[test]
+fn a_detached_annotation_wrapper_has_no_required_assignment_value() {
+    let source = "fun f() { var x = 0; val y = @A\n x = 1 }";
+    let code = DiagnosticKind::KAssignmentInExpressionContext;
+    assert_ranges(source, code, &["x = 1"]);
+    let parse = vlie_ast_kotlin::parse_kotlin(source, ParseMode::Full);
+    let wrapper = parse.tree().syntax().descendants()
+        .find(|node| node.kind() == SyntaxKind::KT_ANNOTATED_EXPR)
+        .unwrap().clone_subtree();
+    let check = vlie_syntax_check_kotlin::all_checks().iter()
+        .find(|check| check.codes().contains(&code)).unwrap();
+    let diagnostics = run_checks(&wrapper, &ParentMap::build(&wrapper), FileId::new(0), Language::Kotlin, std::slice::from_ref(check), TargetVersions::default());
+    assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
+}

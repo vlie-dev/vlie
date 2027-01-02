@@ -429,7 +429,8 @@ Every code in this theme has `Error` severity and is non-configurable.
   promotes to `Long`, and a `u` literal past `UInt` promotes to `ULong`.
   The operand of a unary minus is judged by itself, so
   `-9223372036854775808L` overflows. Malformed radix tokens with no
-  digits or illegal binary digits are left to lexical diagnostics.
+  digits or illegal digits for their radix are left to lexical
+  diagnostics.
 - **Message**: `"integer number too large"`
 - **Emission and detection**: Syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/literals.rs`),

@@ -37,7 +37,7 @@ states:
 | Reserved codes    | `0`                                                                                                                         |
 | Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                           |
 | Gold fixtures     | `52` fixtures in the theme directory                                                                                        |
-| Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`src/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
 
@@ -61,7 +61,7 @@ never reused (`REQ-0800`).
 - The Kotlin parser accepts every gated construct unconditionally
   regardless of target version (`REQ-1172`). Each check emits its error
   only when `SyntaxContext::kotlin_version`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) is strictly below
+  (`crates/syntax/vlie-syntax/src/analysis/context.rs`) is strictly below
   the construct's stable-release threshold (`REQ-7220`).
 - `K27005`, `K27006`, `K27009` and `K27018` run in syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`) as
@@ -70,7 +70,7 @@ never reused (`REQ-0800`).
   destructuring and on each component's `val`/`var` for full-form
   parenthesized destructuring.
 - `K27011` and `K27014`–`K27017` are rows of the `GATES` table in
-  `analysis/kotlin/feature_gates.rs`. A row names the feature, its code
+  `crates/syntax/vlie-syntax-check-kotlin/src/feature_gates.rs`. A row names the feature, its code
   and the syntax that uses it, and
   `TargetVersions::kotlin_feature_enabled` answers from
   `KOTLIN_FEATURES` (`SPC-0180`), which holds the release and the opt-in
@@ -156,7 +156,7 @@ well for `K27016`) in
 | `K27014` | `KT_BACKING_FIELD`; anchored on the field (REQ-6957)                                                                                                                                                                              | `V2_4`    | `ExplicitBackingFields`        |
 | `K27015` | `KT_TYPEALIAS_DECL` outside the source file and a class body; anchored on the declaration (REQ-6879)                                                                                                                              | none      | `LocalTypeAliases`             |
 | `K27016` | The outermost `KT_COLLECTION_LITERAL_EXPR` outside an annotation and an annotation class's parameter default (REQ-6881)                                                                                                           | none      | `CollectionLiterals`           |
-| `K27017` | The `[...]` of a `contract` clause in a file that imports from `kotlin.contracts`; anchored on the brackets. kotlinc ignores the clause without such an import (REQ-6883)                                                         | none      | `ContractSyntaxV2`             |
+| `K27017` | The `[...]` of a `contract` clause in a file that imports from `kotlin.contracts`; anchored on both brackets, or only the opening bracket when recovery leaves it unclosed. kotlinc ignores the clause without such an import (REQ-6883)                                                         | none      | `ContractSyntaxV2`             |
 | `K27018` | `NameBasedDestructuringVersionCheck`: `KT_DESTRUCTURING_DECL` with `[` (anchored on `[`) or parenthesized components carrying `val`/`var` (anchored on each `val`/`var`); short form `val (x = y) = ...` stays ungated (REQ-8175) | `V2_5`    | `NameBasedDestructuring`       |
 
 ### Message templates

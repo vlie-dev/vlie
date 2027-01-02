@@ -50,16 +50,6 @@ impl SyntaxCheck for ControlFlowCheck {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        _node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        _out: &mut Vec<Diagnostic>,
-    ) {
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,

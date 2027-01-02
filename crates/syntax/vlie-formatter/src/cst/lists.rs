@@ -84,7 +84,6 @@ pub(crate) fn brace_body<F: Frontend>(
     node: &SyntaxNode,
     depth: usize,
 ) -> FormatElement {
-    let comments = frontend.comments();
     let parts = Delimited::new(
         frontend.children(node),
         (SyntaxKind::L_BRACE, SyntaxKind::R_BRACE),
@@ -92,15 +91,13 @@ pub(crate) fn brace_body<F: Frontend>(
     let mut out = Vec::new();
     frontend.push_sequence(&parts.before, depth, |_, _| Gap::Space, &mut out);
     if let Some(open) = &parts.open {
-        let has_trailing_comment = comments.has_token_trailing(open);
         let open = NodeOrToken::Token(open.clone());
         if !parts.before.is_empty() {
             frontend.push_gap(Gap::Space, &open, &mut out);
         }
+        // If the body is empty, comments between its braces are dangling,
+        // and comments after an unclosed body belong to the enclosing node.
         out.push(frontend.format_element(&open, depth));
-        if parts.inner.is_empty() && has_trailing_comment {
-            out.push(hard_line());
-        }
     }
 
     if !parts.inner.is_empty() {

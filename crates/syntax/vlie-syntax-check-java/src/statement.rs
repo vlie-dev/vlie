@@ -39,24 +39,6 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            _parent_map,
-            &SyntaxContext::new(Default::default()),
-            _file,
-            _language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
@@ -144,9 +126,10 @@ fn first_variable_position(decl: &SyntaxNode) -> TextSize {
                 .map_or(d.text_range().start(), |name| name.text_range().start())
         },
     );
-    let Some(root) = decl.ancestors().last() else {
-        return start;
-    };
+    let mut root = decl.clone();
+    while let Some(parent) = root.parent() {
+        root = parent;
+    }
     let end = root.text_range().end();
     first_significant(&root, TextRange::new(start, end)).map_or(end, |t| t.text_range().start())
 }

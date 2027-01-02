@@ -62,6 +62,12 @@
 //! | Verbatim and source text populate source map. | a pure data structure or algorithm | REQ-1424 | `tests/it/printer.rs::verbatim_and_source_text_populate_source_map` |
 //! | Nested layouts share their alternatives. | a pure data structure or algorithm | REQ-8207 | `tests/it/printer.rs::nested_layouts_share_their_alternatives` |
 //! | Deeply nested ir does not overflow stack. | a pure data structure or algorithm | REQ-9889 | `tests/it/printer.rs::deeply_nested_ir_does_not_overflow_stack` |
+//! | Flat soft spaces emit nothing at line starts. | a pure data structure or algorithm | REQ-8207 | `tests/it/ir_contract.rs::flat_soft_space_never_indents_a_line_start` |
+//! | No-break markers consume no measured width. | a pure data structure or algorithm | REQ-8207, REQ-8217 | `tests/it/ir_contract.rs::no_break_is_widthless_in_group_and_variant_measurement` |
+//! | A pending suffix boundary breaks a candidate but ends a continuation. | a pure data structure or algorithm | REQ-8207, REQ-8203 | `tests/it/ir_contract.rs::a_pending_suffix_boundary_distinguishes_group_and_continuation` |
+//! | Suffix groups stop measuring at a queued newline. | a pure data structure or algorithm | REQ-8207, REQ-1421 | `tests/it/ir_contract.rs::a_suffix_group_does_not_measure_beyond_its_queued_newline` |
+//! | Empty nested choices consume no variant width. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::empty_nested_choice_takes_no_width_in_variant_measurement` |
+//! | Shared nested groups preserve their cached hard-break requirement across variants. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::shared_nested_group_keeps_its_break_requirement_in_each_alternative` |
 
 pub mod ir;
 pub mod printer;

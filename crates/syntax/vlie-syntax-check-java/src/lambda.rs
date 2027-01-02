@@ -47,24 +47,6 @@ impl SyntaxCheck for MixedLambdaParameterTypes {
         &[Language::Java]
     }
 
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            _parent_map,
-            &SyntaxContext::new(Default::default()),
-            _file,
-            _language,
-            out,
-        );
-    }
-
     fn visit_with_context(
         &self,
         node: &SyntaxNode,
