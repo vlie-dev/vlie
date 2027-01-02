@@ -18,24 +18,16 @@ use vlie_lsp_protocol::diagnostics::{FileReport, Rendering, convert, result_id};
 
 /// The diagnostics of each build module's compilation as a whole, by the
 /// build descriptor that shows them, each at the descriptor's start
-/// (ADR-0545, REQ-9997). A module with no descriptor, the default
-/// compilation's, has no file to show them on. `-Werror`'s diagnostic isn't
-/// among them, because the server analyzes open files only and can't tell
-/// whether a compilation has a warning.
-pub fn compilation_reports(
-    db: &VlieDatabase,
-    rendering: Rendering,
-) -> Vec<(std::path::PathBuf, FileReport)> {
-    compilation_reports_in(db, rendering, &ModuleWorkingSets::default())
-}
-
-/// Like [`compilation_reports`], scoped to the modules admitted by
-/// `working_sets` (`REQ-9907`).
-pub fn compilation_reports_in(
+/// (ADR-0545, REQ-9997), for the modules `working_sets` admits (REQ-9907).
+/// A module with no descriptor, the default compilation's, has no file to
+/// show them on. `-Werror`'s diagnostic isn't among them, because the server
+/// analyzes open files only and can't tell whether a compilation has a
+/// warning.
+fn compilation_reports(
     db: &VlieDatabase,
     rendering: Rendering,
     working_sets: &ModuleWorkingSets,
-) -> Vec<(std::path::PathBuf, FileReport)> {
+) -> Vec<(PathBuf, FileReport)> {
     if db.availability() < AvailabilityLevel::FullSemantic {
         return Vec::new();
     }
@@ -70,27 +62,7 @@ pub fn compilation_reports_in(
     by_descriptor
         .into_iter()
         .map(|(path, mut diagnostics)| {
-            if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, &path)
-                .and_then(|config| config.baseline(db))
-                .and_then(|baseline| baseline.file_matcher(&path))
-            {
-                let mut order: Vec<usize> = (0..diagnostics.len()).collect();
-                order.sort_by(|&a, &b| {
-                    let (da, db_diag) = (&diagnostics[a].0, &diagnostics[b].0);
-                    da.code()
-                        .cmp(db_diag.code())
-                        .then_with(|| da.message().cmp(&db_diag.message()))
-                });
-                let mut keep = vec![true; diagnostics.len()];
-                for index in order {
-                    let diagnostic = &diagnostics[index].0;
-                    if remaining.suppress(diagnostic.code(), &diagnostic.message()) {
-                        keep[index] = false;
-                    }
-                }
-                let mut keep = keep.into_iter();
-                diagnostics.retain(|_| keep.next() == Some(true));
-            }
+            drop_baselined(db, &path, &mut diagnostics, |(diagnostic, _)| diagnostic);
             let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
                 .into_iter()
                 .map(|(diagnostic, severity)| {
@@ -112,46 +84,66 @@ pub fn compilation_reports_in(
         .collect()
 }
 
-/// What goes on a build file rather than in source: each build module's
-/// compilation diagnostics, and the notice that a folder's model is stale
-/// (REQ-1132) on each file of `stale`.
-#[must_use]
-pub fn descriptor_reports(
+/// Drop from `found`, all shown on `path`, the diagnostics its folder's
+/// baseline records there, one for each recorded occurrence, in the order
+/// the command line reports them.
+pub(crate) fn drop_baselined<T>(
     db: &VlieDatabase,
-    rendering: Rendering,
-    stale: &BTreeSet<PathBuf>,
-) -> Descriptors {
-    descriptor_reports_in(db, rendering, stale, &ModuleWorkingSets::default())
+    path: &Path,
+    found: &mut Vec<T>,
+    diagnostic: impl Fn(&T) -> &Diagnostic,
+) {
+    let baseline = vlie_salsa::diagnostics_config_for_path(db, path)
+        .and_then(|config| config.baseline(db))
+        .and_then(|baseline| baseline.file_matcher(path));
+    let Some(mut remaining) = baseline else {
+        return;
+    };
+    let mut order: Vec<_> = found
+        .iter()
+        .map(&diagnostic)
+        .enumerate()
+        .map(|(index, diagnostic)| (diagnostic.code(), diagnostic.message(), index))
+        .collect();
+    order.sort();
+    let mut keep = vec![true; order.len()];
+    for (code, message, index) in order {
+        keep[index] = !remaining.suppress(code, &message);
+    }
+    let mut keep = keep.into_iter();
+    found.retain(|_| keep.next() == Some(true));
 }
 
-/// Like [`descriptor_reports`], scoped to the modules admitted by
-/// `working_sets` (`REQ-9907`).
+/// What goes on a build file rather than in source: the compilation
+/// diagnostics of each build module `working_sets` admits (REQ-9907), and
+/// the notice that a folder's model is stale (REQ-1132) on each file of
+/// `stale`.
 #[must_use]
-pub fn descriptor_reports_in(
+pub fn descriptor_reports(
     db: &VlieDatabase,
     rendering: Rendering,
     stale: &BTreeSet<PathBuf>,
     working_sets: &ModuleWorkingSets,
 ) -> Descriptors {
     let mut reports = Descriptors::default();
-    for (path, report) in compilation_reports_in(db, rendering, working_sets) {
+    for (path, report) in compilation_reports(db, rendering, working_sets) {
         reports.insert(path, report);
     }
     let lines = LineIndex::new("");
     let codec = PositionCodec::new(rendering.encoding, "", &lines);
-    let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);
     for path in stale {
-        if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, path)
-            .and_then(|config| config.baseline(db))
-            .and_then(|baseline| baseline.file_matcher(path))
-            && remaining.suppress(diagnostic.code(), &diagnostic.message())
-        {
+        let mut found = vec![Diagnostic::of_compilation(
+            DiagnosticKind::ProjectModelStale,
+            [],
+        )];
+        drop_baselined(db, path, &mut found, |diagnostic| diagnostic);
+        let Some(diagnostic) = found.pop() else {
             continue;
-        }
+        };
         let report = reports.entry(path.clone());
         let severity = diagnostic.kind.default_severity();
         let item = convert(&diagnostic, severity, &codec, rendering.markup);
-        report.append(vec![item], vec![diagnostic.clone()]);
+        report.append(vec![item], vec![diagnostic]);
     }
     reports
 }
@@ -162,7 +154,7 @@ pub struct Descriptors(BTreeMap<PathBuf, (PathBuf, FileReport)>);
 
 impl Descriptors {
     /// Merge a report under the canonical descriptor identity.
-    pub fn insert(&mut self, path: PathBuf, report: FileReport) {
+    fn insert(&mut self, path: PathBuf, report: FileReport) {
         let canonical = vlie_vfs::Vfs::canonical_path(&path);
         match self.0.entry(canonical) {
             std::collections::btree_map::Entry::Vacant(entry) => {

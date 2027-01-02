@@ -14,7 +14,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use std::ops::ControlFlow;
 use vlie_core::FileId;
-use vlie_lsp_delivery::refresh::{self, Cause, Feature, RefreshDue, RefreshView, Requested};
+use vlie_lsp_delivery::refresh::{self, Cause, RefreshDue, RefreshView, Requested};
 
 /// Record a cause of refresh at the writer.
 pub fn request(state: &mut ServerState, cause: Cause) {
@@ -54,27 +54,15 @@ pub fn document_closed(state: &mut ServerState, file: FileId) {
     refresh::document_closed(&mut state.refresh, &view, file);
 }
 
-/// Finish the collection window on the current revision.
-pub fn take_due(state: &mut ServerState) -> Vec<Feature> {
+fn send(state: &mut ServerState) {
     let view = RefreshView {
         db: &state.workspace.db,
         open: &state.open,
         client: &state.client,
         mode: state.delivery.mode(),
     };
-    refresh::take_due(&mut state.refresh, &view)
-}
-
-fn send(state: &mut ServerState) {
-    for feature in take_due(state) {
-        if !feature.supported(&state.client, state.delivery.mode()) {
-            continue;
-        }
-        if feature == Feature::LibraryContent {
-            refresh_library_content(state);
-        } else {
-            refresh::send_feature(state.client.clone(), feature);
-        }
+    if refresh::settle(&mut state.refresh, &view) {
+        refresh_library_content(state);
     }
 }
 

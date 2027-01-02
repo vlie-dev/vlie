@@ -72,13 +72,10 @@ impl CancelHandle {
         self.0.cancelled.load(Ordering::Acquire)
     }
 
-    /// Record `slot` as the request's unclaimed snapshot, releasing it at
+    /// Record `claim` as the request's unclaimed snapshot, releasing it at
     /// once when the request is already cancelled.
-    pub fn track_claim(&self, slot: ClaimSlot) {
-        // The mutex guards one `Option<ClaimSlot>` that only a single
-        // replace touches, so recovering a poisoned lock exposes no partial
-        // update.
-        *self.0.unclaimed.lock() = Some(slot);
+    pub fn track_claim(&self, claim: &Claim) {
+        *self.0.unclaimed.lock() = Some(claim.slot());
         if self.is_cancelled() {
             self.release_unclaimed();
         }
@@ -87,8 +84,7 @@ impl CancelHandle {
     /// Drop the unclaimed snapshot recorded on this handle, if any.
     fn release_unclaimed(&self) {
         // The `unclaimed` lock drops before the claim's own lock is taken,
-        // so no two locks are ever held together. Recovering a poisoned
-        // lock is safe for the same single-`take` reason as above.
+        // so no two locks are ever held together.
         let slot = self.0.unclaimed.lock().take();
         if let Some(slot) = slot {
             Claim::release(&slot);
@@ -105,8 +101,6 @@ impl CancelHandle {
     /// Supersede the request: cancel its work and wake its future.
     fn supersede(&self) {
         self.cancel_work();
-        // A single `take` of the sender; a poisoned lock exposes no partial
-        // update.
         let abort = self.0.abort.lock().take();
         if let Some(abort) = abort {
             let _ = abort.send(());
@@ -151,9 +145,6 @@ struct Tracked {
 #[derive(Default)]
 pub struct Superseding {
     tracked: Arc<Mutex<Tracked>>,
-    /// One completion probe, extracted by the handler before running it.
-    #[cfg(feature = "test-utils")]
-    pub hold_next: Option<oneshot::Sender<CancelHandle>>,
 }
 
 impl Superseding {
@@ -163,9 +154,6 @@ impl Superseding {
         let key = DocumentKey::of(uri);
         let (cancel, superseded) = CancelHandle::new();
         let (generation, previous) = {
-            // The mutex guards a counter and one map insert, neither of
-            // which panics, so recovering a poisoned lock keeps the tracker
-            // consistent.
             let mut tracked = self.tracked.lock();
             tracked.next_generation += 1;
             let generation = tracked.next_generation;
@@ -199,18 +187,21 @@ impl Superseding {
     /// no more.
     pub fn did_close(&self, uri: &Uri) {
         let key = DocumentKey::of(uri);
-        // One map removal that cannot panic; a poisoned lock leaves the
-        // tracker consistent.
         let closed = self.tracked.lock().latest.remove(&key);
         if let Some(closed) = closed {
             closed.cancel.supersede();
         }
     }
 
-    /// How many documents have a request in flight.
+    /// The [`CancelHandle`] currently tracked for `uri`, if any.
     #[cfg(feature = "test-utils")]
-    pub fn in_flight(&self) -> usize {
-        self.tracked.lock().latest.len()
+    pub fn tracked_handle(&self, uri: &Uri) -> Option<CancelHandle> {
+        let key = DocumentKey::of(uri);
+        self.tracked
+            .lock()
+            .latest
+            .get(&key)
+            .map(|latest| latest.cancel.clone())
     }
 }
 
@@ -247,8 +238,6 @@ impl Drop for Done {
         if !self.finished {
             self.cancel.cancel_work();
         }
-        // One generation-checked removal that cannot panic; a poisoned lock
-        // leaves the tracker consistent.
         let mut tracked = self.tracked.lock();
         if tracked
             .latest

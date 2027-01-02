@@ -4,6 +4,7 @@
 //! Coalesced feature refreshes and declaration comparisons.
 
 use crate::Mode;
+use crate::declarations::declaration_hash;
 use gen_lsp_types::{
     CodeLensRefreshRequest, DiagnosticRefreshRequest, FoldingRangeRefreshRequest,
     InlayHintRefreshRequest, InlineValueRefreshRequest, SemanticTokensRefreshRequest,
@@ -18,9 +19,13 @@ use vlie_salsa::VlieDatabase;
 
 /// The current editor inputs for declaration tracking and feature refresh.
 pub struct RefreshView<'a> {
+    /// The text and the declarations of each file.
     pub db: &'a VlieDatabase,
+    /// The open documents by path.
     pub open: &'a FxHashMap<PathBuf, OpenDocument>,
+    /// The connection whose capabilities choose the refreshes.
     pub client: &'a Client,
+    /// How the client takes diagnostics.
     pub mode: Mode,
 }
 
@@ -65,7 +70,9 @@ pub enum Feature {
     /// Pulled diagnostics; a client that gets them pushed gets the fresh
     /// ones published instead.
     Diagnostics,
+    /// Semantic tokens, whose kinds follow the declarations other files have.
     SemanticTokens,
+    /// Folding ranges, which only a file's own text changes.
     FoldingRanges,
     /// Inlay hints, whose types and names other files declare and whose
     /// kinds the settings choose (REQ-9936).
@@ -146,16 +153,6 @@ pub struct Refresh {
 }
 
 impl Refresh {
-    /// Features already queued for the current refresh window.
-    pub fn pending(&self) -> &[Feature] {
-        &self.pending
-    }
-
-    /// Declaration comparisons still awaiting the refresh window.
-    pub fn pending_declarations(&self) -> &FxHashSet<FileId> {
-        &self.pending_declarations
-    }
-
     /// Forget declaration hashes and pending comparisons when a new file
     /// table renumbers the files, since an old ID can name another file.
     pub fn forget_declarations(&mut self) {
@@ -169,18 +166,6 @@ impl Refresh {
                 self.pending.push(feature);
             }
         }
-    }
-
-    /// Whether any feature waits for its refresh.
-    #[cfg(feature = "test-utils")]
-    pub fn is_pending(&self) -> bool {
-        !self.pending.is_empty() || !self.pending_declarations.is_empty()
-    }
-
-    /// Whether any open file's declaration hash is kept.
-    #[cfg(feature = "test-utils")]
-    pub fn tracks_declarations(&self) -> bool {
-        !self.declarations.is_empty()
     }
 }
 
@@ -213,14 +198,6 @@ fn tracks(view: &RefreshView<'_>, file: FileId) -> bool {
         .iter()
         .any(|feature| feature.supported(view.client, view.mode))
         && view.open.values().any(|document| document.file == file)
-}
-
-fn declaration_hash(
-    db: &VlieDatabase,
-    file: FileId,
-) -> Option<vlie_ide_invalidation::DeclarationHash> {
-    let source = db.lookup_file(file)?;
-    Some(vlie_ide_invalidation::file_declaration_hash(db, source))
 }
 
 /// Record the initial declaration hash on open, when declaration-related
@@ -266,10 +243,10 @@ pub fn document_closed(refresh: &mut Refresh, view: &RefreshView<'_>, file: File
     }
 }
 
-/// Compare each dirty open file once at the end of the window, alongside
-/// the other queued causes. An absent baseline after renumbering needs a
-/// refresh since the connection's last observed declarations are unknown.
-/// Settle the refresh collection window and return the stale features.
+/// End the collection window and return the stale features. Each file edited
+/// in it is compared once with the declarations of the last check. An absent
+/// baseline, as after renumbering, needs a refresh, because the declarations
+/// the client last saw are unknown.
 pub fn take_due(refresh: &mut Refresh, view: &RefreshView<'_>) -> Vec<Feature> {
     refresh.scheduled = false;
     for file in std::mem::take(&mut refresh.pending_declarations) {
@@ -283,7 +260,26 @@ pub fn take_due(refresh: &mut Refresh, view: &RefreshView<'_>) -> Vec<Feature> {
     std::mem::take(&mut refresh.pending)
 }
 
-/// Send a refresh for a feature with an ordinary protocol refresh request.
+/// Finish the collection window, sending every supported workspace refresh
+/// request on `view.client`. Returns `true` when `Feature::LibraryContent`
+/// also needs a library document refresh.
+pub fn settle(refresh: &mut Refresh, view: &RefreshView<'_>) -> bool {
+    let mut library = false;
+    for feature in take_due(refresh, view) {
+        if !feature.supported(view.client, view.mode) {
+            continue;
+        }
+        if feature == Feature::LibraryContent {
+            library = true;
+        } else {
+            send_feature(view.client.clone(), feature);
+        }
+    }
+    library
+}
+
+/// Send the refresh request of `feature`. The library content has one for
+/// each document instead, which [`ask_to_refetch_library`] sends.
 pub fn send_feature(client: Client, feature: Feature) {
     match feature {
         Feature::Diagnostics => {
@@ -319,6 +315,7 @@ pub fn send_feature(client: Client, feature: Feature) {
         Feature::LibraryContent => {}
     }
 }
+
 /// Returns the paths of served library documents whose current rendered text
 /// hash differs from the hash previously served to the client.
 pub fn changed_library_documents(
@@ -335,6 +332,8 @@ pub fn changed_library_documents(
         .collect()
 }
 
+/// Ask the client to fetch again each of the `changed` library documents
+/// that it still shows, one after the other.
 pub fn ask_to_refetch_library(
     client: &Client,
     served: &vlie_lsp_editor_state::library_documents::Served,

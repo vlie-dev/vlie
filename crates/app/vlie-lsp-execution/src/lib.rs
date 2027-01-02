@@ -7,7 +7,23 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Resumed work takes the current edited revision through the snapshot guard. | concurrency or cancellation | REQ-9887 | `tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs::a_granted_round_takes_the_edited_revision_through_the_guard` |
+//! | A queued run the guard sheds holds up no write. | concurrency or cancellation | REQ-8796 | `tests/crates/vlie-lsp-execution-tests/tests/it/start.rs::a_queued_run_the_guard_sheds_never_holds_up_a_write` |
+//! | A superseded queued run releases its snapshot and never runs. | concurrency or cancellation | REQ-1355 | `tests/crates/vlie-lsp-execution-tests/tests/it/start.rs::superseding_releases_unclaimed_snapshot_and_skips_worker` |
+//! | A run drops its snapshot before its outcome arrives. | concurrency or cancellation | — | `tests/crates/vlie-lsp-execution-tests/tests/it/start.rs::a_run_drops_its_snapshot_before_it_replies` |
+//! | An abandoned run counts against the background budget until its work exits. | concurrency or cancellation | REQ-1300 | `tests/crates/vlie-lsp-execution-tests/tests/it/start.rs::an_abandoned_run_keeps_its_permit_until_its_work_exits` |
+//! | A propagated panic while a write waits is a cancellation. | concurrency or cancellation | REQ-8309 | `tests/crates/vlie-lsp-execution-tests/tests/it/start.rs::a_propagated_panic_while_a_write_waits_is_a_cancellation` |
+//! | Resumed work takes the current edited revision through the snapshot guard. | concurrency or cancellation | REQ-9887 | `tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs::a_granted_round_takes_the_edited_revision_through_the_guard` |
+//! | An edit cancels one round of resuming work and not the rounds before it. | concurrency or cancellation | REQ-9887 | `tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs::a_cancelled_round_is_done_again_on_the_edited_text` |
+//! | Resuming work reads on only while no reload or rebuild replaced its handles. | concurrency or cancellation | REQ-9897 | `tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs::the_run_goes_on_only_after_changes_its_rules_allow` |
+//! | A propagated panic that a stale file load caused is a cancellation between snapshots too. | concurrency or cancellation | — | `tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs::a_propagated_panic_of_a_stale_load_is_a_cancellation` |
+//! | A shutdown ends a run that waits for a snapshot. | concurrency or cancellation | REQ-7372 | `tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs::a_shutdown_ends_a_run_that_asks` |
+//! | An edit during a request gets an answer on the new text. | concurrency or cancellation | REQ-9818, REQ-9922 | `tests/crates/vlie-lsp-execution-tests/tests/it/reruns.rs::an_edit_during_a_request_gets_an_answer_on_the_new_text` |
+//! | An internal change during a request cancels it. | concurrency or cancellation | REQ-9817 | `tests/crates/vlie-lsp-execution-tests/tests/it/reruns.rs::an_internal_change_during_a_request_cancels_it` |
+//! | A turn nobody waits for drops the work it captured. | concurrency or cancellation | REQ-1299 | `tests/crates/vlie-lsp-execution-tests/tests/it/deferred.rs::a_turn_nobody_waits_for_drops_its_work_and_does_nothing` |
+//! | Cancelled turns never pile up behind a scan. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-execution-tests/tests/it/deferred.rs::cancelled_turns_never_pile_up_behind_a_scan` |
+//! | Disk work past the limit waits for a permit, which its worker keeps to the end. | concurrency or cancellation | REQ-1300, REQ-1305 | `tests/crates/vlie-lsp-execution-tests/tests/it/disk.rs::an_abandoned_worker_keeps_its_permit_until_it_ends` |
+//! | A disk job tells a cancellation from a panic. | an error path that no source file can reach | — | `tests/crates/vlie-lsp-execution-tests/tests/it/disk.rs::a_disk_job_tells_a_cancellation_from_a_panic` |
+//! | Each ending of a run answers with its own error code. | an error path that no source file can reach | REQ-8309, REQ-9817 | `tests/crates/vlie-lsp-execution-tests/tests/it/response.rs::each_ending_answers_with_its_own_code` |
 
 pub mod deferred;
 pub mod disk;
@@ -171,7 +187,7 @@ where
 {
     let claim = guard.hand_off(snapshot);
     if let Some(cancel) = &lease.cancel {
-        cancel.track_claim(claim.slot());
+        cancel.track_claim(&claim);
     }
     // The analysis threads serve every session of the process.
     move || {

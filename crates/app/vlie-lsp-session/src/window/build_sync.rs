@@ -203,10 +203,6 @@ pub fn install(state: &mut ServerState, check: u64, observations: Vec<Observatio
         {
             continue;
         }
-        #[cfg(feature = "test-utils")]
-        {
-            state.workspace.build_prompt_effects += 1;
-        }
         let accepted = SyncAccepted(observation.root);
         match state.settings.sync {
             SyncMode::Automatic => {

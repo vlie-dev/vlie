@@ -73,9 +73,10 @@ impl ScopeParam {
             ScopeParam::WorkspaceAndDeps => vlie_ide_symbol_queries::SearchScope::WorkspaceAndDeps,
             ScopeParam::SourceRoot(uri) => {
                 let path = crate::uri::to_path(uri)?;
-                // The workspace records files by canonical path.
+                // The workspace records files by canonical path, including
+                // missing leaf directories beneath symlinked workspace roots.
                 vlie_ide_symbol_queries::SearchScope::SourceRoot(
-                    path.canonicalize().unwrap_or(path),
+                    vlie_vfs::Vfs::canonical_target_path(&path),
                 )
             }
         })

@@ -17,13 +17,16 @@ pub type Started<T> = Pin<Box<dyn Future<Output = Run<T>> + Send>>;
 
 /// How one run of a request's work ended.
 pub enum Run<T> {
+    /// The work returned this value.
     Done(T),
+    /// A change or a newer request ended the run before the work returned.
     Cancelled,
     /// Salsa's `PropagatedPanic` while no write waited on the revision: a
     /// query the run needs panicked, on another thread or in an earlier
     /// execution of its cycle head in this revision, and every run on the
     /// revision meets it again (BUG-0854).
     Propagated,
+    /// The work panicked with this message.
     Panicked(String),
     /// The workspace index this run needed couldn't be built (cancelled or
     /// failed).

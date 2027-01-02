@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use vlie_lsp_tests::wire::ServeWire as _;
 
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use rustc_hash::FxHashMap;
@@ -253,9 +254,9 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
     let (release, released) = mpsc::channel::<()>();
     let released = Arc::new(parking_lot::Mutex::new(released));
     let hold_again = Arc::new(AtomicBool::new(true));
-    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
+    let scheduler = vlie_lsp_scheduling::priority::scheduler(Jobs::pool(JOBS)).unwrap();
     let first = edited.clone();
-    let mut wire = super::serve_with_priority(&priority, move |router| {
+    let mut wire = super::serve_with_scheduler(scheduler, move |router| {
         router.request::<HeldBatch, _>(move |state, _| {
             let mapper = state.uri_mapper();
             let mut targets: Vec<Target> = state
@@ -553,8 +554,8 @@ async fn a_workspace_pull_leaves_document_requests_room() {
         assert!(written.is_ok(), "{written:?}");
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
-    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
-    let mut wire = super::serve_with_priority(&priority, |router| {
+    let scheduler = vlie_lsp_scheduling::priority::scheduler(Jobs::pool(JOBS)).unwrap();
+    let mut wire = super::serve_with_scheduler(scheduler, |router| {
         router.request::<Live, _>(|state, _| {
             let budget = state.background.as_ref();
             std::future::ready(Ok(json!({
@@ -624,8 +625,7 @@ async fn workspace_pull_after_body_edit_reuses_untouched_files_past_lru_cap() {
         assert!(written.is_ok(), "{written:?}");
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
-    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
-    let mut wire = super::serve_with_priority(&priority, |router| {
+    let mut wire = super::serve_with_background(1, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
                 "snapshots": state.workspace.db.outstanding_snapshots(),
@@ -764,8 +764,7 @@ async fn workspace_pull_preserves_delivery_order_across_cached_and_uncached_targ
         std::fs::write(workspace.path().join(name), content).unwrap();
     }
     let u = |name: &str| uri::from_path(&workspace.path().join(name)).0;
-    let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
-    let mut wire = super::serve_with_priority(&priority, |router| {
+    let mut wire = super::serve_with_background(1, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
                 "snapshots": state.workspace.db.outstanding_snapshots(),

@@ -517,9 +517,9 @@ impl CapabilityFilter {
         retain_values(map, "tags", tags);
     }
 
-    /// The numeric values of a `{ valueSet: [...] }` capability at `path`.
-    /// Negotiated distinct values of the specified capability choice.
-    pub fn value_set(&self, path: &[&str]) -> Option<&[Value]> {
+    /// The distinct known values of the `{ valueSet: [...] }` capability at
+    /// `path`, in the client's order.
+    fn value_set(&self, path: &[&str]) -> Option<&[Value]> {
         Some(self.lookup(path)?.get("valueSet")?.as_array()?.as_slice())
     }
 }

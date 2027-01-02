@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use std::sync::{Arc, Weak};
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_scheduling::revisions::SnapshotVersion;
+use vlie_lsp_scheduling::waiting::Waiting;
 
 /// What the main loop does with the server state when a run's turn comes.
 type Hand<S> = Box<dyn FnOnce(&mut S) + Send>;
@@ -61,20 +62,19 @@ impl<S> SnapshotWanted<S> {
         PendingTurn(Arc::downgrade(&self.hand))
     }
 
+    /// Whether the caller still waits for the turn.
     pub fn is_pending(&self) -> bool {
         self.hand.lock().is_some()
     }
 
-    /// Whether this turn requires the current workspace index to be ready.
-    pub fn waits_for_index(&self) -> bool {
-        self.waits_for_index
-    }
-
+    /// Whether a scan this turn needs is still pending, where the index
+    /// stands at `index`.
     pub fn waits(&self, index: &IndexState, membership_pending: bool) -> bool {
-        (self.waits_for_index() && matches!(index, IndexState::Building))
+        (self.waits_for_index && matches!(index, IndexState::Building))
             || (self.waits_for_membership && membership_pending)
     }
 
+    /// Take the turn on `state`, unless the caller stopped waiting.
     pub fn run(self, state: &mut S) {
         let hand = self.hand.lock().take();
         if let Some(hand) = hand {
@@ -101,8 +101,11 @@ impl<S> SnapshotWanted<S> {
 /// A turn parked in shared workspace state, but belonging to its origin
 /// connection's router, position encoding and other session-local state.
 pub struct Parked<S> {
+    /// The connection the turn came from.
     pub owner: u64,
+    /// The way back to that connection's router.
     pub client: Client,
+    /// The turn.
     pub wanted: SnapshotWanted<S>,
 }
 
@@ -117,7 +120,12 @@ pub enum IndexState {
     /// wait.
     Building,
     /// The latest indexing did not produce a usable index.
-    Failed { code: ErrorCode, message: String },
+    Failed {
+        /// What a run that needs the index answers.
+        code: ErrorCode,
+        /// Why there is no index.
+        message: String,
+    },
 }
 
 /// Workspace reloads, storage-only rebuilds, whether the index is ready,
@@ -127,9 +135,12 @@ pub struct Rebuilds<S> {
     storage_rebuilds: u64,
     index: IndexState,
     identity: Arc<()>,
-    waiting: Vec<Parked<S>>,
-    purge_at: usize,
+    waiting: Waiting<Parked<S>>,
 }
+
+/// The parked turns held before abandoned ones are looked for. A burst of
+/// requests during one scan stays below it.
+const PARKED_FLOOR: usize = 64;
 
 impl<S> Default for Rebuilds<S> {
     fn default() -> Self {
@@ -138,19 +149,19 @@ impl<S> Default for Rebuilds<S> {
             storage_rebuilds: 0,
             index: IndexState::Ready,
             identity: Arc::default(),
-            waiting: Vec::new(),
-            purge_at: 0,
+            waiting: Waiting::new(PARKED_FLOOR),
         }
     }
 }
 
 impl<S> Rebuilds<S> {
-    /// Whether the current index can satisfy a deferred turn.
+    /// Where the workspace index stands.
     pub fn index(&self) -> &IndexState {
         &self.index
     }
 
-    /// Set a ready index unless the preceding scan failed.
+    /// The scan ended: the index is ready unless the scan failed. Returns
+    /// whether it is.
     pub fn indexed(&mut self) -> bool {
         if matches!(self.index, IndexState::Failed { .. }) {
             return false;
@@ -166,8 +177,7 @@ impl<S> Rebuilds<S> {
 
     /// Give the parked turns back to their writer for another admission check.
     pub fn take_waiting(&mut self) -> Vec<Parked<S>> {
-        self.purge_at = 0;
-        std::mem::take(&mut self.waiting)
+        self.waiting.take()
     }
 
     /// The revision of the current file table and Salsa storage.
@@ -188,26 +198,7 @@ impl<S> Rebuilds<S> {
     /// Keep a pending turn while its required scans run, occasionally
     /// purging canceled entries in amortized constant work per insertion.
     pub fn park(&mut self, parked: Parked<S>) {
-        if self.waiting.len() >= self.purge_at {
-            self.waiting.retain(|entry| entry.wanted.is_pending());
-            if self.waiting.len().saturating_mul(4) < self.waiting.capacity() {
-                self.waiting.shrink_to_fit();
-            }
-            self.purge_at = self.waiting.len().saturating_mul(2).max(64);
-        }
-        self.waiting.push(parked);
-    }
-
-    /// Number of parked turns and those whose callers still wait.
-    #[cfg(feature = "test-utils")]
-    pub fn parked_counts(&self) -> (usize, usize) {
-        (
-            self.waiting.len(),
-            self.waiting
-                .iter()
-                .filter(|entry| entry.wanted.is_pending())
-                .count(),
-        )
+        self.waiting.push(parked, |entry| entry.wanted.is_pending());
     }
 
     /// Idle reclamation replaced the Salsa storage, keeping the file table.
@@ -222,6 +213,7 @@ impl<S> Rebuilds<S> {
         self.index = IndexState::Building;
     }
 
+    /// How often a reload has replaced the file table.
     pub fn reloads(&self) -> u64 {
         self.reloads
     }
@@ -231,10 +223,12 @@ impl<S> Rebuilds<S> {
         self.index = IndexState::Building;
     }
 
+    /// Whether a usable index is installed.
     pub fn is_ready(&self) -> bool {
         matches!(self.index, IndexState::Ready)
     }
 
+    /// Whether an indexing is in flight.
     pub fn is_building(&self) -> bool {
         matches!(self.index, IndexState::Building)
     }

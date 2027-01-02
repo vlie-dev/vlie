@@ -40,24 +40,14 @@ impl Recency {
         self.ranked.truncate(CAPACITY);
     }
 
-    /// How many symbols are remembered.
-    #[cfg(feature = "test-utils")]
-    pub fn remembered_count(&self) -> usize {
-        self.ranked.len()
-    }
-
-    /// Accepted symbols in most-recent-first order.
-    pub fn ranked(&self) -> impl DoubleEndedIterator<Item = &SymbolId> + '_ {
-        self.ranked.iter()
-    }
-
-    /// The score each remembered symbol gains, `25 * (1 - rank / 200)`
-    /// rounded up, so every remembered symbol gains at least one, where the most recent has rank 0. An owned copy a
-    /// request carries to its snapshot thread.
+    /// The score each remembered symbol gains: `25 * (1 - rank / 200)`
+    /// rounded up, where the most recent has rank 0, so each gains at least
+    /// one. An owned copy a request carries to its snapshot thread.
     pub fn boosts(&self) -> Boosts {
         let capacity = i32::try_from(CAPACITY).unwrap_or(i32::MAX);
         let by_symbol = self
-            .ranked()
+            .ranked
+            .iter()
             .enumerate()
             .map(|(rank, symbol)| {
                 let rank = i32::try_from(rank).unwrap_or(capacity);

@@ -21,7 +21,7 @@ use vlie_ide_diagnostic_reports::Demand;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::Delivery;
-use crate::descriptors::{Descriptors, descriptor_reports_in};
+use crate::descriptors::{Descriptors, descriptor_reports};
 use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
 use vlie_lsp_execution::Snapshots;
 use vlie_lsp_protocol::diagnostics::{FileReport, Rendering, file_diagnostics_from_reports};
@@ -31,9 +31,13 @@ use vlie_lsp_scheduling::priority::{Budget, Workers};
 /// One file a batch reports on, with the views it analyzes.
 #[derive(Clone)]
 pub struct Target {
+    /// The physical file.
     pub file: FileId,
+    /// The file's views, one for each compilation, the file first.
     pub views: Vec<FileId>,
+    /// The client's URI for the file.
     pub uri: Uri,
+    /// The version the client has open, or `None` for a closed file.
     pub version: Option<i32>,
     /// Why the file receives full-CST diagnostics (REQ-1837).
     pub demand: Demand,
@@ -41,13 +45,14 @@ pub struct Target {
 
 /// Main-loop inputs captured for one snapshot job.
 pub struct Batch {
+    /// The files the batch reports on, in report order.
     pub targets: Vec<Target>,
     active: Option<FileId>,
     /// The workers the configuration asks for, which the batch runs as
     /// far as `budget` has permits free (REQ-1300).
     jobs: Jobs,
     budget: Option<Budget>,
-    pub rendering: Rendering,
+    rendering: Rendering,
     uris: UriMapper,
     stale: Arc<BTreeSet<PathBuf>>,
     working_sets: ModuleWorkingSets,
@@ -71,6 +76,8 @@ impl Admission {
 /// Each target owns one contiguous range of units, in physical-view order.
 pub struct Plan {
     units: Vec<SourceFile>,
+    /// Each target's units, by the target's index. A target the database
+    /// holds no view of has an empty range.
     pub ranges: Vec<Range<usize>>,
     schedule: Schedule,
 }
@@ -85,12 +92,17 @@ impl Plan {
 /// A batch that ran to the end: its plan, and the reports of the round that
 /// finished clean, with the snapshot that round ran on.
 pub struct Analyzed {
+    /// The snapshot of the round that finished clean.
     pub db: VlieDatabase,
+    /// The plan every round ran.
     pub plan: Plan,
+    /// The report of each unit, in plan order.
     pub reports: Vec<UnitReport>,
 }
 
 impl Batch {
+    /// A batch over `targets` with what `delivery` holds now: its active
+    /// document, rendering, stale build files and admitted files.
     pub fn new(
         delivery: &Delivery,
         targets: Vec<Target>,
@@ -115,6 +127,8 @@ impl Batch {
         }
     }
 
+    /// This batch over other `targets`, which ends as this one does when a
+    /// close withdraws a file.
     pub fn with_targets(&self, targets: Vec<Target>) -> Self {
         Self {
             targets,
@@ -225,9 +239,10 @@ impl Batch {
 
     /// What goes on build files, on `db` (REQ-9997, REQ-1132).
     pub fn descriptors(&self, db: &VlieDatabase) -> Descriptors {
-        descriptor_reports_in(db, self.rendering, &self.stale, &self.working_sets)
+        descriptor_reports(db, self.rendering, &self.stale, &self.working_sets)
     }
 
+    /// The report of one file from the `reports` of its views, on `db`.
     pub fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
         file_diagnostics_from_reports(db, reports, self.rendering, &self.uris)
     }

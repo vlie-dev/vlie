@@ -29,11 +29,7 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use vlie_lsp_protocol::bridge::Client;
-
-pub use vlie_lsp_protocol::window_log::{
-    CLIENT_LOG_TARGET, SharedTrace, Trace, log_error, log_info, log_warning, send_log, show_error,
-    show_warning,
-};
+use vlie_lsp_protocol::window_log::{SharedTrace, Trace, log_warning, show_warning};
 
 /// What the server keeps about the window channels.
 #[derive(Default)]
@@ -64,11 +60,6 @@ pub struct TelemetryEvent {
 }
 
 impl Window {
-    /// Number of active progress registrations.
-    pub fn active_progress_count(&self) -> usize {
-        self.progress.lock().len()
-    }
-
     /// Cancel the work of every progress, as the client could.
     pub fn cancel_progress(&self) {
         for cancelled in self.progress.lock().values() {
@@ -77,7 +68,7 @@ impl Window {
     }
 
     /// Reserve a progress token and its cancellation registration.
-    pub fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
+    fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
         self.next_token += 1;
         let name = format!("vlie/{}", self.next_token);
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -144,13 +135,13 @@ impl Window {
         self.trace.set(Trace::from_value(value));
     }
 
-    /// Cancel the work associated with a client progress token.
+    /// Cancel the work associated with a client progress token. The server
+    /// names its tokens, so a number is never one of them.
     pub fn cancel_token(&self, token: &ProgressToken) {
-        let name = match token {
-            ProgressToken::String(name) => name.clone(),
-            ProgressToken::Int(n) => n.to_string(),
+        let ProgressToken::String(name) = token else {
+            return;
         };
-        if let Some(flag) = self.progress.lock().get(&name) {
+        if let Some(flag) = self.progress.lock().get(name) {
             flag.store(true, Ordering::SeqCst);
         }
     }
@@ -307,7 +298,7 @@ pub struct Progress {
 
 impl Progress {
     /// Begin reporting after the client accepted the reserved token.
-    pub fn begin(&mut self, token: Option<ProgressToken>, title: String) {
+    fn begin(&mut self, token: Option<ProgressToken>, title: String) {
         self.token = token;
         self.send(serde_json::to_value(WorkDoneProgressBegin {
             title,

@@ -19,49 +19,23 @@
 //! records of the current texts, and it probes after them.
 
 use parking_lot::Mutex;
-use vlie_item_tree::persist::{Batch, CheckoutStore, Fresh, StoreEntry, StoredIndex};
+use vlie_core::FileId;
+use vlie_item_tree::persist::{StoreEntry, StoredIndex};
 use vlie_salsa::VlieDatabase;
 use vlie_store::StoreError;
 
+use super::store::{EncodedBatch, ProbedBatch, StorePresence, UsageStore};
 use vlie_lsp_execution::Snapshots;
 use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
 /// The turns the runs of one session take at its workspace stores.
 ///
 /// A turn covers one record of the files held, one probe or one write, and
-/// never a query. Only `Access`
-/// waits for one, where its run can hold no snapshot, because a query of the
-/// turn's holder would wait on the edit that waits on that snapshot.
+/// never a query. Only `Access` waits for one, where its run can hold no
+/// snapshot, because a query of the turn's holder would wait on the edit that
+/// waits on that snapshot.
 #[derive(Default)]
-pub(super) struct Turns {
-    turn: Mutex<()>,
-    /// The writes that hold their turn, for a test to meet one that waits on
-    /// the store.
-    #[cfg(feature = "test-utils")]
-    writing: std::sync::atomic::AtomicUsize,
-}
-
-impl Turns {
-    /// What `write` gives, which writes to a store in the turn the caller
-    /// holds.
-    fn write<R>(&self, write: impl FnOnce() -> R) -> R {
-        #[cfg(feature = "test-utils")]
-        self.writing
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let written = write();
-        #[cfg(feature = "test-utils")]
-        self.writing
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        written
-    }
-
-    /// Whether a write holds its turn: it has checked its revision and waits
-    /// on the store or writes.
-    #[cfg(feature = "test-utils")]
-    pub(super) fn is_writing(&self) -> bool {
-        self.writing.load(std::sync::atomic::Ordering::SeqCst) > 0
-    }
-}
+pub(super) struct Turns(Mutex<()>);
 
 /// One run's access to the database and to the stores.
 pub(super) struct Access<'a> {
@@ -91,46 +65,58 @@ impl<'a> Access<'a> {
     /// Record in a turn that `entries` are all the files the workspace holds
     /// in `store`, or give `None` when a change ended the run before the turn
     /// came.
-    pub(super) fn hold(&mut self, store: &CheckoutStore, entries: &[StoreEntry]) -> Option<()> {
-        let _turn = self.turns.turn.lock();
+    pub(super) fn hold(&mut self, store: &dyn UsageStore, entries: &[StoreEntry]) -> Option<()> {
+        let _turn = self.turns.0.lock();
         // The main loop answers this and never waits for a turn.
         self.revision()?;
         store.hold(entries);
         Some(())
     }
 
-    /// Ask `store` in a turn which values of `batch` it holds, and say
-    /// whether one of `indexes` may be missing.
+    /// Ask `store` in a turn which values of `files` it holds, and return
+    /// `Some(ProbedBatch)` when one of `indexes` may be missing.
     pub(super) fn probe(
         &mut self,
-        store: &CheckoutStore,
-        batch: &mut Batch,
+        store: &dyn UsageStore,
+        files: Vec<(FileId, StoreEntry)>,
         indexes: &[&dyn StoredIndex],
-    ) -> bool {
-        let _turn = self.turns.turn.lock();
-        batch.probe(store, indexes)
+    ) -> Option<ProbedBatch> {
+        let _turn = self.turns.0.lock();
+        store.probe_batch(files, indexes)
     }
 
-    /// Write `fresh`, which `batch` encoded, to `store` in a turn, or give
-    /// `None` when a change ended the run before the turn came.
+    /// Ask `store` in a turn which values of `indexes` it holds for
+    /// `entries`, for the main loop to attach.
+    pub(super) fn presence(
+        &mut self,
+        store: &dyn UsageStore,
+        entries: &[StoreEntry],
+        indexes: &[&dyn StoredIndex],
+    ) -> StorePresence {
+        let _turn = self.turns.0.lock();
+        store.probe_presence(entries, indexes)
+    }
+
+    /// Write `encoded` values to `store` in a turn, or give `None` when a
+    /// change ended the run before the turn came.
     pub(super) fn write(
         &mut self,
-        store: &CheckoutStore,
-        batch: &Batch,
-        fresh: &[Fresh<'_>],
+        store: &dyn UsageStore,
+        batch: &ProbedBatch,
+        encoded: &EncodedBatch<'_>,
     ) -> Option<Result<usize, StoreError>> {
-        if fresh.is_empty() {
+        if encoded.is_empty() {
             return Some(Ok(0));
         }
-        let _turn = self.turns.turn.lock();
+        let _turn = self.turns.0.lock();
         self.revision()?;
-        Some(self.turns.write(|| batch.write(store, fresh)))
+        Some(store.write_batch(batch, encoded))
     }
 
     /// Run the daily maintenance of `store`. It needs no turn, because it
     /// checks in each of its transactions that no workspace holds what the
     /// transaction removes.
-    pub(super) fn reclaim_if_due(&mut self, store: &CheckoutStore) {
+    pub(super) fn reclaim_if_due(&mut self, store: &dyn UsageStore) {
         store.reclaim_if_due();
     }
 

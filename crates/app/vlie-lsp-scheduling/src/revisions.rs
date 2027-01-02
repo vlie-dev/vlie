@@ -8,7 +8,9 @@
 /// to rerun after an earlier run ended in `Run::Cancelled`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum StartKind {
+    /// The run's first start, with no earlier snapshot a change could cancel.
     Initial,
+    /// A start after a change cancelled an earlier run.
     Rerun,
 }
 
@@ -18,7 +20,7 @@ pub struct SnapshotVersion {
     internal_changes: u64,
     reloads: u64,
     storage_rebuilds: u64,
-    pub db_mutations: u64,
+    db_mutations: u64,
 }
 
 impl SnapshotVersion {

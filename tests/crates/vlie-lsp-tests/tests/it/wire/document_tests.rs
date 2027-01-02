@@ -6,16 +6,13 @@ use std::sync::Arc;
 
 use gen_lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier,
 };
 use salsa::Durability;
 use vlie_core::{FileId, Language};
-use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
-use vlie_ide_declaration_rendering::library::extracted_document_path;
-use vlie_lsp_protocol::position::Encoding;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_session::server::ServerState;
 
@@ -23,50 +20,6 @@ fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
     state.did_close(DidCloseTextDocumentParams {
         text_document: TextDocumentIdentifier { uri },
     });
-}
-
-#[test]
-fn an_extracted_copy_names_its_document_path() {
-    let root = Path::new("/cache/vlie/library");
-    let copy = root.join("0a1b/java/util/Map.java");
-    assert_eq!(
-        extracted_document_path(root, &copy).as_deref(),
-        Some("0a1b/java/util/Map.java")
-    );
-    assert_eq!(extracted_document_path(root, Path::new("/w/A.java")), None);
-    assert_eq!(extracted_document_path(root, root), None);
-}
-
-/// A closed library document, by its `vlie-lib` URI or as an extracted
-/// copy, drops its semantic tokens, though it was never in `open`.
-#[test]
-fn a_closed_library_document_forgets_its_semantic_tokens() {
-    let mut state = vlie_lsp_tests::state::closed_state();
-    state.library_root = PathBuf::from("/cache/vlie/library");
-    let library = uri::library("0a1b/java/lang/String.java");
-    let copy = uri::from_path(&state.library_root.join("0a1b/java/lang/String.java"));
-    state.semantic.store(&library, Vec::new());
-    state.semantic.store(&copy, Vec::new());
-    close(&mut state, library);
-    close(&mut state, copy);
-    assert_eq!(state.semantic.len(), 0);
-}
-
-/// A library document served or tokenized under one spelling of its
-/// `vlie-lib` URI is forgotten when closed under the other.
-#[test]
-fn a_library_document_closes_under_either_spelling() {
-    let written = Uri::from("vlie-lib:///0a1b/java/lang/String.java");
-    let omitted = Uri::from("vlie-lib:/0a1b/java/lang/String.java");
-    for (opened, closed) in [(&written, &omitted), (&omitted, &written)] {
-        let mut state = vlie_lsp_tests::state::closed_state();
-        state.semantic.store(opened, Vec::new());
-        let path = uri::library_path(opened).unwrap();
-        state.library.serve(path, 1);
-        close(&mut state, closed.clone());
-        assert_eq!(state.semantic.len(), 0, "{opened:?}");
-        assert_eq!(state.library.len(), 0, "{opened:?}");
-    }
 }
 
 fn open(state: &mut ServerState, path: &str, text: &str) {
@@ -78,31 +31,6 @@ fn open(state: &mut ServerState, path: &str, text: &str) {
             text: text.to_owned(),
         },
     });
-}
-
-/// Opening and closing a document start collections; a duplicate unchanged
-/// open starts none.
-#[tokio::test]
-async fn document_open_and_close_collect_usages() {
-    const KIND: &str = "usage collection";
-    let mut state = vlie_lsp_tests::state::closed_state();
-    state
-        .workspace
-        .db
-        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    vlie_lsp_session::usages::collect(&mut state);
-    let started = state.workspace.jobs.started(KIND);
-
-    open(&mut state, "/w/New.java", "class New {}\n");
-    assert_eq!(state.workspace.jobs.started(KIND), started + 1);
-    assert!(state.workspace.usages.is_running());
-
-    open(&mut state, "/w/New.java", "class New {}\n");
-    assert_eq!(state.workspace.jobs.started(KIND), started + 1);
-
-    close(&mut state, uri::from_path(Path::new("/w/New.java")));
-    assert_eq!(state.workspace.jobs.started(KIND), started + 2);
-    assert!(state.workspace.usages.is_running());
 }
 
 /// REQ-8271: opening a file with the exact decoded text clears its Salsa
@@ -657,94 +585,6 @@ async fn review_sync_invalid_batch_leaves_version_and_text_untouched() {
     assert_eq!(source.content(&state.workspace.db).as_ref(), "class A {}");
 }
 
-/// REQ-8019: every pair and triple of small changes, in any order and
-/// overlap, reduces to an edit that turns the original into the text the
-/// changes give one by one, with no unchanged character at either end.
-#[test]
-fn a_batch_of_changes_reduces_to_one_edit() {
-    const ORIGINAL: &str = "abcdef";
-    let mut choices = Vec::new();
-    for start in 0..=6 {
-        for end in start..=6 {
-            for text in ["", "x", "cd"] {
-                choices.push((start, end, text));
-            }
-        }
-    }
-    let check = |batch: &[(u32, u32, &str)]| {
-        let mut expected = ORIGINAL.to_owned();
-        for &(start, end, text) in batch {
-            let end = (end as usize).min(expected.len());
-            expected.replace_range((start as usize).min(end)..end, text);
-        }
-        let changes = batch.iter().map(|&(s, e, t)| partial(s, e, t)).collect();
-        match coalesce_changes(Encoding::Utf8, ORIGINAL, changes).unwrap() {
-            ContentUpdate::Edit { range, inserted } => {
-                let range = range.start as usize..range.end as usize;
-                let replaced = &ORIGINAL[range.clone()];
-                let first = replaced.chars().next().zip(inserted.chars().next());
-                let last = replaced.chars().last().zip(inserted.chars().last());
-                assert!(first.is_none_or(|(a, b)| a != b), "{batch:?}");
-                assert!(last.is_none_or(|(a, b)| a != b), "{batch:?}");
-                let mut edited = ORIGINAL.to_owned();
-                edited.replace_range(range, &inserted);
-                assert_eq!(edited, expected, "{batch:?}");
-                assert_ne!(expected, ORIGINAL, "{batch:?}");
-            }
-            ContentUpdate::Replace(text) => {
-                assert_eq!(text, expected, "{batch:?}");
-                assert_eq!(expected, ORIGINAL, "{batch:?}");
-            }
-        }
-    };
-    for &first in &choices {
-        for &second in &choices {
-            check(&[first, second]);
-            for &third in choices.iter().step_by(7) {
-                check(&[first, second, third]);
-            }
-        }
-    }
-}
-
-/// REQ-8019: the edit runs from the first changed byte to the last, whatever
-/// order and overlap the changes come in.
-#[test]
-fn the_coalesced_edit_spans_only_changed_bytes() {
-    let edit = |range, inserted: &str| ContentUpdate::Edit {
-        range,
-        inserted: inserted.to_owned(),
-    };
-    let cases = [
-        // Overlapping.
-        (
-            vec![partial(1, 3, "XY"), partial(2, 4, "Z")],
-            edit(1..4, "XZ"),
-        ),
-        // The later change comes earlier in the text.
-        (
-            vec![partial(4, 5, "E"), partial(1, 2, "B")],
-            edit(1..5, "BcdE"),
-        ),
-        // An unchanged replacement far from the change.
-        (
-            vec![partial(0, 1, "a"), partial(4, 5, "E")],
-            edit(4..5, "E"),
-        ),
-        // A reverted change before the one that stays.
-        (
-            vec![partial(0, 1, "z"), partial(4, 5, "E"), partial(0, 1, "a")],
-            edit(4..5, "E"),
-        ),
-        // One change with unchanged ends.
-        (vec![partial(1, 4, "bXd")], edit(2..3, "X")),
-    ];
-    for (changes, expected) in cases {
-        let update = coalesce_changes(Encoding::Utf8, "abcdef", changes.clone()).unwrap();
-        assert_eq!(update, expected, "{changes:?}");
-    }
-}
-
 /// REQ-8796: a batch that leaves the text as it was, and an empty one, write
 /// no input and keep the reparse base, but take the notification's version.
 #[tokio::test]
@@ -843,24 +683,6 @@ async fn stale_document_changes_do_not_replace_newer_text() {
             assert!(message.contains("close and reopen the document"));
         }
     }
-}
-
-#[test]
-fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
-    let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new()).unwrap();
-    assert_eq!(empty, ContentUpdate::Replace("ab".to_owned()));
-    let whole = TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
-        gen_lsp_types::TextDocumentContentChangeWholeDocument {
-            text: "cd".to_owned(),
-        },
-    );
-    let applied = coalesce_changes(
-        Encoding::Utf8,
-        "ab",
-        vec![partial(0, 1, "x"), whole, partial(0, 0, "y")],
-    )
-    .unwrap();
-    assert_eq!(applied, ContentUpdate::Replace("ycd".to_owned()));
 }
 
 fn tokens_lexed() -> u64 {
@@ -1063,7 +885,7 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
 #[tokio::test]
 async fn keystroke_without_refresh_support_skips_declaration_hash() {
     use vlie_ide_symbol_queries::document::SyntaxDocument;
-    use vlie_lsp_session::idle::test_utils::log_queries;
+    use vlie_lsp_tests::state::log_queries;
 
     let cases = [
         (

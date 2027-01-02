@@ -1,0 +1,24 @@
+[package]
+name = "vlie-lsp-build-state-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Build-input observation, freshness, and folder sync contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+vlie-lsp-build-state = { path = "../../../crates/app/vlie-lsp-build-state" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["lsp-ports"] }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

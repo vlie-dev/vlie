@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-1296,
@@ -503,13 +503,14 @@ While a document is poisoned:
 
 ### Server state and protocol caches
 
-`ServerState` (`crates/app/vlie-lsp-session/src/server.rs`) holds
-connection-local protocol state and borrows the writer's mutable
-`WorkspaceData` for each serialized turn. `WorkspaceData` contains
-`db: VlieDatabase`, `vfs: Vfs`, workspace `roots` and `source_roots`,
-`watch: watch::Watch`,
+`ServerState` (`crates/app/vlie-lsp-session/src/server.rs`, with core
+lifecycle, document, and loopback event handlers registered in
+`server/handlers.rs`) holds connection-local protocol state and borrows
+the writer's mutable `WorkspaceData` for each serialized turn.
+`WorkspaceData` contains `db: VlieDatabase`, `vfs: Vfs`, workspace
+`roots` and `source_roots`, `watch: watch::Watch`,
 `project_configs: Vec<(PathBuf, vlie_sync_dispatch::Config)>`,
-`usages: usages::Collector`,
+`baseline_paths: Vec<Option<PathBuf>>`, `usages: usages::Collector`,
 `diagnostics: Arc<Mutex<vlie_ide_diagnostic_reports::DiagnosticCache>>`,
 `internal_changes: u64`, `db_mutations: u64`, `jobs: executor::Jobs`,
 `snapshots: guard::SnapshotGuard`, `rebuilds: executor::Rebuilds`,
@@ -747,10 +748,10 @@ to the IDE owner crates and `vlie-formatter` (`SPC-0340`).
 - `didChange` applies the changes of one notification in order, reading
   each range in the text the earlier changes left (`REQ-8798`). Ranged
   changes are coalesced into one edit of the original text in
-  `document/edits.rs` (`REQ-8019`), from the first changed byte to the
-  last: characters that the replaced range and its replacement share at
-  either end are left out. The server passes that edit to
-  `vlie_parse_queries::queries::edit_open_document` once per
+  `vlie-lsp-protocol`'s `document_edits.rs` (`REQ-8019`), from the first
+  changed byte to the last: characters that the replaced range and its
+  replacement share at either end are left out. The server passes that
+  edit to `vlie_parse_queries::queries::edit_open_document` once per
   notification, and that call writes the file's `reparse_base`, content
   hash and content, each a separate Salsa input write. The parser
   reparses one body when the edit passes its boundary checks and guards,
@@ -1028,21 +1029,24 @@ standalone server owns a private scheduler and transport runtime:
   the index fail explicitly (`-32803 RequestFailed` on cancellation,
   `-32603 InternalError` on failure) until a later reload installs a
   usable index.
-- **Snapshot mutation guard (`guard.rs`, `guard/snapshots.rs`,
-  `REQ-8796`)**: Every snapshot handed to the analysis scheduler waits
-  in a `Claim` slot the worker takes it from when the run starts. Before
-  a main-loop write of an input, `ServerState::before_db_mutation`
-  checks `VlieDatabase::outstanding_snapshots()`. Above 16 live
-  snapshots, `SnapshotGuard::breach` drops every snapshot no worker has
-  claimed, so the write never waits for a queued run to reach a thread,
-  and the write's Salsa cancellation stops the runs already running. A
-  run whose snapshot the guard dropped ends as a cancellation by that
-  write and follows the rules above, so the guard never changes what a
-  request answers. Its rerun asks through `SnapshotWanted`, which the
-  main loop handles only after the write, once every snapshot of the old
-  revision has dropped. The guard keeps weak slots and purges expired
-  slots when the list doubles what its last purge kept (at least 16), so
-  a burst of handoffs does linear total bookkeeping. Small allocations
+- **Snapshot mutation guard (`vlie-lsp-session/src/guard.rs`,
+  `vlie-lsp-scheduling/src/snapshots.rs`, `REQ-8796`)**: Every snapshot
+  handed to the analysis scheduler waits in a `Claim` slot the worker
+  takes it from when the run starts. Before a main-loop write of an
+  input, `ServerState::before_db_mutation` checks
+  `VlieDatabase::outstanding_snapshots()`. Above 16 live snapshots,
+  `SnapshotGuard::breach` drops every snapshot no worker has claimed, so
+  the write never waits for a queued run to reach a thread, and the
+  write's Salsa cancellation stops the runs already running. A run whose
+  snapshot the guard dropped ends as a cancellation by that write and
+  follows the rules above, so the guard never changes what a request
+  answers. Its rerun asks through `SnapshotWanted`, which the main loop
+  handles only after the write, once every snapshot of the old revision
+  has dropped. The guard keeps weak slots in a `Waiting` list
+  (`vlie-lsp-scheduling/src/waiting.rs`), which purges expired slots
+  when it doubles what its last purge kept (at least 16), so a burst of
+  handoffs does linear total bookkeeping. The turns parked until an
+  index is built use the same list with a floor of 64. Small allocations
   are retained across sequential handoffs; large underused allocations
   are reclaimed. Dropping the guard releases the queued snapshots
   without waiting for analysis threads. Document and disk changes check
@@ -1067,8 +1071,8 @@ standalone server owns a private scheduler and transport runtime:
   after an index install or a reload), a disk change (watcher reports,
   the scanner, rescans, membership changes and
   `workspace::replay::sync_sources`), an index install, a classpath
-  install, a configuration change, a reload, a usage count update, a or
-  a memo sweep. The guard logs each breach at `Warning` through
+  install, a configuration change, a reload, a usage count update, or a
+  memo sweep. The guard logs each breach at `Warning` through
   `window/logMessage`, naming the live snapshot count, the update, the
   background permits taken of the budget's total (read before the breach
   releases anything), the snapshots it released and the claimed ones the
@@ -1080,7 +1084,7 @@ standalone server owns a private scheduler and transport runtime:
   (`vlie_lsp_execution::Work` for `Resuming`) takes its snapshots from a
   `Snapshots` source rather than holding the one its run started on. The
   source hands that snapshot out first. After that, the work asks for a
-  newer snapshot holding none: a `SnapshotWanted` event blocks the
+  newer snapshot holding none: a `SnapshotRequest` event blocks the
   analysis thread until the main loop handles it, after the write that
   cancelled the last snapshot. The main loop grants a snapshot of its
   current revision only when the run's `Reruns` permit going on after
@@ -1097,23 +1101,25 @@ standalone server owns a private scheduler and transport runtime:
   included, across every snapshot it takes, so the guard and budget
   bounds hold across the rounds of a resuming diagnostics batch
   (`REQ-1300`, `REQ-8796`).
-- **Propagated panic classification (`executor.rs::unwound`,
-  `cancellation.rs::revision_cancelled`)**: Outside the analysis driver,
-  on `salsa::Cancelled::PropagatedPanic`, while holding the snapshot,
-  the executor probes `db.has_stale_load()` and
-  `db.unwind_if_revision_cancelled`. Resuming work that unwound after
-  taking a newer snapshot holds none, so its source asks the main loop
-  instead whether the revision moved since the last snapshot it handed
-  out: every writer mutation counts itself in `SnapshotVersion` before
-  it cancels the revision. If a write is waiting on the revision or a
-  stale lazy load marked the revision, the propagated unwind was caused
-  by cancellation of the waited-on query and becomes `Run::Cancelled`;
-  otherwise it becomes `Run::Propagated`, skips all reruns (because the
-  same revision would fail again), and answers `-32603 InternalError`
-  naming the propagation rather than a retryable cancellation
-  (`-32802`), except inside `vlie_ide_completion::completion`, which
-  answers an empty list itself (`SPC-0300`), while `logging::log_panics`
-  logs the first panic once.
+- **Propagated panic classification
+  (`vlie-lsp-scheduling/src/execution.rs::unwound`,
+  `vlie-lsp-protocol/src/cancellation.rs::revision_cancelled`)**:
+  Outside the analysis driver, on `salsa::Cancelled::PropagatedPanic`,
+  while holding the snapshot, the executor probes `db.has_stale_load()`
+  and `db.unwind_if_revision_cancelled`. Resuming work that unwound
+  after taking a newer snapshot holds none, so its source asks the main
+  loop instead whether the revision moved since the last snapshot it
+  handed out, or a stale lazy load marked it: every writer mutation
+  counts itself in `SnapshotVersion` before it cancels the revision, and
+  the writer's database sees the mark a snapshot's load made. If a write
+  is waiting on the revision or a stale lazy load marked the revision,
+  the propagated unwind was caused by cancellation of the waited-on
+  query and becomes `Run::Cancelled`; otherwise it becomes
+  `Run::Propagated`, skips all reruns (because the same revision would
+  fail again), and answers `-32603 InternalError` naming the propagation
+  rather than a retryable cancellation (`-32802`), except inside
+  `vlie_ide_completion::completion`, which answers an empty list itself
+  (`SPC-0300`), while `logging::log_panics` logs the first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
   `spawn_disk_job`, `spawn_external_job`,
   `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each job kind carries a
@@ -1327,9 +1333,11 @@ The server advertises
 
 - `vlie/textSearch` accepts a regular expression `pattern`, an optional
   `scope` (`workspace`, `workspaceAndDeps`, or a `sourceRoot` URI
-  object), and `limit` (default 1,000, maximum 10,000). It returns
-  locations. Protocol 4 omits dependency locations for confined clients
-  that lack library document support (SPC-0280).
+  object), and `limit` (default 1,000, maximum 10,000). A `sourceRoot`
+  URI resolves existing directory symlinks left-to-right before folding
+  `.` and `..` or appending missing leaf segments. It returns locations.
+  Protocol 4 omits dependency locations for confined clients that lack
+  library document support (SPC-0280).
 
 | Method            | Parameters                           | Result                                                                                |
 | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -1472,7 +1480,9 @@ collection or build sync would be cancelled by it, or no background
 permit is available, the request stays pending. The daemon repeats it
 until the session flushes or the budget holds.
 
-Each idle action runs at most once per quiet period;
+Each idle action runs at most once per quiet period. Client activity
+starts a new one, and so does the departure of a connection, whose
+closed documents no longer need their analysis. The
 background/housekeeping messages (`$/cancelRequest`, `$/setTrace`,
 `$/progress`, `window/workDoneProgress/cancel`,
 `workspace/didChangeWatchedFiles`) do not reset the quiet timer, whereas

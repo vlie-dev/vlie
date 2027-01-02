@@ -11,7 +11,7 @@
 
 mod message;
 
-pub use message::{code_span, markdown_message};
+use message::{escape_markdown, markdown_message};
 
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
@@ -126,7 +126,7 @@ pub fn file_diagnostics(
 
 /// Re-enter the executor's cancellation boundary, preserving a pending write
 /// when the snapshot has one and signaling local cancellation otherwise.
-pub fn resume_cancellation(db: &VlieDatabase) -> ! {
+fn resume_cancellation(db: &VlieDatabase) -> ! {
     db.unwind_if_revision_cancelled();
     std::panic::resume_unwind(Box::new(salsa::Cancelled::Local))
 }
@@ -201,13 +201,18 @@ pub fn file_diagnostics_from_reports(
         .into_iter()
         .map(|merged| {
             let (diagnostic, severity) = merged.finding;
-            let compilations = merged.compilations;
+            let mut compilations = merged.compilations;
             let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
             item.related_information = related_information(&mut locations, &diagnostic);
             let message = match &mut item.message {
                 Message::String(text) => text,
                 Message::MarkupContent(markup) => &mut markup.value,
             };
+            if rendering.markup {
+                for name in &mut compilations {
+                    *name = escape_markdown(name);
+                }
+            }
             if !compilations.is_empty() {
                 use std::fmt::Write as _;
                 let _ = write!(message, " [only in {}]", compilations.join(", "));
@@ -278,7 +283,7 @@ pub fn convert(
 /// `diagnostic`'s related locations in protocol form, each in the file the
 /// database holds it in, or `None` when it has none. A location whose file
 /// the database no longer holds is dropped.
-pub fn related_information(
+fn related_information(
     converter: &mut Converter<'_>,
     diagnostic: &Diagnostic,
 ) -> Option<Vec<DiagnosticRelatedInformation>> {

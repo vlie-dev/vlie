@@ -32,6 +32,7 @@ use vlie_lsp_execution::deferred::{IndexState, Parked};
 
 /// The concrete session's deferred work.
 pub type SnapshotWanted = deferred::SnapshotWanted<ServerState>;
+/// A deferred turn waiting on indexing or membership discovery to settle.
 pub type PendingTurn = deferred::PendingTurn<ServerState>;
 
 /// Give this run its turn now, or park it until its required scans settle.

@@ -480,7 +480,9 @@ cache MUST fall back to a full re-lex.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session/changes.rs,
+- tests:
+  [tests/crates/vlie-lsp-protocol-tests/tests/it/document_edits.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]

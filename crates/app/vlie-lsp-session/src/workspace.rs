@@ -29,14 +29,14 @@ use crate::window::build_sync;
 pub use self::protocol::register;
 pub use self::replay::resync_after_indexing;
 pub use self::replay::sync_sources;
-pub use self::settings::{
-    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, apply_settings,
-    request_configuration, settings_schema,
-};
-pub use vlie_lsp_protocol::file_ops_guard::{FileOpsGuard, SeedFinished};
+pub(crate) use self::settings::request_configuration;
+pub use self::settings::{EditorSettings, SyncMode, apply_settings, settings_schema};
+pub(crate) use vlie_lsp_protocol::file_ops_guard::FileOpsGuard;
+pub use vlie_lsp_protocol::file_ops_guard::SeedFinished;
 pub use vlie_lsp_protocol::protocol::workspace_options as options;
 
-pub use crate::watch::{begin as begin_watching, replay_buffered};
+pub(crate) use crate::watch::begin as begin_watching;
+pub use crate::watch::replay_buffered;
 
 /// Take `changes`, each a path and what happened to it, from the client's
 /// watchers or the server's own, or hold them while indexing reads the

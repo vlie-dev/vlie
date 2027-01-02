@@ -1245,10 +1245,10 @@ the cache during what the record calls a cold run.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+- tests: [tests/crates/vlie-lsp-session-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/usages.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
@@ -1635,8 +1635,10 @@ be answered with an operation counter rather than a wall-clock timer.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/purge.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/idle.rs,
   .github/workflows/lsp-budgets.yml]
 
 Over an editing session of 5,000 edits to open documents, the language
@@ -1650,7 +1652,9 @@ server's resident memory in the last 500-edit window MUST stay within
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_membership.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_membership.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/ticker.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
 
 When every document is closed and the language server has received no

@@ -98,7 +98,7 @@ const DIAGNOSTIC_DOCS: &str = "https://vlie.dev/diagnostics/";
 
 /// The documentation page of diagnostic `code`, such as `J03001`, which a
 /// diagnostic's `codeDescription` links.
-pub fn diagnostic_docs(code: &str) -> Uri {
+pub(crate) fn diagnostic_docs(code: &str) -> Uri {
     let mut uri = String::from(DIAGNOSTIC_DOCS);
     escape_into(&mut uri, code);
     Uri(uri)
@@ -130,12 +130,15 @@ pub fn from_path(path: &Path) -> Uri {
 /// Append `text` to `uri`, percent-escaping every byte outside the path
 /// characters a URI carries as they are.
 fn escape_into(uri: &mut String, text: &str) {
+    use std::fmt::Write as _;
     for byte in text.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
                 uri.push(byte as char);
             }
-            other => uri.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(uri, "%{other:02X}");
+            }
         }
     }
 }

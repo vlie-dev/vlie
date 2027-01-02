@@ -26,8 +26,6 @@ use crate::server::ServerState;
 use crate::structure::Text;
 use vlie_lsp_editor_state::document::Document;
 
-pub use vlie_lsp_protocol::semantic_cache::{SemanticCache, options};
-
 /// The tokens of `document` in `within`, or all of them, as the protocol's
 /// relative groups. A token that crosses an edge of `within` is split into
 /// its lines and keeps those intersecting it, so a block comment that starts above

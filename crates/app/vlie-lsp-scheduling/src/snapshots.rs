@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use vlie_salsa::VlieDatabase;
 
+use crate::waiting::Waiting;
+
 /// Live snapshots a main-loop write tolerates before the guard drops the
 /// unclaimed ones (REQ-8796).
 pub const MAX_OUTSTANDING_SNAPSHOTS: usize = 16;
@@ -23,7 +25,7 @@ const WARN_BREACH_THRESHOLD: usize = 3;
 /// A weak reference to a [`Claim`]'s snapshot slot so a superseding
 /// cancellation can drop an unclaimed snapshot before an analysis thread takes
 /// it (`REQ-1355`).
-pub type ClaimSlot = Weak<Mutex<Option<VlieDatabase>>>;
+pub(crate) type ClaimSlot = Weak<Mutex<Option<VlieDatabase>>>;
 
 /// A snapshot handed to an analysis thread, which the thread claims when
 /// the run starts, unless the guard or a superseding request dropped it first.
@@ -33,20 +35,17 @@ impl Claim {
     /// The snapshot, or `None` when the guard or a superseding request dropped
     /// it before the run started.
     pub fn take(self) -> Option<VlieDatabase> {
-        // The mutex holds only `Option<VlieDatabase>`, and every caller
-        // performs a single `Option::take` with no intermediate state, so no
-        // partial update can escape if another thread unwinds.
         self.0.lock().take()
     }
 
     /// A weak handle to this claim's snapshot slot.
-    pub fn slot(&self) -> ClaimSlot {
+    pub(crate) fn slot(&self) -> ClaimSlot {
         Arc::downgrade(&self.0)
     }
 
     /// Drop the snapshot held in `slot` if no analysis thread has claimed it
     /// yet. Returns whether it released a snapshot.
-    pub fn release(slot: &ClaimSlot) -> bool {
+    pub(crate) fn release(slot: &ClaimSlot) -> bool {
         if let Some(slot) = slot.upgrade() {
             let snapshot = slot.lock().take();
             // Drop outside the slot's lock; another thread can take it
@@ -72,49 +71,32 @@ pub struct Breach {
 
 /// The snapshots handed to analysis threads and the recent breaches
 /// (REQ-8796).
-#[derive(Default)]
 pub struct SnapshotGuard {
     /// Each handed-off snapshot's slot. The run owns the slot, so one the
     /// runtime drops unrun drops its snapshot too.
-    unclaimed: Vec<ClaimSlot>,
-    /// Purge expired weak slots when the list doubles what the previous
-    /// purge kept, making a burst of handoffs linear in its length.
-    purge_at: usize,
+    unclaimed: Waiting<ClaimSlot>,
     breaches: VecDeque<Instant>,
     last_warned: Option<Instant>,
 }
 
-impl SnapshotGuard {
-    /// Unclaimed slots, allocated capacity and next purge threshold.
-    #[cfg(feature = "test-utils")]
-    pub fn slot_load(&self) -> (usize, usize, usize) {
-        (
-            self.unclaimed.len(),
-            self.unclaimed.capacity(),
-            self.purge_at,
-        )
+impl Default for SnapshotGuard {
+    fn default() -> Self {
+        Self {
+            unclaimed: Waiting::new(MAX_OUTSTANDING_SNAPSHOTS),
+            breaches: VecDeque::new(),
+            last_warned: None,
+        }
     }
+}
 
+impl SnapshotGuard {
     /// Hold `snapshot` for the run an analysis thread starts, so a breach
     /// can drop it while the run waits for a thread.
     pub fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
-        if self.unclaimed.len() >= self.purge_at {
-            self.unclaimed
-                .retain(|slot| slot.upgrade().is_some_and(|slot| slot.lock().is_some()));
-            // Reuse small slot allocations across sequential requests.
-            if self.unclaimed.capacity() > 64
-                && self.unclaimed.len().saturating_mul(4) < self.unclaimed.capacity()
-            {
-                self.unclaimed.shrink_to_fit();
-            }
-            self.purge_at = self
-                .unclaimed
-                .len()
-                .saturating_mul(2)
-                .max(MAX_OUTSTANDING_SNAPSHOTS);
-        }
         let slot = Arc::new(Mutex::new(Some(snapshot)));
-        self.unclaimed.push(Arc::downgrade(&slot));
+        self.unclaimed.push(Arc::downgrade(&slot), |slot| {
+            slot.upgrade().is_some_and(|slot| slot.lock().is_some())
+        });
         Claim(slot)
     }
 
@@ -147,8 +129,8 @@ impl SnapshotGuard {
 
     /// Release every queued snapshot and reset the handoff list.
     fn release_unclaimed(&mut self) -> usize {
-        self.purge_at = MAX_OUTSTANDING_SNAPSHOTS;
-        std::mem::take(&mut self.unclaimed)
+        self.unclaimed
+            .take()
             .into_iter()
             .filter(Claim::release)
             .count()

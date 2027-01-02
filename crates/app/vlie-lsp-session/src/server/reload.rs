@@ -3,6 +3,8 @@
 
 //! Replacing the database after the project model changed.
 
+use salsa::Database as _;
+
 use super::*;
 
 impl ServerState {
@@ -40,6 +42,7 @@ impl ServerState {
         self.workspace.vfs = Vfs::new();
         self.workspace.usages.clear();
         self.workspace.project_configs.clear();
+        self.workspace.baseline_paths.clear();
         self.workspace.working_sets.clear();
         let mut renumbered = Vec::with_capacity(texts.len());
         for (path, text) in texts {

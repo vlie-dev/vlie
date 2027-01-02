@@ -94,7 +94,7 @@ impl Feature {
 }
 
 /// The Java and Kotlin documents every registration selects.
-pub fn document_selector() -> Value {
+fn document_selector() -> Value {
     json!([
         {"language": "java"},
         {"language": "kotlin"},

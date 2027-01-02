@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
+use vlie_lsp_tests::wire::ServeWire as _;
 
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use parking_lot::Mutex;
@@ -27,7 +28,7 @@ use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
 use vlie_lsp_session::delivery::{batch, delivered_views};
 use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
-use vlie_lsp_session::idle::test_utils::{Logs, log_queries};
+use vlie_lsp_tests::state::{Logs, log_queries};
 use vlie_lsp_tests::wire::hold_until_cancelled;
 
 const PUBLISH: &str = "textDocument/publishDiagnostics";

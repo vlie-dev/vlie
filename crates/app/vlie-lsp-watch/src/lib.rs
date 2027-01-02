@@ -2,6 +2,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! LSP native file watch lifecycle, path coverage, and registration planning.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | A client registers watchers again only for places they do not cover yet. | incremental recomputation | REQ-9950 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::watch_coverage_is_replaced_only_for_new_places` |
+//! | Superseded client watch acknowledgments keep native coverage until the current revision is installed. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::watch_coverage_superseded_acknowledgment_keeps_native` |
+//! | Files a sync reads are told apart from sources by name. | a pure data structure or algorithm | REQ-1132 | `tests/crates/vlie-lsp-watch-tests/tests/it/paths.rs::conventional_inputs_are_told_apart_from_sources` |
+//! | A watch target keeps the names that do not exist below the deepest directory that does. | a pure data structure or algorithm | REQ-9950 | `tests/crates/vlie-lsp-watch-tests/tests/it/paths.rs::a_target_keeps_the_names_that_do_not_exist` |
+//! | A watch target resolves directory symlinks left-to-right before folding parent traversal. | a pure data structure or algorithm | REQ-9950 | `tests/crates/vlie-lsp-watch-tests/tests/it/paths.rs::a_target_resolves_symlink_before_parent_dir_traversal` |
+//! | Client watchers cover every named build input of a folder and of an external build. | configuration, project-model or command-line parsing | REQ-1132 | `tests/crates/vlie-lsp-watch-tests/tests/it/inputs.rs::client_watchers_cover_every_named_build_input` |
+//! | Patterns of a folder count below it and not for its own path. | configuration, project-model or command-line parsing | REQ-1132 | `tests/crates/vlie-lsp-watch-tests/tests/it/inputs.rs::a_plugin_project_of_a_folder_in_a_build_source_directory_is_watched` |
+//! | A folder covers every project configuration it can inherit. | configuration, project-model or command-line parsing | REQ-9950 | `tests/crates/vlie-lsp-watch-tests/tests/it/config.rs::a_folder_covers_every_configuration_it_can_inherit` |
+//! | A folder below a store directory is watched as any other. | configuration, project-model or command-line parsing | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/config.rs::a_folder_below_a_store_directory_is_watched` |
+//! | Native deletion events for removed dot-named and external-import directories survive filtering. | configuration, project-model or command-line parsing | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/config.rs::deleted_dot_named_and_external_import_directories_survive_native_filtering` |
+//! | An imported configuration gets a watcher only where no name pattern covers it. | configuration, project-model or command-line parsing | REQ-1497 | `tests/crates/vlie-lsp-watch-tests/tests/it/watchers.rs::an_imported_file_is_watched_where_no_name_pattern_covers_it` |
+//! | Native targets are the trees and the files outside them. | a pure data structure or algorithm | REQ-1132 | `tests/crates/vlie-lsp-watch-tests/tests/it/watchers.rs::native_targets_are_trees_and_the_files_outside_them` |
+//! | A full buffer of changes records loss. | a pure data structure or algorithm | REQ-8633 | `tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs::watch_coverage_full_buffer_preserves_loss` |
+//! | A batch of an earlier watch generation never reaches the database. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs::a_batch_of_another_generation_is_dropped` |
+//! | The native watcher reports before the scanner starts. | concurrency or cancellation | REQ-8633 | `tests/crates/vlie-lsp-watch-tests/tests/it/native.rs::the_watcher_reports_before_the_scanner_starts` |
+//! | A folder that cannot be watched is logged. | an error path that no source file can reach | REQ-9822 | `tests/crates/vlie-lsp-watch-tests/tests/it/native.rs::a_folder_that_cannot_be_watched_is_logged` |
+//! | A confirmed client registration retires the native watcher. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::a_confirmed_registration_retires_the_native_watcher` |
+//! | A rejected removal retains the confirmed registration and native coverage. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::watch_coverage_rejected_removal_retains_confirmed_revision` |
+//! | An answer that arrives after a reload is removed before the new registration. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::an_answer_after_a_reload_is_removed_first` |
+//! | The departure of the watching connection releases its coverage. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs::the_watch_passes_on_when_its_owner_leaves` |
+//! | The background scanner reports the sources the workspace lacks. | concurrency or cancellation | REQ-1095 | `tests/crates/vlie-lsp-watch-tests/tests/it/scanner.rs::the_scanner_reports_sources_the_workspace_does_not_hold` |
+//! | A changed trust decision wakes the main loop. | concurrency or cancellation | REQ-0792 | `tests/crates/vlie-lsp-watch-tests/tests/it/scanner.rs::a_changed_trust_decision_wakes_the_main_loop` |
 
 pub mod session_watch;
 
@@ -12,7 +39,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vlie_lsp_protocol::uri;
 use vlie_sync_dispatch::BuildInputs;
-use vlie_vfs::Vfs;
+use vlie_vfs::{ChangeKind, Vfs};
 
 /// Whether `path` names a Java or Kotlin source file.
 pub fn is_source(path: &Path) -> bool {
@@ -38,45 +65,35 @@ pub fn is_published_model(path: &Path) -> bool {
     path.ends_with(".vlie/project.json")
 }
 
-/// Canonicalizes a path's deepest existing ancestor directory after lexically
-/// normalizing `.` and `..`, keeping any missing trailing directories and the
-/// final file name intact so missing or symlinked target files compare and
-/// watch consistently.
+/// Resolves path components left-to-right through existing directory symlinks
+/// before folding `.` and `..` or appending missing trailing segments, keeping
+/// final non-directory file symlinks intact so missing or symlinked target
+/// files compare and watch consistently.
 pub fn canonical_target_path(path: &Path) -> PathBuf {
-    let lexical = vlie_sync_dispatch::normalize_path(path);
-    let mut tail = Vec::new();
-    let mut current = lexical.as_path();
-    while !current.is_dir() {
-        let Some(name) = current.file_name() else {
-            return lexical;
-        };
-        tail.push(name.to_os_string());
-        let Some(parent) = current.parent() else {
-            return lexical;
-        };
-        current = parent;
-    }
-    let mut result = Vfs::canonical_path(current);
-    for segment in tail.into_iter().rev() {
-        result.push(segment);
-    }
-    result
+    Vfs::canonical_target_path(path)
 }
 
-/// Whether the server's watcher passes on an event at `path`: a source, a
-/// build file, the configuration, or a directory, which may hold sources;
-/// never the server's own store, which it writes itself.
-fn watched_by_server(path: &Path) -> bool {
-    if is_published_model(path) {
+/// Whether the server's watcher passes on an event at `path` with `kind`,
+/// which is at `relative` in its folder: a source, a build file, the
+/// configuration, or a directory, which may hold sources; never the server's
+/// own store, which it writes itself. A folder can lie in a directory of those
+/// names. On deletion, dot-named directories are already absent from disk and
+/// cannot be told apart from files via `path.is_dir()`, so deletions outside
+/// `.git` and `.vlie` pass through.
+fn watched_by_server(path: &Path, relative: &Path, kind: ChangeKind) -> bool {
+    if is_published_model(relative) {
         return true;
     }
-    if path
+    if relative
         .components()
         .any(|c| matches!(c.as_os_str().to_str(), Some(".git" | ".vlie")))
     {
         return false;
     }
-    is_watched_by_name(path) || path.extension().is_none()
+    is_watched_by_name(relative)
+        || relative.extension().is_none()
+        || path.is_dir()
+        || kind == ChangeKind::Deleted
 }
 
 /// Whether the patterns that each folder is watched with name `path`, a file
@@ -87,6 +104,14 @@ fn is_watched_by_name(path: &Path) -> bool {
         || path
             .file_name()
             .is_some_and(|name| name == vlie_sync_dispatch::CONFIG_FILE_NAME)
+}
+
+/// Whether `named` accepts `path` as the patterns of one of `roots` read it:
+/// below the folder, whatever the directories above it are called.
+fn in_a_folder(roots: &[PathBuf], path: &Path, named: impl Fn(&Path) -> bool) -> bool {
+    roots
+        .iter()
+        .any(|root| path.strip_prefix(root).is_ok_and(&named))
 }
 
 /// The build inputs no folder's patterns reach: a file of another name, and
@@ -125,13 +150,13 @@ impl InputWatch {
         let plugin_trees: BTreeSet<_> = inputs
             .iter()
             .flat_map(|inputs| inputs.plugin_trees())
-            .filter(|path| !inside(path) || !is_conventional_input(path))
+            .filter(|path| !in_a_folder(&roots, path, is_conventional_input))
             .map(Path::to_path_buf)
             .collect();
         let targets = inputs
             .iter()
             .flat_map(|inputs| inputs.files())
-            .filter(|path| !inside(path) || !is_watched_by_name(path))
+            .filter(|path| !in_a_folder(&roots, path, is_watched_by_name))
             .filter(|path| !plugin_trees.iter().any(|tree| path.starts_with(tree)))
             .chain(trees.iter().map(PathBuf::as_path))
             .chain(plugin_trees.iter().map(PathBuf::as_path))
@@ -365,28 +390,38 @@ impl ConfigWatch {
     }
 
     /// Native parent watches also report siblings. Use canonical native
-    /// paths to select only the external configurations actually covered.
-    pub fn covers_native_event(&self, roots: &[PathBuf], path: &Path) -> bool {
-        let inside = roots.iter().any(|root| path.starts_with(root));
-        if inside {
-            if watched_by_server(path) || self.covers_extension_by_name(path) {
-                return true;
-            }
-            if self.files.is_empty()
-                && self.project_files.is_empty()
-                && self.baseline_files.is_empty()
-            {
-                return false;
-            }
+    /// paths to select only the external configurations actually covered,
+    /// preserving `ChangeKind::Deleted` events on removed dot-named and
+    /// external-import ancestor directories.
+    pub fn covers_native_event(&self, roots: &[PathBuf], path: &Path, kind: ChangeKind) -> bool {
+        let watched = |path: &Path| {
+            in_a_folder(roots, path, |relative| {
+                watched_by_server(path, relative, kind) || self.covers_extension_by_name(path)
+            })
+        };
+        if watched(path) {
+            return true;
         }
+        if self.files.is_empty()
+            && self.project_files.is_empty()
+            && self.baseline_files.is_empty()
+            && roots.iter().any(|root| path.starts_with(root))
+        {
+            return false;
+        }
+        let target = canonical_target_path(path);
         let canonical = Vfs::canonical_path(path);
-        let inside = inside || roots.iter().any(|root| canonical.starts_with(root));
-        (inside && (watched_by_server(path) || self.covers_extension_by_name(path)))
+        watched(&target)
+            || watched(&canonical)
+            || self.files.contains(&target)
             || self.files.contains(&canonical)
             || self.project_files.contains(path)
+            || self.project_files.contains(&target)
             || self.project_files.contains(&canonical)
+            || self.project_watch_targets.contains(&target)
             || self.project_watch_targets.contains(&canonical)
             || self.covers_baseline(path)
+            || self.covers_extension_ancestor(&target)
             || self.covers_extension_ancestor(&canonical)
     }
 }

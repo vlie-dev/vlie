@@ -27,6 +27,8 @@ Every tracked function MUST take the one `Db` trait defined in
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests:
+  [tests/crates/vlie-lsp-editor-state-tests/tests/it/read_selection.rs]
 
 Only the LSP main loop or CLI main thread MUST mutate shared workspace
 inputs. A read request MUST leave those inputs and their revision
@@ -52,7 +54,9 @@ that already has one; an existing input is updated through its setters.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs,
+- tests:
+  [tests/crates/vlie-lsp-editor-state-tests/tests/it/document_text.rs,
+  tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
   tests/crates/vlie-salsa-tests/tests/it/database.rs,
   tests/crates/vlie-salsa-tests/tests/it/rebuild.rs,
@@ -475,10 +479,11 @@ backdating.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs]
+- tests: [tests/crates/vlie-lsp-execution-tests/tests/it/start.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/cancellation.rs,
+  tests/crates/vlie-lsp-scheduling-tests/tests/it/retry.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/executor_requests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs]
 
 While a document is unchanged, a diagnostics pull for it MUST return an
 answer other than a cancellation within one retry, even after a cycle in
@@ -495,8 +500,7 @@ diagnostics for the document until the next edit.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs]
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/logging.rs]
 
 When a query panics inside a Salsa cycle, the server MUST log the
 panic's message and source location once, before any request that

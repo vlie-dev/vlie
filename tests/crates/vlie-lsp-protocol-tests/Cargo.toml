@@ -1,0 +1,50 @@
+[package]
+name = "vlie-lsp-protocol-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "LSP transport, middleware, capability, and conversion contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+smol_str = { workspace = true }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "sync", "test-util", "time"] }
+tower = "0.5"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
+vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
+vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["lsp"] }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[[test]]
+name = "allocation"
+path = "tests/allocation.rs"

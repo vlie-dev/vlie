@@ -12,13 +12,17 @@ description = "LSP file-watch coverage planning contracts."
 workspace = true
 
 [dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
 serde_json = { workspace = true }
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
 vlie-lsp-watch = { path = "../../../crates/app/vlie-lsp-watch" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["lsp", "lsp-watch"] }
 vlie-test-support = { path = "../vlie-test-support" }
 
 [[test]]

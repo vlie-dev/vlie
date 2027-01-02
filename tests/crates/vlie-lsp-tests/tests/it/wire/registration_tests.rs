@@ -1,230 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::ServerCapabilities;
 use serde_json::{Value, json};
-use vlie_ide_code_actions::code_actions::CodeActionRegistry;
-use vlie_salsa::AvailabilityLevel;
-
-use vlie_lsp::capabilities::{CapabilityFilter, Negotiated};
-use vlie_lsp_protocol::registration::{Registrations, minimum_execution_level};
-use vlie_lsp_protocol::registration_features::{Feature, features};
-
-fn filter(capabilities: Value) -> CapabilityFilter {
-    let filter = CapabilityFilter::new();
-    filter.set_client(capabilities);
-    filter
-}
-
-#[test]
-fn registration_never_precedes_execution() {
-    for feature in features() {
-        assert!(
-            minimum_execution_level(feature.method) <= feature.level,
-            "{}",
-            feature.method
-        );
-    }
-}
-
-#[test]
-fn parsed_open_files_unlock_hover_signature_help_and_semantic_tokens_once() {
-    let mut registrations = Registrations::default();
-    let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(
-        &offered_kinds(),
-        &filter(json!({"textDocument": {
-            "hover": {"dynamicRegistration": true},
-            "signatureHelp": {"dynamicRegistration": true},
-            "semanticTokens": {"dynamicRegistration": true}
-        }})),
-        &mut capabilities,
-    );
-    assert!(capabilities.hover_provider.is_none());
-    assert!(capabilities.signature_help_provider.is_none());
-    assert!(capabilities.semantic_tokens_provider.is_none());
-    assert!(registrations.due(AvailabilityLevel::Lexical).is_empty());
-    let due = registrations.due(AvailabilityLevel::OpenFilesParsed);
-    assert_eq!(
-        due.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(),
-        [
-            "textDocument/semanticTokens",
-            "textDocument/hover",
-            "textDocument/signatureHelp",
-        ]
-    );
-    assert!(
-        registrations
-            .due(AvailabilityLevel::FullSemantic)
-            .is_empty()
-    );
-}
-
-/// REQ-8807: a client without dynamic registration gets every
-/// capability in the `initialize` result.
-#[test]
-fn a_static_client_gets_every_capability_at_initialize() {
-    let mut registrations = Registrations::default();
-    let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(&offered_kinds(), &filter(json!({})), &mut capabilities);
-    let advertised = serde_json::to_value(&capabilities).unwrap();
-    for feature in features() {
-        assert!(
-            advertised.get(feature.provider).is_some(),
-            "{} isn't advertised",
-            feature.method
-        );
-    }
-    assert!(
-        registrations
-            .due(AvailabilityLevel::FullSemantic)
-            .is_empty()
-    );
-}
-
-/// ADR-0460: a feature's `initialize` advertisement and its
-/// registration carry the same options, the registration with the
-/// documents it selects.
-#[test]
-fn a_feature_advertises_and_registers_the_same_options() {
-    for feature in features() {
-        let options = feature.options_for(&offered_kinds(), &Negotiated::default());
-        let mut registered = feature.register_options(options.clone());
-        let selector = registered
-            .as_object_mut()
-            .and_then(|options| options.remove("documentSelector"));
-        assert_eq!(selector.is_some(), feature.documents, "{}", feature.method);
-        match Feature::advertised(options) {
-            Value::Bool(true) => assert_eq!(registered, json!({}), "{}", feature.method),
-            advertised => assert_eq!(registered, advertised, "{}", feature.method),
-        }
-    }
-}
-
-#[test]
-fn parsed_documents_enable_hover_and_signature_help() {
-    let mut registrations = Registrations::default();
-    registrations.initialize(
-        &offered_kinds(),
-        &filter(json!({"textDocument": {
-            "hover": {"dynamicRegistration": true},
-            "signatureHelp": {"dynamicRegistration": true}
-        }})),
-        &mut ServerCapabilities::default(),
-    );
-    assert!(registrations.due(AvailabilityLevel::Lexical).is_empty());
-    let due = registrations.due(AvailabilityLevel::OpenFilesParsed);
-    assert_eq!(
-        due.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(),
-        ["textDocument/hover", "textDocument/signatureHelp"]
-    );
-}
-
-/// REQ-1303: a dynamic client gets a capability only once its level is
-/// reached, and only once.
-#[test]
-fn a_dynamic_client_gets_a_capability_at_its_level() {
-    let mut registrations = Registrations::default();
-    let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(
-        &offered_kinds(),
-        &filter(json!({"textDocument": {"diagnostic": {"dynamicRegistration": true}}})),
-        &mut capabilities,
-    );
-    assert!(capabilities.diagnostic_provider.is_none());
-    assert!(registrations.due(AvailabilityLevel::FullyParsed).is_empty());
-    let due = registrations.due(AvailabilityLevel::FullSemantic);
-    assert_eq!(due.len(), 1);
-    assert_eq!(due[0].method, "textDocument/diagnostic");
-    assert!(
-        registrations
-            .due(AvailabilityLevel::FullSemantic)
-            .is_empty()
-    );
-}
-
-#[test]
-fn semantic_registration_requires_relative_format() {
-    for dynamic in [false, true] {
-        let filter = CapabilityFilter::new();
-        filter.set_client(json!({"textDocument": {"semanticTokens": {
-            "dynamicRegistration": dynamic, "formats": ["future"]
-        }}, "workspace": {"semanticTokens": {"refreshSupport": true}}}));
-        let mut registrations = Registrations::default();
-        let mut capabilities = ServerCapabilities::default();
-        registrations.initialize(&offered_kinds(), &filter, &mut capabilities);
-        assert!(capabilities.semantic_tokens_provider.is_none());
-        assert!(
-            registrations
-                .due(AvailabilityLevel::FullSemantic)
-                .iter()
-                .all(|registration| registration.method != "textDocument/semanticTokens")
-        );
-        assert!(filter.negotiated().semantic_format_unsupported);
-        assert!(!filter.negotiated().semantic_refresh);
-    }
-}
-
-#[test]
-fn legacy_clients_get_boolean_rename_and_code_action_providers() {
-    let filter = CapabilityFilter::new();
-    filter.set_client(json!({}));
-    let mut registrations = Registrations::default();
-    let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(&offered_kinds(), &filter, &mut capabilities);
-    let advertised = serde_json::to_value(capabilities).unwrap();
-    assert_eq!(advertised["renameProvider"], true);
-    assert_eq!(advertised["codeActionProvider"], true);
-}
-
-#[test]
-fn dynamic_and_static_action_options_honor_documentation_support() {
-    for supports_documentation in [false, true] {
-        for dynamic in [false, true] {
-            let filter = CapabilityFilter::new();
-            filter.set_client(json!({"textDocument": {
-                "codeAction": {
-                    "dynamicRegistration": dynamic,
-                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}},
-                    "documentationSupport": supports_documentation,
-                },
-                "rename": {"prepareSupport": true, "dynamicRegistration": dynamic}
-            }}));
-            let mut registrations = Registrations::default();
-            let mut capabilities = ServerCapabilities::default();
-            registrations.initialize(&offered_kinds(), &filter, &mut capabilities);
-            let advertised = serde_json::to_value(capabilities).unwrap();
-            let due = registrations.due(AvailabilityLevel::FullSemantic);
-            let options = if dynamic {
-                assert!(advertised.get("codeActionProvider").is_none());
-                due.iter()
-                    .find(|r| r.method == "textDocument/codeAction")
-                    .unwrap()
-                    .register_options
-                    .as_ref()
-                    .unwrap()
-            } else {
-                &advertised["codeActionProvider"]
-            };
-            assert_eq!(
-                options.get("documentation").is_some(),
-                supports_documentation
-            );
-            assert!(options["codeActionKinds"].is_array());
-            let rename = if dynamic {
-                due.iter()
-                    .find(|r| r.method == "textDocument/rename")
-                    .unwrap()
-                    .register_options
-                    .as_ref()
-                    .unwrap()
-            } else {
-                &advertised["renameProvider"]
-            };
-            assert_eq!(rename["prepareProvider"], true);
-        }
-    }
-}
 
 // LSP capability names, registration methods and provider properties.
 // Lexical features are advertised at initialize for every client.
@@ -435,7 +212,15 @@ async fn review_every_provider_registers_once_with_the_same_wire_options() {
         json!({"name": "vlie", "version": env!("CARGO_PKG_VERSION")})
     );
     assert_eq!(caps["positionEncoding"], "utf-8");
-    assert_eq!(PROVIDERS.len(), features().len());
+    let advertised = caps.as_object().unwrap().keys();
+    let mut advertised: Vec<&str> = advertised
+        .map(String::as_str)
+        .filter(|key| key.ends_with("Provider") && *key != "executeCommandProvider")
+        .collect();
+    let mut expected: Vec<&str> = PROVIDERS.iter().map(|provider| provider.2).collect();
+    advertised.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(advertised, expected);
     for &(_, _, provider, _) in PROVIDERS {
         assert!(caps.get(provider).is_some(), "{provider}: {static_answer}");
     }
@@ -624,12 +409,4 @@ async fn review_initialize_position_encodings_and_optional_progress_token() {
             Some("$/progress" | "window/workDoneProgress/create")
         )));
     }
-}
-
-fn offered_kinds() -> Vec<&'static str> {
-    CodeActionRegistry::default()
-        .offered_kinds()
-        .into_iter()
-        .map(vlie_ide_edit::code_action_api::CodeActionKind::as_str)
-        .collect()
 }

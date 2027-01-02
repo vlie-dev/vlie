@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-0518,
@@ -107,10 +107,12 @@ and error paths without adding test-only production exports. Unit-test
 coverage is independent of the gold suites: a gold fixture never
 replaces or forbids focused unit tests, and no unit test is omitted or
 deleted solely because gold fixtures exercise the same input
-(`REQ-9419`). Every workspace crate is covered by isolated unit tests
-for its public API, invariants, error paths, incremental recomputation
+(`REQ-9419`). Every workspace crate is covered by isolated unit tests in
+its companion `tests/crates/<crate>-tests/` package exercising its
+public API, invariants, error paths, incremental recomputation
 (`REQ-9422`), concurrency/cancellation, and port contracts using
-`tests/crates/vlie-test-mocks/` (`REQ-9420`). The VFS, workspace writes,
+`tests/crates/vlie-test-mocks/` (including `lsp::Wire` for editor-end
+JSON-RPC wire interactions) (`REQ-9420`). The VFS, workspace writes,
 workspace extensions, workspace bootstrap and workspace Git have
 separate companion test crates. Their CI subjects include
 `Workspace, Git and VFS` and `Workspace writes`.

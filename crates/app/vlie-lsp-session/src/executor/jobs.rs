@@ -212,7 +212,9 @@ pub fn register(router: &mut Router<ServerState>) {
 /// generation of the active watcher.
 #[derive(Clone, Copy)]
 pub enum DiskKind {
+    /// Request-bound disk work tied to the caller's request cancellation.
     Request,
+    /// Notification-bound disk work tied to the active watch generation.
     Notification,
 }
 

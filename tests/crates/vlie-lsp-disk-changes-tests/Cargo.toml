@@ -1,0 +1,31 @@
+[package]
+name = "vlie-lsp-disk-changes-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Disk event admission, membership, and rescan contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-lsp-disk-changes = { path = "../../../crates/app/vlie-lsp-disk-changes" }
+vlie-lsp-usage-collection = { path = "../../../crates/app/vlie-lsp-usage-collection" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["lsp", "usages"] }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

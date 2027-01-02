@@ -116,14 +116,6 @@ impl ServerState {
         if !apply(self) {
             return false;
         }
-        #[cfg(feature = "test-utils")]
-        if let Some(fault) = self.change_fault {
-            let text = self
-                .open_file(uri)
-                .and_then(|file| self.workspace.db.lookup_file(file))
-                .map(|source| source.content(&self.workspace.db).clone());
-            fault(change, &uri.0, text.as_deref());
-        }
         unfinished.finished = true;
         self.poisoned.finish(pending);
         true

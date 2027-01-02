@@ -128,8 +128,23 @@ impl Place {
     /// Whether the build walk enters this directory. A build tree's root
     /// is admitted by its caller; nested repositories in the build are not.
     pub fn enters_directory(self, directory: &Path, relative: &Path) -> bool {
+        self.enters_directory_with(
+            directory,
+            relative,
+            vlie_project_model::trust::has_vcs_root_marker,
+        )
+    }
+
+    /// Whether the build walk enters `directory`, using `has_vcs_marker` to
+    /// detect nested VCS repository roots.
+    pub fn enters_directory_with(
+        self,
+        directory: &Path,
+        relative: &Path,
+        has_vcs_marker: impl Fn(&Path) -> bool,
+    ) -> bool {
         match self.within(relative) {
-            Some(Self::Build { .. }) => !vlie_project_model::trust::has_vcs_root_marker(directory),
+            Some(Self::Build { .. }) => !has_vcs_marker(directory),
             Some(Self::BuildSrc | Self::PluginSources) => true,
             None => false,
         }
@@ -138,6 +153,17 @@ impl Place {
     /// Whether the walk of `tree` can reach a file at `path`. This probes
     /// the same directory boundaries as discovery, without walking siblings.
     pub fn reaches_file(self, tree: &Path, path: &Path) -> bool {
+        self.reaches_file_with(tree, path, vlie_project_model::trust::has_vcs_root_marker)
+    }
+
+    /// Whether the walk of `tree` can reach `path`, evaluating nested VCS
+    /// boundaries through `has_vcs_marker`.
+    pub fn reaches_file_with(
+        self,
+        tree: &Path,
+        path: &Path,
+        has_vcs_marker: impl Fn(&Path) -> bool,
+    ) -> bool {
         let Ok(relative) = path.strip_prefix(tree) else {
             return false;
         };
@@ -147,7 +173,7 @@ impl Place {
                 parent
                     .ancestors()
                     .take_while(|dir| !dir.as_os_str().is_empty())
-                    .all(|dir| self.enters_directory(&tree.join(dir), dir))
+                    .all(|dir| self.enters_directory_with(&tree.join(dir), dir, &has_vcs_marker))
             })
     }
 

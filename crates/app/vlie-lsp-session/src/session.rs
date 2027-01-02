@@ -99,6 +99,10 @@ impl SessionEndpoint {
         *self.client.lock() = Some(state.client().clone());
     }
 
+    /// Update the canonical workspace folder roots published for this session.
+    ///
+    /// # Errors
+    /// Returns an error when the daemon host refuses the folder transition.
     pub fn set_roots(self: &Arc<Self>, roots: &[PathBuf]) -> Result<(), FoldersRefused> {
         let mut next: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
         next.sort();
@@ -118,12 +122,15 @@ impl SessionEndpoint {
         Ok(())
     }
 
+    /// Detach this session endpoint, clearing its published roots, client
+    /// handle, and attached workspace actor reference.
     pub fn detach(self: &Arc<Self>) {
         // A change that only removes folders joins no writers.
         if let Err(refused) = self.set_roots(&[]) {
             tracing::warn!("{refused}");
         }
         drop(self.client.lock().take());
+        drop(self.actor.lock().take());
     }
 
     /// Submit work to the editor's serialized workspace turn.

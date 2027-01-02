@@ -1,0 +1,87 @@
+[package]
+name = "vlie-lsp-session-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "LSP session actor, workspace lifecycle, and synchronization contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+smol_str = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "test-util", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+tower = "0.5"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
+vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
+vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
+vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation" }
+vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
+vlie-ide-rename = { path = "../../../crates/ide/vlie-ide-rename" }
+vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
+vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-lsp-build-state = { path = "../../../crates/app/vlie-lsp-build-state" }
+vlie-lsp-delivery = { path = "../../../crates/app/vlie-lsp-delivery" }
+vlie-lsp-disk-changes = { path = "../../../crates/app/vlie-lsp-disk-changes" }
+vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
+vlie-lsp-execution = { path = "../../../crates/app/vlie-lsp-execution" }
+vlie-lsp-memory = { path = "../../../crates/app/vlie-lsp-memory" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling" }
+vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session" }
+vlie-lsp-usage-collection = { path = "../../../crates/app/vlie-lsp-usage-collection" }
+vlie-lsp-watch = { path = "../../../crates/app/vlie-lsp-watch" }
+vlie-lsp-workspace-indexing = { path = "../../../crates/app/vlie-lsp-workspace-indexing" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["lsp", "lsp-indexing", "lsp-ports", "scheduling", "usages"] }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
+vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

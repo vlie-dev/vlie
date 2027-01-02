@@ -5,19 +5,11 @@ use std::future::ready;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use async_lsp::{AnyRequest, ErrorCode, LspService, ResponseError};
+use async_lsp::{ErrorCode, ResponseError};
 use parking_lot::Mutex;
-use tower::{Layer, Service};
 
-use gen_lsp_types::{InitializeRequest, ShutdownRequest};
+use gen_lsp_types::InitializeRequest;
 use serde_json::{Value, json};
-use vlie_lsp_protocol::capabilities::CapabilityFilter;
-use vlie_lsp_protocol::lifecycle::*;
-use vlie_lsp_protocol::router::Router;
-
-fn request(method: &str, params: &Value) -> AnyRequest {
-    serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()
-}
 
 /// The client must finish the one initialized notification before
 /// issuing ordinary requests. Invalid or repeated notifications cannot
@@ -64,83 +56,6 @@ async fn review_initialized_is_accepted_only_once_after_the_response() {
     wire.send_request(2, "test/initializedCount", Value::Null)
         .await;
     assert_eq!(wire.response(2).await["result"], json!(1));
-}
-
-#[tokio::test]
-async fn malformed_lifecycle_requests_leave_the_phase_unchanged() {
-    let mut router = Router::new((), Arc::new(CapabilityFilter::new()));
-    router.request::<InitializeRequest, _>(|_, _| ready(Ok(Default::default())));
-    router.request::<ShutdownRequest, _>(|_, ()| ready(Ok(())));
-    let exit = ExitStatus::default();
-    let mut lifecycle = LifecycleLayer::new(exit.clone()).layer(router);
-    let error = lifecycle
-        .call(request("initialize", &json!({})))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
-    let error = lifecycle
-        .call(request("shutdown", &Value::Null))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::SERVER_NOT_INITIALIZED);
-    let error = lifecycle
-        .call(request(
-            "initialize",
-            &json!({"processId": -1, "rootUri": null, "capabilities": {}}),
-        ))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
-    let initialize = lifecycle.call(request(
-        "initialize",
-        &json!({"processId": null, "rootUri": null, "capabilities": {}}),
-    ));
-    let error = lifecycle
-        .call(request("shutdown", &Value::Null))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::SERVER_NOT_INITIALIZED);
-    initialize.await.unwrap();
-    let malformed_exit =
-        serde_json::from_value(json!({"method": "exit", "params": {"unexpected": true}})).unwrap();
-    assert!(lifecycle.notify(malformed_exit).is_continue());
-    let error = lifecycle
-        .call(request("shutdown", &json!({"unexpected": true})))
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
-    assert_eq!(exit.code(), 1);
-    lifecycle
-        .call(request("shutdown", &Value::Null))
-        .await
-        .unwrap();
-    assert_eq!(exit.code(), 0);
-}
-
-/// REQ-1296, REQ-9810: an integer past the range of a `uinteger` is refused before the
-/// handshake begins, so the client can still initialize the session.
-#[tokio::test]
-async fn an_initialize_request_past_the_range_of_a_uinteger_can_be_repeated() {
-    const LAST: u32 = i32::MAX.unsigned_abs();
-    let mut router = Router::new((), Arc::new(CapabilityFilter::new()));
-    router.request::<InitializeRequest, _>(|_, _| ready(Ok(Default::default())));
-    let mut lifecycle = LifecycleLayer::new(ExitStatus::default()).layer(router);
-    let initialize = |limit: u32| {
-        let folding = json!({"rangeLimit": limit});
-        request(
-            "initialize",
-            &json!({
-                "processId": null, "rootUri": null,
-                "capabilities": {"textDocument": {"foldingRange": folding}}
-            }),
-        )
-    };
-    for limit in [LAST + 1, u32::MAX] {
-        let error = lifecycle.call(initialize(limit)).await.unwrap_err();
-        assert_eq!(error.code, ErrorCode::INVALID_PARAMS, "{error}");
-        assert_eq!(error.data, None);
-    }
-    lifecycle.call(initialize(LAST)).await.unwrap();
 }
 
 /// Record the handshake's required and optional fields at the typed

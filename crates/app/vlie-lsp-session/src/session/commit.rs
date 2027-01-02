@@ -7,6 +7,7 @@ use crate::server::WorkspaceData;
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 
 impl WorkspaceData {
+    /// Capture every attached connection's open buffers sorted by owner and path.
     pub fn commit_buffers(&self) -> Vec<OpenBuffer> {
         self.commit_buffers_named(&self.session_names())
     }

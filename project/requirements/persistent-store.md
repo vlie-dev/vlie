@@ -241,11 +241,16 @@ cache corrupt rather than crash.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
-  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/replay.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/rescan.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/watch.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/registration.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/native.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs]
 
 Warm start MUST start the file system watcher before walking for new
 files, and process the events accumulated during the walk. When events
@@ -283,11 +288,14 @@ lock MUST be treated as stale.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-lsp-execution-tests/tests/it/reruns.rs,
+  tests/crates/vlie-lsp-scheduling-tests/tests/it/revisions.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/executor_reruns.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_teardown.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs]
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed
 before, it MUST NOT parse or lower again any source file whose content
@@ -324,10 +332,16 @@ path identify the same files.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
+  tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs,
+  tests/crates/vlie-lsp-execution-tests/tests/it/start.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/capacities.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/mapped_pages.rs,
+  tests/crates/vlie-lsp-scheduling-tests/tests/it/priority.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/executor.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/idle.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
-  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs,
   tests/crates/vlied-tests/tests/it/check_core_contract.rs,
   tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
@@ -393,7 +407,7 @@ maintenance operations on unrelated directories MUST be independent.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 

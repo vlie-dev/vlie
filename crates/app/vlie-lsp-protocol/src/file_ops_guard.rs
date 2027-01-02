@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Maximum number of in-flight file-creation guards retained per connection.
-pub const MAX_IN_FLIGHT: usize = 1024;
+/// The most paths each of a connection's two guards holds.
+const MAX_IN_FLIGHT: usize = 1024;
 
 /// Per-connection guard preventing duplicate or re-entrant file-creation edits.
 #[derive(Debug, Default)]

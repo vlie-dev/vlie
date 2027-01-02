@@ -15,7 +15,8 @@ pub struct HostLink {
     roots: Mutex<Vec<PathBuf>>,
     memo_bytes: Mutex<Option<usize>>,
     relief: Mutex<Relief>,
-    wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// The connection whose main loop serves the host's requests.
+    leader: Mutex<Option<Client>>,
 }
 
 /// Where a host's request for memory stands, since its budget last held.
@@ -50,8 +51,10 @@ impl HostLink {
             }
             *relief = Relief::Pending;
         }
-        if let Some(wake) = self.wake.lock().as_ref() {
-            wake();
+        if let Some(leader) = self.leader.lock().as_ref() {
+            // A leader that left hears nothing. The host asks again, and the
+            // next leader is bound by then.
+            let _ = leader.emit(Relieve);
         }
     }
 
@@ -73,22 +76,20 @@ impl HostLink {
         }
     }
 
+    /// Publish the canonical folders the session's editors attached.
     pub fn publish_roots(&self, roots: Vec<PathBuf>) {
         *self.roots.lock() = roots;
     }
 
+    /// Publish a measured lower bound of the session's memo bytes.
     pub fn publish_memo_bytes(&self, bytes: usize) {
         *self.memo_bytes.lock() = Some(bytes);
     }
 
-    /// Route relief to the current workspace leader.
+    /// Route relief to the current workspace leader, whose main loop takes
+    /// each request as a [`Relieve`] event.
     pub fn bind_client(&self, client: Client) {
-        self.on_relieve(move || drop(client.emit(Relieve)));
-    }
-
-    /// Set how the host's request reaches the session.
-    pub fn on_relieve(&self, wake: impl Fn() + Send + Sync + 'static) {
-        *self.wake.lock() = Some(Box::new(wake));
+        *self.leader.lock() = Some(client);
     }
 }
 

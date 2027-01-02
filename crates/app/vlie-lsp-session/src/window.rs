@@ -25,8 +25,7 @@ use vlie_lsp_delivery::window as delivery_window;
 use vlie_lsp_delivery::window::TelemetryEvent;
 
 pub use vlie_lsp_protocol::window_log::{
-    CLIENT_LOG_TARGET, SharedTrace, Trace, log_error, log_info, log_warning, send_log, show_error,
-    show_warning,
+    Trace, log_error, log_info, log_warning, show_error, show_warning,
 };
 
 /// Log detail while the client traces.

@@ -133,7 +133,7 @@ impl OpenBuffer {
                         },
                     },
                     edits: vec![Edit::TextEdit(TextEdit {
-                        range: codec.range(0, buffer.text.len() as u32),
+                        range: codec.range(0, u32::try_from(buffer.text.len()).unwrap_or(u32::MAX)),
                         new_text: text.clone(),
                     })],
                 })
@@ -157,10 +157,13 @@ impl OpenBuffer {
             Ok(Ok(reply)) => {
                 let reason = reply.failure_reason.unwrap_or_default();
                 if first.client.filter().negotiated().aborts_workspace_edit {
-                    match reply.failed_change {
+                    match reply
+                        .failed_change
+                        .and_then(|index| usize::try_from(index).ok())
+                    {
                         Some(index) => Err(failure(
                             ApplyFailureKind::Rejected(reason),
-                            (index as usize).min(edits.len()),
+                            index.min(edits.len()),
                         )),
                         None => Err(failure(ApplyFailureKind::UnspecifiedRejection(reason), 0)),
                     }

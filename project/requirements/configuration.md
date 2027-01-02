@@ -226,6 +226,7 @@ displayed at its resolved severity.
   tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs,
+  tests/crates/vlie-lsp-editor-state-tests/tests/it/format_configs.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
   tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
@@ -296,6 +297,7 @@ on a newer version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-lsp-editor-state-tests/tests/it/format_configs.rs,
   crates/base/vlie-core/src/user_config_path.rs,
   crates/app/vlie-lsp/src/formatting.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,

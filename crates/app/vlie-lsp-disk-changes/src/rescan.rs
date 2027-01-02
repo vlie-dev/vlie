@@ -17,24 +17,18 @@ type OperationOutcome = Option<Result<(), String>>;
 pub struct OperationWait(watch::Receiver<OperationOutcome>);
 
 impl OperationWait {
+    /// Wait until the batch is applied.
+    ///
+    /// # Errors
+    ///
+    /// Fails the request when the batch could not be read or applied, or the
+    /// workspace closed before it was.
     pub async fn ready(mut self) -> Result<(), ResponseError> {
-        let result = self.0.wait_for(Option::is_some).await.map_err(|_| {
-            ResponseError::new(
-                ErrorCode::REQUEST_FAILED,
-                "workspace closed during file operations",
-            )
-        })?;
-        match result.as_ref() {
-            Some(Ok(())) => Ok(()),
-            Some(Err(message)) => Err(ResponseError::new(
-                ErrorCode::REQUEST_FAILED,
-                message.clone(),
-            )),
-            None => Err(ResponseError::new(
-                ErrorCode::REQUEST_FAILED,
-                "file operations did not settle",
-            )),
-        }
+        let settled = self.0.wait_for(Option::is_some).await.ok();
+        settled
+            .and_then(|outcome| outcome.clone())
+            .unwrap_or_else(|| Err("workspace closed during file operations".to_owned()))
+            .map_err(|message| ResponseError::new(ErrorCode::REQUEST_FAILED, message))
     }
 }
 
@@ -50,10 +44,6 @@ pub(super) struct Rescans {
 }
 
 impl Rescans {
-    pub(super) fn events(&self) -> &[RawFileEvent] {
-        self.events.events()
-    }
-
     pub(super) fn forget(&mut self) {
         self.events.clear();
         self.settled.clear();
@@ -104,7 +94,9 @@ impl Rescans {
 /// What a rescan read from disk, off the main loop under watch generation
 /// `generation`.
 pub struct Rescanned {
+    /// The watch generation the read began in.
     pub generation: u64,
+    /// What the disk held, or why it could not be read.
     pub stage: Result<DiskStage, String>,
 }
 

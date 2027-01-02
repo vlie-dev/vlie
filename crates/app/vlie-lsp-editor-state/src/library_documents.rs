@@ -7,7 +7,6 @@ use std::collections::VecDeque;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
 use vlie_ide_declaration_rendering::library::LibraryDocument;
 use vlie_lsp_protocol::library_uris::LibraryUris;
 
@@ -108,59 +107,45 @@ const MAX_SERVED: usize = 256;
 /// after the project model changes (REQ-9875).
 #[derive(Debug, Default)]
 pub struct Served {
-    texts: FxHashMap<String, u64>,
-    order: VecDeque<String>,
+    /// The least recently served document first.
+    documents: VecDeque<(String, u64)>,
 }
 
 impl Served {
-    /// Record that the client got text hashing to `hash` for `path`.
+    /// Record that the client got text hashing to `hash` for `path`. A
+    /// full table gives up the document served longest ago.
     pub fn serve(&mut self, path: String, hash: u64) {
-        if self.texts.insert(path.clone(), hash).is_some() {
-            self.order.retain(|existing| existing != &path);
-        } else {
-            while self.texts.len() > MAX_SERVED
-                && let Some(oldest) = self.order.pop_front()
-            {
-                self.texts.remove(&oldest);
-            }
+        self.forget(&path);
+        if self.documents.len() == MAX_SERVED {
+            self.documents.pop_front();
         }
-        self.order.push_back(path);
+        self.documents.push_back((path, hash));
     }
 
     /// Forget the document at `path`, which the client closed.
     pub fn forget(&mut self, path: &str) {
-        if self.texts.remove(path).is_some() {
-            self.order.retain(|existing| existing != path);
-        }
+        self.documents.retain(|(served, _)| served != path);
     }
 
     /// How many documents the client was served and hasn't closed.
     pub fn len(&self) -> usize {
-        self.texts.len()
+        self.documents.len()
     }
 
     /// Whether no library documents are currently recorded as served.
     pub fn is_empty(&self) -> bool {
-        self.texts.is_empty()
+        self.documents.is_empty()
     }
 
     /// Whether `path` is currently tracked as served.
     pub fn contains_key(&self, path: &str) -> bool {
-        self.texts.contains_key(path)
+        self.documents.iter().any(|(served, _)| served == path)
     }
 
-    /// Number of retained LRU order entries, for allocation bound tests.
-    #[cfg(feature = "test-utils")]
-    pub fn order_len(&self) -> usize {
-        self.order.len()
-    }
-
-    /// Snapshot of `(path, hash)` entries for all currently served documents.
+    /// The `(path, hash)` of every served document, the least recently
+    /// served first.
     pub fn snapshot(&self) -> Vec<(String, u64)> {
-        self.texts
-            .iter()
-            .map(|(path, hash)| (path.clone(), *hash))
-            .collect()
+        self.documents.iter().cloned().collect()
     }
 }
 

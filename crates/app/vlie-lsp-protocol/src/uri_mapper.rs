@@ -52,13 +52,13 @@ impl UriMapper {
     }
 
     /// Whether library document locations can be named for this client.
-    pub fn library_locations_available(&self) -> bool {
+    pub(crate) fn library_locations_available(&self) -> bool {
         self.library.locations_available()
     }
 
     /// The client's URI for the library document `document`, or `None`
     /// when it has none.
-    pub fn library_uri(
+    pub(crate) fn library_uri(
         &self,
         document: &vlie_ide_declaration_rendering::library::LibraryDocument,
     ) -> Option<gen_lsp_types::Uri> {
@@ -108,7 +108,7 @@ impl UriMapper {
     }
 
     /// The client's URI for an existing source, using its recorded path.
-    pub fn source_uri(&self, db: &VlieDatabase, source: SourceFile) -> gen_lsp_types::Uri {
+    pub(crate) fn source_uri(&self, db: &VlieDatabase, source: SourceFile) -> gen_lsp_types::Uri {
         let path = vlie_core::path_from_logical(source.path(db).as_str());
         self.uri(source.file_id(db), &path)
     }

@@ -13,9 +13,6 @@
 //! whether a document is open. The loop also releases mapped workspace
 //! pages under pressure between requests, without cancelling work.
 
-#[cfg(feature = "test-utils")]
-pub mod test_utils;
-
 use std::ops::ControlFlow;
 use std::time::Instant;
 
@@ -171,7 +168,7 @@ pub fn rebuild(state: &mut ServerState) {
 }
 
 /// [`rebuild`] into `fresh`, an empty database.
-fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
+pub fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
     state.workspace.diagnostics.lock().clear();
     state.workspace.db = state.workspace.db.rebuild_into(fresh);
     state.workspace.rebuilds.storage_rebuilt();

@@ -8013,15 +8013,10 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
- "tempfile",
- "thiserror",
  "tokio",
  "tokio-util",
- "tower",
  "tracing",
- "tracing-subscriber",
  "vlie-analysis",
- "vlie-config",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-diagnostics",
@@ -8039,23 +8034,16 @@ dependencies = [
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
  "vlie-ide-text-search",
- "vlie-ipc",
- "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp-delivery",
  "vlie-lsp-editor-state",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-session",
- "vlie-parse-queries",
- "vlie-release-check",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-store",
  "vlie-sync-dispatch",
  "vlie-vfs",
- "vlie-workspace",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -8064,6 +8052,18 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rustc-hash 2.1.4",
  "vlie-sync-dispatch",
+ "vlie-vfs",
+]
+
+[[package]]
+name = "vlie-lsp-build-state-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "tempfile",
+ "vlie-lsp-build-state",
+ "vlie-sync-dispatch",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-vfs",
 ]
 
@@ -8097,6 +8097,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lsp-delivery-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "gen-lsp-types",
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smol_str",
+ "tempfile",
+ "tokio",
+ "vlie-analysis",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-diagnostic-reports",
+ "vlie-lsp-delivery",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-execution",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-sync-dispatch",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-vfs",
+ "vlie-workspace",
+]
+
+[[package]]
 name = "vlie-lsp-disk-changes"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8108,6 +8143,25 @@ dependencies = [
  "vlie-lsp-usage-collection",
  "vlie-salsa",
  "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
+]
+
+[[package]]
+name = "vlie-lsp-disk-changes-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "tempfile",
+ "tokio",
+ "vlie-core",
+ "vlie-lsp-disk-changes",
+ "vlie-lsp-usage-collection",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
 ]
@@ -8142,6 +8196,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lsp-editor-state-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "gen-lsp-types",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-source-generation",
+ "vlie-ide-symbol-queries",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-protocol",
+ "vlie-project-model",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-vfs",
+ "vlie-workspace",
+]
+
+[[package]]
 name = "vlie-lsp-execution"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8153,6 +8233,26 @@ dependencies = [
  "vlie-lsp-scheduling",
  "vlie-runtime",
  "vlie-salsa",
+]
+
+[[package]]
+name = "vlie-lsp-execution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "futures",
+ "gen-lsp-types",
+ "parking_lot 0.13.0",
+ "tokio",
+ "tokio-util",
+ "vlie-core",
+ "vlie-lsp-execution",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -8172,6 +8272,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lsp-memory-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "tokio",
+ "vlie-core",
+ "vlie-lsp-memory",
+ "vlie-lsp-protocol",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-lsp-protocol"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8184,15 +8302,12 @@ dependencies = [
  "salsa",
  "serde",
  "serde_json",
- "smol_str",
  "thiserror",
  "tokio",
- "tokio-util",
  "tower",
  "tracing",
  "tracing-subscriber",
  "vlie-analysis",
- "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
  "vlie-ide-completion",
@@ -8208,6 +8323,40 @@ dependencies = [
  "vlie-salsa",
  "vlie-sync-core",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlie-lsp-protocol-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "futures",
+ "gen-lsp-types",
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smol_str",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-completion",
+ "vlie-ide-decorations",
+ "vlie-ide-semantic-tokens",
+ "vlie-ide-symbol-queries",
+ "vlie-lsp-protocol",
+ "vlie-parse-queries",
+ "vlie-project-model",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -8232,15 +8381,75 @@ dependencies = [
 name = "vlie-lsp-scheduling-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "async-lsp",
+ "futures",
  "gen-lsp-types",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tower",
  "vlie-analysis",
+ "vlie-core",
+ "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
+ "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
 ]
 
 [[package]]
 name = "vlie-lsp-session"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "futures",
+ "gen-lsp-types",
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "smol_str",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-ide-code-actions",
+ "vlie-ide-diagnostic-reports",
+ "vlie-ide-edit",
+ "vlie-ide-symbol-queries",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-lsp-build-state",
+ "vlie-lsp-delivery",
+ "vlie-lsp-disk-changes",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-execution",
+ "vlie-lsp-memory",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-lsp-usage-collection",
+ "vlie-lsp-watch",
+ "vlie-lsp-workspace-indexing",
+ "vlie-parse-queries",
+ "vlie-release-check",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-sync-dispatch",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-extensions",
+ "vlie-workspace-writes",
+]
+
+[[package]]
+name = "vlie-lsp-session-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "async-lsp",
@@ -8261,13 +8470,25 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vlie-analysis",
+ "vlie-binary-archives",
  "vlie-config",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-fixtures",
+ "vlie-hir-queries",
  "vlie-ide-code-actions",
+ "vlie-ide-completion",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-decorations",
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
+ "vlie-ide-invalidation",
+ "vlie-ide-navigation-targets",
+ "vlie-ide-rename",
+ "vlie-ide-semantic-tokens",
+ "vlie-ide-signature",
  "vlie-ide-symbol-queries",
+ "vlie-ide-workspace-indexes",
  "vlie-ipc",
  "vlie-item-tree",
  "vlie-library-index",
@@ -8279,6 +8500,7 @@ dependencies = [
  "vlie-lsp-memory",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
+ "vlie-lsp-session",
  "vlie-lsp-usage-collection",
  "vlie-lsp-watch",
  "vlie-lsp-workspace-indexing",
@@ -8286,7 +8508,11 @@ dependencies = [
  "vlie-release-check",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-source-index",
+ "vlie-store",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-extensions",
@@ -8352,12 +8578,14 @@ dependencies = [
  "vlie-lsp-watch",
  "vlie-lsp-workspace-indexing",
  "vlie-parse-queries",
+ "vlie-project-model",
  "vlie-release-check",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-source-index",
  "vlie-store",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
@@ -8388,6 +8616,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lsp-usage-collection-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "tempfile",
+ "vlie-core",
+ "vlie-ide-workspace-indexes",
+ "vlie-item-tree",
+ "vlie-lsp-execution",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-lsp-usage-collection",
+ "vlie-salsa",
+ "vlie-store",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-vfs",
+ "vlie-workspace",
+]
+
+[[package]]
 name = "vlie-lsp-watch"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -8409,14 +8661,18 @@ dependencies = [
 name = "vlie-lsp-watch-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "async-lsp",
  "serde_json",
  "tempfile",
+ "tokio",
  "vlie-core",
  "vlie-lsp-protocol",
  "vlie-lsp-watch",
  "vlie-sync-dispatch",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
+ "vlie-workspace-extensions",
 ]
 
 [[package]]
@@ -8428,6 +8684,28 @@ dependencies = [
  "vlie-lsp-delivery",
  "vlie-lsp-protocol",
  "vlie-salsa",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-git",
+]
+
+[[package]]
+name = "vlie-lsp-workspace-indexing-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "vlie-ide-workspace-indexes",
+ "vlie-item-tree",
+ "vlie-lsp-delivery",
+ "vlie-lsp-protocol",
+ "vlie-lsp-workspace-indexing",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-git",
@@ -9355,12 +9633,17 @@ name = "vlie-test-mocks"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
+ "async-lsp",
+ "futures",
  "notify",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
+ "salsa",
  "semver",
  "serde_json",
  "smol_str",
+ "tokio",
+ "tokio-util",
  "vlie-analysis",
  "vlie-binary-archives",
  "vlie-compiler-options",
@@ -9376,13 +9659,28 @@ dependencies = [
  "vlie-inference-member-attribution",
  "vlie-item-tree",
  "vlie-library-index",
+ "vlie-lsp-build-state",
+ "vlie-lsp-delivery",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-execution",
+ "vlie-lsp-protocol",
+ "vlie-lsp-scheduling",
+ "vlie-lsp-usage-collection",
+ "vlie-lsp-watch",
+ "vlie-lsp-workspace-indexing",
  "vlie-mcp",
  "vlie-name-resolution",
+ "vlie-parse-queries",
  "vlie-release-check",
+ "vlie-runtime",
  "vlie-salsa",
  "vlie-script-execution",
+ "vlie-store",
+ "vlie-sync-dispatch",
  "vlie-type-model",
  "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-git",
  "vlie-workspace-writes",
  "vlie-xtask-core",
 ]
@@ -9392,9 +9690,11 @@ name = "vlie-test-mocks-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
  "semver",
  "serde_json",
  "tempfile",
+ "tokio",
  "vlie-analysis",
  "vlie-compiler-options",
  "vlie-core",
@@ -9407,6 +9707,13 @@ dependencies = [
  "vlie-inference-context",
  "vlie-inference-flow-facts",
  "vlie-item-tree",
+ "vlie-lsp-build-state",
+ "vlie-lsp-delivery",
+ "vlie-lsp-editor-state",
+ "vlie-lsp-protocol",
+ "vlie-lsp-usage-collection",
+ "vlie-lsp-watch",
+ "vlie-lsp-workspace-indexing",
  "vlie-mcp",
  "vlie-name-resolution",
  "vlie-release-check",
@@ -9415,6 +9722,7 @@ dependencies = [
  "vlie-script",
  "vlie-store",
  "vlie-sync-core",
+ "vlie-sync-dispatch",
  "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",

@@ -1,0 +1,40 @@
+[package]
+name = "vlie-lsp-usage-collection-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Usage collection permit, turn, and writeback contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-lsp-execution = { path = "../../../crates/app/vlie-lsp-execution" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling" }
+vlie-lsp-usage-collection = { path = "../../../crates/app/vlie-lsp-usage-collection" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["usages"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[[test]]
+name = "allocation"
+path = "tests/allocation.rs"

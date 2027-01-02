@@ -101,7 +101,7 @@ impl SemanticCache {
 
 /// The legend and the forms the server serves, for the `initialize` result
 /// and a dynamic registration.
-pub fn options() -> Value {
+pub(crate) fn options() -> Value {
     json!({
         "legend": {
             "tokenTypes": vlie_ide_semantic_tokens::TOKEN_TYPES,

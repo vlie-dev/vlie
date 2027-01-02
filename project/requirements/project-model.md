@@ -110,7 +110,8 @@ and editors that do not provide their own workspace-trust prompt.
 - revised: 2026-12-29
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+- tests: [tests/crates/vlie-lsp-build-state-tests/tests/it/sync.rs,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
@@ -327,10 +328,9 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_staleness_race.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
-  tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
+- tests: [tests/crates/vlie-lsp-build-state-tests/tests/it/staleness.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/staleness.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/watch.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
@@ -338,6 +338,11 @@ later or a `JAVA_HOME` setting.
   tests/crates/vlie-sync-inputs-tests/tests/hashes.rs,
   tests/crates/vlie-sync-inputs-tests/tests/contracts/input_hash.rs,
   tests/crates/vlie-sync-inputs-tests/tests/input_hash.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/watchers.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/paths.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/native.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/inputs.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When a build file changes after the last sync or a model lacks current
@@ -734,9 +739,9 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
-  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_sync_contracts.rs,
   tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+  tests/crates/vlie-lsp-build-state-tests/tests/it/sync.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/sync.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as

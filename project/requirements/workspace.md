@@ -191,6 +191,8 @@ class into an error.
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/portable_compilation_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/cache_identity.rs,
   tests/crates/vlie-project-tests/tests/it/project_model_relocation.rs,

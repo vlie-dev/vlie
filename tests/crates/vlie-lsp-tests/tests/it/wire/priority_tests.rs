@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use vlie_lsp_tests::wire::ServeWire as _;
 
 use async_lsp::ErrorCode;
 use gen_lsp_types::{
@@ -20,7 +21,6 @@ use vlie_salsa::VlieDatabase;
 use super::Wire;
 use vlie_lsp_protocol::cancellation::SERVER_CANCELLED;
 use vlie_lsp_protocol::router::Router;
-use vlie_lsp_scheduling::priority::*;
 use vlie_lsp_scheduling::revisions::Reruns;
 use vlie_lsp_session::executor::requests::request_snapshot;
 use vlie_lsp_session::executor::{on_each_job, on_job, spawn_disk_job, spawn_job};
@@ -239,18 +239,6 @@ async fn initialize_settled(wire: &mut Wire) {
     wire.wait_for_usage_collection().await;
 }
 
-#[test]
-fn interactive_requests_are_not_background() {
-    for method in [
-        "textDocument/completion",
-        "textDocument/hover",
-        "textDocument/definition",
-    ] {
-        assert!(!is_background(method), "{method}");
-    }
-    assert!(is_background("workspace/symbol"));
-}
-
 /// REQ-1300, REQ-9930: while a background request holds the only
 /// permit, a queued background request clones no snapshot and runs no
 /// work, Java and Kotlin completion, hover and definition answer at
@@ -259,7 +247,7 @@ fn interactive_requests_are_not_background() {
 #[tokio::test(flavor = "multi_thread")]
 async fn interactive_requests_answer_while_the_background_budget_is_spent() {
     let (search, held) = gate();
-    let mut wire = super::serve_with_priority(&PriorityLayer::new(1), move |router| {
+    let mut wire = super::serve_with_background(1, move |router| {
         register_search(router, search);
     });
     let capabilities = json!({"textDocument": {"diagnostic": {}}});
@@ -318,7 +306,7 @@ async fn interactive_requests_answer_while_the_background_budget_is_spent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_running_request_keeps_its_permit_until_its_thread_exits() {
     let (search, mut held) = gate();
-    let mut wire = super::serve_with_priority(&PriorityLayer::new(1), move |router| {
+    let mut wire = super::serve_with_background(1, move |router| {
         register_search(router, search);
     });
     initialize_settled(&mut wire).await;
@@ -471,7 +459,7 @@ async fn queued_requests_never_hold_up_an_edit_and_keep_their_rerun_policy() {
     let (entered, wait_entered) = oneshot::channel();
     let entered = Mutex::new(Some(entered));
     let hold_uri = "file:///priority/Hold.java";
-    let mut wire = super::serve_with_priority(&PriorityLayer::new(1), move |router| {
+    let mut wire = super::serve_with_background(1, move |router| {
         register_search(router, gate().0);
         router.request::<DocumentDiagnosticRequest, _>(move |state, params| {
             // Only the pull of `hold_uri` holds, and only once.
@@ -557,7 +545,7 @@ fn empty_report() -> DocumentDiagnosticReport {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_queued_request_never_runs() {
     let (search, mut held) = gate();
-    let mut wire = super::serve_with_priority(&PriorityLayer::new(1), move |router| {
+    let mut wire = super::serve_with_background(1, move |router| {
         register_search(router, search);
     });
     initialize_settled(&mut wire).await;
@@ -587,7 +575,7 @@ async fn a_cancelled_queued_request_never_runs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_internal_change_while_a_request_waits_answers_content_modified() {
     let (search, mut held) = gate();
-    let mut wire = super::serve_with_priority(&PriorityLayer::new(1), move |router| {
+    let mut wire = super::serve_with_background(1, move |router| {
         register_search(router, search);
         router.request::<InternalChange, _>(|state, _| {
             state.internal_change();

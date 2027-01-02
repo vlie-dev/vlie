@@ -4,6 +4,8 @@
 //! Indexing the workspace: the source scan, then the classpath, each read on
 //! a job off the main loop and installed on it (`REQ-8264`).
 
+use std::sync::Arc;
+
 use vlie_lsp_delivery::window::{Progress, TelemetryEvent};
 use vlie_lsp_workspace_indexing::{Classpath, ClasspathResult, Scan, Scanned, report_step};
 use vlie_salsa::AvailabilityLevel;
@@ -31,7 +33,7 @@ impl ServerState {
         crate::workspace::begin_watching(self);
         let reader = self.workspace.vfs.disk_reader();
         let cache = self.workspace_cache_dir.clone();
-        let hold = self.workspace.scan_hold.clone();
+        let scanner = Arc::clone(&self.workspace.source_scanner);
         let sharing = self.workspace.sharing.clone();
         let progress = progress.clone();
         let failed = progress.clone();
@@ -39,17 +41,7 @@ impl ServerState {
         crate::executor::spawn_disk_job(
             self,
             "source scan",
-            move || {
-                vlie_lsp_workspace_indexing::scan_sources(
-                    roots,
-                    &reader,
-                    &cache,
-                    hold.as_ref(),
-                    sharing.as_ref(),
-                    progress,
-                    started,
-                )
-            },
+            move || scanner.scan(roots, &reader, &cache, sharing.as_ref(), progress, started),
             move |message| Scanned::Failed {
                 progress: failed,
                 message,
@@ -74,6 +66,8 @@ impl ServerState {
             .is_some_and(|active| active.is(progress))
     }
 
+    /// Complete a cancelled source scan, preserving an already-indexed database or
+    /// installing an empty platform index when no database is warm yet.
     pub fn cancelled_scan(&mut self, progress: &Progress) {
         progress.end("Cancelled");
         crate::executor::indexing_failed(
@@ -112,6 +106,7 @@ impl ServerState {
         crate::watch::start_scanner(self);
     }
 
+    /// End an active indexing run on failure and restore background watchers.
     pub fn failed_index(&mut self, progress: &Progress, message: String) {
         self.workspace.indexing = None;
         self.scan_left_database();
@@ -119,6 +114,7 @@ impl ServerState {
         crate::executor::indexing_failed(self, async_lsp::ErrorCode::INTERNAL_ERROR, message);
     }
 
+    /// Apply the completed, cancelled, or failed source scan for the active index.
     pub fn scanned(&mut self, scanned: Scanned) {
         let progress = match &scanned {
             Scanned::Cancelled(progress) | Scanned::Failed { progress, .. } => progress,
@@ -217,6 +213,7 @@ impl ServerState {
             }
         }
         self.workspace.project_configs.clear();
+        self.workspace.baseline_paths.clear();
         self.workspace.db.set_diagnostics_configs(Vec::new());
         let root = roots.first().cloned();
         if self.initialize_project_configs() {
@@ -254,6 +251,7 @@ impl ServerState {
         );
     }
 
+    /// Apply the completed or failed classpath scan for the active index.
     pub fn classpathed(&mut self, result: ClasspathResult) {
         let progress = match &result {
             ClasspathResult::Done(result) => &result.progress,
@@ -337,11 +335,11 @@ impl ServerState {
         crate::usages::collect(self);
     }
 
-    /// Refresh every published disk-only [`vlie_workspace_git::SiblingBase`] after
+    /// Refresh every published disk-only `SiblingBase` after
     /// post-bootstrap disk changes or membership reconciliation so newly
     /// attaching siblings see the current on-disk state without ever exposing
     /// open editor overlays.
-    pub fn refresh_published_sibling_bases(&mut self) {
+    pub(crate) fn refresh_published_sibling_bases(&mut self) {
         if self.workspace.scanning_sources || self.workspace.published_roots.is_empty() {
             return;
         }

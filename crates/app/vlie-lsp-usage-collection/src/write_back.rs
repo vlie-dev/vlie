@@ -11,12 +11,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_ide_invalidation::DeclarationHash;
-use vlie_item_tree::persist::{BATCH_FILES, Batch, CheckoutStore, StoreEntry, StoredIndex};
+use vlie_item_tree::persist::{BATCH_FILES, StoreEntry, StoredIndex};
 use vlie_salsa::{SourceFile, UsageCounts, VlieDatabase};
 use vlie_store::StoreError;
 use vlie_vfs::{DiskRead, DiskReader, Vfs};
 
 use super::permits::Permits;
+use super::store::{EncodedBatch, UsageStore};
 use super::turns::{Access, Turns};
 use super::{Collector, Refreshed, UsageCollected};
 use vlie_lsp_execution::Snapshots;
@@ -38,7 +39,7 @@ struct Member {
 }
 
 /// What a write needs of the database before it goes to the disk.
-pub struct Prepared {
+struct Prepared {
     /// The views of each open document, by its place in the overlays.
     buffers: Vec<Vec<Buffer>>,
     /// The files of each folder, by its place in the stores.
@@ -47,7 +48,7 @@ pub struct Prepared {
 
 /// The open documents whose text isn't the saved one.
 #[derive(Default)]
-pub struct Unsaved {
+struct Unsaved {
     /// The saved content of each view, or `None` where the disk holds none.
     ids: FxHashMap<FileId, Option<ContentHash>>,
     /// What each one's saved text declares, or `None` for one with no
@@ -56,16 +57,6 @@ pub struct Unsaved {
 }
 
 impl Unsaved {
-    /// Number of unsaved views.
-    pub fn len(&self) -> usize {
-        self.ids.len()
-    }
-
-    /// Whether all views match saved text.
-    pub fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-    }
-
     /// What each of `members` holds on disk.
     fn saved(&self, members: &[Member]) -> Vec<StoreEntry> {
         members
@@ -83,7 +74,7 @@ impl Unsaved {
     /// Whether every unsaved buffer declares what its saved text does, so
     /// the workspace declaration fingerprint is the one the saved files
     /// alone give, which the next start computes.
-    pub fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
+    fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
         self.declarations.iter().all(|&(id, saved)| {
             db.lookup_file(id).is_some_and(|file| {
                 saved
@@ -98,7 +89,7 @@ impl Unsaved {
 /// The ordered live IDs and store a worker reads, without the writer's
 /// membership index.
 struct FolderSnapshot {
-    store: Arc<CheckoutStore>,
+    store: Arc<dyn UsageStore>,
     files: Vec<FileId>,
 }
 
@@ -108,13 +99,12 @@ pub struct IndexWrite {
     stores: Vec<FolderSnapshot>,
     reader: DiskReader,
     overlays: Vec<(PathBuf, Vec<FileId>)>,
-    permits: Permits,
     turns: Arc<Turns>,
 }
 
 impl IndexWrite {
     /// Capture the concrete store and VFS inputs for an off-writer collection.
-    pub fn new(collector: &Collector, roots: &[PathBuf], vfs: &Vfs) -> Self {
+    pub fn new(collector: &Collector, vfs: &Vfs) -> Self {
         Self {
             // The main loop can install another scan while this job runs.
             stores: collector
@@ -125,7 +115,6 @@ impl IndexWrite {
                     files: folder.files.iter().copied().collect(),
                 })
                 .collect(),
-            permits: Permits::new(collector.local_gate.clone(), roots),
             turns: collector.turns.clone(),
             reader: vfs.disk_reader(),
             overlays: vfs
@@ -136,16 +125,20 @@ impl IndexWrite {
     }
 
     /// Collect counts and persist indexes, or `None` when a change ended the
-    /// run. The run holds the workspace's permits from before its first query
-    /// to its end (REQ-0773).
+    /// run. The run holds `permits`, the workspace's, from before its first
+    /// query to its end (REQ-0773).
     ///
     /// # Errors
     ///
     /// Returns `Err` when a permit's lock file can't be opened or locked.
-    pub fn collect(&self, snapshots: &mut Snapshots) -> Option<std::io::Result<UsageCollected>> {
+    pub fn collect(
+        &self,
+        snapshots: &mut Snapshots,
+        permits: &Permits,
+    ) -> Option<std::io::Result<UsageCollected>> {
         let mut access = Access::new(snapshots, &self.turns);
         let started = access.read(|db| {
-            let held = self.permits.hold(db)?;
+            let held = permits.hold(db)?;
             Ok((held, self.count(db), self.prepare(db)))
         })?;
         let (_held, counts, prepared) = match started {
@@ -153,7 +146,7 @@ impl IndexWrite {
             Err(error) => return Some(Err(error)),
         };
         let rewritten = self.write(&mut access, &prepared)?;
-        let refreshed = self.refreshed(prepared, &rewritten);
+        let refreshed = self.refreshed(&mut access, prepared, &rewritten);
         Some(Ok(UsageCollected {
             counts: Arc::new(counts),
             refreshed,
@@ -171,7 +164,7 @@ impl IndexWrite {
     }
 
     /// The usage counts of `db`, with the lists of the open files resolved.
-    pub fn count(&self, db: &VlieDatabase) -> UsageCounts {
+    fn count(&self, db: &VlieDatabase) -> UsageCounts {
         // Subtype warmup walks every item tree. Keep fully persisted
         // workspaces lazy until a hierarchy request actually needs them.
         if self.stores.is_empty()
@@ -199,7 +192,7 @@ impl IndexWrite {
 
     /// What `db` tells the write: the open documents' views and the folders'
     /// files.
-    pub fn prepare(&self, db: &VlieDatabase) -> Prepared {
+    fn prepare(&self, db: &VlieDatabase) -> Prepared {
         let content = vlie_ide_workspace_indexes::content_indexes();
         let open = self.open_views();
         let attached = |id: FileId, file: SourceFile, entry: &StoreEntry| {
@@ -244,9 +237,9 @@ impl IndexWrite {
         }
     }
 
-    /// Compare each open document in `buffers` with its text on disk.
-    /// Determine the unsaved views of the prepared write against disk.
-    pub fn unsaved(&self, prepared: &Prepared) -> Unsaved {
+    /// The unsaved views of the prepared write: those of each open document
+    /// whose text isn't the one on disk.
+    fn unsaved(&self, prepared: &Prepared) -> Unsaved {
         let buffers = &prepared.buffers;
         let mut unsaved = Unsaved::default();
         for ((path, _), views) in self.overlays.iter().zip(buffers) {
@@ -292,17 +285,17 @@ impl IndexWrite {
         for (folder, members) in self.stores.iter().zip(&prepared.folders) {
             // The database holds no input for a file that left the workspace,
             // so what it held is given up here, while the session runs.
-            access.hold(&folder.store, &unsaved.saved(members))?;
+            access.hold(folder.store.as_ref(), &unsaved.saved(members))?;
             let mut write = FolderWrite {
                 access: &mut *access,
-                store: &folder.store,
+                store: folder.store.as_ref(),
                 rewritten: &mut rewritten,
             };
             match write.folder(members, &unsaved, &open)? {
                 Ok(written) => tracing::debug!(written, "workspace indexes flushed"),
                 Err(error) => tracing::warn!(%error, "workspace index flush failed"),
             }
-            access.reclaim_if_due(&folder.store);
+            access.reclaim_if_due(folder.store.as_ref());
         }
         Some(rewritten)
     }
@@ -310,7 +303,12 @@ impl IndexWrite {
     /// Probe each folder's store for the files whose handle missed a table
     /// or whose values the run wrote, on the job's thread, so the main loop
     /// only attaches the result (REQ-6049).
-    fn refreshed(&self, prepared: Prepared, rewritten: &FxHashSet<FileId>) -> Vec<Refreshed> {
+    fn refreshed(
+        &self,
+        access: &mut Access<'_>,
+        prepared: Prepared,
+        rewritten: &FxHashSet<FileId>,
+    ) -> Vec<Refreshed> {
         let indexes = vlie_ide_workspace_indexes::workspace_indexes();
         self.stores
             .iter()
@@ -328,11 +326,7 @@ impl IndexWrite {
                         .iter()
                         .map(|member| (member.id, rewritten.contains(&member.id)))
                         .collect(),
-                    presence: vlie_item_tree::persist::probe_paths(
-                        &folder.store,
-                        &entries,
-                        &indexes,
-                    ),
+                    presence: access.presence(folder.store.as_ref(), &entries, &indexes),
                 }
             })
             .collect()
@@ -342,7 +336,7 @@ impl IndexWrite {
 /// The write to one folder's store.
 struct FolderWrite<'r, 'a> {
     access: &'r mut Access<'a>,
-    store: &'r CheckoutStore,
+    store: &'r dyn UsageStore,
     rewritten: &'r mut FxHashSet<FileId>,
 }
 
@@ -401,15 +395,18 @@ impl FolderWrite<'_, '_> {
         indexes: &[&dyn StoredIndex],
         holds: impl FnOnce(&VlieDatabase) -> bool,
     ) -> Option<Result<usize, StoreError>> {
-        let mut batch = Batch::new(files.to_vec());
-        if !self.access.probe(self.store, &mut batch, indexes) {
+        let Some(mut batch) = self.access.probe(self.store, files.to_vec(), indexes) else {
             return Some(Ok(0));
-        }
+        };
+        let store = self.store;
         let fresh = self.access.read_again(|db| {
             if holds(db) {
-                batch.encode(db, self.store, indexes)
+                store.encode_batch(db, &mut batch, indexes)
             } else {
-                Ok(Vec::new())
+                Ok(EncodedBatch::Custom {
+                    entries: Vec::new(),
+                    held: Vec::new(),
+                })
             }
         })?;
         let fresh = match fresh {
@@ -418,8 +415,7 @@ impl FolderWrite<'_, '_> {
         };
         let written = self.access.write(self.store, &batch, &fresh)?;
         if written.is_ok() {
-            self.rewritten
-                .extend(fresh.iter().map(|value| value.file()));
+            self.rewritten.extend(fresh.files());
         }
         Some(written)
     }

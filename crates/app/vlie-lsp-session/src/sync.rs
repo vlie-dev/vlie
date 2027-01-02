@@ -80,7 +80,7 @@ fn failure_reason(
 }
 
 /// Log that the folder at `root` isn't synced for want of trust.
-pub fn log_refusal(state: &ServerState, root: &Path) {
+fn log_refusal(state: &ServerState, root: &Path) {
     window::log_error(&state.client, refusal_message(state.client_trust, root));
 }
 
@@ -123,8 +123,11 @@ enum FailureAction {
 
 /// A sync of the build at `root` ended.
 pub struct Synced {
+    /// Workspace folder root whose sync finished.
     pub root: PathBuf,
+    /// Sync generation assigned when this build started.
     pub generation: u64,
+    /// Terminal outcome of the build sync invocation.
     pub result: Result<(), vlie_sync_dispatch::SyncError>,
     /// The builds whose sync failed when the model written is incomplete,
     /// each as its path and its error (REQ-8698).

@@ -1049,10 +1049,11 @@ a build whose javac reported nothing.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/settings.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace_settings.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/run.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync MUST take its capture policy apart from the model it imports:

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_sync_dispatch::BuildInputs;
+use vlie_sync_dispatch::{BuildInputs, build_input_path};
 
 /// What the server knows about each folder's model.
 #[derive(Default)]
@@ -77,8 +77,12 @@ impl Staleness {
                 }
                 let affected = match self.folders.get(root) {
                     Some(folder) => folder.inputs.affected_by(path),
-                    // Its inputs are not known yet.
-                    None => path.starts_with(root),
+                    // Its inputs are not known yet. A watcher can report
+                    // the physical name of a folder opened through a link.
+                    None => {
+                        path.starts_with(root)
+                            || build_input_path(path).starts_with(build_input_path(root))
+                    }
                 };
                 if affected {
                     selected.insert(root.as_path());
@@ -120,7 +124,7 @@ impl Staleness {
 }
 
 /// The verdict of one folder's check.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Folder {
     physical_root: PathBuf,
     /// The files the folder's diagnostic goes on, none when its model isn't
@@ -128,6 +132,39 @@ pub struct Folder {
     pub anchors: Vec<PathBuf>,
     /// Where a change can alter the verdict from.
     pub inputs: Arc<BuildInputs>,
+}
+
+impl Folder {
+    /// Construct a folder freshness verdict from its resolved physical root,
+    /// stale diagnostic anchors, and discovered build inputs.
+    pub fn new(physical_root: PathBuf, anchors: Vec<PathBuf>, inputs: Arc<BuildInputs>) -> Self {
+        Self {
+            physical_root,
+            anchors,
+            inputs,
+        }
+    }
+
+    /// Resolved physical directory of the checked workspace folder.
+    pub fn physical_root(&self) -> &Path {
+        &self.physical_root
+    }
+}
+
+/// Port that evaluates one workspace folder's build-model freshness on disk.
+pub trait ModelCheck: Send + Sync {
+    /// Reads the folder's build inputs and returns its canonicalized verdict.
+    fn check(&self, root: PathBuf) -> (PathBuf, Folder);
+}
+
+/// Production [`ModelCheck`] adapter that reads and hashes build files on disk.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct DiskModelCheck;
+
+impl ModelCheck for DiskModelCheck {
+    fn check(&self, root: PathBuf) -> (PathBuf, Folder) {
+        check(root)
+    }
 }
 
 /// Read one folder's freshness verdict and its physical diagnostic anchors.
@@ -139,7 +176,7 @@ pub fn check(root: PathBuf) -> (PathBuf, Folder) {
         .flatten();
     let (freshness, inputs) = vlie_sync_dispatch::check_model(&root, model.as_ref());
     let folder = Folder {
-        physical_root: vlie_sync_dispatch::build_input_path(&root),
+        physical_root: build_input_path(&root),
         anchors: vlie_sync_dispatch::stale_anchors(&root, freshness.changed())
             .iter()
             .map(|path| vlie_vfs::Vfs::canonical_path(path))

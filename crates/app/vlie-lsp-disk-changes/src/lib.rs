@@ -7,7 +7,20 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A directory move applies its removal and discovery together. | incremental recomputation | REQ-8800 | `tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs::a_directory_file_operation_applies_both_halves_together` |
+//! | A directory move applies its removal and discovery together. | incremental recomputation | REQ-8800 | `tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_rescan.rs::a_directory_file_operation_applies_both_halves_together` |
+//! | A file operation keeps a report with a directory together. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs::a_file_operation_keeps_a_report_with_a_directory_together` |
+//! | A batch edits, removes and places files with their usage lists. | incremental recomputation | REQ-8800 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs::a_batch_edits_removes_and_places_files` |
+//! | Unread paths are logged and kept for the next discovery. | an error path that no source file can reach | REQ-9822 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs::unread_paths_are_logged_and_kept_for_discovery` |
+//! | A discovery of another watch generation takes no arrival. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs::a_discovery_of_another_generation_is_dropped` |
+//! | A discovery of an unchanged folder changes nothing. | incremental recomputation | — | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs::a_discovery_of_an_unchanged_folder_changes_nothing` |
+//! | A copy of a member is rejected and leaves the usage lists. | a pure data structure or algorithm | REQ-7029 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs::a_copy_of_a_member_is_rejected` |
+//! | An arrival an editor holds waits for another discovery. | concurrency or cancellation | — | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs::an_open_arrival_waits_for_another_discovery` |
+//! | A replay brings back a held file that has no input. | incremental recomputation | REQ-8633 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/replay.rs::a_file_without_an_input_is_brought_back` |
+//! | A replay leaves a file with an editor overlay alone. | concurrency or cancellation | REQ-1085 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/replay.rs::a_file_an_editor_holds_is_left_alone` |
+//! | A later rescan covers the ones it supersedes. | concurrency or cancellation | REQ-8633 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/rescan.rs::a_later_rescan_covers_the_ones_it_supersedes` |
+//! | A rescan leaves the paths settled while it read. | concurrency or cancellation | REQ-8800 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/rescan.rs::a_rescan_leaves_what_was_settled_while_it_read` |
+//! | Waiting requests get the outcome of their own batch. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/rescan.rs::requests_wait_for_the_outcome_of_their_batch` |
+//! | A closed workspace fails the requests that wait. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-disk-changes-tests/tests/it/rescan.rs::a_closed_workspace_fails_the_requests_that_wait` |
 
 use std::path::Path;
 use vlie_lsp_protocol::bridge::Client;
@@ -16,18 +29,25 @@ use vlie_salsa::{FileId, VlieDatabase};
 use vlie_vfs::{ChangeKind, DiskValidation, RawFileEvent, ValidatedChange, Vfs};
 use vlie_workspace::{ChangeSummary, SourceLayout};
 
+/// Placing what a discovery of the folders found.
 pub mod membership;
+/// Rereading what was reported while the workspace was indexed.
 pub mod replay;
+/// Reading whole directories off the writer.
 pub mod rescan;
 pub use rescan::OperationWait;
 
 /// Immediate source reports, or a staged batch that must remain together
 /// until a directory walk returns.
 pub enum EventPlan {
+    /// What the writer validates now, and what a rescan walks.
     Immediate {
+        /// Files and deletions, which name what to read.
         events: Vec<RawFileEvent>,
+        /// Created directories, each a tree to walk.
         rescans: Vec<RawFileEvent>,
     },
+    /// The whole batch, which a file operation keeps together.
     Stage(Vec<RawFileEvent>),
 }
 
@@ -94,11 +114,6 @@ impl Membership {
         self.rescans.required()
     }
 
-    /// Disk events still waiting for the latest rescan.
-    pub fn pending_rescan_events(&self) -> &[RawFileEvent] {
-        self.rescans.events()
-    }
-
     /// Forget everything that waits, as a reload does with the database it
     /// was of.
     pub fn forget(&mut self) {
@@ -113,10 +128,12 @@ impl Membership {
         self.discovery_pending || self.rescans.required()
     }
 
+    /// A file operation was reported, so later requests wait for its batch.
     pub fn begin_file_operations(&mut self) {
         self.rescans.require_operations();
     }
 
+    /// The wait of a request for the pending file operations, if any.
     pub fn wait_for_file_operations(&self) -> Option<OperationWait> {
         self.rescans.wait_for_operations()
     }

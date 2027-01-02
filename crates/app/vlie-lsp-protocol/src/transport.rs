@@ -19,10 +19,7 @@ use async_lsp::{LspService, MainLoop, ResponseError};
 use futures::{AsyncBufRead, AsyncWrite, pin_mut};
 use parking_lot::Mutex;
 use serde_json::Value;
-pub use vlie_ipc::jsonrpc::{
-    Envelope, Frame, FrameDecoder, FrameError, INTERNAL_ERROR, MAX_BODY, MAX_HEADER, Rejection,
-    encode,
-};
+pub use vlie_ipc::jsonrpc::{FrameDecoder, FrameError, encode};
 
 use crate::ServerError;
 use crate::bridge::Client;

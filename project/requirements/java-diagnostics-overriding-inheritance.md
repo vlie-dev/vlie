@@ -392,11 +392,10 @@ cannot establish a clash.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash.java]
+  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
 
 When an instance method a Java class declares overrides an inherited
 method, read as a member of the class, and another inherited instance

@@ -26,20 +26,20 @@ pub struct WorkspaceFormats {
 
 /// One observed daemon table notice and its captured read order.
 #[derive(Clone, Copy)]
-pub struct Notice {
+struct Notice {
     /// Observation serial, allocated before reading the configuration.
-    pub order: u64,
+    order: u64,
     /// Whether a workspace daemon table was ignored.
-    pub ignored: bool,
+    ignored: bool,
 }
 
 /// The latest daemon-table observations, ordered against delayed reads.
 #[derive(Default)]
-pub struct NoticeRegistry(FxHashMap<PathBuf, Notice>);
+struct NoticeRegistry(FxHashMap<PathBuf, Notice>);
 
 impl NoticeRegistry {
     /// Record the observation and return whether a warning is due.
-    pub fn observe(&mut self, path: &Path, notice: Notice) -> bool {
+    fn observe(&mut self, path: &Path, notice: Notice) -> bool {
         let previous = self.0.get(path);
         if previous.is_some_and(|previous| previous.order > notice.order) {
             return false;
@@ -49,13 +49,8 @@ impl NoticeRegistry {
         announce
     }
 
-    /// Most recent accepted notice for the configuration path.
-    pub fn latest(&self, path: &Path) -> Option<Notice> {
-        self.0.get(path).copied()
-    }
-
     /// Paths of the configurations whose daemon tables were ignored.
-    pub fn ignored_paths(&self) -> impl Iterator<Item = &PathBuf> + '_ {
+    fn ignored_paths(&self) -> impl Iterator<Item = &PathBuf> + '_ {
         self.0
             .iter()
             .filter_map(|(path, notice)| notice.ignored.then_some(path))

@@ -22,8 +22,6 @@ use super::batch;
 use vlie_lsp_delivery::push::{ComputedReport, compute, publish_descriptors};
 use vlie_lsp_delivery::{Mode, Target, WorkingSetView};
 
-/// Limit the work between turns of the main loop, even for large prior sets.
-
 #[derive(Clone)]
 pub(super) enum Publish {
     All,
@@ -145,6 +143,7 @@ pub fn prune_excluded(state: &mut ServerState) {
     );
 }
 
+/// Start the next bounded closed-file diagnostic recheck batch when work remains.
 pub fn tick(state: &mut ServerState) {
     let workspace = &state.workspace;
     let working_set = WorkingSetView {

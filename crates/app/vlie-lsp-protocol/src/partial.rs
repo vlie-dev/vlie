@@ -76,13 +76,6 @@ struct Active {
 pub struct Streams(Arc<Mutex<FxHashMap<ProgressToken, Arc<Active>>>>);
 
 impl Streams {
-    /// Number and capacity of the retained stream registrations.
-    #[cfg(feature = "test-utils")]
-    pub fn registration_load(&self) -> (usize, usize) {
-        let active = self.0.lock();
-        (active.len(), active.capacity())
-    }
-
     /// Reserve a token until this request's response, or refuse a token that
     /// already belongs to an in-flight request.
     pub fn register(&self, token: ProgressToken, method: &str) -> Option<StreamGuard> {
@@ -113,6 +106,7 @@ impl Streams {
     }
 }
 
+/// Holds a request's token, and closes its stream when it drops.
 pub struct StreamGuard {
     streams: Streams,
     token: ProgressToken,

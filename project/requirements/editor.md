@@ -12,10 +12,12 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/protocol.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
+  tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,

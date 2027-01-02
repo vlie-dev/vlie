@@ -9,45 +9,33 @@
 //! server answers (REQ-9813), and each feature
 //! decision adds its own as it lands.
 
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
-use gen_lsp_types::{
-    CancelNotification, DidChangeTextDocumentNotification, DidCloseTextDocumentNotification,
-    DidOpenTextDocumentNotification, DidSaveTextDocumentNotification, ExitNotification,
-    InitializeParams, InitializeRequest, InitializeResult, InitializedNotification,
-    ProgressNotification, Save, ServerCapabilities, ServerInfo, ShutdownRequest, TextDocumentSync,
-    TextDocumentSyncKind, TextDocumentSyncOptions, WillSaveTextDocumentNotification,
-    WorkspaceFolders,
-};
 use rustc_hash::{FxHashMap, FxHashSet};
-use salsa::Database;
 use vlie_core::FileId;
-use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::Vfs;
 
+pub use self::handlers::{edit_context, register_core, shown_of};
 pub use self::indexing::Index;
 use crate::bridge::Client;
 use crate::delivery;
 use crate::guard::Update;
 use crate::position::Encoding;
-use crate::registration;
-use crate::router::Router;
-use crate::uri;
 use crate::window;
 use crate::workspace::EditorSettings;
 use vlie_lsp_delivery::Delivery;
-use vlie_lsp_delivery::window::{Progress, ProgressReady, Window};
+use vlie_lsp_delivery::window::{Progress, Window};
 use vlie_lsp_editor_state::document_text::{file_language, language_of};
-use vlie_lsp_editor_state::poison::DocumentChange;
 use vlie_lsp_editor_state::working_set::WorkingSets;
 use vlie_lsp_protocol::registration::Registrations;
-pub use vlie_lsp_protocol::scan_hold::ScanHold;
 pub use vlie_lsp_protocol::uri_mapper::{OpenDocument, UriMapper};
-use vlie_lsp_workspace_indexing::{ClasspathResult, PublishedRoot, Scanned, WorkspaceSharing};
+use vlie_lsp_workspace_indexing::{
+    DiskSourceScanner, PublishedRoot, SourceScanner, WorkspaceSharing,
+};
 
+mod handlers;
 pub mod indexing;
 pub mod membership;
 pub mod project_config;
@@ -58,7 +46,9 @@ mod teardown;
 /// Mutable analysis inputs and workspace-scoped background state. A session
 /// lends this data to a connection for one serialized handler turn.
 pub struct WorkspaceData {
+    /// Shared Salsa analysis database of the workspace.
     pub db: VlieDatabase,
+    /// Virtual filesystem and connection overlay store.
     pub vfs: Vfs,
     /// The daemon memory link for this shared workspace.
     pub host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
@@ -111,18 +101,18 @@ pub struct WorkspaceData {
     pub indexing: Option<Progress>,
     /// Whether a source scan can still install reads older than disk notifications.
     pub scanning_sources: bool,
-    /// What holds a source scan after it read the workspace, for tests.
-    pub scan_hold: Option<ScanHold>,
+    /// Port scanning workspace sources and checkout stores off the writer loop.
+    pub(crate) source_scanner: Arc<dyn SourceScanner>,
     /// The source paths a close or a disk change brought up to date while
     /// the indexing in flight read the workspace. Its reads are older, so
     /// installing them would undo those changes, and each path is read
     /// again once the scan lands (REQ-8799, REQ-8800).
     pub synced_while_indexing: FxHashSet<PathBuf>,
+    /// Per-folder model freshness state and diagnostic anchors.
     pub staleness: vlie_lsp_build_state::staleness::Staleness,
-    #[cfg(feature = "test-utils")]
-    pub staleness_running: Option<Arc<dyn Fn() + Send + Sync>>,
-    #[cfg(feature = "test-utils")]
-    pub build_prompt_effects: u64,
+    /// Port evaluating each workspace folder's build-model freshness on disk.
+    pub(crate) model_check: Arc<dyn vlie_lsp_build_state::staleness::ModelCheck>,
+    /// Build-input observations and deduplicated sync prompt history.
     pub build_prompts: vlie_lsp_build_state::prompts::BuildPrompts,
     /// The `.vlie.toml` configuration of each workspace folder in root order.
     /// The first also supplies language versions, extensions and analysis settings.
@@ -136,10 +126,15 @@ pub struct WorkspaceData {
     /// blocks. Replaced with each installed classpath and cancelled by a
     /// reload, a shutdown or the session's end.
     pub classpath_prefetch: vlie_library_index::Prefetch,
+    /// Whether `initialized` has started initial workspace indexing.
     pub started: bool,
+    /// Bootstrap fingerprints captured when each folder's scan ran.
     pub fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
+    /// Connection-owned open editor buffers across attached clients.
     pub overlays: vlie_lsp_editor_state::overlays::Overlays,
+    /// Attached client connections sharing this workspace.
     pub clients: FxHashMap<u64, WorkspaceClient>,
+    /// Monotonic counter incremented when client membership or folders change.
     pub clients_generation: u64,
     leader: Option<u64>,
     roots: Vec<PathBuf>,
@@ -173,13 +168,10 @@ impl Default for WorkspaceData {
             rebuilds: Default::default(),
             indexing: None,
             scanning_sources: false,
-            scan_hold: None,
+            source_scanner: Arc::new(DiskSourceScanner),
             synced_while_indexing: FxHashSet::default(),
             staleness: vlie_lsp_build_state::staleness::Staleness::default(),
-            #[cfg(feature = "test-utils")]
-            staleness_running: None,
-            #[cfg(feature = "test-utils")]
-            build_prompt_effects: 0,
+            model_check: Arc::new(vlie_lsp_build_state::staleness::DiskModelCheck),
             build_prompts: Default::default(),
             project_configs: Vec::new(),
             baseline_paths: Vec::new(),
@@ -197,8 +189,9 @@ impl Default for WorkspaceData {
     }
 }
 
+/// One editor connection attached to a shared workspace.
 pub struct WorkspaceClient {
-    pub client: Client,
+    pub(crate) client: Client,
     roots: Vec<PathBuf>,
     /// The editor, as [`membership::editor_name`] names it.
     editor: Arc<str>,
@@ -237,10 +230,13 @@ impl FolderTrustProbe {
 
 /// Everything the handlers share.
 pub struct ServerState {
+    /// Shared workspace state lent to this connection during a turn.
     pub workspace: WorkspaceData,
+    /// Unique numeric identifier of this editor connection.
     pub connection_id: u64,
     /// The editor at the other end, for messages that name this session.
     editor_name: Arc<str>,
+    /// Workspace roots explicitly owned by this connection.
     pub connection_roots: Option<Vec<PathBuf>>,
     /// Last `WorkspaceData::clients_generation` synchronized for this connection.
     pub synced_clients_generation: Option<u64>,
@@ -248,8 +244,9 @@ pub struct ServerState {
     pub synced_reloads: Option<u64>,
     /// Changes to this connection's folder attachments invalidate disk work.
     pub folder_generation: u64,
+    /// Outgoing LSP client bridge for this connection.
     pub client: Client,
-    release_notices: bool,
+    pub(crate) release_notices: bool,
     /// The workspace folders, in the order the client gave them.
     pub roots: Vec<PathBuf>,
     /// The providers code actions come from.
@@ -265,11 +262,16 @@ pub struct ServerState {
     /// allowing integration tests to isolate per-user trust without mutating
     /// process-global environment variables.
     pub trust_config_dir: Option<PathBuf>,
-    workspace_cache_dir: PathBuf,
+    pub(crate) workspace_cache_dir: PathBuf,
+    /// Negotiated LSP position encoding for this connection.
     pub encoding: Encoding,
+    /// Documents currently held open by this connection, keyed by path.
     pub open: FxHashMap<PathBuf, OpenDocument>,
+    /// Diagnostic delivery mode, debounce, and publication tracking.
     pub delivery: Delivery,
+    /// Dynamic capability registration tracking for this connection.
     pub registrations: Registrations,
+    /// Window progress, condition notice, trace, and telemetry state.
     pub window: Window,
     /// The last semantic tokens sent for each document.
     pub semantic: vlie_lsp_protocol::semantic_cache::SemanticCache,
@@ -301,9 +303,6 @@ pub struct ServerState {
     pub syncs: vlie_lsp_build_state::sync::Syncs,
     /// The documents whose text an unfinished change left unknown.
     pub poisoned: vlie_lsp_editor_state::poison::Poisoned,
-    /// Unwinds a test's document change after it was applied.
-    #[cfg(feature = "test-utils")]
-    pub change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
     pub refresh: vlie_lsp_delivery::refresh::Refresh,
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
@@ -378,8 +377,6 @@ impl ServerState {
             configuration_registration_pending: false,
             syncs: vlie_lsp_build_state::sync::Syncs::default(),
             poisoned: vlie_lsp_editor_state::poison::Poisoned::default(),
-            #[cfg(feature = "test-utils")]
-            change_fault: None,
             refresh: Default::default(),
             format_configs,
             shutting_down: false,
@@ -391,6 +388,14 @@ impl ServerState {
     /// Configure an explicit workspace index cache base before indexing.
     pub fn set_workspace_cache_dir(&mut self, cache: PathBuf) {
         self.workspace_cache_dir = cache;
+    }
+
+    /// Replace the port that reads and hashes build files during freshness checks.
+    pub fn set_model_check(
+        &mut self,
+        model_check: Arc<dyn vlie_lsp_build_state::staleness::ModelCheck>,
+    ) {
+        self.workspace.model_check = model_check;
     }
 
     /// Offer and compute code actions with `codeActions` instead of the built-in
@@ -453,11 +458,6 @@ impl ServerState {
         self.workspace.watch.set_debouncer(debouncer);
     }
 
-    /// Override the interval between background scanner passes.
-    pub fn set_scanner_interval(&mut self, interval: Duration) {
-        self.workspace.watch.set_scanner_interval(interval);
-    }
-
     /// Override how many background scanner passes run between discovery
     /// walks for newly created files (clamped to at least 1).
     pub fn set_scanner_walk_every_n_cycles(&mut self, cycles: u64) {
@@ -470,10 +470,10 @@ impl ServerState {
         self.workspace.watch.set_trigger(trigger);
     }
 
-    /// Hold each source scan, once it has read the workspace, until `hold`
-    /// is released, so a test changes the disk while a scan is in flight.
-    pub fn set_scan_hold(&mut self, hold: ScanHold) {
-        self.workspace.scan_hold = Some(hold);
+    /// Override the [`SourceScanner`] port used for background workspace
+    /// source scans.
+    pub fn set_source_scanner(&mut self, scanner: Arc<dyn SourceScanner>) {
+        self.workspace.source_scanner = scanner;
     }
 
     /// The handle every outgoing message goes through.
@@ -551,10 +551,14 @@ impl ServerState {
         )
     }
 
-    fn initialize(
+    pub(super) fn initialize(
         &mut self,
-        params: &InitializeParams,
-    ) -> Result<InitializeResult, async_lsp::ResponseError> {
+        params: &gen_lsp_types::InitializeParams,
+    ) -> Result<gen_lsp_types::InitializeResult, async_lsp::ResponseError> {
+        use gen_lsp_types::{
+            InitializeResult, Save, ServerCapabilities, ServerInfo, TextDocumentSync,
+            TextDocumentSyncKind, TextDocumentSyncOptions,
+        };
         let capabilities = serde_json::to_value(&params.capabilities).unwrap_or_default();
         self.client.filter().set_client(capabilities);
         self.editor_name = membership::editor_name(params);
@@ -614,7 +618,7 @@ impl ServerState {
         {
             workspace.text_document_content = Some(gen_lsp_types::TextDocumentContent::Options(
                 gen_lsp_types::TextDocumentContentOptions {
-                    schemes: vec![uri::LIBRARY_SCHEME.to_owned()],
+                    schemes: vec![crate::uri::LIBRARY_SCHEME.to_owned()],
                 },
             ));
         }
@@ -637,60 +641,6 @@ impl ServerState {
             }),
         })
     }
-
-    /// Index the workspace roots, as cancellable work-done progress, once
-    /// the client has the `initialize` result (REQ-8264, REQ-9826). A
-    /// session without a root indexes too, because indexing is what raises
-    /// the availability level and loads the platform its documents compile
-    /// against.
-    fn initialized(&mut self) {
-        if self.release_notices
-            && let Some(roots) = &self.connection_roots
-        {
-            self.release_notices = false;
-            release_notice::start(self.client.clone(), roots.clone());
-        }
-        self.syncs.queue_first_syncs(self.roots.clone());
-        crate::workspace::request_configuration(self);
-        if self.workspace.started {
-            self.level_reached();
-            return;
-        }
-        self.workspace.started = true;
-        self.workspace.leader = Some(self.connection_id);
-        crate::idle::start(self);
-        self.workspace.rebuilds.indexing();
-        window::start_progress(self, "Indexing", Index);
-    }
-
-    pub fn open_files_parsed(&mut self) {
-        if self.workspace.db.availability() == AvailabilityLevel::Lexical {
-            self.workspace
-                .db
-                .set_availability(AvailabilityLevel::OpenFilesParsed);
-            self.level_reached();
-        }
-    }
-
-    fn level_reached(&mut self) {
-        self.workspace
-            .diagnostics
-            .lock()
-            .clear_if_availability_changed(self.workspace.db.availability());
-        registration::level_reached(self);
-        crate::refresh::request(self, vlie_lsp_delivery::refresh::Cause::LevelReached);
-    }
-
-    fn schedule_open_diagnostics(&mut self) {
-        let open: Vec<FileId> = self.open.values().map(|doc| doc.file).collect();
-        if open.is_empty() {
-            delivery::indexed_descriptors(self);
-            return;
-        }
-        for file in open {
-            delivery::document_changed(self, file);
-        }
-    }
 }
 
 /// Modern workspace folders take precedence over the legacy root fields.
@@ -698,16 +648,16 @@ impl ServerState {
     deprecated,
     reason = "initialize accepts the legacy rootUri and rootPath fields"
 )]
-fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
+fn initialization_roots(params: &gen_lsp_types::InitializeParams) -> Vec<PathBuf> {
     match &params.workspace_folders_initialize_params.workspace_folders {
-        Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
+        Some(gen_lsp_types::WorkspaceFolders::WorkspaceFolderList(folders)) => folders
             .iter()
-            .filter_map(|folder| uri::to_path(&folder.uri))
+            .filter_map(|folder| crate::uri::to_path(&folder.uri))
             .collect(),
-        Some(WorkspaceFolders::Null) => Vec::new(),
+        Some(gen_lsp_types::WorkspaceFolders::Null) => Vec::new(),
         None => {
             if let Some(root) = &params.root_uri {
-                return uri::to_path(root).into_iter().collect();
+                return crate::uri::to_path(root).into_iter().collect();
             }
             match &params.root_path {
                 Some(gen_lsp_types::RootPath::String(path))
@@ -719,118 +669,4 @@ fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
             }
         }
     }
-}
-
-/// Builds an [`crate::edits::EditContext`] for `state`'s client.
-pub fn edit_context(state: &ServerState) -> crate::edits::EditContext {
-    let negotiated = state.client.filter().negotiated().clone();
-    let versions = state
-        .open
-        .values()
-        .flat_map(|doc| {
-            state
-                .workspace
-                .vfs
-                .ids_of(doc.file)
-                .into_iter()
-                .map(move |id| (id, doc.version))
-        })
-        .collect();
-    crate::edits::EditContext::new(negotiated, versions, state.uri_mapper(), state.encoding)
-}
-
-/// Computes the shown diagnostics handle for `uri` against `state`.
-pub fn shown_of(state: &ServerState, uri: &gen_lsp_types::Uri) -> crate::diagnostics::Shown {
-    let views = match crate::document::locate(state, uri) {
-        vlie_lsp_editor_state::document::Located::File(file) => {
-            crate::delivery::delivered_views(state, file)
-        }
-        _ => Vec::new(),
-    };
-    crate::diagnostics::Shown::new(views, state.delivery.rendering, state.uri_mapper())
-}
-
-/// Register the core lifecycle, document-sync, and runtime handlers on `router`.
-pub fn register_core(router: &mut Router<ServerState>) {
-    router.refuse_requests(crate::poison::refusal);
-    router
-        .event::<PeerChanged>(|state, changed| {
-            if changed.level {
-                state.level_reached();
-            }
-            delivery::files_changed(state);
-            ControlFlow::Continue(())
-        })
-        .event::<RehomeWorkspace>(|state, _| {
-            state.rehome_workspace();
-            ControlFlow::Continue(())
-        });
-    router
-        .request::<InitializeRequest, _>(|state, params| {
-            std::future::ready(state.initialize(&params))
-        })
-        .request::<ShutdownRequest, _>(|state, ()| state.flush_workspace_stores())
-        .notification::<InitializedNotification>(|state, _| {
-            state.initialized();
-            ControlFlow::Continue(())
-        })
-        // The lifecycle layer ends the loop on `exit` before it gets here.
-        .notification::<ExitNotification>(|_, ()| ControlFlow::Break(Ok(())))
-        // The concurrency layer consumes `$/cancelRequest` and aborts the
-        // request; reaching here means the request had already finished.
-        .notification::<CancelNotification>(|_, _| ControlFlow::Continue(()))
-        // Work-done and partial-result tokens are the server's to report;
-        // a client's progress for its own tokens needs nothing from it.
-        .notification::<ProgressNotification>(|_, _| ControlFlow::Continue(()))
-        .notification::<DidOpenTextDocumentNotification>(|state, params| {
-            let uri = params.text_document.uri.clone();
-            state.change_document(&uri, DocumentChange::Open, |state| state.did_open(params));
-            ControlFlow::Continue(())
-        })
-        .notification::<DidChangeTextDocumentNotification>(|state, params| {
-            let uri = params.text_document.text_document_identifier.uri.clone();
-            if state.change_document_checked(&uri, DocumentChange::Edit, |state| {
-                state.did_change(params)
-            }) {
-                crate::idle::edited(state);
-            }
-            ControlFlow::Continue(())
-        })
-        .notification::<DidCloseTextDocumentNotification>(|state, params| {
-            let uri = params.text_document.uri.clone();
-            state.change_document(&uri, DocumentChange::Close, |state| state.did_close(params));
-            ControlFlow::Continue(())
-        })
-        // The text arrives through `didChange`, so a save changes no text the
-        // server holds; it only skips the diagnostic debounce.
-        .notification::<DidSaveTextDocumentNotification>(|state, params| {
-            if let Some(file) = state.open_file(&params.text_document.uri) {
-                delivery::did_save(state, file);
-                crate::usages::collect(state);
-            }
-            ControlFlow::Continue(())
-        })
-        .notification::<WillSaveTextDocumentNotification>(|state, params| {
-            if let Some(file) = state.open_file(&params.text_document.uri) {
-                delivery::will_save(state, file);
-            }
-            ControlFlow::Continue(())
-        })
-        .event::<ProgressReady<Index>>(|state, ready| {
-            state.index(&ready.progress);
-            ControlFlow::Continue(())
-        });
-    crate::executor::on_each_job::<Scanned>(router, ServerState::scanned);
-    crate::executor::on_job::<ClasspathResult>(router, ServerState::classpathed);
-    crate::watch::register(router);
-    crate::disk_sync::register(router);
-    crate::sync::register(router);
-    crate::staleness::register(router);
-    crate::executor::register(router);
-    crate::refresh::register(router);
-    delivery::register(router);
-    crate::usages::register(router);
-    crate::idle::register(router);
-    window::register(router);
-    crate::workspace::register(router);
 }

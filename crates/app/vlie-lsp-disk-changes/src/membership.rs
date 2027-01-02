@@ -13,14 +13,19 @@ use vlie_workspace::{Discovery, SourceLayout};
 /// A discovery of the folders, made off the main loop under watch
 /// generation `generation`.
 pub struct Discovered {
+    /// The watch generation the walk began in.
     pub generation: u64,
+    /// What the folders hold.
     pub discovery: Discovery,
 }
 
 /// Outcome of applying an off-writer membership discovery to the database.
 pub struct DiscoveredOutcome {
+    /// The files and directories the discovery could not read.
     pub unread: Vec<PathBuf>,
+    /// Whether membership, its order or the record of copies changed.
     pub changed: bool,
+    /// Whether results that read the list of files are stale.
     pub notify_files_changed: bool,
 }
 

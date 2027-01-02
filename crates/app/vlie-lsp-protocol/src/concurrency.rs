@@ -43,11 +43,6 @@ impl ConcurrencyLayer {
             ongoing: client.ongoing().clone(),
         }
     }
-
-    /// Builds a layer backed by an explicit [`Ongoing`] table.
-    pub fn from_ongoing(ongoing: Ongoing) -> Self {
-        Self { ongoing }
-    }
 }
 
 thread_local! {
@@ -106,13 +101,6 @@ impl Ongoing {
     /// How many requests are in flight.
     pub(crate) fn len(&self) -> usize {
         self.0.lock().len()
-    }
-
-    /// Number and capacity of the retained request registrations.
-    #[cfg(feature = "test-utils")]
-    pub fn registration_load(&self) -> (usize, usize) {
-        let requests = self.0.lock();
-        (requests.len(), requests.capacity())
     }
 
     /// Whether a client already has a request in flight with this ID.

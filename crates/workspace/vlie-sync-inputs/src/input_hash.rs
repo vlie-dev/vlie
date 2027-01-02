@@ -46,6 +46,14 @@ pub enum InputChange {
 }
 
 impl BuildInput {
+    /// Hash raw in-memory `bytes` into a regular build-input verdict.
+    #[must_use]
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        let mut hasher = Xxh3::new();
+        hasher.update(bytes);
+        Self::Regular(format!("{:016x}", hasher.digest()))
+    }
+
     /// Compare with `recorded`, the digest of an earlier
     /// [`Regular`](Self::Regular) read, `None` where there was none.
     #[must_use]

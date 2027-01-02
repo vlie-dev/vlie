@@ -39,6 +39,7 @@ impl Drop for ServerState {
 }
 
 impl ServerState {
+    /// Persist usage stores on `shutdown` and prevent further background warming.
     pub fn flush_workspace_stores(
         &mut self,
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
@@ -54,7 +55,6 @@ impl ServerState {
                 |state| {
                     let write = vlie_lsp_usage_collection::IndexWrite::new(
                         &state.workspace.usages,
-                        &state.roots,
                         &state.workspace.vfs,
                     );
                     Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))

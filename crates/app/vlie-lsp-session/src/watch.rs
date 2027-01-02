@@ -223,7 +223,7 @@ pub fn is_extension_config(state: &ServerState, path: &Path) -> bool {
 
 /// Whether a report of `path` can bring or remove the directory of a project
 /// configuration, which was watched in its place.
-pub fn is_project_config_ancestor(state: &ServerState, path: &Path) -> bool {
+pub(crate) fn is_project_config_ancestor(state: &ServerState, path: &Path) -> bool {
     let config = state.workspace.watch.configuration();
     config.covers_project_ancestor(path)
 }
@@ -243,7 +243,7 @@ pub fn is_extension_config_ancestor(state: &ServerState, path: &Path) -> bool {
 /// the Java files whose list of files changed rerun their plugins, because
 /// `vlie_def::extension_config` compares each file's list by value; a read
 /// that finds what the database holds changes nothing.
-pub fn reload_extension_config(state: &mut ServerState) {
+pub(crate) fn reload_extension_config(state: &mut ServerState) {
     state.workspace.watch.bump_extension_revision();
     let Some(root) = state.roots.first().cloned() else {
         return;
