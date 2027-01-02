@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Public syntax token taxonomy and reserved-range invariants (`REQ-1525`,
-//! `REQ-8002`, `REQ-8054`, `REQ-9000`).
+//! Public syntax token taxonomy and classification tests.
+//!
+//! Reserved-range invariants (`REQ-1525`, `REQ-8002`, `REQ-8054`,
+//! `REQ-9000`).
 
 use vlie_test_support as _;
 
