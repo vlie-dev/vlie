@@ -18,6 +18,7 @@
 //! | Data class parameters reject non-properties and varargs | pure data structure or algorithm | REQ-6256 | `tests/crates/vlie-syntax-check-kotlin-tests/src/class_object.rs::data_class_non_property_parameter_detected` |
 //! | Return context is restored after nested declarations | pure data structure or algorithm | REQ-6503 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::return_scope_tracks_nested_declarations` |
 //! | Flags and stable releases admit only eligible features | pure data structure or algorithm | REQ-6863 | `tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs::each_feature_needs_its_release_or_its_opt_in` |
+//! | A recovered contract clause reports its opening bracket unless enabled | pure data structure or algorithm | REQ-6883 | `tests/crates/vlie-syntax-check-kotlin-tests/src/feature_gates.rs::recovered_contract_clause_anchors_the_opening_bracket` |
 //! | Direct feature visits use the default target | pure data structure or algorithm | REQ-6881 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::direct_feature_visits_use_the_default_target` |
 //! | Destructuring checks cover both supported syntax forms | pure data structure or algorithm | REQ-8175 | `tests/crates/vlie-syntax-check-kotlin-tests/src/version_gates.rs::name_based_destructuring_full_and_bracket_fire_below_2_5` |
 //! | Function checks report each offending parameter | pure data structure or algorithm | REQ-5678 | `tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs::parameter_checks_report_each_offending_token` |
@@ -51,6 +52,7 @@
 //! | Vararg applies only to parameters | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::vararg_applicability_depends_on_parameter_context` |
 //! | Tailrec, operator and infix apply only to functions | pure data structure or algorithm | REQ-5661 | `tests/crates/vlie-syntax-check-kotlin-tests/src/modifier.rs::function_modifiers_require_function_declarations` |
 //! | Subjectless when entries cannot combine comma-separated conditions | pure data structure or algorithm | REQ-6657 | `tests/crates/vlie-syntax-check-kotlin-tests/src/when.rs::comma_condition_without_subject_detected` |
+//! | Malformed radix literals do not report an additional overflow | pure data structure or algorithm | REQ-5516 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::malformed_radix_literals_do_not_also_report_overflow` |
 //! | Integer literals must be within the signed or unsigned range | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs::integer_ranges_match_kotlinc` |
 //! | Undefined loop labels are rejected | pure data structure or algorithm | REQ-8149 | `tests/crates/vlie-syntax-check-kotlin-tests/src/label.rs::undefined_label_detected` |
 //! | Return statements in expression bodies honor target features | pure data structure or algorithm | REQ-6552 | `tests/crates/vlie-syntax-check-kotlin-tests/src/control_flow.rs::expression_body_returns_follow_explicit_type_feature` |

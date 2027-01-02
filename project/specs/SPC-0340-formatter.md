@@ -407,8 +407,10 @@ current entries (`SPC-0770`).
   and leading indentation. Inside a block or body, it selects only the
   covered siblings. Neighboring recovery nodes are one sibling. A
   request in blank space selects the declaration after it, and after the
-  last declaration nothing. A request for the whole file, or in a file
-  that holds only comments, formats the file. The replacement spans the
+  last declaration nothing. At a token boundary, a cursor selects the
+  token on its right, or the sole token at the end of the file. A request
+  for the whole file, or in a file that holds only comments, formats the
+  file. The replacement spans the
   earliest output start through the latest output end of all selected
   tokens and comments. If punctuation moves before a trailing comment,
   the edit includes the original punctuation and keeps following code

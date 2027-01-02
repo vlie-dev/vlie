@@ -21,6 +21,7 @@
 //! | Detached documentation comments are flagged | pure data structure or algorithm | REQ-5691 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::dangling_doc_comment_when_another_comment_supersedes_it` |
 //! | Each deprecated field declarator needs an annotation | pure data structure or algorithm | REQ-5724 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::deprecation_reports_each_declarator_of_a_field` |
 //! | Shared documentation comments report one syntax problem | pure data structure or algorithm | REQ-5329 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::doc_comment_shared_by_field_declarators_is_reported_once` |
+//! | A continue label target kind takes precedence over an intervening switch expression | pure data structure or algorithm | REQ-5380 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::continue_checks_label_kind_before_crossing_switch_expression` |
 //! | Label scopes identify duplicates and unresolved labels | pure data structure or algorithm | REQ-4353 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::labelled_jumps_bind_to_the_correct_target` |
 //! | Lambda parameters share a parameter style | pure data structure or algorithm | REQ-4166, REQ-8146 | `tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs::lambda_parameter_styles_cannot_mix` |
 //! | Only bare empty if bodies without else are flagged | pure data structure or algorithm | REQ-5290 | `tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs::empty_if_body_has_no_effect_without_else` |
@@ -44,6 +45,7 @@
 //! | Type members respect their owner kind | pure data structure or algorithm | REQ-4802, REQ-4803, REQ-4804, REQ-4805 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::type_members_respect_owner_kind` |
 //! | Inferred locals require one initialized non-array declarator | pure data structure or algorithm | REQ-4218, REQ-4219, REQ-4220, REQ-8146 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::var_declarations_need_one_initialized_non_array_variable` |
 //! | Varargs reifiability guards heap pollution | pure data structure or algorithm | REQ-5794 | `tests/crates/vlie-syntax-check-java-tests/src/cases/declarations.rs::varargs_heap_pollution_depends_on_reifiability` |
+//! | Forced preview reports each accepted use at its compiler offset | pure data structure or algorithm | REQ-6810 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::forced_preview_keeps_the_reported_offset_for_every_use` |
 //! | Dedicated gates accept their final language release | pure data structure or algorithm | REQ-5250, REQ-5251, REQ-5253, REQ-5254, REQ-5255 | `tests/crates/vlie-syntax-check-java-tests/src/cases/versions.rs::dedicated_feature_gates_distinguish_last_unsupported_and_first_final_release` |
 //!
 //! Parser recovery and diagnostic composition are checked separately in

@@ -262,6 +262,7 @@ lexer MUST report K00015 IllegalBinaryDigit.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-syntax-check-kotlin-tests/src/kotlin_unit.rs,
+  tests/crates/vlie-syntax-check-kotlin-tests/src/literals.rs,
   tests/diagnostics/kotlin/00-lexical/IntegerOverflow_continues_after_overflow.kt,
   tests/diagnostics/kotlin/00-lexical/IntegerOverflow_negative_magnitude_overflow.kt,
   tests/diagnostics/kotlin/00-lexical/IntegerOverflow_signed_binary_overflow.kt,

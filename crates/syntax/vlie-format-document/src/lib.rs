@@ -32,6 +32,9 @@
 //! | A group does not count the continuation after a hard break. | a pure data structure or algorithm | REQ-8207 | `tests/it/ir_contract.rs::a_group_does_not_count_the_continuation_after_a_hard_break` |
 //! | Unicode columns and source map byte offsets are independent. | a pure data structure or algorithm | REQ-1424 | `tests/it/ir_contract.rs::unicode_columns_and_source_map_byte_offsets_are_independent` |
 //! | Zero indent width uses one column in both styles. | a pure data structure or algorithm | REQ-8207 | `tests/it/ir_contract.rs::zero_indent_width_uses_one_column_in_both_styles` |
+//! | An explicit space counts at the flat width limit. | a pure data structure or algorithm | REQ-8207 | `tests/it/ir_contract.rs::group_counts_an_explicit_space_at_the_width_limit` |
+//! | The first line of a multiline variant must fit. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::first_line_of_multiline_variant_must_fit` |
+//! | Nested choices are measured using their first variant. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::nested_choice_measures_its_first_variant` |
 //! | Tab width counts in variant measurement. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::tab_width_counts_in_variant_measurement` |
 //! | Variants check all lines and fall back even when none fit. | a pure data structure or algorithm | REQ-8217 | `tests/it/ir_contract.rs::variants_check_all_lines_and_fall_back_even_when_none_fit` |
 //! | A group counts only the first line of following verbatim text. | a pure data structure or algorithm | REQ-1422 | `tests/it/ir_contract.rs::a_group_counts_only_the_first_line_of_following_verbatim_text` |

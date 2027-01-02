@@ -464,3 +464,38 @@ fn escaped_space_and_text_block_share_the_release_gate() {
         0,
     );
 }
+
+#[test]
+fn forced_preview_keeps_the_reported_offset_for_every_use() {
+    let source = "interface A { private void first() {} private void second() {} }";
+    let mut target = at_release(17);
+    target.java_force_preview = true;
+    let rejected = super::check(source, "JFeatureGateCheck", JPreviewFeatureDisabled, target);
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        usize::from(rejected[0].reported_at()),
+        source.find('(').unwrap()
+    );
+    let range = rejected[0].range;
+    assert_eq!(
+        &source[usize::from(range.start())..usize::from(range.end())],
+        "private void first"
+    );
+    assert!(super::check(source, "JFeatureGateCheck", PreviewFeatureUse, target).is_empty());
+
+    target.java_preview = true;
+    let warnings = super::check(source, "JFeatureGateCheck", PreviewFeatureUse, target);
+    assert_eq!(warnings.len(), 2);
+    for (warning, header) in warnings.iter().zip(["private void first", "private void second"]) {
+        let start = source.find(header).unwrap();
+        assert_eq!(usize::from(warning.range.start()), start);
+        assert_eq!(usize::from(warning.range.end()), start + header.len());
+        assert_eq!(usize::from(warning.reported_at()), start + header.len());
+    }
+    assert!(
+        super::check(source, "JFeatureGateCheck", JPreviewFeatureDisabled, target).is_empty()
+    );
+
+    target.java_force_preview = false;
+    assert!(super::check(source, "JFeatureGateCheck", PreviewFeatureUse, target).is_empty());
+}

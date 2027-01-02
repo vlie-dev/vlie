@@ -279,10 +279,7 @@ fn resolve_scope(root: &SyntaxNode, comments: &Comments, requested: TextRange) -
 fn covering_node(root: &SyntaxNode, range: TextRange) -> Option<SyntaxNode> {
     if range.is_empty() {
         let token = vlie_syntax::positioning::token_at_offset(root, range.start())
-            .right_biased()
-            .or_else(|| {
-                vlie_syntax::positioning::token_at_offset(root, range.start()).left_biased()
-            })?;
+            .right_biased()?;
         return token.parent();
     }
     match root.covering_element(range) {
@@ -420,7 +417,6 @@ pub(crate) fn indent_at(text: &str, offset: usize) -> &str {
 fn inside_error_node(root: &SyntaxNode, offset: TextSize) -> bool {
     let Some(token) = vlie_syntax::positioning::token_at_offset(root, offset)
         .right_biased()
-        .or_else(|| vlie_syntax::positioning::token_at_offset(root, offset).left_biased())
     else {
         return false;
     };

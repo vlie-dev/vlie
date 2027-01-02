@@ -203,6 +203,11 @@ at `LATEST` are re-checked for newly eligible features.
 | K27017 | `KContractSyntaxNotEnabled`                   | The `[...]` of a `contract` clause                                       | No `-XXLanguage:+ContractSyntaxV2`              | `REQ-6883` |
 | K27018 | `KNameBasedDestructuringBelowMinVersion`      | `KT_DESTRUCTURING_DECL` with `[` or parenthesized `val`/`var` components | Kotlin < 2.5, no `-Xname-based-destructuring`   | `REQ-8175` |
 
+`K27017` checks a function or accessor's contract clause only when the
+file imports from `kotlin.contracts`. If recovery leaves the opening
+bracket without a closing bracket, the diagnostic covers the opening
+bracket alone. The feature opt-in also admits a recovered clause.
+
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition
 and accepts companion objects inside interfaces at every Kotlin target
 (`REQ-6252`).

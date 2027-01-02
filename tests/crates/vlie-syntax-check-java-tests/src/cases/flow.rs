@@ -258,3 +258,36 @@ fn labeled_breaks_and_continues_cannot_escape_a_switch_expression() {
         "class A { void m(int n) { int x = switch(n) { default -> { outer: while(true) { continue outer; } yield 1; } }; } }",
     );
 }
+
+#[test]
+fn continue_checks_label_kind_before_crossing_switch_expression() {
+    for (statement, expected) in [
+        ("outer: {", JNotLoopLabel),
+        ("outer: while (true) {", JContinueOutsideSwitchExpr),
+    ] {
+        let source = format!(
+            "class A {{ void m(int n) {{ {statement} int x = switch (n) {{ default -> {{continue outer;}} }}; }} }} }}"
+        );
+        let owner = vlie_syntax_check_java::all_checks()
+            .iter()
+            .find(|check| check.name() == "ControlFlow")
+            .expect("registered control-flow check");
+        let tree = vlie_parser_java::parse_java_raw(&source, vlie_syntax::parser::ParseMode::Full);
+        let root = vlie_syntax::parser::SyntaxNode::new_root(tree.green().clone());
+        let diagnostics = vlie_syntax::analysis::run_checks(
+            &root,
+            &vlie_syntax::analysis::ParentMap::build(&root),
+            vlie_core::FileId::new(0),
+            vlie_core::Language::Java,
+            std::slice::from_ref(owner),
+            vlie_core::TargetVersions::default(),
+        );
+        assert_eq!(diagnostics.len(), 1, "{source}: {diagnostics:?}");
+        assert_eq!(diagnostics[0].kind, expected);
+        let range = diagnostics[0].range;
+        assert_eq!(
+            &source[usize::from(range.start())..usize::from(range.end())],
+            "continue outer;"
+        );
+    }
+}

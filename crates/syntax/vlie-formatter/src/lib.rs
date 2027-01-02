@@ -55,8 +55,10 @@
 //! | Deep nesting never overflows the stack. | a pure data structure or algorithm | REQ-9889 | `tests/it/formatting.rs::deep_nesting_formats_without_overflowing_the_stack` |
 //! | A Java range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/it/range.rs::java_range_fixture_matches_gold` |
 //! | A Kotlin range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/it/range.rs::kotlin_range_fixture_matches_gold` |
+//! | A cursor at a token boundary selects the next declaration and at EOF the last token. | a pure data structure or algorithm | REQ-8206 | `tests/it/range.rs::a_cursor_at_a_token_boundary_prefers_the_next_token_and_at_eof_keeps_the_last` |
 //! | A range request at any token keeps the code of the file. | a property over generated input | REQ-1421, REQ-1424 | `tests/it/range.rs::a_request_at_any_token_keeps_the_code` |
 //! | A range request in broken code stays in the broken region. | a pure data structure or algorithm | REQ-1422, REQ-1424 | `tests/it/range.rs::a_request_in_a_broken_region_stays_in_the_region` |
+//! | A tokenless line has zero target indentation. | a pure data structure or algorithm | REQ-9860 | `tests/it/range.rs::a_line_without_any_token_has_zero_target_indentation` |
 //! | A line's target indentation is the formatter's. | a pure data structure or algorithm | REQ-9860 | `tests/it/range.rs::line_indentation_matches_formatter_indent_for_java_and_kotlin` |
 //! | A spliced region takes the formatter's layout on the file's indentation. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_replaced_region_is_laid_out_on_the_files_indentation` |
 //! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/it/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |

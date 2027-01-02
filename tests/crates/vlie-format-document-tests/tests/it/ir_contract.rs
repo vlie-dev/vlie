@@ -341,3 +341,36 @@ fn empty_text_inside_a_variant_does_not_take_a_column() {
     assert_eq!(print(&doc, &width(2)).code, "ab");
     assert_eq!(print(&doc, &width(1)).code, "x");
 }
+
+#[test]
+fn group_counts_an_explicit_space_at_the_width_limit() {
+    let doc = ir::group(ir::list(vec![
+        text("ab"),
+        ir::soft_line(),
+        text("cd"),
+        ir::space(),
+    ]));
+    assert_eq!(print(&doc, &width(5)).code, "abcd");
+    assert_eq!(print(&doc, &width(4)).code, "ab\ncd");
+}
+
+#[test]
+fn first_line_of_multiline_variant_must_fit() {
+    let doc = ir::best_fitting(vec![text("long\nx"), text("ok")]);
+    assert_eq!(print(&doc, &width(4)).code, "long\nx");
+    assert_eq!(print(&doc, &width(3)).code, "ok");
+}
+
+#[test]
+fn nested_choice_measures_its_first_variant() {
+    let doc = ir::best_fitting(vec![
+        ir::list(vec![
+            text("a"),
+            ir::space(),
+            ir::best_fitting(vec![text("bc"), text("c")]),
+        ]),
+        text("x"),
+    ]);
+    assert_eq!(print(&doc, &width(4)).code, "a bc");
+    assert_eq!(print(&doc, &width(3)).code, "x");
+}

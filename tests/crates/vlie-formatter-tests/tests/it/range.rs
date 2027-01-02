@@ -460,3 +460,35 @@ fn line_indentation_rejects_an_offset_inside_a_utf8_character() {
         Some(String::new())
     );
 }
+
+#[test]
+fn a_cursor_at_a_token_boundary_prefers_the_next_token_and_at_eof_keeps_the_last() {
+    for name in ["A.java", "A.kt"] {
+        let source = "class  A{}class  B{}";
+        let boundary = source.find("class  B").unwrap();
+        for offset in [boundary, source.len()] {
+            let edit = format(name, source, TextRange::empty(size(offset))).unwrap();
+            assert_eq!(replaced(source, &edit), "class  B{}", "{name}: {offset}");
+            assert_eq!(edit.new_text, "class B {}", "{name}: {offset}");
+        }
+    }
+}
+
+#[test]
+fn a_line_without_any_token_has_zero_target_indentation() {
+    for name in ["A.java", "A.kt"] {
+        let source = "";
+        let root = parse(name, source);
+        assert_eq!(
+            line_indentation(
+                &root,
+                source,
+                size(0),
+                language(name),
+                &FormatOptions::default(),
+            ),
+            Some(String::new()),
+            "{name}"
+        );
+    }
+}
