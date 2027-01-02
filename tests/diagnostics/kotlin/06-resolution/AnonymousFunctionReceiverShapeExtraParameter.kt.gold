@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=4b3b7a5fc38341cf ARGUMENT_TYPE_MISMATCH@3:23
+fun extend(callback: Int.() -> Int): Int = 0
+val rejected = extend { value: Int -> value } //~ K11003 lambda-receiver-extra-parameter
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'extend' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  3:16..3:46    "extend { value: Int -> value }"

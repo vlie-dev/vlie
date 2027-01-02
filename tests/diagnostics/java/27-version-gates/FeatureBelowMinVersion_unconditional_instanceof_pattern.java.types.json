@@ -34,10 +34,5 @@
 ["25:20-33","x",":int"],
 ["27:16-17","e",":int"],
 ["27:16-17","x",":int"]
-],
-"known_differences":[
-["9:12-41","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["17:12-48","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["24:12-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

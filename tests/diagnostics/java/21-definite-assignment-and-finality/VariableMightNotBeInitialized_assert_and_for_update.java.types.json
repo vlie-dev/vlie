@@ -119,16 +119,5 @@
 ["56:43-51","e","java.io.Closeable"],
 ["56:43-51","s","f(;;:void)"],
 ["56:43-51","x","java.io.Closeable"]
-],
-"known_differences":[
-["8:16-27","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["13:16-27","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["19:16-21","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["23:25-31","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["24:16-23","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["32:25-31","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["34:16-23","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["43:16-19","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["56:43-51","e",["java.io.Closeable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

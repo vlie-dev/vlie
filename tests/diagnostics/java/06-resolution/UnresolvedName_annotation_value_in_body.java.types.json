@@ -32,8 +32,6 @@
 ["6:15-22","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
 ["8:15-19","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
 ["10:20-24","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
-["10:37-42","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["12:22-15:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["13:19-28","x",[":int"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
 ]
 }

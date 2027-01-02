@@ -255,7 +255,7 @@ pub fn member_call_receivers<'db>(
 
 /// The receivers of the function literals around the declaration `site` of a
 /// class, innermost first, typed by the declaring body's inference.
-pub fn literals_around_class<'db>(
+pub(crate) fn literals_around_class<'db>(
     ctx: &InferenceContext<'db>,
     site: &vlie_name_resolution::CaptureSite<'db>,
 ) -> Vec<ScopedReceiver<'db>> {

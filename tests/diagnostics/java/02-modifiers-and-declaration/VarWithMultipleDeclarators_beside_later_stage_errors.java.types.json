@@ -27,7 +27,6 @@
 ["14:9-28","e",":error"]
 ],
 "known_differences":[
-["5:32-37","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["10:17-18","e",[":error"],["java.lang.String"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["12:20-21","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["14:9-26","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]

@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"2de1170194605190",
+"files":["OverriddenDefaultSuperCall_same_erasure_negative.java"],
+"records":[
+["20:9-21","e","Branch"],
+["20:9-35","e",":void"],
+["20:9-35","s","f(;Box<First>;:void)"],
+["20:29-34","e","Box<First>"],
+["20:29-34","x","Box<First>"]
+]
+}

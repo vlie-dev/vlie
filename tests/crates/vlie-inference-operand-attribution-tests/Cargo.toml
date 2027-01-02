@@ -1,0 +1,30 @@
+[package]
+name = "vlie-inference-operand-attribution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Java and Kotlin operand attribution contracts."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-inference-operand-attribution = { path = "../../../crates/infer/vlie-inference-operand-attribution" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }

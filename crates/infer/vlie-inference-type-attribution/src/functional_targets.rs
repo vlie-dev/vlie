@@ -26,7 +26,6 @@ use vlie_inference_receiver_lookup::callback_signatures::bytecode_member_result;
 use vlie_inference_receiver_lookup::callback_signatures::collect_reachable_return_values;
 use vlie_inference_receiver_lookup::callback_signatures::constructor_ref_result;
 use vlie_inference_receiver_lookup::callback_signatures::expand_vararg_params;
-use vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature;
 use vlie_inference_receiver_lookup::callback_signatures::is_function_n;
 use vlie_inference_receiver_lookup::callback_signatures::is_own_type_param;
 use vlie_inference_receiver_lookup::callback_signatures::return_frame;
@@ -152,8 +151,10 @@ pub fn kotlin_return_target<'db>(
 /// type, when it is an interface Kotlin admits whose one abstract method
 /// takes as many parameters, or one parameter for a lambda written without a
 /// parameter list, which takes it as `it` (`{ it.isEmpty() }`, `{ true }`).
-/// `None` in Java, whose lambda Case A types by its own rule, and for a
-/// `FunctionN` ([`is_function_n`]).
+/// A Kotlin anonymous function retains its written function type when
+/// converted at the argument or assignment boundary. `None` in Java,
+/// whose lambda Case A types by its own rule, and for `FunctionN`
+/// ([`is_function_n`]).
 pub fn kotlin_sam_target<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
@@ -168,12 +169,9 @@ pub fn kotlin_sam_target<'db>(
     if is_function_n(ctx, expected) {
         return None;
     }
-    let (params, ret) = extract_sam_signature(expected, ctx)?;
-    let implicit_it = params.len() == 1
-        && vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param(
-            ctx, lambda,
-        );
-    (params.len() == arity || implicit_it).then_some((expected, ret))
+    let (receiver, params, ret, _) =
+        vlie_inference_context::walk_query_hooks::sam_function_shape(expected, ctx)?;
+    literal_meets_inputs(ctx, lambda, arity, receiver, &params).then_some((expected, ret))
 }
 
 /// The return type of a Java block lambda whose body has no result expression
@@ -217,8 +215,8 @@ pub fn lambda_block_divergent_type<'db>(
 
 /// The result expressions of a Java lambda whose body is `body` (JLS
 /// 15.27.2): an expression body itself, or the value of each `return` of a
-/// value-compatible block body. `None` for a block with no `return` value or
-/// with a `return;`.
+/// value-compatible block body. `None` for a normally completing block, one
+/// with a bare return, or a block with no return values.
 pub fn lambda_result_expressions<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
@@ -226,47 +224,76 @@ pub fn lambda_result_expressions<'db>(
     if !matches!(ctx.bwsm.body.exprs[body], Expr::Block { .. }) {
         return Some(vec![body]);
     }
+    if !crate::application_diagnostics::lambda_body_compatibility(ctx, body).0 {
+        return None;
+    }
     let mut values = Vec::new();
     let mut saw_valueless_return = false;
     collect_reachable_return_values(ctx, body, &mut values, &mut saw_valueless_return);
-    (!values.is_empty() && !saw_valueless_return).then_some(values)
+    (!values.is_empty()).then_some(values)
 }
 
 /// Whether the Kotlin function literal `literal`, which declares `count`
 /// parameters, can be a value of the function type or functional interface
 /// `param`: a lambda without a parameter list takes one as `it`, which one
-/// with an empty list, `{ -> 1 }`, doesn't, and a lambda that declares the
-/// receiver of an extension function type first takes it so.
-/// `None` when `param` isn't known to be either.
+/// with an empty list, `{ -> 1 }`, doesn't. Anonymous functions count
+/// their written receiver among their inputs; lambdas take the receiver
+/// from the target. `None` when `param` isn't known to be either.
 pub fn literal_meets_function_type<'db>(
     ctx: &InferenceContext<'db>,
     literal: ExprId<'db>,
     count: usize,
     param: Type<'db>,
 ) -> Option<bool> {
-    let count = count + anonymous_context_params(ctx, literal).len();
-    let (receiver, taken) = match param.kind(ctx.db) {
+    Some(match param.kind(ctx.db) {
         TypeKind::Function {
             receiver, params, ..
-        } => (receiver.is_some(), params.len()),
+        } => literal_meets_inputs(ctx, literal, count, *receiver, params),
         _ => {
             let (receiver, params, _, _) =
                 vlie_inference_context::walk_query_hooks::sam_function_shape(param, ctx)?;
-            (receiver.is_some(), params.len())
+            literal_meets_inputs(ctx, literal, count, receiver, &params)
         }
-    };
-    let implicit_param = taken == 1
-        && vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param(
-            ctx, literal,
+    })
+}
+
+/// Whether every written function literal has the input count of its known
+/// functional formal. An unresolved or non-functional formal provides no
+/// contextual input count; ordinary Kotlin value applicability judges it.
+pub fn literal_input_counts_fit<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    params: &[Type<'db>],
+) -> bool {
+    args.iter().zip(params).all(|(&literal, &param)| {
+        let Expr::Lambda { params, .. } = &ctx.bwsm.body.exprs[literal] else {
+            return true;
+        };
+        literal_meets_function_type(ctx, literal, params.len(), param).unwrap_or(true)
+    })
+}
+
+fn literal_meets_inputs<'db>(
+    ctx: &InferenceContext<'db>,
+    literal: ExprId<'db>,
+    count: usize,
+    receiver: Option<Type<'db>>,
+    params: &[Type<'db>],
+) -> bool {
+    let count = count + anonymous_context_params(ctx, literal).len();
+    if ctx.bwsm.is_function_expression(literal) {
+        let written_receiver = matches!(
+            &ctx.bwsm.body.exprs[literal],
+            Expr::Lambda { signature: Some(signature), .. } if signature.receiver_type.is_some()
         );
-    let is_anonymous_fun = matches!(
-        ctx.bwsm.body.exprs[literal],
-        Expr::Lambda {
-            signature: Some(_),
-            ..
-        }
-    );
-    Some(count == taken || implicit_param || (receiver && is_anonymous_fun && count == taken + 1))
+        return count + usize::from(written_receiver)
+            == params.len() + usize::from(receiver.is_some());
+    }
+    count == params.len()
+        || (params.len() == 1
+            && vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param(
+                ctx, literal,
+            ))
 }
 
 /// `member_signature`'s single-owner search, with no supertype walk — see
@@ -597,7 +624,7 @@ pub fn sam_constructor_parameter<'db>(
 }
 
 /// Same candidate type arg.
-pub fn same_candidate_type_arg<'db>(
+fn same_candidate_type_arg<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: &TypeArg<'db>,
     a_owner: Option<TypeId<'db>>,

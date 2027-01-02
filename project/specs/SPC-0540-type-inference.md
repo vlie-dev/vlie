@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-2200,
@@ -36,12 +36,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `vlie-inference-bodies` (tracked inference queries and body worklist), `vlie-inference-context` (per-body context, table, and fixup), `vlie-inference-expressions` (expression and statement attribution), `vlie-inference-flow-facts` (flow graph and facts), `vlie-inference-flow-attribution` (condition, contract, and smart-cast attribution), `vlie-inference-branch-coverage` (match exhaustiveness), `vlie-inference-expression-disambiguation` (candidate and reference matching), `vlie-inference-call-completion` (call and callback completion), `vlie-inference-lowering-facts` (lowering extraction and type records), `vlie-hir-queries` (inference results and flow skeleton) |
-| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Owning crates and modules | `vlie-inference-bodies` (`lib.rs`, `entry.rs`, `worklist_walk.rs`, `call_entry.rs`, `expr/eval.rs`, `expr/post.rs`, `java_argument.rs`, `detached_java.rs`); `vlie-inference-context` (`context/mod.rs`, `context/env.rs`, `context/fixup.rs`, `context/detached.rs`, `resolution_facts.rs`, `table.rs`, `state.rs`, `when_case.rs`, `pcla.rs`, `refinements/`); `vlie-inference-lowering-facts` (`lowering_facts.rs`, `type_records.rs`); `vlie-inference-dataframe-kotlin` (`lib.rs`, `schema_properties.rs`); `vlie-inference-member-attribution` (`class_ref.rs`, `member_access_and_type_resolution.rs`); `vlie-inference-operand-attribution` (`numeric_and_condition_attribution.rs`, `operator_argument_shapes.rs`, `switch_check_case_label.rs`); `vlie-hir-queries` (`inference.rs`, `inference/flow.rs`, `flow.rs`); `vlie-inference-expressions` (expression and statement attribution); `vlie-inference-flow-facts` (flow graph and facts); `vlie-inference-flow-attribution` (condition, contract, and smart-cast attribution); `vlie-inference-branch-coverage` (match exhaustiveness); `vlie-inference-expression-disambiguation` (candidate and reference matching); `vlie-inference-call-completion` (call and callback completion) |
+| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Per-function bidirectional type inference, the non-recursive heap
 worklist driver, deferred lambda resolution, eleven body-level
@@ -130,6 +130,17 @@ flowchart TD
   varying member writes. The cycle-safe `completed_capture_relation`
   query shares the resolved relation across completed members. A member
   keeps its own write updates in its inference context.
+- A source-member body address is available only for a method or a
+  constructor at the member index in the viewed class declaration.
+  Properties and missing member indices have no callable body address.
+- The body-inference port shares declared member and omitted property
+  addresses with receiver lookup, and inferred type view adaptation with
+  platform type reading. Scripted substitutes use the same address and
+  view functions, with a fresh test database for each memoized script.
+  Lower inference companions explicitly register the shared SAM shape
+  substitute when the production descriptor provider is absent. Paired
+  port contract tests verify declaration addressing, view adaptation,
+  descriptor shape, and the absence of a descriptor.
 - Internal reads of omitted Kotlin types and completed lexical ancestors
   use the cycle-safe entry point `completed_lexical_ancestor`. All four
   body inference queries (`inference_acyclic`, `inference_cyclic_inner`,
@@ -359,13 +370,17 @@ continuation-passing complexity in the body worklist (where mismatched
   interned type identity, which also carries nullability), as are the
   results of a standalone switch expression, wrapper unboxing (with `==`
   treating wrappers as references when paired with references per JLS
-  15.21), and HIR retention of unary `+` so `+b` promotes.
+  15.21), and HIR retention of unary `+` so `+b` promotes. Opt-in
+  lowering facts retain the boolean conversion target of a written
+  condition, including its parenthesized expression range. A synthetic
+  condition or one with missing source delimiters has no independent
+  written conversion site.
 - **Java raw-type field access**: In `field_type_through_receiver`
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), non-static
-  instance fields reached through a raw receiver or raw supertype take
-  their erased declared type (`member_of_raw_type` and `erasure`, JLS
-  4.8, `REQ-2347`), while static fields (including interface and
-  annotation fields) keep their declared type.
+  (`vlie-inference-member-attribution::member_access_and_type_resolution`),
+  non-static instance fields reached through a raw receiver or raw
+  supertype take their erased declared type (`member_of_raw_type` and
+  `erasure`, JLS 4.8, `REQ-2347`), while static fields (including
+  interface and annotation fields) keep their declared type.
 - **Class literals**: Java `Foo.class` types as `java.lang.Class<Foo>`
   (`REQ-8468`). Kotlin `Foo::class` types as
   `kotlin.reflect.KClass<Foo>` for a bare, nested, qualified or generic
@@ -409,7 +424,10 @@ continuation-passing complexity in the body worklist (where mismatched
   therefore leaves the outer receivers and lexical scopes open. The
   lexical value lookup applies class-private and protected access at
   each scope level, through `resolve_matching_kotlin_variable_in_body`
-  when the coarse resolver answer supplies an inaccessible value. This
+  when the coarse resolver answer supplies an inaccessible value. Bare
+  writes preserve the setter use site in this lookup and in the declared
+  assignment-target type lookup, so an unavailable setter cannot be
+  replaced by its readable property while typing the right operand. This
   covers declared extension receivers, enclosing classes and their
   inherited members, and receivers of function literals. A private
   property of an enclosing class is reached through that class, with its
@@ -469,30 +487,32 @@ continuation-passing complexity in the body worklist (where mismatched
   nullable receiver is matched as written, so `T?` and a nullable type
   parameter take it, and then `K12004` isn't reported. When no property
   takes it, the access resolves as if it were non-null and reports
-  `K12004`. The built-in Kotlin DataFrame compiler-plugin model supplies
-  expression-derived schema types when the plugin is configured for the
-  compilation. During a resolved call, a schema-producing operation
-  refines its nominal result's type arguments using the supported
-  operation's typed inputs. Column names belong to a synthetic schema
-  declaration (`SPC-0700`), and column element types are its applied
-  type arguments. The inference result records column provenance as
-  body-relative expression handles or originating schema members. The
-  model reads `@Refine` and the interpreter name on the selected
-  DataFrame API declaration, including binary annotations.
-  `DataFrameOfPairs` and `DataFrameOf3` derive ordered value columns
-  from constant string keys paired by the resolved Kotlin `to` with
-  typed columns or lists. `DataFrameGroupBy` derives a key schema from a
-  direct generated-column selector or constant column names, and retains
-  the full source schema as its other argument. An unsupported
-  constructor shape retains its declared result. An unknown grouping key
-  leaves the key schema unknown. The receiver's parameterized supertypes
-  carry that schema through generic calls and into receiver lambdas. A
-  `ColumnsScope<S>` provides a generated `DataColumn<T>` property for
-  each column of `S`, and a `DataRow<S>` provides its scalar `T`
-  property. The selected property's member identity and instantiated
-  type are recorded by property lookup. Lexical values and accessible
-  ordinary members retain precedence; generated schema properties
-  precede ordinary extensions on that receiver.
+  `K12004`. The built-in Kotlin DataFrame compiler-plugin model in
+  `vlie-inference-dataframe-kotlin` supplies expression-derived schema
+  types when the plugin is configured for the compilation. During a
+  resolved call, a schema-producing operation refines its nominal
+  result's type arguments using the supported operation's typed inputs.
+  Column names belong to a synthetic schema declaration (`SPC-0700`),
+  and column element types are its applied type arguments. The inference
+  result records column provenance as body-relative expression handles
+  or originating schema members. The model reads `@Refine` and the
+  interpreter name on the selected DataFrame API declaration, including
+  binary annotations. `DataFrameOfPairs` and `DataFrameOf3` derive
+  ordered value columns from constant string keys paired by the resolved
+  Kotlin `to` with typed columns or lists. `DataFrameGroupBy` derives a
+  key schema from a direct generated-column selector or constant column
+  names, and retains the full source schema as its other argument. Each
+  schema supports at most 65,536 columns, one per representable type
+  parameter index. An unsupported constructor shape retains its declared
+  result. An unknown grouping key leaves the key schema unknown. The
+  receiver's parameterized supertypes carry that schema through generic
+  calls and into receiver lambdas. A `ColumnsScope<S>` provides a
+  generated `DataColumn<T>` property for each column of `S`, and a
+  `DataRow<S>` provides its scalar `T` property. The selected property's
+  member identity and instantiated type are recorded by property lookup.
+  Lexical values and accessible ordinary members retain precedence;
+  generated schema properties precede ordinary extensions on that
+  receiver.
 - **Kotlin class references** (`vlie-inference-member-attribution`,
   `class_ref.rs`): A class literal operand naming a lexical type
   parameter uses its type-namespace binding, including a reified

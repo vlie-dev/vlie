@@ -93,7 +93,6 @@
 [1,"21:14-21","x","kotlin.Byte!"]
 ],
 "known_differences":[
-[0,"15:16-35","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [0,"15:16-43","x",["'T"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [1,"8:9-19","d",["p.JavaBox<x(kotlin.Int!,kotlin.Int?)>!"],["p.JavaBox<kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
 [1,"8:22-32","e",["p.JavaBox<x(kotlin.Int!,kotlin.Int?)>!"],["p.JavaBox<kotlin.Int!>!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],

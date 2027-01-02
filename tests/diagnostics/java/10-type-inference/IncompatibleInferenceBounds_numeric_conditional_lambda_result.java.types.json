@@ -37,7 +37,6 @@
 ["15:25-47","e",["java.util.function.Function<-java.lang.String,+'V>"],["java.util.function.Function<-java.lang.String,+java.lang.Double>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["15:25-47","s",[],["f(;java.lang.String;java.lang.Double)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
 ["15:25-47","x",[],["java.util.function.Function<-java.lang.String,+java.lang.Double>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["15:30-34","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["15:30-47","x",[],["java.lang.Double"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
 ["19:16-24","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["19:16-44","t",[],["t(java.lang.Long)"],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
@@ -45,7 +44,6 @@
 ["19:25-43","e",["java.util.function.Function<-java.lang.String,+'V>"],["java.util.function.Function<-java.lang.String,+java.lang.Long>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["19:25-43","s",[],["f(;java.lang.String;java.lang.Long)"],3775,"The Java lambda descriptor target is retained on only one side of the observed source site."],
 ["19:25-43","x",[],["java.util.function.Function<-java.lang.String,+java.lang.Long>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["19:30-34","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["19:30-43","x",[],["java.lang.Long"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
 ]
 }

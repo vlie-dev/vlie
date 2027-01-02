@@ -6,7 +6,7 @@
 use smol_str::SmolStr;
 use vlie_hir_queries::ExprId;
 use vlie_name_resolution::ResolvedName;
-use vlie_salsa::{DeclOrigin, FqName, TypeId};
+use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{CaptureSite, InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
@@ -15,22 +15,18 @@ use vlie_inference_context::utils::object_type;
 
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
-use vlie_inference_context::utils::CaptureMode;
 use vlie_inference_receiver_lookup::visible_type_closure::consumer_visible_type;
 use vlie_inference_type_attribution::member_type_projection::CaptureProjector;
 use vlie_inference_type_attribution::member_type_projection::ClassifierValue;
-use vlie_inference_type_attribution::member_type_projection::Narrower;
 use vlie_inference_type_attribution::member_type_projection::body_is_static;
 use vlie_inference_type_attribution::member_type_projection::body_scope_type_name_in;
 use vlie_inference_type_attribution::member_type_projection::check_top_level_visible_at;
-use vlie_inference_type_attribution::member_type_projection::declared_instance_method;
 use vlie_inference_type_attribution::member_type_projection::declares_or_inherits;
 use vlie_inference_type_attribution::member_type_projection::declaring_method_type_param_owner;
 use vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id;
 use vlie_inference_type_attribution::member_type_projection::enum_constant_member;
 use vlie_inference_type_attribution::member_type_projection::erroneous_class;
 use vlie_inference_type_attribution::member_type_projection::first_superclass;
-use vlie_inference_type_attribution::member_type_projection::identity_class_type;
 use vlie_inference_type_attribution::member_type_projection::inherited_enclosing_type;
 use vlie_inference_type_attribution::member_type_projection::invocation_capture;
 use vlie_inference_type_attribution::member_type_projection::is_instance_member;
@@ -40,8 +36,6 @@ use vlie_inference_type_attribution::member_type_projection::member_is_value;
 use vlie_inference_type_attribution::member_type_projection::report_inaccessible_member_at;
 use vlie_inference_type_attribution::member_type_projection::stability_class_shape;
 use vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved;
-use vlie_inference_type_attribution::member_type_projection::type_id_extends;
-use vlie_inference_type_attribution::member_type_projection::type_id_extends_cached;
 use vlie_inference_type_attribution::member_type_projection::type_parameters;
 use vlie_inference_type_attribution::member_type_projection::type_ref_mentions_name;
 
@@ -226,82 +220,6 @@ pub fn classify_classifier_value<'db>(
     }
 }
 
-/// Collect rigid type param owners.
-pub fn collect_rigid_type_param_owners<'db>(
-    ctx: &InferenceContext<'db>,
-) -> rustc_hash::FxHashSet<TypeId<'db>> {
-    let mut out: rustc_hash::FxHashSet<TypeId<'db>> =
-        vlie_name_resolution::enclosing_type_ids(ctx.db, ctx.func)
-            .into_iter()
-            .collect();
-    // Walk the full chain from `ctx.func` out through every enclosing inner
-    // body to the outermost item-tree declaration, registering each generic
-    // method, constructor, or property owner and each enclosing local class.
-    for body_func in std::iter::successors(Some(ctx.func), |f| {
-        f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
-    }) {
-        if let Some((_, owner)) =
-            vlie_type_hierarchy::declared_bounds::function_type_params(ctx.db, body_func)
-        {
-            out.insert(owner);
-        }
-        if let Some(vlie_hir_queries::InnerClass::Local(idx)) = body_func.inner_class(ctx.db) {
-            let decl = vlie_hir_queries::declaring_function(ctx.db, body_func);
-            let body = &vlie_hir_queries::function_body(ctx.db, decl).body;
-            out.extend(vlie_hir_queries::local_class_type_id(
-                ctx.db, body, decl, idx,
-            ));
-        }
-    }
-    out
-}
-
-/// The item-tree declared classes enclosing `ctx.func`, innermost first, each
-/// with its identity type arguments. Empty at file scope.
-pub fn declared_enclosing_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
-    let Some(declared) = enclosing_owner_type_id(ctx) else {
-        return Vec::new();
-    };
-    let fqn = declared.fqn(ctx.db);
-    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
-        return Vec::new();
-    };
-    (1..=fqn.class_path.len())
-        .rev()
-        .map(|len| {
-            let prefix = FqName::new(
-                fqn.package.clone(),
-                fqn.class_path[..len].to_vec().into_boxed_slice(),
-            );
-            let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
-            identity_class_type(ctx, tid)
-        })
-        .collect()
-}
-
-/// The first type of `start`'s supertype closure, `start` itself first, that
-/// declares an instance method `name` of `arity` parameters, with that
-/// method's parameter types.
-pub fn declaring_type_of<'db>(
-    ctx: &InferenceContext<'db>,
-    start: TypeId<'db>,
-    name: &str,
-    arity: usize,
-) -> Option<(TypeId<'db>, Box<[vlie_item_tree::TypeRef]>)> {
-    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
-    let mut queue = std::collections::VecDeque::from([start]);
-    while let Some(t) = queue.pop_front() {
-        if !seen.insert(t) {
-            continue;
-        }
-        if let Some(params) = declared_instance_method(ctx, t, name, arity) {
-            return Some((t, params));
-        }
-        queue.extend(ctx.supertypes_of(t).iter());
-    }
-    None
-}
-
 /// Whether the Kotlin name `name`, written at `at`, denotes several classes or
 /// typealiases of one scope, none of which hides the others.
 pub fn denotes_several_classifiers<'db>(
@@ -320,23 +238,7 @@ pub fn denotes_several_classifiers<'db>(
 }
 
 /// Return the type of the enclosing class (for `this` expressions).
-pub fn enclosing_class_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db> {
-    if let Some(ty) = inner_class_type(ctx, ctx.func) {
-        return ty;
-    }
-    match enclosing_owner_type_id(ctx) {
-        Some(tid) => Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            vlie_type_model::Nullability::NotNull,
-        ),
-        None => object_type(ctx.db, ctx.view),
-    }
-}
+pub use vlie_inference_context::utils::enclosing_class_type;
 
 /// Like [`enclosing_class_type`], but supplies the enclosing class's own
 /// declared type parameters as identity placeholders
@@ -352,17 +254,7 @@ pub fn enclosing_class_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db> {
 /// type parameters at all, breaking a bare reference to *any* inherited
 /// member from within a generic class regardless of whether that member's
 /// own type involves generics.
-pub fn enclosing_class_type_with_identity_args<'db>(ctx: &InferenceContext<'db>) -> Type<'db> {
-    // Anonymous classes can't declare their own type parameters, so the plain
-    // (empty-args) enclosing type is already correct for them.
-    if ctx.func.inner_class(ctx.db).is_some() {
-        return enclosing_class_type(ctx);
-    }
-    let Some(tid) = enclosing_owner_type_id(ctx) else {
-        return enclosing_class_type(ctx);
-    };
-    identity_class_type(ctx, tid)
-}
+pub use vlie_inference_context::utils::enclosing_class_type_with_identity_args;
 
 /// The superclass a named class's own `extends` clause gives it, as the
 /// class's own type sees it: `super` in `SwitchImpl<T, S> extends
@@ -422,7 +314,7 @@ pub fn enclosing_named_superclass_type<'db>(ctx: &InferenceContext<'db>) -> Type
 
 /// Whether no subclass can override a property read through `ty`, so that an
 /// `open` or interface property read through it keeps a smart cast.
-pub fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, ty)
         .into_iter()
         .any(|class| {
@@ -441,20 +333,7 @@ pub fn immediate_body_is_static<'db>(ctx: &InferenceContext<'db>) -> bool {
 /// applied to its own type parameters. guava's `successors(..)` in an
 /// anonymous `AbstractSet` inside an anonymous `AbstractGraph<N>` is invoked
 /// on that `AbstractGraph<N>`.
-pub fn implicit_receiver_candidates<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
-    let mut candidates = vec![enclosing_class_type_with_identity_args(ctx)];
-    let mut func = ctx.func;
-    while func.inner_class(ctx.db).is_some() {
-        func = vlie_hir_queries::declaring_function(ctx.db, func);
-        if let Some(ty) = inner_class_type(ctx, func) {
-            candidates.push(ty);
-        }
-    }
-    // Outside an inner method, `declared` is already the first candidate.
-    let skip = usize::from(ctx.func.inner_class(ctx.db).is_none());
-    candidates.extend(declared_enclosing_classes(ctx).into_iter().skip(skip));
-    candidates
-}
+pub use vlie_inference_context::utils::implicit_receiver_candidates;
 
 /// Whether the file under inference is in the package of `owner`.
 pub fn in_package_of<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> bool {
@@ -464,7 +343,7 @@ pub fn in_package_of<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> bo
 
 /// Whether the class of `receiver`, or a superclass of it, gets the members of
 /// the interface `owner` by delegating (`class C(i: I) : I by i`).
-pub fn inherited_by_class_delegation<'db>(
+fn inherited_by_class_delegation<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     owner: TypeId<'db>,
@@ -508,25 +387,9 @@ pub fn inherited_by_class_delegation<'db>(
         })
 }
 
-/// The type `this` has in `func` when `func` is a method of a local or an
-/// anonymous class, minted from the declaring method's body the way its `new`
-/// is. `None` for a method of a class the item tree declares.
-pub fn inner_class_type<'db>(
-    ctx: &InferenceContext<'db>,
-    func: vlie_hir_queries::FunctionLoc<'db>,
-) -> Option<Type<'db>> {
-    let class = vlie_hir_queries::inner_class_type_id(ctx.db, func)?;
-    Some(identity_class_type(ctx, class))
-}
-
 /// The innermost class around the body: the local or anonymous class whose
 /// method it is, or else the class declaring the function.
-pub fn innermost_class<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
-    match enclosing_class_type(ctx).kind(ctx.db) {
-        TypeKind::Applied { base, .. } => Some(*base),
-        _ => None,
-    }
-}
+pub use vlie_inference_context::utils::innermost_class;
 
 /// Whether no class can extend `class`.
 pub fn is_final_class<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bool {
@@ -802,7 +665,7 @@ pub fn member_alias_in_body<'db>(
 /// marked `final` in a class that can itself be subclassed. An `override`
 /// in a final class, an object or an enum stays final
 /// (`OpenPropertySmartcastImpossible_override_property.kt`).
-pub fn member_is_open<'db>(
+fn member_is_open<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     modifiers: vlie_item_tree::Modifiers,
@@ -957,46 +820,7 @@ pub fn mentions_local_class<'db>(
 /// bound happens to reach (`? extends B` for an unbounded `B` against `Node`
 /// is `B & Node`), and a recursive declared bound keeps its placeholder
 /// (`? extends BaseStream<T, ?>` against `BaseStream<T, CAP>` is the latter).
-pub fn narrower_bound<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    bound: Type<'db>,
-    declared: Type<'db>,
-    mode: CaptureMode,
-) -> Option<Narrower> {
-    let declared_is_top = declared.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
-        || (declared.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
-            && declared.nullability(ctx.db) == Nullability::Nullable);
-    if declared_is_top || matches!(bound.kind(ctx.db), TypeKind::Error) {
-        return Some(Narrower::Written);
-    }
-    let owners = rigid_type_param_owners(ctx);
-    let rigid = if owners.contains(&owner) {
-        owners.clone()
-    } else {
-        let mut with_owner = rustc_hash::FxHashSet::clone(owners);
-        with_owner.insert(owner);
-        std::sync::Arc::new(with_owner)
-    };
-    let mut checker = vlie_type_relations::SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
-    // A Java type has no nullness (JLS 4.1), so which bound is the narrower
-    // is decided on the types alone: `? extends T` for `<T extends Node>`
-    // against a declared `Node` is `T`, whatever nullness either spells.
-    let (cmp_bound, cmp_declared) = match mode {
-        CaptureMode::Java => (
-            bound.with_nullability_stripped(ctx.db),
-            declared.with_nullability_stripped(ctx.db),
-        ),
-        CaptureMode::Kotlin => (bound, declared),
-    };
-    if checker.is_subtype(cmp_bound, cmp_declared) {
-        Some(Narrower::Written)
-    } else {
-        checker
-            .is_subtype(cmp_declared, cmp_bound)
-            .then_some(Narrower::Declared)
-    }
-}
+pub use vlie_inference_context::utils::narrower_bound;
 
 /// The owner of the type parameters of the function, constructor, or property
 /// `ctx.func` is: for a member of a local or anonymous class (including
@@ -1037,7 +861,7 @@ pub fn project_callback_type<'db>(
 /// Upward projection with respect to the captures selected by `project`.
 /// Captures that belong to a Java expression retain their identity when
 /// only invocation-local captures are projected.
-pub fn project_captures<'db>(
+fn project_captures<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_declaration_index::ClassViewKey<'db>,
     ty: Type<'db>,
@@ -1142,20 +966,35 @@ pub fn report_instance_field_through_type<'db>(
     }
 }
 
-/// J07019 for `K.super.m()` in a class or interface where another direct
-/// supertype `J` inherits the method `K.super` reaches and overrides it
-/// (JLS 15.12.3): the call would skip the override `J` gives, so javac
-/// rejects it. Java only, and a method of an anonymous or local class is
-/// skipped, as J07006 skips it. The override is matched by name and
-/// parameter types as written.
+/// J07019 for `K.super.m()` when another direct supertype overrides the
+/// selected method (JLS 15.12.3). The selected member is the attribution's
+/// overload result. Compare the overriding member's directional
+/// subsignature (JLS 8.4.2) with the selected declaration as inherited in
+/// that member's own class. A name clash with equal erasures is not an
+/// override.
 pub fn report_overridden_default_super_call<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     super_ty: Type<'db>,
-    method_name: &str,
-    arity: usize,
+    selected: (TypeId<'db>, u32),
 ) {
-    if ctx.fim().language != vlie_core::Language::Java || ctx.func.inner_class(ctx.db).is_some() {
+    if ctx.fim().language != vlie_core::Language::Java {
+        return;
+    }
+    let vlie_hir_queries::Expr::Call {
+        receiver: Some(receiver),
+        ..
+    } = ctx.bwsm.body.exprs[expr_id]
+    else {
+        return;
+    };
+    if !matches!(
+        ctx.bwsm.body.exprs[receiver],
+        vlie_hir_queries::Expr::Super {
+            qualifier: Some(_),
+            ..
+        }
+    ) {
         return;
     }
     let TypeKind::Applied { base: iface, .. } = super_ty.kind(ctx.db) else {
@@ -1165,51 +1004,81 @@ pub fn report_overridden_default_super_call<'db>(
     if !ctx.type_decl(iface).kind(ctx.db).is_interface_like() {
         return;
     }
-    let Some(owner) = enclosing_owner_type_id(ctx) else {
+    let Some(owner) = vlie_hir_queries::inner_class_type_id(ctx.db, ctx.func)
+        .or_else(|| enclosing_owner_type_id(ctx))
+    else {
         return;
     };
-    let direct: Vec<TypeId<'db>> = ctx.supertypes_of(owner).iter().collect();
+    let direct = ctx.supertypes_of(owner);
+    if !direct.iter().any(|supertype| supertype == iface) {
+        return;
+    }
+    let closure =
+        vlie_type_overrides::abstract_members::inherited_method_closure(ctx.db, ctx.view, owner);
     // An interface another direct supertype extends is J07006's.
-    if !direct.contains(&iface)
-        || direct
-            .iter()
-            .any(|s| *s != iface && type_id_extends(ctx, *s, iface))
+    if direct
+        .iter()
+        .any(|other| other != iface && closure.reaches(other, iface))
     {
         return;
     }
-    let Some((declaring, params)) = declaring_type_of(ctx, iface, method_name, arity) else {
+    let Some(method) = closure
+        .methods
+        .iter()
+        .find(|method| (method.owner, method.index) == selected && !method.is_static)
+    else {
         return;
     };
-    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
-    let mut extends_cache: rustc_hash::FxHashMap<TypeId<'db>, bool> =
-        rustc_hash::FxHashMap::default();
-    for other in direct.iter().copied().filter(|s| *s != iface) {
-        let mut queue = vec![other];
-        while let Some(t) = queue.pop() {
-            if !seen.insert(t) || t == declaring {
-                continue;
+    let Some(erasures) = &method.erasures else {
+        return;
+    };
+    if !closure.reaches(iface, method.owner) {
+        return;
+    }
+    let overriding = closure.methods.iter().find(|other| {
+        !other.is_static
+            && other.owner != method.owner
+            && other.name == method.name
+            && other.erasures.as_ref() == Some(erasures)
+            && closure.reaches(other.owner, method.owner)
+            && direct
+                .iter()
+                .any(|supertype| supertype != iface && closure.reaches(supertype, other.owner))
+            && {
+                // Compare signatures in the overriding owner's scope, where
+                // the selected declaration's class type arguments are known.
+                use vlie_type_relations::member_parameters::member_parameters_in_view;
+                let parameters =
+                    |member: &vlie_type_overrides::abstract_members::InheritedMethod<'db>| {
+                        member_parameters_in_view(
+                            ctx.db,
+                            ctx.view,
+                            other.owner,
+                            member.owner,
+                            member.index,
+                        )
+                    };
+                match (parameters(other), parameters(method)) {
+                    (Some(own), Some(inherited)) => {
+                        own.subsignature(ctx.db, other.owner, &inherited) == Some(true)
+                    }
+                    _ => false,
+                }
             }
-            if declared_instance_method(ctx, t, method_name, arity).is_some_and(|p| *p == *params)
-                && type_id_extends_cached(ctx, t, declaring, &mut extends_cache)
-            {
-                let simple =
-                    |t: TypeId<'db>| t.fqn(ctx.db).class_path.last().cloned().unwrap_or_default();
-                let args = [
+    });
+    if let Some(overriding) = overriding {
+        let simple = |t: TypeId<'db>| t.fqn(ctx.db).class_path.last().cloned().unwrap_or_default();
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_diagnostics::Diagnostic::with_args(
+                vlie_diagnostics::DiagnosticKind::OverriddenDefaultSuperCall,
+                ctx.expr_diagnostic_range(expr_id),
+                [
                     simple(iface),
-                    smol_str::SmolStr::new(method_name),
-                    simple(t),
-                ];
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_diagnostics::Diagnostic::with_args(
-                        vlie_diagnostics::DiagnosticKind::OverriddenDefaultSuperCall,
-                        ctx.expr_diagnostic_range(expr_id),
-                        args,
-                    ));
-                return;
-            }
-            queue.extend(ctx.supertypes_of(t).iter());
-        }
+                    SmolStr::new(method.name.as_str()),
+                    simple(overriding.owner),
+                ],
+            ));
     }
 }
 
@@ -1429,7 +1298,7 @@ pub fn resolve_name_as_type_id<'db>(
 }
 
 /// Resolve name as type id in.
-pub fn resolve_name_as_type_id_in<'db>(
+fn resolve_name_as_type_id_in<'db>(
     ctx: &InferenceContext<'db>,
     parameters: vlie_declaration_index::TypeParameterScope,
     name: &str,
@@ -1492,12 +1361,7 @@ pub fn resolve_via_method_type_param_scope<'db>(
 /// anonymous class when it is a member of one, each local class it sits in,
 /// and every named enclosing class, a class owning its own type parameters.
 /// Computed once per context.
-pub fn rigid_type_param_owners<'a, 'db>(
-    ctx: &'a InferenceContext<'db>,
-) -> &'a std::sync::Arc<rustc_hash::FxHashSet<TypeId<'db>>> {
-    ctx.rigid_owners
-        .get_or_init(|| std::sync::Arc::new(collect_rigid_type_param_owners(ctx)))
-}
+pub use vlie_inference_context::utils::rigid_type_param_owners;
 
 /// Whether the type `tid` declares an enum constant named `name` (so `Type.name`
 /// is a valid enum-entry access, not an unresolved member).

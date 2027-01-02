@@ -214,7 +214,9 @@ pub fn lambda_arity_fits<'db>(
     arg: Type<'db>,
 ) -> bool {
     let arity = match arg.kind(ctx.db) {
-        TypeKind::Function { params, .. } => params.len(),
+        TypeKind::Function {
+            receiver, params, ..
+        } => params.len() + usize::from(receiver.is_some()),
         TypeKind::Applied { .. } if !vlie_inference_context::utils::is_java(ctx) => {
             match vlie_type_relations::subtype_checker::function_value_signature(ctx.db, arg, true)
             {
@@ -227,8 +229,8 @@ pub fn lambda_arity_fits<'db>(
     let TypeKind::Applied { base, .. } = param.kind(ctx.db) else {
         return true;
     };
-    match vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(param, ctx) {
-        Some((sam, _)) => sam.len() == arity,
+    match vlie_inference_context::walk_query_hooks::sam_function_shape(param, ctx) {
+        Some((receiver, params, _, _)) => params.len() + usize::from(receiver.is_some()) == arity,
         // Not a functional interface: a lambda is not potentially compatible
         // with it — `ofAll(() -> …)` names `ofAll(Iterable)`, never the
         // `ofAll(Stream)` sibling. Unless its declaration could not be read at
@@ -240,20 +242,15 @@ pub fn lambda_arity_fits<'db>(
     }
 }
 
-/// A lambda body's own void/value-compatibility (JLS §15.27.2/§15.27.3),
-/// determined purely structurally from its shape — independent of, and
-/// computed before, any type resolution. Returns `(value_compatible,
-/// void_compatible)`; JLS allows both to hold at once (a body with no
-/// `return` at all inside a block, or a single expression), and — for a
-/// genuinely malformed lambda with both value- and void-returning `return`s
-/// mixed — neither, which the filter treats as "don't reject", leaving that
-/// case to whatever downstream diagnostic already covers it.
+/// A lambda body's own void/value-compatibility (JLS 15.27.2 and 15.27.3),
+/// read structurally before type resolution. Returns `(value_compatible,
+/// void_compatible)`. A diverging block without returns is compatible with
+/// both. A block with a value return and a bare return or normal completion
+/// is compatible with neither.
 ///
-/// - **Block body**: value-compatible if it has at least one reachable
-///   `return` with a value and none without; void-compatible if it has at
-///   least one without a value and none with — or no `return` at all (a
-///   block that falls off the end supplies no value the way an expression
-///   body implicitly does, so it is never value-compatible on its own).
+/// - **Block body**: value-compatible when it cannot complete normally
+///   and every return has a value; void-compatible when every return is
+///   bare.
 /// - **Expression body**: always value-compatible (the expression itself is
 ///   the returned value); additionally void-compatible when that expression is
 ///   a JLS §14.8 statement expression (method invocation, assignment,
@@ -268,13 +265,13 @@ pub fn lambda_body_compatibility<'db>(
             let mut has_value = false;
             let mut has_void = false;
             collect_reachable_returns(ctx, body, &mut has_value, &mut has_void);
-            if !has_value && !has_void {
-                // JLS 15.27.2: a body with no `return` that cannot complete
-                // normally, `{ throw ...; }`, is value-compatible as well.
-                (block_cannot_complete_normally(ctx, body), true)
-            } else {
-                (has_value && !has_void, has_void && !has_value)
-            }
+            // JLS 15.27.2: every return must carry a value and the block
+            // must be unable to complete normally. A diverging block
+            // without any returns is compatible with both result shapes.
+            (
+                !has_void && block_cannot_complete_normally(ctx, body),
+                !has_value,
+            )
         }
         // JLS 15.27.2: an expression body is void-compatible when it is a
         // statement expression (JLS 14.8), so `(e, s) -> e.value = s` takes a

@@ -36,14 +36,11 @@
 ["23:53-54","d",":error"]
 ],
 "known_differences":[
-["11:12-46","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["11:37-44","d",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["15:12-58","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["15:31-34","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["15:39-40","d",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["15:46-47","d",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
 ["15:54-56","d",["Shapes.Point"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
-["19:12-39","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["19:36-37","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["23:39-40","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["23:46-47","d",[":int"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],

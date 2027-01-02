@@ -1106,7 +1106,9 @@ Primary entry points in
   predicate to Kotlin variable lookup at each scope level. Inference
   uses it to select readable members, including Java record and mapped
   property accessors, and enforce class-private and protected access
-  (SPC-0540).
+  (SPC-0540). A bare assignment supplies the write use site through the
+  predicate-based lookup, so setter API availability determines which
+  Kotlin property candidates participate at each scope level.
 - `resolve_extension_in_body(db, use_site, name, facts, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's

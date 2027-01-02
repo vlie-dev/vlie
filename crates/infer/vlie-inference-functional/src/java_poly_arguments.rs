@@ -30,28 +30,11 @@ pub fn collect_nested_waiting<'db>(
     out: &mut Vec<Waiting<'db>>,
 ) {
     for (index, j) in joined.iter().enumerate() {
-        let hops: Vec<Hop> = match &j.kind {
-            JoinedKind::Call(_) => vec![Hop {
+        let mut collect = |result, call: &NestedCall<'db>| {
+            path.push(Hop {
                 joined: index,
-                result: None,
-            }],
-            JoinedKind::Lambda(lambda) => lambda
-                .results
-                .iter()
-                .enumerate()
-                .filter(|(_, r)| matches!(r, LambdaResult::Call(_)))
-                .map(|(r, _)| Hop {
-                    joined: index,
-                    result: Some(r),
-                })
-                .collect(),
-            JoinedKind::MethodRef(_) | JoinedKind::Branches(_) => Vec::new(),
-        };
-        for hop in hops {
-            let Some(call) = hop_to(joined, hop) else {
-                continue;
-            };
-            path.push(hop);
+                result,
+            });
             out.extend(call.pending.iter().map(|&(pair, arg)| Waiting {
                 path: path.clone(),
                 pair,
@@ -59,6 +42,17 @@ pub fn collect_nested_waiting<'db>(
             }));
             collect_nested_waiting(&call.joined, path, out);
             path.pop();
+        };
+        match &j.kind {
+            JoinedKind::Call(call) => collect(None, call),
+            JoinedKind::Lambda(lambda) => {
+                for (index, result) in lambda.results.iter().enumerate() {
+                    if let LambdaResult::Call(call) = result {
+                        collect(Some(index), call);
+                    }
+                }
+            }
+            JoinedKind::MethodRef(_) | JoinedKind::Branches(_) => {}
         }
     }
 }
@@ -179,6 +173,19 @@ pub fn split_leaves<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> Vec<E
         vlie_inference_receiver_lookup::overload_inputs::result_leaves(ctx, arg)
     } else {
         vec![arg]
+    }
+}
+
+/// Record the lambda arguments checked against a sole invocation candidate.
+/// Each poly result meets that candidate independently; nested lambdas in
+/// a result's body do not belong to the invocation's argument list.
+pub fn record_lone_candidate_lambdas<'db>(ctx: &mut InferenceContext<'db>, args: &[ExprId<'db>]) {
+    for &arg in args {
+        for leaf in split_leaves(ctx, arg) {
+            if matches!(ctx.bwsm.body.exprs[leaf], Expr::Lambda { .. }) {
+                ctx.lone_candidate_lambdas.insert(leaf);
+            }
+        }
     }
 }
 

@@ -11,8 +11,5 @@
 ["8:13-19","s","f(;:int;:void)"],
 ["8:17-18","e",":int"],
 ["8:17-18","x",":int"]
-],
-"known_differences":[
-["6:22-10:10","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

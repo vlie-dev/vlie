@@ -45,7 +45,6 @@
 ["24:13-34","x",["RecordTypes"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["24:20-33","s",["f(;:byte[],:int,:int;:void)"],["f(;:byte[],:int,:int;Document)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
 ["39:28-36","s",["f(;;:void)"],["f(;;Box)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
-["40:36-52","s",["f(;;:void)"],["f(;;Outer.Inner)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."],
-["44:12-22","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+["40:36-52","s",["f(;;:void)"],["f(;;Outer.Inner)"],3774,"The Java method-reference selected executable signature differs from the adapted callable descriptor, including receiver/varargs/constructor result adaptation."]
 ]
 }

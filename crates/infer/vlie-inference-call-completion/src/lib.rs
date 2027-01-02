@@ -74,6 +74,8 @@
 //! | A nullable local callable leaves an applicable farther function eligible before and after shape selection. | pure data structure or algorithm | REQ-7341, REQ-6156 | `tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs::nullable_local_callable_does_not_shadow_an_applicable_farther_function` |
 //! | A nullable local callable remains available for recovery if no farther function applies. | pure data structure or algorithm | REQ-6156 | `tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs::nullable_local_callable_remains_a_recovery_candidate_without_a_farther_function` |
 //! | A scoped extension admitting the nullable receiver makes its local value applicable. | pure data structure or algorithm | REQ-7341, REQ-6156 | `tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs::scoped_nullable_receiver_invoke_remains_applicable_to_a_nullable_local` |
+//! | Kotlin callback context prioritizes an applicable constructor or function before rejected-candidate recovery | pure data structure or algorithm | REQ-6103 | `tests/crates/vlie-inference-tests/tests/restored/walk_call.rs::kotlin_callback_context_prefers_applicable_constructor_before_recovery` |
+//! | Java conditional and switch callbacks report the recovered descriptor’s congruence failures | pure data structure or algorithm | REQ-6768 | `tests/crates/vlie-inference-tests/tests/restored/walk_call.rs::java_poly_callback_recovery_reports_descriptor_congruence` |
 
 /// Checks whether an unqualified call or classifier candidate takes the known arguments.
 pub mod bare_call_applicability;

@@ -33,7 +33,7 @@ pub enum ReceiverBounds<'db> {
 
 impl<'db> ReceiverBounds<'db> {
     /// Class bounds that are known, including those of an incomplete receiver.
-    pub fn into_classes(self) -> SmallVec<[Type<'db>; 1]> {
+    pub(crate) fn into_classes(self) -> SmallVec<[Type<'db>; 1]> {
         match self {
             Self::Classes(classes) | Self::Open(classes) | Self::Unresolved(classes) => classes,
         }

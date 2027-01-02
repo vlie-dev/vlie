@@ -1,0 +1,33 @@
+[package]
+name = "vlie-inference-functional-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Isolated public contract tests for vlie-inference-functional."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-functional = { path = "../../../crates/infer/vlie-inference-functional" }
+vlie-inference-receiver-constraints = { path = "../../../crates/infer/vlie-inference-receiver-constraints" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }

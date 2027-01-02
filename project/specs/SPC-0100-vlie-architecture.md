@@ -409,7 +409,7 @@ together (`default-members`).
 | `vlie-inference-functional`                  | Functional-interface and callable-value applicability, method reference targets, and lambda argument constraints.                                  |
 | `vlie-inference-invocation-checks`           | Invocation applicability and argument diagnostics, constructor selection, and receiver nullability checks.                                         |
 | `vlie-inference-member-attribution`          | Class, field and member type resolution, implicit receivers, property cycles, and callable receiver attribution.                                   |
-| `vlie-inference-operand-attribution`         | Numeric, conditional, assignment annotation, and switch case operand attribution.                                                                  |
+| `vlie-inference-operand-attribution`         | Numeric, conditional, operator, and switch case operand attribution.                                                                               |
 | `vlie-inference-receiver-constraints`        | Receiver call constraints, convention receiver types, and extension receiver compatibility.                                                        |
 | `vlie-inference-type-lookup`                 | Type lookup in a body scope, enclosing classes and local property declarations.                                                                    |
 | `vlie-inference-constraints-java`            | Java constraint solving policy and JLS applicability reductions.                                                                                   |
@@ -586,10 +586,18 @@ the companion test boundaries.
 | `vlie-ide-text-search-tests`                     | Public workspace text search, attached source search, and trigram candidate selection tests.                          |
 | `vlie-inference-branch-coverage-tests`           | Public contract tests for vlie-inference-branch-coverage.                                                             |
 | `vlie-inference-call-completion-tests`           | Isolated call completion, candidate targeting and postponed callback tests.                                           |
+| `vlie-inference-dataframe-kotlin-tests`          | Kotlin DataFrame schema and configuration contracts.                                                                  |
 | `vlie-inference-expression-disambiguation-tests` | Unit contracts for expression disambiguation.                                                                         |
 | `vlie-inference-flow-attribution-tests`          | Public contract tests for vlie-inference-flow-attribution.                                                            |
+| `vlie-inference-functional-tests`                | Isolated public contract tests for vlie-inference-functional.                                                         |
 | `vlie-inference-lowering-facts-tests`            | Isolated tests of lowering fact extraction and semantic type records.                                                 |
+| `vlie-inference-member-attribution-tests`        | Isolated public contract tests for vlie-inference-member-attribution.                                                 |
+| `vlie-inference-operand-attribution-tests`       | Java and Kotlin operand attribution contracts.                                                                        |
+| `vlie-inference-receiver-constraints-tests`      | Receiver compatibility and postponed constraint contracts.                                                            |
+| `vlie-inference-receiver-lookup-tests`           | Unit tests for receiver, candidate and operand lookup.                                                                |
 | `vlie-inference-tests`                           | Public Java and Kotlin body inference, constraints, flow, attribution, and overload contract tests.                   |
+| `vlie-inference-type-attribution-tests`          | Focused unit tests for inference type attribution.                                                                    |
+| `vlie-inference-type-lookup-tests`               | Focused unit tests for inference type lookup.                                                                         |
 | `vlie-ipc-tests`                                 | Public local daemon endpoint and JSON-RPC framing tests.                                                              |
 | `vlie-lsp-scheduling-tests`                      | LSP scheduling, budgeting, snapshot, and cancellation contract tests.                                                 |
 | `vlie-lsp-tests`                                 | Language server protocol, session, diagnostics, and shared editor test fixtures.                                      |

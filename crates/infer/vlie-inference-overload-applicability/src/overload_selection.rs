@@ -32,11 +32,11 @@ use vlie_inference_context::state::CallSelection;
 use vlie_inference_context::state::Phase;
 use vlie_inference_functional::functional_applicability::MethodSignature;
 use vlie_inference_functional::functional_applicability::exact_method_ref_meets;
-use vlie_inference_functional::functional_applicability::explicit_lambda;
 use vlie_inference_functional::functional_applicability::pertinent_arg_types;
 use vlie_inference_functional::functional_applicability::return_more_specific;
 use vlie_inference_functional::functional_applicability::same_args;
 use vlie_inference_functional::functional_applicability::unknown_types;
+use vlie_inference_functional::functional_applicability::{AttributionMode, explicit_lambda};
 use vlie_inference_invocation_checks::invocation_checks::tie;
 use vlie_inference_receiver_lookup::overload_inputs::Meets;
 use vlie_inference_receiver_lookup::overload_inputs::PHASES;
@@ -1043,7 +1043,7 @@ pub fn leaf_meets_formal<'db>(
             param_types,
             ..
         } if explicitly_typed(params, param_types) => {
-            let Some(lambda) = explicit_lambda(ctx, leaf) else {
+            let Some(lambda) = explicit_lambda(ctx, leaf, AttributionMode::Normal) else {
                 return Meets::Yes;
             };
             if generic_param {

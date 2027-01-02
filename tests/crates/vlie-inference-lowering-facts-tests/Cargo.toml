@@ -20,6 +20,7 @@ smol_str = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }

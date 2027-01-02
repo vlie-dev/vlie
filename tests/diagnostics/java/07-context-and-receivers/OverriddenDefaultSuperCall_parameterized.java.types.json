@@ -1,0 +1,13 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"b6495c67fcc3e375",
+"files":["OverriddenDefaultSuperCall_parameterized.java"],
+"records":[
+["15:9-21","e","Branch"],
+["15:9-36","e",":void"],
+["15:9-36","s","f(;java.lang.String;:void)"],
+["15:29-35","e","java.lang.String"],
+["15:29-35","x","java.lang.String"]
+]
+}

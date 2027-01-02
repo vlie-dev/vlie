@@ -57,8 +57,6 @@
 ["22:52-63","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["34:51-52","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["34:73-74","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
-["42:12-52","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["43:12-46","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["43:30-44","d",["java.lang.Object"],[],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
 ]
 }

@@ -35,12 +35,31 @@ pub fn probe_delegate_receiver_ty<'db>(
             .map(|(_, ty)| InferTy::Resolved(ty))
         }
         vlie_hir_queries::Expr::Path(path) => {
-            let name = path.segments.last()?.as_str();
-            let at = ctx.expr_position(recv_expr);
-            let tid =
-                vlie_inference_type_lookup::body_scope_type_lookup::resolve_qualifier_as_type_id(
-                    ctx, name, at,
-                )?;
+            let [name] = path.segments.as_ref() else {
+                return None;
+            };
+            let scope =
+                vlie_inference_type_attribution::member_type_projection::path_scope(ctx, recv_expr);
+            // A value shadows a classifier even when its type needs full
+            // attribution. Probe the value first and leave other properties
+            // to the receiver's ordinary attribution.
+            let tid = match crate::member_access_and_type_resolution::path_candidates(ctx, scope, name.as_str())
+                .first()
+            {
+                Some(vlie_name_resolution::ResolvedName::Local(binding)) => {
+                    return ctx.binding_types.get(binding).cloned();
+                }
+                Some(vlie_name_resolution::ResolvedName::Captured { owner, binding }) => {
+                    return vlie_inference_type_attribution::class_facts::captured_local_type(
+                        ctx, *owner, *binding,
+                    );
+                }
+                Some(vlie_name_resolution::ResolvedName::Type(tid)) => *tid,
+                Some(_) => return None,
+                None => vlie_inference_type_lookup::body_scope_type_lookup::resolve_qualifier_as_type_id(
+                    ctx, name.as_str(), ctx.expr_position(recv_expr),
+                )?,
+            };
             Some(InferTy::Resolved(
                 vlie_inference_type_attribution::member_type_projection::identity_class_type(
                     ctx, tid,

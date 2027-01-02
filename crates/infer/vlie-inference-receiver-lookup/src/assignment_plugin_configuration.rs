@@ -45,34 +45,6 @@ pub fn matches_source_annotation<'db>(
     )
 }
 
-/// Resolve nested binary tail.
-pub fn resolve_nested_binary_tail<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    owner: vlie_salsa::TypeId<'db>,
-    rest: &str,
-) -> Option<vlie_salsa::TypeId<'db>> {
-    if let Some(direct) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, rest)
-    {
-        return Some(direct);
-    }
-    for (idx, ch) in rest.char_indices() {
-        if ch != '$' || idx == 0 || idx + 1 >= rest.len() {
-            continue;
-        }
-        let head = &rest[..idx];
-        let tail = &rest[idx + 1..];
-        let Some(mid) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, head)
-        else {
-            continue;
-        };
-        if let Some(found) = resolve_nested_binary_tail(db, view, mid, tail) {
-            return Some(found);
-        }
-    }
-    None
-}
-
 /// `target` without the annotations and the safe call around it.
 pub fn written<'db>(ctx: &InferenceContext<'db>, mut target: ExprId<'db>) -> ExprId<'db> {
     loop {

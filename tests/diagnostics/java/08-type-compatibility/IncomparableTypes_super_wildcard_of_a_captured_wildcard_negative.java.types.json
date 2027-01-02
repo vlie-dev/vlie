@@ -45,7 +45,6 @@
 ["29:63-76","e","java.lang.Class<java.lang.Integer>"]
 ],
 "known_differences":[
-["14:12-47","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["14:13-16","e",["java.lang.Class<*>"],["java.lang.Class<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["15:19-22","e",["java.lang.Class<*>"],["java.lang.Class<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["21:16-22","e",["Holder<*>"],["Holder<c(,java.lang.Object)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],

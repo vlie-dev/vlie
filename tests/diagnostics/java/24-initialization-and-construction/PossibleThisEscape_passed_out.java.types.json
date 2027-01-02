@@ -55,7 +55,6 @@
 ["41:39-44","x",":void"]
 ],
 "known_differences":[
-["21:22-23","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["21:22-37","e",["java.lang.Object"],["p.Service"],3805,"The poly reference conditional has javac’s contextual result while Vlie publishes the more specific branch common type."],
 ["36:33-42","s",["f(;;:void)"],[],3774,"The selected Java method-reference member/adapted signature is not published as an invocation fact at its written site."],
 ["36:33-42","x",[],["java.lang.Runnable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],

@@ -116,51 +116,51 @@ that explicitly name a condition for the code in an annotation or a
 code, even when it targets several conditions. For `J08001`, 216 files
 in theme `08` and 11 files in other themes target the rule.
 
-| Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates                               |
-| -------- | ----------------------------------------------- | ------- | ------------------- | -------- | --------------------------------------------- |
-| `J08001` | `TypeMismatch`                                  | Error   | —                   | 227      | `vlie-inference-bodies`, `vlie-analysis`      |
-| `J08002` | `LossyConversion`                               | Error   | —                   | 15       | `vlie-inference-bodies`                       |
-| `J08003` | `CannotDereference`                             | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08004` | `ArrayRequired`                                 | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-inference-bodies`                       |
-| `J08006` | `UnexpectedType`                                | Error   | —                   | 10       | `vlie-inference-bodies`, `vlie-parse-queries` |
-| `J08007` | `InconvertibleCast`                             | Error   | —                   | 20       | `vlie-inference-bodies`                       |
-| `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 7        | `vlie-inference-bodies`                       |
-| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 18       | `vlie-inference-bodies`                       |
-| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 6        | `vlie-inference-bodies`                       |
-| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 8        | `vlie-inference-bodies`                       |
-| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 15       | `vlie-inference-bodies`                       |
-| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 4        | `vlie-inference-bodies`                       |
-| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 7        | `vlie-inference-bodies`, `vlie-parse-queries` |
-| `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 6        | `vlie-inference-bodies`                       |
-| `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08014` | `ForeachNotApplicable`                          | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08015` | `ResourceNotAutoCloseable`                      | Error   | —                   | 4        | `vlie-inference-bodies`                       |
-| `J08016` | `DeconstructionPatternOnlyRecords`              | Error   | —                   | 3        | `vlie-inference-bodies`                       |
-| `J08017` | `DeconstructionPatternVarNotAllowed`            | Error   | —                   | 2        | `vlie-inference-bodies`                       |
-| `J08018` | `IncorrectNumberOfNestedPatterns`               | Error   | —                   | 4        | `vlie-inference-bodies`                       |
-| `J08019` | `LambdaBodyNotStatementExpression`              | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 6        | `vlie-inference-bodies`                       |
-| `J08021` | `FunctionalInterfaceWithoutAbstractMethod`      | Error   | —                   | 4        | `vlie-inference-bodies`                       |
-| `J08022` | `FunctionalInterfaceWithSeveralAbstractMethods` | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08024` | `GenericLambdaTarget`                           | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08025` | `IntersectionTargetComponentNotInterface`       | Error   | —                   | 4        | `vlie-inference-bodies`                       |
-| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 9        | `vlie-inference-bodies`                       |
-| `J08027` | `MethodReferenceReturnIncompatible`             | Error   | —                   | 6        | `vlie-inference-bodies`                       |
-| `J08028` | `NoFunctionalInterfaceInstance`                 | Error   | —                   | 5        | `vlie-inference-bodies`                       |
-| `J08029` | `BadForEachVariable`                            | Error   | —                   | 3        | `vlie-parse-queries`                          |
-| `J08030` | `PrimitiveTypeArgument`                         | Error   | —                   | 3        | `vlie-analysis`                               |
-| `J08031` | `TypeVariableWithTypeArguments`                 | Error   | —                   | 4        | `vlie-analysis`                               |
-| `J08032` | `VariableRequired`                              | Error   | —                   | 2        | `vlie-analysis`                               |
-| `J08033` | `TooManyArrayDimensions`                        | Error   | —                   | 2        | `vlie-analysis`                               |
-| `J08034` | `MethodReferenceArityMismatch`                  | Error   | —                   | 7        | `vlie-inference-bodies`                       |
-| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`                               |
-| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`                               |
+| Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates                                                            |
+| -------- | ----------------------------------------------- | ------- | ------------------- | -------- | -------------------------------------------------------------------------- |
+| `J08001` | `TypeMismatch`                                  | Error   | —                   | 227      | `vlie-inference-bodies`, `vlie-analysis`                                   |
+| `J08002` | `LossyConversion`                               | Error   | —                   | 15       | `vlie-inference-bodies`                                                    |
+| `J08003` | `CannotDereference`                             | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08004` | `ArrayRequired`                                 | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-inference-bodies`                                                    |
+| `J08006` | `UnexpectedType`                                | Error   | —                   | 10       | `vlie-inference-bodies`, `vlie-parse-queries`                              |
+| `J08007` | `InconvertibleCast`                             | Error   | —                   | 20       | `vlie-inference-bodies`                                                    |
+| `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 7        | `vlie-inference-bodies`                                                    |
+| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 18       | `vlie-inference-bodies`                                                    |
+| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 7        | `vlie-inference-invocation-checks`, `vlie-inference-candidate-preparation` |
+| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 9        | `vlie-inference-invocation-checks`, `vlie-inference-candidate-preparation` |
+| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 15       | `vlie-inference-bodies`                                                    |
+| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 4        | `vlie-inference-bodies`                                                    |
+| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 7        | `vlie-inference-bodies`, `vlie-parse-queries`                              |
+| `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 6        | `vlie-inference-bodies`                                                    |
+| `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08014` | `ForeachNotApplicable`                          | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08015` | `ResourceNotAutoCloseable`                      | Error   | —                   | 4        | `vlie-inference-bodies`                                                    |
+| `J08016` | `DeconstructionPatternOnlyRecords`              | Error   | —                   | 3        | `vlie-inference-bodies`                                                    |
+| `J08017` | `DeconstructionPatternVarNotAllowed`            | Error   | —                   | 2        | `vlie-inference-bodies`                                                    |
+| `J08018` | `IncorrectNumberOfNestedPatterns`               | Error   | —                   | 4        | `vlie-inference-bodies`                                                    |
+| `J08019` | `LambdaBodyNotStatementExpression`              | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 6        | `vlie-inference-bodies`                                                    |
+| `J08021` | `FunctionalInterfaceWithoutAbstractMethod`      | Error   | —                   | 4        | `vlie-inference-bodies`                                                    |
+| `J08022` | `FunctionalInterfaceWithSeveralAbstractMethods` | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08024` | `GenericLambdaTarget`                           | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08025` | `IntersectionTargetComponentNotInterface`       | Error   | —                   | 4        | `vlie-inference-bodies`                                                    |
+| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 9        | `vlie-inference-bodies`                                                    |
+| `J08027` | `MethodReferenceReturnIncompatible`             | Error   | —                   | 6        | `vlie-inference-bodies`                                                    |
+| `J08028` | `NoFunctionalInterfaceInstance`                 | Error   | —                   | 5        | `vlie-inference-bodies`                                                    |
+| `J08029` | `BadForEachVariable`                            | Error   | —                   | 3        | `vlie-parse-queries`                                                       |
+| `J08030` | `PrimitiveTypeArgument`                         | Error   | —                   | 3        | `vlie-analysis`                                                            |
+| `J08031` | `TypeVariableWithTypeArguments`                 | Error   | —                   | 4        | `vlie-analysis`                                                            |
+| `J08032` | `VariableRequired`                              | Error   | —                   | 2        | `vlie-analysis`                                                            |
+| `J08033` | `TooManyArrayDimensions`                        | Error   | —                   | 2        | `vlie-analysis`                                                            |
+| `J08034` | `MethodReferenceArityMismatch`                  | Error   | —                   | 7        | `vlie-inference-bodies`                                                    |
+| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`                                                            |
+| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`                                                            |
 
 - **Emitting stages**: `vlie-parser-java`
   (`statements/02_statement_parsers.rs`), `vlie-syntax-check-java`

@@ -87,17 +87,19 @@ pub fn lambda_block_return_value_type<'db>(
     {
         return None;
     }
+    // JLS 15.27.2: a value-compatible block cannot complete normally and
+    // every return must carry a value.
+    if !vlie_inference_type_attribution::application_diagnostics::lambda_body_compatibility(
+        ctx, body,
+    )
+    .0
+    {
+        return None;
+    }
     let mut values: Vec<ExprId<'db>> = Vec::new();
     let mut saw_valueless_return = false;
     collect_reachable_return_values(ctx, body, &mut values, &mut saw_valueless_return);
     if values.is_empty() {
-        // JLS §15.27.2 asks for *every* return to carry an expression before a
-        // body counts as value-compatible, so a single bare `return;` makes it
-        // void-compatible however the block ends — `() -> { return; }` is a
-        // `Runnable`, not a function that never returns.
-        if saw_valueless_return {
-            return None;
-        }
         return lambda_block_divergent_type(ctx, body);
     }
     // A generic call among the results has no type of its own yet: its
@@ -155,9 +157,6 @@ pub fn lambda_block_return_value_type<'db>(
             if !references {
                 return None;
             }
-            if boxed.is_empty() {
-                return None;
-            }
             let lub = vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view).jls_lub(&boxed);
             Some(InferTy::Resolved(lub))
         })
@@ -195,7 +194,7 @@ pub fn member_signature<'db>(
 /// named `method_name` on `tid` and those it inherits from its supertypes,
 /// or, for `new`, `tid`'s own constructors, which are not inherited. A
 /// supertype's private method is no member of `tid` (JLS 8.2).
-pub fn method_ref_candidates<'db>(
+fn method_ref_candidates<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     method_name: &str,
@@ -624,7 +623,7 @@ pub fn same_candidate_param<'db>(
 }
 
 /// Same candidate type.
-pub fn same_candidate_type<'db>(
+pub(crate) fn same_candidate_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: Type<'db>,
     a_owner: Option<TypeId<'db>>,

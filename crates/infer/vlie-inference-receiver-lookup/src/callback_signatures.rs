@@ -633,25 +633,31 @@ pub fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: Expr
 }
 
 /// Whether the Java lambda `lambda`, with any parentheses around it, is an
-/// argument of an invocation.
+/// argument of an invocation or a poly result of such an argument.
 pub fn lambda_is_argument<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
-    ctx.java_sites().is_argument_lambda(&lambda)
+    ctx.java_sites().is_argument_lambda(&lambda) || ctx.call_arguments.contains(&lambda)
 }
 
-/// Whether the lambda `lambda` declares no parameter types, or declares
-/// them with `var` (JLS 15.27.1): an implicitly typed lambda, whose
-/// parameters take their types from the target.
+/// Whether the Java lambda `lambda` has implicitly typed parameters
+/// (JLS 15.27.1). Each parameter takes its type from the target; a
+/// zero-parameter lambda is explicitly typed.
 pub fn lambda_is_implicitly_typed<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
-    let Expr::Lambda { param_types, .. } = &ctx.bwsm.body.exprs[lambda] else {
+    let Expr::Lambda {
+        params,
+        param_types,
+        ..
+    } = &ctx.bwsm.body.exprs[lambda]
+    else {
         return false;
     };
-    param_types
-        .iter()
-        .all(|t| t.as_ref().is_none_or(TypeRef::is_var))
+    !params.is_empty()
+        && param_types
+            .iter()
+            .all(|t| t.as_ref().is_none_or(TypeRef::is_var))
 }
 
 /// The `label@` a function literal is written under.
-pub fn lambda_label<'db>(
+pub(crate) fn lambda_label<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
 ) -> Option<vlie_hir_queries::LabelId> {

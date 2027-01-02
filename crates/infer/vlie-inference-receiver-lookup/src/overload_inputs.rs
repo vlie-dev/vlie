@@ -265,23 +265,24 @@ pub fn check_inexact_varargs<'db>(
     // The class the element type names, and whether it has no type
     // arguments; `null` is an element of a parameterized element type too,
     // as javac's `Check.checkMethod` reads `isSubtypeUnchecked`.
-    let elem_base = match elem.kind(db) {
-        TypeKind::Applied { base, args, .. } => Some((*base, args.is_empty())),
-        _ => None,
+    let TypeKind::Applied {
+        base: elem_base,
+        args,
+        ..
+    } = elem.kind(db)
+    else {
+        return;
     };
     let inexact = match last_arg.kind(db) {
-        TypeKind::Never => last_arg.nullability(db) != Nullability::NotNull && elem_base.is_some(),
-        TypeKind::Array(arg_elem) => {
-            let Some((elem_base, true)) = elem_base else {
-                return;
-            };
+        TypeKind::Never => last_arg.nullability(db) != Nullability::NotNull,
+        TypeKind::Array(arg_elem) if args.is_empty() => {
             let takes_an_array =
-                vlie_type_relations::castability::is_array_supertype(db, elem_base);
+                vlie_type_relations::castability::is_array_supertype(db, *elem_base);
             // The arrays' erasures must differ; an element that is a type
             // variable erases to its bound, which may be the parameter's
             // own element type, so only a class element is compared.
             let other_class = match arg_elem.kind(db) {
-                TypeKind::Applied { base, .. } => *base != elem_base,
+                TypeKind::Applied { base, .. } => base != elem_base,
                 TypeKind::Array(_) => true,
                 _ => false,
             };
@@ -297,9 +298,6 @@ pub fn check_inexact_varargs<'db>(
         return;
     }
     vlie_runtime::counters::record_check(kind);
-    let Some((elem_base, _)) = elem_base else {
-        return;
-    };
     let elem_name = elem_base
         .fqn(db)
         .class_path

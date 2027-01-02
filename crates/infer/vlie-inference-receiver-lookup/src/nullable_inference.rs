@@ -17,8 +17,8 @@ use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, holds_null};
 
 use vlie_inference_context::state::OwnTypeParams;
 
-/// Maximum number of distinct type nodes inspected by [`mentions`] or
-/// [`needs_exact`] before returning `None` (unknown) so pathologically deep
+/// Maximum number of distinct type nodes inspected by `mentions` or
+/// `needs_exact` before returning `None` (unknown) so pathologically deep
 /// or cyclic type graphs stay bounded without claiming a definite `false`.
 const MAX_TYPE_VISIT_NODES: usize = 512;
 
@@ -66,7 +66,7 @@ pub fn widen_to_type_variables<'db>(
 
 /// Whether `part` is `ty` or appears inside it, or `None` when the traversal
 /// reaches `MAX_TYPE_VISIT_NODES` so callers can take the conservative path.
-pub fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>) -> Option<bool> {
+fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>) -> Option<bool> {
     let mut work = vec![ty];
     let mut seen = FxHashSet::default();
     let mut visited = 0usize;
@@ -118,7 +118,7 @@ pub fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>
 /// Whether `ty` has the type parameter `index` of `owner` in a position that
 /// can't widen it, or `None` when the traversal reaches `MAX_TYPE_VISIT_NODES`
 /// so callers can take the conservative path.
-pub fn needs_exact<'db>(
+fn needs_exact<'db>(
     ctx: &InferenceContext<'db>,
     ty: Type<'db>,
     owner: TypeId<'db>,

@@ -12,7 +12,7 @@
 //! | A bare Java type variable under `@NullMarked` keeps its argument's nullability while explicit non-null and JSR-305 qualifiers require `T & Any`. | pure data structure or algorithm | REQ-2004 | `tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs::null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null` |
 //! | Deep owner substitution and renaming leave no variable of the original owner. | property over generated input | REQ-9889 | `tests/crates/vlie-inference-tests/tests/restored/context.rs::map_owner_type_params_survives_deep_nesting` |
 //! | A proper outer fixation constrains variables inside nested result bounds. | pure data structure or algorithm | REQ-2409 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs::kotlin_fixation_constrains_other_nested_variables` |
-//! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-inference-tests/tests/it/dataframe_schema.rs::generated_schema_property_types_follow_inherited_receiver_arguments` |
+//! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/schema_properties.rs::generated_schema_property_types_follow_inherited_receiver_arguments` |
 //! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
 //! | A source shift preserves schema identity and backdates cross-file readers. | incremental recomputation | REQ-8538 | `tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs::dataframe_schema_identity_backdates_cross_file_reader` |
 //! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/constraint_substitution.rs::compound_mentions_checks_every_position` |
@@ -33,9 +33,9 @@
 //! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
 //! | An overloaded method reference accepts an inferred boxed input by unboxing and widening and records the invocation result. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs::java_overloaded_method_reference_unboxes_and_widens` |
 //! | Upward projection of a recursive wildcard capture projects self-placeholders to `?` so covariant interface `clone()` propagates its substituted return type. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/it/java_covariant_clone.rs::covariant_clone_on_recursively_bounded_wildcard_receiver` |
-//! | Projecting an outer capture preserves an unprojected nested capture's same-key self-placeholder. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::unprojected_nested_capture_preserves_same_key_self_placeholder` |
-//! | Projecting mutually bounded captures meets each once and leaves none of them. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_resolve.rs::projecting_mutually_bounded_captures_meets_each_once` |
-//! | Projecting an invocation's captures leaves an expression's captures with their whole cycle. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_resolve.rs::projecting_an_invocations_captures_keeps_an_expressions_whole_group` |
+//! | Projecting an outer capture preserves an unprojected nested capture's same-key self-placeholder. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-type-lookup-tests/src/tests/capture_contracts.rs::unprojected_nested_capture_preserves_same_key_self_placeholder` |
+//! | Projecting mutually bounded captures meets each once and leaves none of them. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-type-lookup-tests/src/lib.rs::projection_of_mutual_capture_bounds_terminates` |
+//! | Projecting an invocation's captures leaves an expression's captures with their whole cycle. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-type-lookup-tests/src/lib.rs::invocation_projection_keeps_expression_capture_group` |
 //! | Closing a capture keeps a sibling the target type names. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_capture_keeps_the_sibling_the_target_keeps` |
 //! | Closing mutually bounded captures ends and leaves none of them. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_cycle_of_captures_leaves_none_of_them` |
 //! | Closing a capture projects a position that leads back to it to `?`, or to `Object` inside an array. | pure data structure or algorithm | REQ-9714 | `tests/crates/vlie-inference-tests/tests/restored/walk_solve.rs::closing_a_capture_projects_each_position_that_leads_back_to_it` |
@@ -64,7 +64,7 @@
 //! | Java generic invocation completion publishes the result of a deferred lambda. | pure data structure or algorithm | REQ-5831 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::java_generic_lambda_publishes_completed_return_type` |
 //! | Rejected PCLA trials restore body state. | pure data structure or algorithm | REQ-8466 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::rejected_pcla_trial_restores_body_state` |
 //! | Nested builders retain related types and incorporation work grows polynomially. | pure data structure or algorithm | REQ-8466, REQ-9311 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::nested_builder_incorporation_steps_grow_polynomially` |
-//! | A nullable parameter binds its postponed variable to the argument's type besides null. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-tests/tests/restored/walk.rs::extract_postponed_bindings_leaves_null_to_a_nullable_parameter` |
+//! | A nullable parameter binds its postponed variable to the argument's type besides null. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-receiver-constraints-tests/src/postponed_bindings.rs::extract_postponed_bindings_leaves_null_to_a_nullable_parameter` |
 //! | A lambda with a result that the enclosing call completes binds no variable of its own. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-call-completion-tests/src/branches.rs::nested_lambda_results_bind_only_after_incomplete_calls_are_removed` |
 //! | Kotlin upper-bound GLB produces canonical intersections across bound permutations and normalizes meet nullability. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_upper_glb.rs::upper_glb_is_canonical_across_permutations_and_normalizes_meet_nullability` |
 //! | Kotlin integer literal types approximate inside the solver through `KotlinPolicy::approximate` to a fitting upper bound or their default (`Int` / `UInt`). | pure data structure or algorithm | REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_integer_literal_constraints.rs::integer_literal_type_approximates_inside_solver_through_policy_approximate` |
@@ -107,10 +107,11 @@ pub use vlie_type_hierarchy::identity;
 
 pub use changed_signature::{
     BodyWithChanges, ChangedArgument, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload,
-    inference_with_changes, member_function, moved_calls,
+    inference_with_changes, moved_calls,
 };
 pub use detached_java::{DetachedArgument, detached_java_argument};
 pub use entry::detached_kotlin_inference;
+pub use vlie_inference_context::utils::member_function;
 pub use vlie_inference_context::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
     CoercionKind, InferenceStage, LoweringInvocation, LoweringLambdaReceiver,
@@ -193,6 +194,11 @@ pub use vlie_inference_candidate_mapping::extension_overload_mapping::{
 pub use vlie_inference_expression_disambiguation::extension_overload_candidates::extension_overloads;
 pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
 pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
+
+use vlie_inference_receiver_lookup::property_declarations::{
+    declared_member_function, omitted_property_body,
+};
+use vlie_type_views::platform_reading::inferred_type_as_viewed as as_viewed;
 
 inventory::submit! {
     vlie_inference_interface::body_inference_hooks::BodyInferenceProvider {
@@ -667,42 +673,6 @@ pub fn inferred_member_return_type<'db>(
     Some(as_viewed(db, view, file, ty))
 }
 
-/// The body that types the member at `member_index` of the class at `loc`
-/// in `file`, as `view` lists the class's members, when the member comes
-/// from a property that writes no type: its value, or its getter's body.
-/// A field, getter or setter the JVM view lists has that property's type.
-pub(crate) fn omitted_property_body<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    file: SourceFile,
-    loc: &vlie_declaration_types::ItemLoc,
-    member_index: u32,
-) -> Option<FunctionLoc<'db>> {
-    let (loc, index) =
-        vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
-    let tree = vlie_declaration_index::declarations_in(db, view.declared(), file);
-    let top_level = match tree.items.get(loc.top_level as usize) {
-        Some(vlie_item_tree::Item::Property(property)) if loc.nesting.is_empty() => Some(property),
-        _ => None,
-    };
-    let property = match top_level {
-        Some(property) => property,
-        None => match vlie_declaration_index::navigate_class_item(tree, &loc)?
-            .members
-            .get(index as usize)?
-        {
-            vlie_item_tree::MemberItem::Property(property) => property,
-            _ => return None,
-        },
-    };
-    if property.type_ref.is_some() {
-        return None;
-    }
-    vlie_inference_receiver_lookup::property_declarations::typing_body(
-        db, file, &loc, index, property,
-    )
-}
-
 /// The type of the member at `member_index` of `owner`, a field or setter
 /// parameter whose projected type `written` is unknown because its Kotlin
 /// property writes none, as `view` reads it, with the property body that
@@ -730,22 +700,6 @@ pub(crate) fn omitted_member_type<'db>(
     Some((body, as_viewed(db, view, file, ty)))
 }
 
-/// The function the member at `member_index` of the class at `loc` in
-/// `file`, as `view` lists the class's members, is declared as.
-pub(crate) fn declared_member_function<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    file: SourceFile,
-    loc: &vlie_declaration_types::ItemLoc,
-    member_index: u32,
-) -> FunctionLoc<'db> {
-    omitted_property_body(db, view, file, loc, member_index).unwrap_or_else(|| {
-        let (loc, index) =
-            vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
-        FunctionLoc::of_member(db, file.file_id(db), loc, index)
-    })
-}
-
 /// The outermost type of `ty` as Java source names it: a Kotlin primitive or
 /// mapped class is the JVM type kotlinc writes for it, so `kotlin.Int` is
 /// `int`, or `java.lang.Integer` as a `reference` (a type argument or array
@@ -769,31 +723,6 @@ pub fn type_node_for_kotlin_source<'db>(
 ) -> vlie_type_model::Type<'db> {
     let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
     vlie_type_views::kotlin_view::java_node_for_kotlin(db, view, ty)
-}
-
-/// `ty`, inferred for a function of `file`, as a reader through `view` sees
-/// it: the JVM type kotlinc writes for a Kotlin function read from Java.
-pub(crate) fn as_viewed<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    file: SourceFile,
-    ty: vlie_type_model::Type<'db>,
-) -> vlie_type_model::Type<'db> {
-    let ty = if view.source_view() == vlie_declaration_index::SourceView::Jvm
-        && file.language(db) != vlie_salsa::Language::Java
-    {
-        vlie_type_views::java_view::kotlin_type_for_java(db, ty)
-    } else {
-        ty
-    };
-    if file.language(db).is_kotlin() {
-        // A Kotlin declaration can name a Java class explicitly, and an
-        // inferred Kotlin type preserves that choice (Object(), for example).
-        // Java signature projection belongs at the Java declaration boundary.
-        vlie_type_views::platform_reading::canonicalize_identities_in_view(db, view, ty)
-    } else {
-        vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty)
-    }
 }
 
 /// Infer types for every expression in a function body.

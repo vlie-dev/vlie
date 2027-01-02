@@ -130,7 +130,7 @@ fn record_named_class<'db>(
 
 /// A class reference is of a class, or of a value's, so nothing it names is
 /// nullable or of platform nullability.
-pub fn not_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+fn not_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
     vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty)
 }
 
@@ -202,7 +202,7 @@ fn java_class_type_arg<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<
 
 /// The type of a Java annotation element as a Kotlin property. Class-valued
 /// elements expose KClass, including a class-valued array's element type.
-pub fn java_annotation_value<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+pub(crate) fn java_annotation_value<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
     // Java annotation arrays have one dimension. Primitive array classes
     // already have their Kotlin representation.
     if matches!(
@@ -232,7 +232,7 @@ fn java_annotation_scalar<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Ty
     not_null(ctx, ty)
 }
 
-pub fn applied<'db>(
+fn applied<'db>(
     ctx: &InferenceContext<'db>,
     base: WellKnownType,
     arg: TypeArg<'db>,

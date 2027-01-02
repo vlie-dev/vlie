@@ -101,13 +101,10 @@
 ],
 "known_differences":[
 ["25:50-30:10","e",["java.util.function.Function<java.lang.String,Flow<+Resp>>"],["java.util.function.Function<-java.lang.String,+Flow<+Resp>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["26:16-24","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["27:24-63","s",["f(;java.lang.Throwable;Flow<Resp>)"],["f(;java.lang.Throwable;Flow<'K>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["30:20-50","e",["java.util.function.Function<Resp,Flow<+java.lang.Integer>>"],["java.util.function.Function<-Resp,+Flow<+java.lang.Integer>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["31:52-36:10","e",["java.util.function.Function<java.lang.String,Flow<+java.lang.Integer>>"],["java.util.function.Function<-java.lang.String,+Flow<+java.lang.Integer>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["32:16-24","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["38:32-95","e",["java.util.function.Function<java.lang.String,Flow<+Resp>>"],["java.util.function.Function<-java.lang.String,+Flow<+Resp>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["38:37-43","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["38:46-85","s",["f(;java.lang.Throwable;Flow<Resp>)"],["f(;java.lang.Throwable;Flow<'K>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

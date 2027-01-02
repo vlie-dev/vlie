@@ -8,8 +8,5 @@
 ["10:9-16","e",":error"],
 ["10:9-21","e",":error"],
 ["10:17-20","e","java.lang.String"]
-],
-"known_differences":[
-["10:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
 ]
 }

@@ -555,6 +555,8 @@ complete bare generic target arguments from the argument type.
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_class_facts.rs,
+  tests/crates/vlie-inference-type-attribution-tests/src/tests/class_record_branches.rs,
+  tests/crates/vlie-inference-type-attribution-tests/src/tests/operand_branches.rs,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
 
@@ -1135,6 +1137,7 @@ stale report.
 - tests:
   [tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
+  tests/crates/vlie-inference-receiver-constraints-tests/src/postponed_bindings.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Bound sets and fixation order MUST NOT depend on hash iteration order.
@@ -1567,6 +1570,7 @@ decides.
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-inference-type-lookup-tests/src/tests/capture_contracts.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
@@ -1983,7 +1987,9 @@ checked against, so error-prone's
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/crates/vlie-inference-functional-tests/src/reference_targets.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java block lambda has several result expressions, Vlie MUST
 accept the lambda against a function type exactly when each result
@@ -2160,7 +2166,8 @@ enclosing class's `X`, on a `Task<IOException>.Step`, reports J23001 for
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedMethod_var_of_a_recursive_capture.java]
+  [tests/crates/vlie-inference-type-attribution-tests/src/tests/member_branches.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_var_of_a_recursive_capture.java]
 
 The upward projection of a captured type variable that its own upper
 bound names MUST replace that inner occurrence with `?`, as javac 25's
@@ -2635,7 +2642,8 @@ result as its type.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_class-reference-result.kt]
+  [tests/crates/vlie-inference-member-attribution-tests/src/class_ref.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_class-reference-result.kt]
 
 Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java`
 the type `Class<X>`, for a simple, nested or qualified name `X`, with a

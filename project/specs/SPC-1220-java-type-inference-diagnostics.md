@@ -2,7 +2,7 @@
 id: SPC-1220
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-6031,
@@ -45,16 +45,16 @@ Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0
 reserved codes**. Every code has `Error` severity and no lint category,
 matching `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
-| Code     | Variant                                   | Level | Emitting crates                          |
-| -------- | ----------------------------------------- | ----- | ---------------------------------------- |
-| `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-inference-bodies`, `vlie-analysis` |
-| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-bodies`                  |
-| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-bodies`                  |
-| `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-inference-bodies`                  |
-| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                     |
-| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                     |
-| `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-inference-bodies`                  |
-| `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-inference-bodies`                  |
+| Code     | Variant                                   | Level | Emitting crates                                                            |
+| -------- | ----------------------------------------- | ----- | -------------------------------------------------------------------------- |
+| `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-inference-bodies`, `vlie-analysis`                                   |
+| `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-bodies`                                                    |
+| `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-bodies`                                                    |
+| `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-inference-bodies`                                                    |
+| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                                                       |
+| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                                                       |
+| `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-inference-invocation-checks`, `vlie-inference-candidate-preparation` |
+| `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-inference-bodies`                                                    |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`poly_context.rs`),
   `vlie-analysis-declarations-java` (`generics.rs`), and
@@ -89,8 +89,10 @@ or `Object`, while inference bound conflicts are covered by
   constructor type arguments (`new <A> Box<>`).
 - `vlie-inference-bodies` emits `J10001` (`walk/call.rs`,
   `walk/expr.rs`), `J10002` and `J10003` (constraint solving and bound
-  checking), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`,
-  `walk/overload.rs`), and `J10008` (`walk/flow.rs`).
+  checking), `J10004` (`walk/flow.rs`), and `J10008` (`walk/flow.rs`).
+- `vlie-inference-invocation-checks` (`functional_argument_checks.rs`)
+  and `vlie-inference-candidate-preparation`
+  (`candidate_diagnostics.rs`) emit `J10007`.
 - Each inference failure pins the unsolved variable or expression to
   `TypeKind::Error` (or falls back to bounds) so sibling solving and
   body typing continue.
@@ -268,21 +270,25 @@ functional interface reaches it (REQ-5413, JLS 15.13).
 - **Message**:
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-inference-functional` (`func.rs`),
-`vlie-inference-member-attribution` (`overload.rs`). Fires on the block
-body of an implicitly typed lambda argument (parameters omitted or
-declared `var`) that directly contains both a bare `return;` and a value
-`return expr;` (excluding returns inside nested lambdas or class bodies)
-when a candidate function type returns a value or an uninferred type
-(REQ-5520, JLS 15.27.2). Explicitly typed lambdas, `void`-returning
-targets, and lambdas outside invocations are checked by the
-lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a
+Emitted by `vlie-inference-invocation-checks`
+(`functional_argument_checks.rs`) and
+`vlie-inference-candidate-preparation` (`candidate_diagnostics.rs`).
+Fires on the block body of an implicitly typed lambda argument with one
+or more parameters written without types or declared `var`, or any
+result lambda of a non-pertinent conditional or switch argument. A poly
+argument containing an implicitly typed lambda is non-pertinent as a
+whole, including explicitly typed result lambdas. The block contains a
+value `return expr;` and either a bare `return;` or can complete
+normally (excluding nested lambdas and class bodies) when a candidate
+function type returns a value or an uninferred type (REQ-5520, JLS
+15.27.2). Direct explicitly typed and zero-parameter lambdas,
+`void`-returning targets, and lambdas outside invocations are checked by
+the lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a
 single candidate, one of them (REQ-6768) or `J11003` for a generic
 candidate (REQ-5638) also fires; with multiple candidates of the
 argument count, `J10007` fires once when at least one expects a value
 return, alongside `J11002` when no candidate remains applicable
-(REQ-5520). `J10007` lives exclusively in `vlie-inference-bodies` (never
-in syntax analysis) because javac logs
+(REQ-5520). `J10007` is an inference-stage diagnostic because javac logs
 `lambda.body.neither.value.nor.void.compatible` only inside
 `DeferredAttr`'s structural check against a non-`void` descriptor;
 consequently, a lambda argument whose enclosing call cannot be typed
@@ -419,7 +425,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10007` | `argument-returns-with-and-without-a-value`                    | a lambda argument for a `Function` with a `return;` and a `return x.trim();`                                                                                                                                                                                                               |
 | `J10007` | `returns-of-nested-bodies`                                     | near miss: the `return;` statements are a nested lambda's and an anonymous class method's                                                                                                                                                                                                  |
 | `J10007` | `overloaded-call`                                              | the argument for overloads taking a value-returning and a `void` function type                                                                                                                                                                                                             |
-| `J10007` | `generic-function-type`                                        | an implicitly typed argument for a `Function<String, T>` whose `T` the call infers                                                                                                                                                                                                         |
+| `J10007` | `generic-function-type`                                        | an implicitly typed direct lambda or conditional/switch result lambda returning a value on some paths with a bare return or normal completion, against a generic value-returning function type                                                                                             |
+| `J10007` | `poly-value-target`                                            | A non-pertinent conditional or switch argument contains a neither-compatible lambda against a value-returning target, including an explicitly typed result lambda.                                                                                                                         |
 | `J10007` | `explicitly-typed-or-void-target`                              | near miss: an explicitly typed argument for a `Function` and an implicitly typed one for a `Consumer`, each `J08009` alone                                                                                                                                                                 |
 | `J10008` | `argument-outside-bound`                                       | a raw `Measure<T extends Number>` pattern matching a `Shape<String>`                                                                                                                                                                                                                       |
 | `J10008` | `inferable-patterns`                                           | near miss: the pattern matching a `Shape<Integer>`, a `Shape<?>` and an `Object`, and a raw `Box<T>` pattern a `Shape<String>`                                                                                                                                                             |

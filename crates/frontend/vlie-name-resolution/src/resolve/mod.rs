@@ -148,13 +148,13 @@ pub fn resolve_kotlin_variable_in_body<'db>(
         body,
         scope,
         name,
-        false,
+        vlie_declaration_index::KotlinApiUseSite::Read,
         facts,
     )
 }
 
 /// Like [`resolve_kotlin_variable_in_body`], specifying whether the bare name
-/// is the target of a plain assignment write (`write = true`, observing setter
+/// is the target of a plain assignment write (observing setter
 /// rather than getter `@SinceKotlin` bounds).
 #[expect(
     clippy::too_many_arguments,
@@ -167,7 +167,7 @@ pub fn resolve_kotlin_variable_in_body_for_use<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
-    write: bool,
+    use_site: vlie_declaration_index::KotlinApiUseSite,
     facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -178,7 +178,7 @@ pub fn resolve_kotlin_variable_in_body_for_use<'db>(
         imports: file_import_map,
         mode: lookup::Mode::KotlinVariable {
             access: true,
-            write,
+            use_site,
         },
         accepts: None,
         default_imports: true,
@@ -186,13 +186,13 @@ pub fn resolve_kotlin_variable_in_body_for_use<'db>(
     .resolve(name, facts)
 }
 
-/// Resolve a Kotlin value read with a use-site predicate at each level.
-/// The predicate selects readable declarations, including any method that
-/// represents a property, and enforces use-site visibility.
+/// Resolve a Kotlin value use with a use-site predicate at each lexical
+/// level, honoring a plain assignment's setter availability.
 pub fn resolve_matching_kotlin_variable_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    use_site: vlie_declaration_index::KotlinApiUseSite,
     facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
@@ -204,7 +204,7 @@ pub fn resolve_matching_kotlin_variable_in_body<'db>(
         imports: site.imports,
         mode: lookup::Mode::KotlinVariable {
             access: true,
-            write: false,
+            use_site,
         },
         accepts: Some(accepts),
         default_imports: true,
@@ -230,7 +230,7 @@ pub fn resolve_kotlin_variable_in_body_any<'db>(
         body,
         scope,
         name,
-        false,
+        vlie_declaration_index::KotlinApiUseSite::Read,
         facts,
     )
 }
@@ -248,7 +248,7 @@ pub fn resolve_kotlin_variable_in_body_any_for_use<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
-    write: bool,
+    use_site: vlie_declaration_index::KotlinApiUseSite,
     facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -259,7 +259,7 @@ pub fn resolve_kotlin_variable_in_body_any_for_use<'db>(
         imports: file_import_map,
         mode: lookup::Mode::KotlinVariable {
             access: false,
-            write,
+            use_site,
         },
         accepts: None,
         default_imports: true,

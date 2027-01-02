@@ -27,7 +27,6 @@
 ["9:21-30","s",["f(;;:void)"],[],3773,"The selected constructor signature is not published at the same written invocation site; default, delegated, qualified and anonymous constructors use special selection paths."],
 ["9:32-38","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
 ["11:18-22","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
-["11:32-37","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."],
-["11:48-61","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+["11:32-37","d",[],["var"],3798,"The inferred declaration or lambda parameter type differs or is observed only on one side at its written name."]
 ]
 }

@@ -26,12 +26,12 @@ use vlie_inference_candidate_mapping::java_argument_mapping::waiting_arguments;
 /// against a candidate's parameter before one is chosen (JLS 15.12.2.2): an
 /// implicitly typed lambda's body waits for the check phase, and a nested
 /// generic invocation keeps its inference context open for this one.
+use vlie_inference_functional::functional_applicability::AttributionMode;
 use vlie_inference_functional::java_poly_arguments::is_poly;
 use vlie_inference_functional::java_poly_arguments::mark_if_unchecked;
 use vlie_inference_receiver_lookup::java_invocation_parts::Added;
 use vlie_inference_receiver_lookup::java_invocation_parts::Inferred;
 use vlie_inference_receiver_lookup::java_invocation_parts::Owner;
-use vlie_inference_receiver_lookup::java_invocation_parts::lambda_takes_no_parameters;
 use vlie_inference_receiver_lookup::java_invocation_parts::mark_invocation_unchecked;
 use vlie_inference_receiver_lookup::java_invocation_parts::placeholder;
 use vlie_inference_receiver_lookup::java_invocation_parts::unknown_where;
@@ -55,6 +55,7 @@ fn attribute_in_order<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     owner: TypeId<'db>,
     count: usize,
     arguments: &mut Arguments<'db>,
+    attribution: AttributionMode,
     problem: &dyn Fn(
         &Arguments<'db>,
     ) -> vlie_inference_overload_applicability::call_constraints::Problem<'db>,
@@ -181,7 +182,7 @@ fn attribute_in_order<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .iter()
             .filter_map(|&v| Some((v, instantiation.get(usize::from(v)).copied().flatten()?)))
             .collect();
-        let added = attribute_waiting::<Walk>(ctx, w.arg, target, open, o.owner);
+        let added = attribute_waiting::<Walk>(ctx, w.arg, target, open, o.owner, attribution);
         let (path, pair, arg) = (w.path.clone(), w.pair, w.arg);
         handled.insert(arg);
         apply_attribution(arguments, &path, pair, arg, added, fixed);
@@ -197,6 +198,7 @@ fn attribute_waiting<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     target: Type<'db>,
     open: bool,
     owner: TypeId<'db>,
+    attribution: AttributionMode,
 ) -> Added<'db> {
     match &ctx.bwsm.body.exprs[arg] {
         Expr::Lambda { body, .. } => {
@@ -206,12 +208,14 @@ fn attribute_waiting<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             ) {
                 return Added::Nothing;
             }
+            let results = vlie_inference_functional::functional_applicability::lambda_results(
+                ctx,
+                body,
+                attribution,
+            );
             Added::Joined(JoinedKind::Lambda(JoinedLambda {
                 params: None,
-                results: vlie_inference_functional::functional_applicability::lambda_results(
-                    ctx, body,
-                )
-                .unwrap_or_default(),
+                results: results.unwrap_or_default(),
             }))
         }
         Expr::MethodRef { .. } => {
@@ -323,6 +327,7 @@ fn finish<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     arguments: &Arguments<'db>,
     solved: &[Type<'db>],
     args: &[ExprId<'db>],
+    attribution: AttributionMode,
 ) {
     let db = ctx.db;
     for (k, &leaf) in arguments.exprs.iter().enumerate() {
@@ -345,6 +350,28 @@ fn finish<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             vlie_inference_context::utils::substitute_type_params(ctx, owner, declared, solved);
         let generic = declared.mentions_type_param_of(db, owner);
         check_against_formal::<Walk>(ctx, call, leaf, formal, generic);
+        if attribution == AttributionMode::Recovery
+            && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[leaf]
+            && let Some(values) =
+                vlie_inference_functional::functional_applicability::incompatible_lambda_return_values(
+                    ctx, body,
+                )
+        {
+            // A neither-compatible block still has individual return
+            // expressions checked against the recovered callback result.
+            if let Some(&target) = ctx.functional_targets.get(&leaf) {
+                ctx.in_progress.record_expr(leaf, InferTy::Resolved(target));
+            }
+            if ctx.record_lowering_facts
+                && let Some(&ret) = ctx.lambda_targets.get(&leaf)
+                && !vlie_type_views::kotlin_view::is_unit(db, ctx.view, ret)
+                && !ret.has_error(db)
+            {
+                for value in values {
+                    ctx.in_progress.assignment_targets.insert(value, ret);
+                }
+            }
+        }
     }
     record_split_arguments(ctx, arguments, args, |ctx, k| {
         Some(vlie_inference_context::utils::substitute_type_params(
@@ -426,7 +453,7 @@ fn finish_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let implicit =
             vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(
                 ctx, lambda,
-            ) && !lambda_takes_no_parameters(ctx, lambda);
+            );
         if implicit {
             if params.iter().any(|p| p.has_error(ctx.db))
                 && !ctx.attributed_lambdas.contains_key(&lambda)
@@ -624,7 +651,104 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
     let declared_bounds = own.bounds.clone();
     let params = candidate.params.clone();
     let ret = candidate.result.read(ctx);
-    let mut arguments = Arguments::of(ctx, owner, &params, candidate.varargs, args, arg_types);
+    let recovering = applicability == vlie_inference_context::state::Applicability::NoneApplies;
+    // A generic method whose callback is structurally inapplicable cannot
+    // publish a valid invocation result or method type arguments
+    // (JLS 15.12.2.1, 15.27.2). Keep typing the callback for recovery, but
+    // do not publish an instantiation found without its result constraints.
+    let incompatible_callback = recovering && !is_ctor && {
+        let expanded = candidate
+            .varargs
+            .then(|| {
+                vlie_inference_receiver_lookup::overload_inputs::expanded_params(
+                    ctx,
+                    &params,
+                    args.len(),
+                )
+            })
+            .flatten();
+        !vlie_inference_candidate_preparation::candidate_diagnostics::callback_shapes_fit(
+            ctx,
+            candidate,
+            expanded.as_deref().unwrap_or(&params),
+            args,
+        )
+    };
+    // If a poly argument itself failed structural applicability, javac
+    // rejects it before checking its leaves against a candidate target.
+    if incompatible_callback {
+        let expanded = candidate
+            .varargs
+            .then(|| {
+                vlie_inference_receiver_lookup::overload_inputs::expanded_params(
+                    ctx,
+                    &params,
+                    args.len(),
+                )
+            })
+            .flatten();
+        let result_shapes =
+            vlie_inference_overload_applicability::overload_selection::result_shapes(ctx, args);
+        if !vlie_inference_overload_applicability::overload_selection::result_shapes_match(
+            ctx,
+            &result_shapes,
+            expanded.as_deref().unwrap_or(&params),
+            Some(owner),
+        ) {
+            ctx.in_progress.call_resolutions.remove(expr_id);
+            let error = Type::new_error(db);
+            // The poly expression has no attributed type. Its lambda bodies
+            // can still be visited for basic source facts with unknown inputs.
+            for (&arg, shapes) in args.iter().zip(&result_shapes) {
+                if shapes.is_empty() {
+                    continue;
+                }
+                ctx.in_progress.expr_tys.remove(arg);
+                for shape in shapes {
+                    let Some(leaf) = shape.literal else { continue };
+                    let Expr::Lambda {
+                        ref params, body, ..
+                    } = ctx.bwsm.body.exprs[leaf]
+                    else {
+                        continue;
+                    };
+                    for &pat in params {
+                        if let vlie_hir_queries::Pat::Bind { binding, .. } = ctx.bwsm.body.pats[pat]
+                        {
+                            ctx.binding_types.insert(binding, InferTy::Resolved(error));
+                        }
+                    }
+                    ctx.push_expected(vlie_inference_context::context::Expected::Unknown);
+                    ctx.push_return_target(None);
+                    crate::invocation_and_lambda_attribution::infer_lambda_body::<Walk>(
+                        ctx, leaf, body,
+                    );
+                    ctx.pop_return_target();
+                    ctx.pop_expected();
+                    ctx.in_progress.expr_tys.remove(leaf);
+                }
+            }
+            return Some(Inferred {
+                ty: InferTy::Resolved(error),
+                type_args: vec![error; count],
+                denotable: vec![false; count],
+            });
+        }
+    }
+    let attribution = if incompatible_callback {
+        AttributionMode::Recovery
+    } else {
+        AttributionMode::Normal
+    };
+    let mut arguments = Arguments::of(
+        ctx,
+        owner,
+        &params,
+        candidate.varargs,
+        args,
+        arg_types,
+        attribution,
+    );
     // A non-diamond constructor invocation is always standalone (JLS 15.9): its
     // constructor-level type parameters are inferred solely from its arguments,
     // never from an enclosing assignment or call target.
@@ -646,7 +770,8 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
     // call returning a ground type such as `boolean` or `long` is standalone
     // and completes immediately so enclosing overload resolution sees its
     // concrete type directly (BUG-1014).
-    let mode = if non_diamond_ctor
+    let mode = if incompatible_callback
+        || non_diamond_ctor
         || !ret.mentions_type_param_of(db, owner)
         || vlie_inference_receiver_lookup::call_site::invocation_is_unchecked(ctx, expr_id)
     {
@@ -674,16 +799,23 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
     };
     if mode == vlie_inference_constraints::CompletionMode::Full {
         let throws = candidate.throws.clone();
-        attribute_in_order::<Walk>(ctx, owner, count, &mut arguments, &|arguments| {
-            problem(
-                arguments,
-                vlie_inference_constraints::CompletionMode::Full,
-                vlie_inference_overload_applicability::call_constraints::Exceptions {
-                    throws: throws.clone(),
-                    callbacks: Vec::new(),
-                },
-            )
-        });
+        attribute_in_order::<Walk>(
+            ctx,
+            owner,
+            count,
+            &mut arguments,
+            attribution,
+            &|arguments| {
+                problem(
+                    arguments,
+                    vlie_inference_constraints::CompletionMode::Full,
+                    vlie_inference_overload_applicability::call_constraints::Exceptions {
+                        throws: throws.clone(),
+                        callbacks: Vec::new(),
+                    },
+                )
+            },
+        );
     }
     let exceptions = vlie_inference_overload_applicability::call_constraints::Exceptions {
         throws: candidate.throws.clone(),
@@ -724,8 +856,13 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
             mode = vlie_inference_constraints::CompletionMode::Full;
             ctx.nested_calls.remove(&expr_id);
             let throws = candidate.throws.clone();
-            attribute_in_order::<Walk>(ctx, owner, count, &mut arguments, &|arguments| {
-                vlie_inference_overload_applicability::call_constraints::Problem {
+            attribute_in_order::<Walk>(
+                ctx,
+                owner,
+                count,
+                &mut arguments,
+                AttributionMode::Normal,
+                &|arguments| vlie_inference_overload_applicability::call_constraints::Problem {
                     call: None,
                     owner,
                     declared_bounds: declared_bounds.clone(),
@@ -739,8 +876,8 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
                             throws: throws.clone(),
                             callbacks: Vec::new(),
                         },
-                }
-            });
+                },
+            );
             let exceptions = vlie_inference_overload_applicability::call_constraints::Exceptions {
                 throws: candidate.throws.clone(),
                 callbacks:
@@ -857,7 +994,7 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
                 .zip(&solved)
                 .map(|(input, solved)| input.unwrap_or(*solved))
                 .collect();
-            finish::<Walk>(ctx, expr_id, owner, &arguments, &checked, args);
+            finish::<Walk>(ctx, expr_id, owner, &arguments, &checked, args, attribution);
         }
     }
 
@@ -872,7 +1009,6 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
         let pair = usize::from(pair);
         Some((pair, arguments.argument_of_pair(pair)?))
     });
-    let recovering = applicability == vlie_inference_context::state::Applicability::NoneApplies;
     if sol.inconsistent && known && !diamond && !recovering {
         match mismatched {
             Some((pair, k)) if !sol.violates_declared_bound => {
@@ -953,6 +1089,7 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
     if !sol.inconsistent
         && mode != vlie_inference_constraints::CompletionMode::Applicability
         && !diamond
+        && !incompatible_callback
     {
         let recorded = solved
             .iter()
@@ -968,12 +1105,68 @@ pub fn infer_generic_invocation<'db, Walk: vlie_inference_context::ExprWalk<'db>
     }
     let error = InferTy::Resolved(Type::new_error(db));
     let result = vlie_inference_context::utils::substitute_type_params(ctx, owner, ret, &solved);
+    let recovered_signature = incompatible_callback
+        && arguments.exprs.iter().any(|&leaf| {
+            let Expr::Lambda { params, body, .. } = &ctx.bwsm.body.exprs[leaf] else {
+                return false;
+            };
+            ctx.functional_targets.get(&leaf).is_some_and(|&target| {
+                vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(target, ctx)
+                    .is_some_and(|(inputs, _)| inputs.len() == params.len())
+                    && vlie_inference_functional::functional_applicability::incompatible_lambda_return_values(ctx, *body).is_some()
+            })
+        });
+    if recovered_signature
+        && ctx.record_lowering_facts
+        && !sol.inconsistent
+        && let vlie_name_resolution::ResolvedName::Member {
+            owner: declaring,
+            member_index,
+        } = candidate.name
+    {
+        // The rejected invocation has a recovery candidate's instantiated
+        // signature even though it has no solved invocation type arguments.
+        // Retain that signature for lowering consumers.
+        // Project the solved variables as for a completed invocation. The
+        // lowering-facts extractor projects the instantiated signature again
+        // when it crosses the body boundary.
+        let projected: Vec<_> = solved
+            .iter()
+            .map(|&ty| {
+                vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
+                    db, ctx.view, ty,
+                )
+            })
+            .collect();
+        let signature_parameters = params
+            .iter()
+            .map(|&param| {
+                vlie_inference_context::utils::substitute_type_params(ctx, owner, param, &projected)
+            })
+            .collect();
+        let signature_result =
+            vlie_inference_context::utils::substitute_type_params(ctx, owner, ret, &projected);
+        ctx.in_progress.invocations.insert(
+            expr_id,
+            vlie_inference_context::context::Invocation {
+                polymorphic_signature: false,
+                member: (declaring, member_index),
+                vararg_element: None,
+                method_type_params: None,
+                signature_parameters: Some(signature_parameters),
+                signature_result: Some(signature_result),
+                unchecked_args: Vec::new(),
+                unchecked_bound: false,
+            },
+        );
+    }
     // A recovery candidate whose inference fails supplies no consistent
     // invocation type. The overload diagnosis owns the failure, so an
     // arbitrary fallback instantiation must not reach the assignment or
     // the next call as its result (JLS 15.12.2, 18.5.2.1).
-    let ty = if (sol.inconsistent
-        && (recovering || mismatched.is_some() && !sol.violates_declared_bound))
+    let ty = if incompatible_callback
+        || (sol.inconsistent
+            && (recovering || mismatched.is_some() && !sol.violates_declared_bound))
         || target_contradicted
     {
         error

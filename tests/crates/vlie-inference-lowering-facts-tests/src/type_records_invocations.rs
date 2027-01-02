@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use vlie_core::type_record::{SemanticShape, SemanticType, TypeNullability, TypeRole};
 use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
     DefId, DefKind, Expr, ExprTypeMap, FunctionLoc, InferenceExtras, InferenceResult, MemberId,
     SolvedTypeArgs, SparseMap,
@@ -104,6 +105,110 @@ fn java_lambda_signature_uses_binding_types_and_retains_expected_body_type() {
         record_at(&observed, text, "17", TypeRole::Expected).ty,
         long
     );
+}
+
+#[test]
+fn rejected_java_call_records_selector_only_for_an_error() {
+    fn rejected_calls<'db>(
+        db: &'db dyn Db,
+        function: FunctionLoc<'db>,
+    ) -> BodyInferenceWithFacts<'db> {
+        let bwsm = vlie_hir_queries::function_body(db, function);
+        let java = db
+            .lookup_file(function.file(db))
+            .is_some_and(|source| source.language(db) == Language::Java);
+        let mut diagnostics = Vec::new();
+        let slots = bwsm
+            .body
+            .exprs
+            .iter()
+            .map(|(id, expr)| {
+                let Expr::Call { method_name, .. } = expr else {
+                    return None;
+                };
+                // Only script the fixture's written invocations. HIR also
+                // contains generated calls, such as implicit constructors.
+                let kind = match method_name.as_str() {
+                    "rejected" if java => Some(DiagnosticKind::UnresolvedMethod),
+                    "rejected" => Some(DiagnosticKind::KUnresolvedReference),
+                    "warningOnly" => Some(DiagnosticKind::DeprecatedApiUse),
+                    "noDiagnostic" => None,
+                    _ => return None,
+                };
+                if let Some(kind) = kind {
+                    diagnostics.push(Diagnostic::new(
+                        kind,
+                        bwsm.source_map.expr_range_in_body(id),
+                    ));
+                }
+                Some(Type::new_error(db))
+            })
+            .collect();
+        BodyInferenceWithFacts {
+            result: Arc::new(InferenceResult::new(
+                ExprTypeMap::from_slots(slots),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                SparseMap::empty(),
+                diagnostics,
+                InferenceExtras::default(),
+            )),
+            facts: Arc::new(BodyLoweringFacts::empty()),
+        }
+    }
+
+    with_body_facts(rejected_calls, || {
+        for (language, text, selector, expected) in [
+            (
+                Language::Java,
+                "class A { void f() { rejected(17); } }",
+                "rejected",
+                true,
+            ),
+            (
+                Language::Java,
+                "class A { void f() { this.rejected(17); } }",
+                "this.rejected",
+                true,
+            ),
+            (
+                Language::Java,
+                "class A { void f() { warningOnly(17); } }",
+                "warningOnly",
+                false,
+            ),
+            (
+                Language::Java,
+                "class A { void f() { noDiagnostic(17); } }",
+                "noDiagnostic",
+                false,
+            ),
+            (
+                Language::Kotlin,
+                "fun f() { rejected(17) }",
+                "rejected",
+                false,
+            ),
+        ] {
+            let observed = records(language, text);
+            let call = format!("{selector}(17)");
+            assert_eq!(
+                record_at(&observed, text, &call, TypeRole::Expression)
+                    .ty
+                    .shape,
+                SemanticShape::Error,
+            );
+            let selection = records_at(&observed, text, selector, TypeRole::Expression);
+            if expected {
+                assert_eq!(selection.len(), 1, "{text}");
+                assert_eq!(selection[0].ty.shape, SemanticShape::Error);
+            } else {
+                assert!(selection.is_empty(), "{text}: {selection:?}");
+            }
+            assert!(records_at(&observed, text, &call, TypeRole::Signature).is_empty());
+        }
+    });
 }
 
 #[test]

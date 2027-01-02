@@ -1,0 +1,27 @@
+## Source
+//! tests: J07019 same-erasure-without-subsignature
+//! verdict: javac 27.0.1.1 reject h=b736149a36c3f427 compiler.err.name.clash.same.erasure.no.override@14:18
+class Box<T> { }
+class First { }
+class Second { }
+
+interface Parent {
+    default void choose(Box<First> value) { }
+}
+
+interface Branch extends Parent { }
+
+interface Better extends Parent {
+    default void choose(Box<Second> value) { }
+//~^ J13023 instance-method-same-erasure-no-override
+}
+
+class Example implements Branch, Better {
+    void run(Box<First> value) {
+        Branch.super.choose(value);
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J13023    InheritedNameClash                   'choose' has the same erasure as the 'choose' it inherits from 'Parent' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types.  14:18..14:24  "choose"

@@ -33,7 +33,19 @@ targets = ["restored"]
 [[group]]
 name = "Inference: Kotlin and bodies"
 package = "vlie-inference-tests"
-modules = ["kotlin_*", "body_*", "companion_*", "dataframe_*", "flow_*", "inline_argument", "refinements", "delegate_type_methods", "postponed_receiver_constraints", "captured_write_scan"]
+modules = ["kotlin_*", "body_*", "companion_*", "dataframe_refinement", "flow_*", "inline_argument", "refinements", "delegate_type_methods", "postponed_receiver_constraints", "captured_write_scan"]
+
+[[group]]
+name = "Inference: receiver lookup and constraints"
+packages = ["vlie-inference-receiver-lookup-tests", "vlie-inference-receiver-constraints-tests"]
+
+[[group]]
+name = "Inference: type and operand attribution"
+packages = ["vlie-inference-type-attribution-tests", "vlie-inference-type-lookup-tests", "vlie-inference-operand-attribution-tests"]
+
+[[group]]
+name = "Inference: function, member and schema attribution"
+packages = ["vlie-inference-functional-tests", "vlie-inference-member-attribution-tests", "vlie-inference-dataframe-kotlin-tests"]
 
 [[group]]
 name = "Inference: Flow attribution and branch coverage"

@@ -50,9 +50,7 @@
 ],
 "known_differences":[
 ["34:28-31","e",["CapturedTargets.Job<*,*>"],["CapturedTargets.Job<c(,CapturedTargets.Job<:ref,c(,CapturedTargets.Run<:ref,:ref>)>),c(,CapturedTargets.Run<c(,CapturedTargets.Job<:ref,:ref>),:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["34:40-49","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["34:55-56","e",["CapturedTargets.Run<*,*>"],["CapturedTargets.Run<c(,CapturedTargets.Job<:ref,c(,CapturedTargets.Run<:ref,:ref>)>),c(,CapturedTargets.Run<c(,CapturedTargets.Job<:ref,:ref>),:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["35:15-28","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["36:19-22","e",["CapturedTargets.Run<*,*>"],["CapturedTargets.Run<c(,CapturedTargets.Job<:ref,c(,CapturedTargets.Run<:ref,:ref>)>),c(,CapturedTargets.Run<c(,CapturedTargets.Job<:ref,:ref>),:ref>)>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

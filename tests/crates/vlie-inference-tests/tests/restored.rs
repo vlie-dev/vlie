@@ -17,11 +17,11 @@ mod prelude {
     pub use vlie_inference_callback_attribution::callable_ref_target::TargetKind;
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
-    pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
+    pub use vlie_inference_context::state::KotlinArgumentMapping;
     pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
-    pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
+    pub use vlie_type_hierarchy::kotlin_nullability::non_null;
     pub use vlie_type_hierarchy::supertypes;
     pub use vlie_type_model::{
         CaptureSite, InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind,
@@ -86,11 +86,6 @@ mod infer_compat {
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
-        pub use vlie_inference_member_attribution::class_ref;
-        pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
-        pub use vlie_inference_receiver_lookup::nullable_inference;
-        pub use vlie_inference_receiver_lookup::receiver_bounds;
-        pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
 
         pub mod assign_plugin {
             pub use vlie_inference_context::utils::binary_annotation_matches_in_view;
@@ -99,20 +94,12 @@ mod infer_compat {
         pub mod call {
             pub use vlie_inference_bodies::call_entry::post_call_args;
             pub use vlie_inference_candidate_preparation::candidate_preparation::*;
-            pub use vlie_inference_receiver_constraints::receiver_call_constraints::extract_postponed_bindings;
             pub use vlie_inference_receiver_lookup::call_site::type_arg_inner;
         }
 
         pub mod extension {
             pub use vlie_inference_expressions::callable_applicability::callables_applicable_to_call;
             pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
-        }
-
-        pub mod func {
-            pub use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
-            pub use vlie_inference_receiver_lookup::callback_signatures::{
-                bytecode_member_result, collect_normal_exit_exprs, expand_vararg_params,
-            };
         }
 
         pub mod functional {
@@ -122,22 +109,9 @@ mod infer_compat {
             };
         }
 
-        pub mod java_property {
-            pub use vlie_inference_functional::java_getter_mapping::same_type;
-        }
-
-        pub mod overload {
-            pub use vlie_inference_receiver_lookup::overload_inputs::result_leaves;
-        }
-
         pub mod resolve {
             pub use vlie_inference_context::utils::{
-                capture_java_type, capture_kotlin_type, declaring_method_type_param_owner,
-                enclosing_owner_type_id, rigid_type_param_owners,
-            };
-            pub use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner;
-            pub use vlie_inference_type_lookup::body_scope_type_lookup::{
-                own_type_param_owner, project_invocation_captures, upward_projection,
+                capture_java_type, capture_kotlin_type, rigid_type_param_owners,
             };
         }
 
@@ -192,8 +166,6 @@ mod walk_captured_type;
 mod walk_checked;
 #[path = "restored/walk_class_facts.rs"]
 mod walk_class_facts;
-#[path = "restored/walk_class_ref.rs"]
-mod walk_class_ref;
 #[path = "restored/walk_contracts.rs"]
 mod walk_contracts;
 #[path = "restored/walk_deprecation.rs"]
@@ -212,14 +184,10 @@ mod walk_func;
 mod walk_functional;
 #[path = "restored/walk_identity.rs"]
 mod walk_identity;
-#[path = "restored/walk_implicit_it.rs"]
-mod walk_implicit_it;
 #[path = "restored/walk_invoke.rs"]
 mod walk_invoke;
 #[path = "restored/walk_java_call.rs"]
 mod walk_java_call;
-#[path = "restored/walk_java_property.rs"]
-mod walk_java_property;
 #[path = "restored/walk_kotlin_call_candidate.rs"]
 mod walk_kotlin_call_candidate;
 #[path = "restored/walk_kotlin_call_postponed.rs"]
@@ -230,14 +198,10 @@ mod walk_kotlin_call_selection;
 mod walk_lint;
 #[path = "restored/walk_named_arguments.rs"]
 mod walk_named_arguments;
-#[path = "restored/walk_nullable_inference.rs"]
-mod walk_nullable_inference;
 #[path = "restored/walk_operator_selection.rs"]
 mod walk_operator_selection;
 #[path = "restored/walk_overload.rs"]
 mod walk_overload;
-#[path = "restored/walk_receiver_bounds.rs"]
-mod walk_receiver_bounds;
 #[path = "restored/walk_receivers.rs"]
 mod walk_receivers;
 #[path = "restored/walk_resolve.rs"]

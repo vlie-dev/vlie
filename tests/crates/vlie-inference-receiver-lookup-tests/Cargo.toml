@@ -1,0 +1,36 @@
+[package]
+name = "vlie-inference-receiver-lookup-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Unit tests for receiver, candidate and operand lookup."
+
+[package.metadata.vlie]
+test-crate = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["body-inference"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations" }

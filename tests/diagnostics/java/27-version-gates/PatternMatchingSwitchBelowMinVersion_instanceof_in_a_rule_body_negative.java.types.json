@@ -28,9 +28,5 @@
 ["25:21-42","s","f(;java.lang.Object;:void)"],
 ["25:40-41","e","java.lang.Integer"],
 ["25:40-41","x","java.lang.Object"]
-],
-"known_differences":[
-["13:20-49","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["24:20-48","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

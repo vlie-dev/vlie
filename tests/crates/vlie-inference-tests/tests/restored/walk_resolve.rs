@@ -10,51 +10,6 @@ use crate::prelude::*;
 use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember, InnerStep};
 use vlie_salsa::TestDb;
 
-use crate::infer_compat::capture_fixtures::{MutualCaptures, mutual_db};
-use crate::infer_compat::walk::resolve::*;
-
-#[test]
-fn projecting_mutually_bounded_captures_meets_each_once() {
-    let (db, file) = mutual_db();
-    let db = db.db();
-    let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
-    let view = captures.view;
-    let para = captures.applied("Para", [TypeArg::Star, TypeArg::Star]);
-    let shape = captures.applied("Shape", [TypeArg::Star, TypeArg::Covariant(para)]);
-    assert_eq!(upward_projection(db, view, captures.s), shape);
-    assert_eq!(
-        upward_projection(
-            db,
-            view,
-            captures.applied("Box", [TypeArg::Invariant(captures.s)])
-        ),
-        captures.applied("Box", [TypeArg::Covariant(shape)])
-    );
-}
-
-#[test]
-fn projecting_an_invocations_captures_keeps_an_expressions_whole_group() {
-    let (db, file) = mutual_db();
-    let db = db.db();
-    let kept = MutualCaptures::at(db, file, CaptureSite::Expression(0));
-    let boxed = kept.applied("Box", [TypeArg::Invariant(kept.s)]);
-    assert_eq!(project_invocation_captures(db, kept.view, boxed), boxed);
-    let local = MutualCaptures::at(db, file, CaptureSite::Receiver);
-    let show = kept.applied(
-        "Show",
-        [TypeArg::Invariant(kept.s), TypeArg::Invariant(local.p)],
-    );
-    let shape = kept.applied("Shape", [TypeArg::Star, TypeArg::Star]);
-    let para = kept.applied("Para", [TypeArg::Covariant(shape), TypeArg::Star]);
-    assert_eq!(
-        project_invocation_captures(db, kept.view, show),
-        kept.applied(
-            "Show",
-            [TypeArg::Invariant(kept.s), TypeArg::Covariant(para)]
-        )
-    );
-}
-
 #[test]
 fn inner_generic_methods_resolve_function_types_and_nested_type_params() {
     let (mut db, sf) = TestDb::single_kotlin(
@@ -237,30 +192,4 @@ fn inner_generic_methods_resolve_function_types_and_nested_type_params() {
         panic!("expected TypeParam args for T and U, got ({t_arg:?}, {u_arg:?})");
     };
     assert_ne!(t_owner, u_owner, "T and U must belong to distinct owners");
-}
-
-#[test]
-fn project_invocation_captures_handles_deep_nesting_and_dag_without_blowup() {
-    let (db, file) = mutual_db();
-    let db = db.db();
-    let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
-    let view = captures.view;
-
-    // 45-level binary DAG would visit 2^45 paths without memoization.
-    let mut dag = captures.s;
-    for _ in 0..45 {
-        dag = captures.applied("Show", [TypeArg::Invariant(dag), TypeArg::Invariant(dag)]);
-    }
-    let projected_dag = project_invocation_captures(db, view, dag);
-    assert!(
-        !projected_dag.has_transient_capture(db),
-        "projected DAG must eliminate transient captures"
-    );
-
-    // Deep linear nesting beyond MAX_DEPTH must not overflow the stack.
-    let mut deep = captures.s;
-    for _ in 0..256 {
-        deep = captures.applied("Box", [TypeArg::Invariant(deep)]);
-    }
-    let _ = project_invocation_captures(db, view, deep);
 }

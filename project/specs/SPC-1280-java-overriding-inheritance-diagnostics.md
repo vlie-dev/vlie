@@ -2,7 +2,7 @@
 id: SPC-1280
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6894,
@@ -84,7 +84,7 @@ for each code they name in the table below.
 | `J13020` | `AnonymousDiamondMethodNotOverride` | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13021` | `ConcreteMethodsCollide`            | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13022` | `InheritedReturnTypesCollide`       | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
+| `J13023` | `InheritedNameClash`                | Error   | —           | `Semantic` | `vlie-analysis` | 12       |
 | `J13024` | `InheritedMethodsNameClash`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13030` | `InheritedStaticNameClash`          | Error   | —           | `Semantic` | `vlie-analysis` | 1        |
 

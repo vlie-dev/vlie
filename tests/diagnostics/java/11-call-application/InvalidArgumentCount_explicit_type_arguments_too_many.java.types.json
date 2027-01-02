@@ -9,8 +9,5 @@
 ["3:41-61","e",":error"],
 ["3:56-57","e",":int"],
 ["3:59-60","e",":int"]
-],
-"known_differences":[
-["3:41-55","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
 ]
 }

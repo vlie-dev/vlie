@@ -10,9 +10,5 @@
 ["2:52-68","e","java.lang.Runnable"],
 ["2:52-68","s","f(;;:void)"],
 ["2:52-68","x","java.lang.Runnable"]
-],
-"known_differences":[
-["2:30-36","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["2:52-68","e",["java.lang.Runnable"],["f(;;:bottom)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

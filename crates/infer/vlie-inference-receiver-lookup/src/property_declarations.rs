@@ -86,3 +86,53 @@ pub fn typing_body<'db>(
         .any(|accessor| !accessor.setter && accessor.has_body)
         .then(|| FunctionLoc::accessor(db, file, loc.clone(), index, false))
 }
+
+/// The body that types the member at `member_index` of the class at `loc`
+/// in `file`, as `view` lists the class's members, when the member comes
+/// from a property that writes no type: its value, or its getter's body.
+/// A field, getter or setter the JVM view lists has that property's type.
+pub fn omitted_property_body<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    file: SourceFile,
+    loc: &vlie_declaration_types::ItemLoc,
+    member_index: u32,
+) -> Option<FunctionLoc<'db>> {
+    let (loc, index) =
+        vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
+    let tree = vlie_declaration_index::declarations_in(db, view.declared(), file);
+    let top_level = match tree.items.get(loc.top_level as usize) {
+        Some(vlie_item_tree::Item::Property(property)) if loc.nesting.is_empty() => Some(property),
+        _ => None,
+    };
+    let property = match top_level {
+        Some(property) => property,
+        None => match vlie_declaration_index::navigate_class_item(tree, &loc)?
+            .members
+            .get(index as usize)?
+        {
+            vlie_item_tree::MemberItem::Property(property) => property,
+            _ => return None,
+        },
+    };
+    if property.type_ref.is_some() {
+        return None;
+    }
+    typing_body(db, file, &loc, index, property)
+}
+
+/// The function the member at `member_index` of the class at `loc` in
+/// `file`, as `view` lists the class's members, is declared as.
+pub fn declared_member_function<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    file: SourceFile,
+    loc: &vlie_declaration_types::ItemLoc,
+    member_index: u32,
+) -> FunctionLoc<'db> {
+    omitted_property_body(db, view, file, loc, member_index).unwrap_or_else(|| {
+        let (loc, index) =
+            vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
+        FunctionLoc::of_member(db, file.file_id(db), loc, index)
+    })
+}

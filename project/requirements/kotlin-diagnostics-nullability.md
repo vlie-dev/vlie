@@ -320,7 +320,8 @@ marker.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
+  [tests/crates/vlie-inference-type-attribution-tests/src/tests/compilation_branches.rs,
+  tests/diagnostics/kotlin/06-resolution/NestedMappingReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_literal_java_property_types_as_class.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_declared-return-type-guides-generic-calls.kt,

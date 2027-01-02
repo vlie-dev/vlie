@@ -666,25 +666,25 @@ pub fn report_operator_not_applicable<'db>(
     symbol: &str,
     operands: &[&InferTy<'db>],
 ) {
-    if operands.iter().any(|t| match t {
-        InferTy::Resolved(t) => vlie_inference_context::utils::has_unprintable_type(ctx.db, *t),
-        InferTy::Var(_) => true,
-        _ => false,
-    }) {
-        return;
-    }
     let printer = ctx.type_printer();
-    let shown: Vec<String> = operands
+    let Some(shown) = operands
         .iter()
         .map(|t| match t {
-            InferTy::Resolved(t) => format!("'{}'", printer.display_type(*t)),
-            InferTy::IntLiteral => "'int'".to_string(),
-            InferTy::LongLiteral => "'long'".to_string(),
-            InferTy::FloatLiteral => "'float'".to_string(),
-            InferTy::DoubleLiteral => "'double'".to_string(),
-            InferTy::Var(_) => "'?'".to_string(),
+            InferTy::Resolved(t)
+                if !vlie_inference_context::utils::has_unprintable_type(ctx.db, *t) =>
+            {
+                Some(format!("'{}'", printer.display_type(*t)))
+            }
+            InferTy::IntLiteral => Some("'int'".to_string()),
+            InferTy::LongLiteral => Some("'long'".to_string()),
+            InferTy::FloatLiteral => Some("'float'".to_string()),
+            InferTy::DoubleLiteral => Some("'double'".to_string()),
+            InferTy::Resolved(_) | InferTy::Var(_) => None,
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
     ctx.in_progress
         .diagnostics
         .push(vlie_diagnostics::Diagnostic::with_args(

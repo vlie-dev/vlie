@@ -2,7 +2,7 @@
 id: SPC-1160
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2027-01-02
 states:
   [
     REQ-4450,
@@ -58,14 +58,15 @@ both in javac lint category `static`, off by default), matching
 | `J07016` | `StaticMemberOfUnnamedClassThroughInstance` | Warning | `static` | 2        | `vlie-inference-bodies`                  |
 | `J07017` | `StaticInterfaceMethodThroughInstance`      | Error   | —        | 2        | `vlie-inference-bodies`                  |
 | `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 2        | `vlie-analysis`                          |
-| `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-inference-bodies`                  |
+| `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 6        | `vlie-inference-type-lookup`             |
 
 - **Emitting stages**: `vlie-parser-java`
   (`declarations/05_parameter_lists.rs`),
   `vlie-inference-member-attribution` (`call.rs`),
   `vlie-inference-bodies` (`expr.rs`), `vlie-inference-receiver-lookup`
-  (`lib.rs`), `vlie-inference-diagnostics` (`lint.rs`), and
-  `vlie-analysis-declarations-java` (`context.rs`).
+  (`lib.rs`), `vlie-inference-type-lookup`
+  (`body_scope_type_lookup.rs`), `vlie-inference-diagnostics`
+  (`lint.rs`), and `vlie-analysis-declarations-java` (`context.rs`).
 
 ## Scope
 
@@ -96,8 +97,10 @@ non-denotable enclosing types.
   `walk/call.rs`, `walk/expr.rs`), `J07003` (`walk/expr.rs`), `J07004`
   and `J07008` (`walk/expr.rs`, resolving qualified `outer.new C`
   against the outer instance's type per JLS 15.9.1), `J07005`
-  (`walk/call.rs`), `J07006` and `J07019` (`walk/resolve.rs`), and
-  `J07007`, `J07016`, and `J07017` (`walk/lint.rs` post-pass).
+  (`walk/call.rs`), `J07006` (`walk/resolve.rs`), and `J07007`,
+  `J07016`, and `J07017` (`walk/lint.rs` post-pass).
+- `vlie-inference-type-lookup` (`body_scope_type_lookup.rs`) emits
+  `J07019` after receiver overload selection.
 - All codes have `Error` severity except `J07007` and `J07016`, which
   have `Warning` severity in javac's `static` lint category (off by
   default).
@@ -438,11 +441,18 @@ non-denotable enclosing instance type (REQ-5444, JLS 5.1.10).
   where `{0}` is the qualified interface, `{1}` is the method name, and
   `{2}` is the overriding direct supertype.
 
-Emitted by `vlie-inference-bodies` (`walk/resolve.rs`, invoked from
-`walk/call.rs`). Fires when `K.super.m(...)` invokes an interface method
-that another direct supertype overrides in a subtype of the method's
-declaring interface, matched by name and written parameter types
-(REQ-5445, JLS 15.12.3).
+Emitted by `vlie-inference-type-lookup` after Java receiver overload
+selection in `vlie-inference-expressions`. Fires when `K.super.m(...)`
+selects an interface method that another direct supertype overrides in a
+subtype of the method's declaring interface. A local class uses its own
+class identity as the enclosing owner. The inherited method closure
+identifies candidate overriding declarations by name, reachability, and
+parameter erasure. The overriding declaration must be a subsignature of
+the selected member as read in the overriding class, including class
+type argument substitutions (JLS 8.4.2). Neither a different overload of
+the same arity nor a name clash of the same erasure establishes an
+override. Unknown signatures do not establish one (REQ-5445, JLS
+15.12.3).
 
 ### Conditions
 
@@ -550,6 +560,9 @@ it with `//! tests:` and expects nothing.
 | `J07018` | `denotable-qualifier-type`                                          | near miss: qualifiers of types `Box<String>` and `Box<List<?>>`, and `Box<?>` qualifying a creation without a class body                                                                                                                                                                                        |
 | `J07019` | `method-overridden-by-another-direct-supertype`                     | `Plain.super.run()` where another direct superinterface `Faster` overrides `run`                                                                                                                                                                                                                                |
 | `J07019` | `method-not-overridden-elsewhere`                                   | near miss: a method no other direct supertype overrides, and the overriding interface's own qualifier                                                                                                                                                                                                           |
+| `J07019` | `method-overridden-with-parameters`                                 | a selected parameterized interface method is overridden in another direct supertype, including in a local class                                                                                                                                                                                                 |
+| `J07019` | `same-arity-overload-not-overridden`                                | near miss: the selected overload takes a distinct parameter type from the overriding member                                                                                                                                                                                                                     |
+| `J07019` | `same-erasure-without-subsignature`                                 | recovery: a name-clashing declaration does not override the selected default, so only the name-clash diagnostic is emitted                                                                                                                                                                                      |
 
 ## Failure paths
 

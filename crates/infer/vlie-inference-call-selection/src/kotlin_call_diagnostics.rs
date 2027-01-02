@@ -224,7 +224,19 @@ fn report_kt_call_application<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         {
             return false;
         }
-        if !kt_arguments_are_judged::<Walk>(ctx, args, arg_tys) {
+        // The literal's written input count can establish inapplicability
+        // independently of an erroneous or provisional body type.
+        let mapped_params: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| entry.effective_params.as_ref())
+            .collect();
+        let shape_rejected = !mapped_params.is_empty()
+            && mapped_params.iter().all(|params| {
+                !vlie_inference_type_attribution::functional_targets::literal_input_counts_fit(
+                    ctx, args, params,
+                )
+            });
+        if !shape_rejected && !kt_arguments_are_judged::<Walk>(ctx, args, arg_tys) {
             return false;
         }
         ctx.in_progress

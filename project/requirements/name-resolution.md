@@ -246,6 +246,7 @@ member of `C` named `member` into scope.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
+  tests/crates/vlie-inference-member-attribution-tests/src/member_access_and_type_resolution.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
@@ -255,6 +256,7 @@ member of `C` named `member` into scope.
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_function_of_a_module_without_an_edge.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_platform_only_function.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_star_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBareImplicitReceiverWrite.kt,
   tests/diagnostics/kotlin/06-resolution/SparkOverloadedBinaryReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_common_extension_used_from_refining_source_set.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_file_in_the_package.kt,
@@ -710,6 +712,8 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - verification: behavioural
 - tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/AnonymousFunctionReceiverOverloadIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/AnonymousFunctionReceiverShapeIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt,
@@ -764,6 +768,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
+  tests/crates/vlie-inference-type-attribution-tests/src/tests/functional_branches.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-inference-call-completion-tests/src/dispatch.rs,
   tests/crates/vlie-inference-call-completion-tests/src/receiver_applicability.rs,

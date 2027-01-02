@@ -3,7 +3,7 @@
 
 //! Describes the nested and inferred portions of a Java invocation.
 
-use vlie_hir_queries::{Expr, ExprId};
+use vlie_hir_queries::ExprId;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
@@ -66,12 +66,6 @@ pub struct Owner<'db> {
     pub solved: Vec<Option<Type<'db>>>,
     /// The variables' instantiations whether or not anything informed them.
     pub resolved: Vec<Option<Type<'db>>>,
-}
-
-/// Whether the lambda `lambda` declares no parameters, which makes it
-/// explicitly typed (JLS 15.27.1).
-pub fn lambda_takes_no_parameters<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>) -> bool {
-    matches!(&ctx.bwsm.body.exprs[lambda], Expr::Lambda { params, .. } if params.is_empty())
 }
 
 /// Marks the invocation `call` unchecked (JLS §15.12.2.6, §18.5.2.1) without

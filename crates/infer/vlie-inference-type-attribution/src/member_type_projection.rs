@@ -161,7 +161,7 @@ impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
     /// nested invariant argument is covariant for an ordinary upward projection.
     /// When recording a SAM type, its already instantiated argument is projected
     /// in its own right, keeping the variance of the interface's argument slot.
-    pub fn project_argument(
+    fn project_argument(
         &mut self,
         arg: &TypeArg<'db>,
         widen_nested: bool,
@@ -267,7 +267,7 @@ impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
 
     /// Whether `ty` mentions a selected capture at any depth, in the bounds of
     /// another capture too.
-    pub fn mentions_projected(&mut self, ty: Type<'db>) -> bool {
+    fn mentions_projected(&mut self, ty: Type<'db>) -> bool {
         if let Some(&cached) = self.mentions_memo.get(&ty) {
             return cached;
         }
@@ -346,12 +346,7 @@ pub const MAX_DEPTH: usize = 64;
 
 /// Which of a wildcard's bound and its parameter's declared bound is a
 /// subtype of the other.
-pub enum Narrower {
-    /// The bound the wildcard is written with.
-    Written,
-    /// The bound the parameter declares.
-    Declared,
-}
+pub use vlie_inference_context::utils::Narrower;
 
 /// A top-level property a qualified name selects in a package.
 pub struct PackageProperty<'db> {
@@ -493,7 +488,7 @@ impl<'db> WildcardProjector<'_, 'db> {
         result
     }
 
-    pub fn project_arg(&mut self, arg: &TypeArg<'db>, depth: usize) -> TypeArg<'db> {
+    fn project_arg(&mut self, arg: &TypeArg<'db>, depth: usize) -> TypeArg<'db> {
         let db = self.db;
         let owner = self.owner;
         let receiver_args = self.receiver_args;
@@ -545,7 +540,7 @@ impl<'db> WildcardProjector<'_, 'db> {
 
     /// Whether `ty` names a type parameter of `owner` that `receiver_args` gives
     /// as a wildcard.
-    pub fn mentions_wildcard_param(&mut self, ty: Type<'db>) -> bool {
+    fn mentions_wildcard_param(&mut self, ty: Type<'db>) -> bool {
         if let Some(&cached) = self.mentions_memo.get(&ty) {
             return cached;
         }
@@ -597,7 +592,7 @@ impl<'db> WildcardProjector<'_, 'db> {
 }
 
 /// Whether `pred` holds for any child [`Type`] visited by [`push_type_children`].
-pub fn any_type_child<'db>(
+fn any_type_child<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: Type<'db>,
     include_capture_bounds: bool,
@@ -818,7 +813,7 @@ pub fn check_top_level_visible_at(
 /// `binding`. Receiverless in-place calls are preclassified before the walk;
 /// K17005/K17006 local reads are settled in `fixup` once every call's
 /// `in_place_closures` entry is known.
-pub fn closure_reassigns<'db>(
+pub(crate) fn closure_reassigns<'db>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir_queries::BindingId<'db>,
 ) -> bool {
@@ -865,30 +860,6 @@ pub fn context_classifier<'db>(
         }
     }
     None
-}
-
-/// The parameter types of the instance method `name` of `arity` parameters
-/// that `t` itself declares, if it declares one.
-pub fn declared_instance_method<'db>(
-    ctx: &InferenceContext<'db>,
-    t: TypeId<'db>,
-    name: &str,
-    arity: usize,
-) -> Option<Box<[vlie_item_tree::TypeRef]>> {
-    let decl = ctx.type_decl(t);
-    decl.members_by_name(ctx.db, &vlie_item_tree::Name::new(name))
-        .iter()
-        .find_map(|m| {
-            if !matches!(
-                m.kind,
-                vlie_declaration_types::MemberDeclKind::Method { .. }
-            ) || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-            {
-                return None;
-            }
-            let params = decl.member_param_type_refs(ctx.db, m.member_index);
-            (params.len() == arity).then_some(params)
-        })
 }
 
 /// Select the declared value member, preferring the Kotlin property over its
@@ -976,40 +947,7 @@ pub fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &
 /// using the canonical declaration name. Returns `None` for a body with no
 /// valid method, constructor, or property declaration instead of minting a
 /// `DeclOrigin::Error` owner.
-pub fn declaring_method_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
-    let file = ctx.func.file(ctx.db);
-    let sf = ctx.db.lookup_file(file)?;
-    let tree = ctx.declarations(sf);
-    let item_loc = ctx.func.item_loc(ctx.db)?;
-    let member_index = ctx.func.member(ctx.db)?;
-    let canonical_name = if item_loc.nesting.is_empty()
-        && member_index == 0
-        && let Some(item) = tree.items.get(item_loc.top_level as usize)
-        && matches!(
-            item,
-            vlie_item_tree::Item::Function(_) | vlie_item_tree::Item::Property(_)
-        ) {
-        match item {
-            vlie_item_tree::Item::Function(f) => f.name.as_str(),
-            vlie_item_tree::Item::Property(p) => p.name.as_str(),
-            _ => return None,
-        }
-    } else {
-        match vlie_declaration_index::class_member(tree, item_loc, member_index)? {
-            vlie_item_tree::MemberItem::Method(m) => m.name.as_str(),
-            vlie_item_tree::MemberItem::Constructor(_) => vlie_item_tree::CONSTRUCTOR_NAME,
-            vlie_item_tree::MemberItem::Property(p) => p.name.as_str(),
-            _ => return None,
-        }
-    };
-    Some(vlie_declaration_index::source_method_type_param_owner(
-        ctx.db,
-        file,
-        item_loc,
-        member_index,
-        canonical_name,
-    ))
-}
+pub use vlie_inference_context::utils::declaring_method_type_param_owner;
 
 /// The `context(...)` parameters (Kotlin 2.4+) declared directly on the
 /// function currently under inference — the nearest enclosing context-
@@ -1021,7 +959,7 @@ pub fn declaring_method_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Op
 /// A lambda body shares its enclosing function's `Body`/`FunctionLoc` (Kotlin
 /// lambdas are not their own `FunctionLoc`), so a call inside a lambda already
 /// resolves against this same enclosing scope with no extra walking needed.
-pub fn enclosing_context_params<'db>(
+pub(crate) fn enclosing_context_params<'db>(
     ctx: &InferenceContext<'db>,
 ) -> Box<[vlie_item_tree::ParamItem]> {
     if ctx.func.inner_class(ctx.db).is_some() {
@@ -1058,16 +996,7 @@ pub fn enclosing_is_inline<'db>(ctx: &InferenceContext<'db>) -> bool {
 /// expression, or a bare reference to an enclosing class's own nested type,
 /// inside a method of a nested class must resolve to that nested class
 /// itself, not the file's outermost one).
-pub fn enclosing_owner_type_id<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
-    let file_id = ctx.func.file(ctx.db);
-    let sf = ctx.db.lookup_file(file_id)?;
-    let tree = ctx.declarations(sf);
-    let fqn = vlie_declaration_index::compute_fqn(file_id, tree, ctx.func.item_loc(ctx.db)?);
-    if fqn.class_path.is_empty() {
-        return None;
-    }
-    Some(TypeId::new(ctx.db, DeclOrigin::Source(file_id), fqn))
-}
+pub use vlie_inference_context::utils::enclosing_owner_type_id;
 
 /// Whether the enclosing type's whole supertype chain resolves. A bare value
 /// name can be an inherited field, so
@@ -1350,42 +1279,7 @@ pub fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type
 /// An inner class's enclosing type is the one its unqualified name has in its
 /// own body, so `this` in `Outer<T>.Inner` is that type and never the raw
 /// `Outer.Inner` (JLS 8.1.3).
-pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
-    let type_param_count =
-        u16::try_from(vlie_hir_queries::class_type_params(ctx.db, ctx.view, tid).len())
-            .unwrap_or(u16::MAX);
-    // A Kotlin identity argument names the bare type parameter. A
-    // platform occurrence here would introduce Java flexibility when an
-    // explicitly written Kotlin type argument replaces it.
-    let nullability = if !vlie_inference_context::utils::is_java(ctx)
-        && vlie_declaration_index::declaring_language(ctx.db, ctx.view, tid)
-            == Some(vlie_core::Language::Kotlin)
-    {
-        vlie_type_model::Nullability::NotNull
-    } else {
-        vlie_type_model::Nullability::Unknown
-    };
-    let args: Box<[TypeArg<'db>]> = (0..type_param_count)
-        .map(|index| {
-            TypeArg::Invariant(Type::new(
-                ctx.db,
-                TypeKind::TypeParam { owner: tid, index },
-                nullability,
-            ))
-        })
-        .collect();
-    let outer =
-        vlie_inference_context::context::enclosing_type_of(ctx.db, ctx.view, tid, None, Some(tid));
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: tid,
-            args,
-            outer,
-        },
-        vlie_type_model::Nullability::NotNull,
-    )
-}
+pub use vlie_inference_context::utils::identity_class_type;
 
 /// The enclosing type of `owner` as the supertype of `receiver` it is, when
 /// `owner` isn't `receiver`'s own class: the one the clause naming the inner
@@ -1415,31 +1309,7 @@ pub fn invocation_capture(site: CaptureSite) -> bool {
 }
 
 /// Whether the value member belongs only to the owner's static scope.
-pub fn is_class_static_value<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-) -> bool {
-    use vlie_declaration_types::DeclKind;
-    use vlie_item_tree::MemberItem;
-    if vlie_hir_queries::is_local_or_anonymous(ctx.db, owner) {
-        let members = vlie_hir_queries::local_or_anon_members(ctx.db, owner);
-        return match members
-            .as_deref()
-            .and_then(|items| items.get(member_index as usize))
-        {
-            Some(MemberItem::Field(f)) => FieldScope::StaticOnly.allows_field(f.modifiers),
-            Some(MemberItem::Property(p)) => {
-                FieldScope::StaticOnly.allows_property(DeclKind::Class, p.modifiers)
-            }
-            Some(MemberItem::EnumConstant(_)) => true,
-            _ => false,
-        };
-    }
-    let decl = ctx.type_decl(owner);
-    decl.member(ctx.db, member_index)
-        .is_some_and(|m| !FieldScope::InstanceOnly.allows_member(decl.kind(ctx.db), &m))
-}
+pub use vlie_inference_context::utils::is_class_static_value;
 
 /// Whether the member needs an instance. A class file represents an enum
 /// constant by its own member kind (JLS 8.9.3), which needs none.
@@ -1550,7 +1420,7 @@ pub fn kotlin_property_mutability<'db>(
 
 /// The class the Kotlin typealias `name` stands for, as the code of `class`
 /// sees `class`'s own aliases.
-pub fn member_alias_class<'db>(
+fn member_alias_class<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     name: &str,
@@ -1578,28 +1448,7 @@ pub fn member_alias_class<'db>(
 /// property or field whose own type is the type of a bare reference to it — as
 /// opposed to a method (whose reference is a call). Used to decide whether a
 /// callee that resolved to a member is a value being invoked.
-pub fn member_is_value<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-) -> bool {
-    use vlie_declaration_types::MemberDeclKind;
-    use vlie_item_tree::MemberItem;
-    if let Some(members) = vlie_hir_queries::local_or_anon_members(ctx.db, owner) {
-        return matches!(
-            members.get(member_index as usize),
-            Some(MemberItem::Property(_) | MemberItem::Field(_))
-        );
-    }
-    ctx.type_decl(owner)
-        .member(ctx.db, member_index)
-        .is_some_and(|member| {
-            matches!(
-                member.kind,
-                MemberDeclKind::Property { .. } | MemberDeclKind::Field { .. }
-            )
-        })
-}
+pub use vlie_inference_context::utils::member_is_value;
 
 /// J04001 (Java) / K04002 (Kotlin) — flag an access to member `member_index`
 /// of `owner` whose visibility forbids it from the current file/package (JLS
@@ -2111,20 +1960,7 @@ pub fn substitute_class_type_params<'db>(
 
 /// Whether every written supertype edge resolves throughout the class's
 /// hierarchy, including bytecode declarations and modeled Kotlin builtins.
-pub fn supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
-    let resolved = |ty: Type<'db>| match ty.kind(ctx.db) {
-        TypeKind::Applied { base, .. } => {
-            vlie_type_hierarchy::supertypes::supertypes_resolved(ctx.db, ctx.view, *base)
-        }
-        _ => true,
-    };
-    if matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
-        return resolved(receiver_t);
-    }
-    vlie_type_hierarchy::declared_bounds::applied_bound_parts_in_view(ctx.db, ctx.view, receiver_t)
-        .into_iter()
-        .all(resolved)
-}
+pub use vlie_inference_context::utils::supertypes_fully_resolved;
 
 /// Resolve the return type of a Kotlin top-level function (`Item::Function` at
 /// `item_index` in `file`'s item tree).
@@ -2180,11 +2016,7 @@ pub fn top_level_fn_return_type<'db>(
 
 /// Whether `sub` has `sup` among its proper supertypes, walking the declared
 /// superclass and interface chain.
-pub fn type_id_extends<'db>(
-    ctx: &InferenceContext<'db>,
-    sub: TypeId<'db>,
-    sup: TypeId<'db>,
-) -> bool {
+fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: TypeId<'db>) -> bool {
     let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
     let mut queue = vec![sub];
     while let Some(t) = queue.pop() {
@@ -2196,40 +2028,6 @@ pub fn type_id_extends<'db>(
                 queue.push(s);
             }
         }
-    }
-    false
-}
-
-/// Cached variant of [`type_id_extends`] sharing negative/positive reachability
-/// to `sup` across repeated queries.
-pub fn type_id_extends_cached<'db>(
-    ctx: &InferenceContext<'db>,
-    sub: TypeId<'db>,
-    sup: TypeId<'db>,
-    cache: &mut rustc_hash::FxHashMap<TypeId<'db>, bool>,
-) -> bool {
-    if let Some(&known) = cache.get(&sub) {
-        return known;
-    }
-    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
-    let mut queue = vec![sub];
-    while let Some(t) = queue.pop() {
-        for s in ctx.supertypes_of(t).iter() {
-            if s == sup || cache.get(&s) == Some(&true) {
-                cache.insert(sub, true);
-                return true;
-            }
-            if cache.get(&s) == Some(&false) {
-                continue;
-            }
-            if visited.insert(s) {
-                queue.push(s);
-            }
-        }
-    }
-    cache.insert(sub, false);
-    for node in visited {
-        cache.insert(node, false);
     }
     false
 }

@@ -8,8 +8,5 @@
 ["10:12-40","x",":boolean"],
 ["10:13-18","e","Patterns.Shape<java.lang.String>"],
 ["10:13-39","e",":boolean"]
-],
-"known_differences":[
-["10:12-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

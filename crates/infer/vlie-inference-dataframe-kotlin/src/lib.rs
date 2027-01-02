@@ -3,6 +3,34 @@
 
 //! Kotlin DataFrame compiler plugin schema inference and generated
 //! column property lookup.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Maximum schema size follows the type parameter index range | a property over generated input | REQ-8491 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs::schema_column_count_at_type_parameter_index_limit` |
+//! | Plugin IDs and archive names are recognized per compilation | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/configuration.rs::dataframe_configuration_recognizes_ids_and_versioned_archive_names` |
+//! | Plugin options do not cross compilation boundaries | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/configuration.rs::dataframe_configuration_is_compilation_local` |
+//! | An unresolved or reported call preserves ordinary attribution | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/configuration.rs::unresolved_or_reported_calls_keep_their_ordinary_result` |
+//! | Generated column types follow inherited schema arguments | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/schema_properties.rs::generated_schema_property_types_follow_inherited_receiver_arguments` |
+//! | Nullable receivers expose no generated properties | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/schema_properties.rs::nullable_row_yields_no_non_safe_call_schema_properties` |
+//! | A generated schema keeps column order, type and navigation source | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::pair_refinement_preserves_column_identity_type_and_source` |
+//! | Pair refinement requires the resolved pair and projected column type | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::pair_refinement_rejects_unresolved_pairs_and_non_column_values` |
+//! | Only supported refined declarations may create schemas | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::refinement_requires_refine_and_supported_interpreter_annotations` |
+//! | Duplicate names publish no partial schema | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::duplicate_pair_names_do_not_publish_a_partial_schema` |
+//! | List pairs require known scalar element types | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs::list_pair_refinement_accepts_only_known_scalar_elements` |
+//! | Group keys retain source member identity and ordering | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::group_by_names_preserves_group_schema_and_links_key_to_original_column` |
+//! | Dynamic group key retains source schema with unknown keys | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::dynamic_group_key_leaves_unknown_key_schema_but_keeps_group_schema` |
+//! | A selector needs the generated column accessor identity | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::group_by_selector_requires_the_generated_column_accessor_identity` |
+//! | Refinement requires compilation owner and existing member | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::refinement_requires_compilation_owner_and_existing_member` |
+//! | Named pair rejects nonstandard resolution and incomplete types | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement.rs::named_pair_rejects_nonstandard_resolution_and_incomplete_types` |
+//! | Pair shape and constant name gate schema construction | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs::pair_shape_and_constant_name_gate_schema_construction` |
+//! | Column pairs reject incomplete projections and nested frames | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs::column_pairs_reject_incomplete_projections_and_nested_frames` |
+//! | Grouping requires projected generated schema and valid keys | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::grouping_requires_projected_generated_schema_and_valid_keys` |
+//! | Group selector checks field identity tail and statement shape | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::group_selector_checks_field_identity_tail_and_statement_shape` |
+//! | Schema projection rejects unrelated and invalid shapes and deduplicates | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/schema_properties.rs::schema_projection_rejects_unrelated_and_invalid_shapes_and_deduplicates` |
+//! | Column element projects flexible and captured receiver types | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-8491 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/column_shapes.rs::column_element_projects_flexible_and_captured_receiver_types` |
+//! | Grouping rejects missing or unreadable selected schema value | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-8491 | `tests/crates/vlie-inference-dataframe-kotlin-tests/src/refinement/grouping.rs::grouping_rejects_missing_or_unreadable_selected_schema_value` |
 
 mod schema_properties;
 
@@ -259,21 +287,12 @@ fn named_pair<'db>(
 
 fn replace_arguments<'db>(
     ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
+    base: TypeId<'db>,
+    outer: Option<Type<'db>>,
+    nullability: Nullability,
     args: Box<[TypeArg<'db>]>,
 ) -> Type<'db> {
-    let TypeKind::Applied { base, outer, .. } = ty.kind(ctx.db) else {
-        return ty;
-    };
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: *base,
-            args,
-            outer: *outer,
-        },
-        ty.nullability(ctx.db),
-    )
+    Type::new(ctx.db, TypeKind::Applied { base, args, outer }, nullability)
 }
 
 fn schema_type<'db>(
@@ -328,7 +347,7 @@ fn refine_pairs<'db>(
     result: Type<'db>,
     list: bool,
 ) -> Option<Type<'db>> {
-    let TypeKind::Applied { base, .. } = result.kind(ctx.db) else {
+    let TypeKind::Applied { base, outer, .. } = result.kind(ctx.db) else {
         return None;
     };
     if !nominal_is(ctx, *base, DATAFRAME, "DataFrame") {
@@ -370,7 +389,9 @@ fn refine_pairs<'db>(
     let schema = schema_type(ctx, call, columns, types, sources)?;
     Some(replace_arguments(
         ctx,
-        result,
+        *base,
+        *outer,
+        result.nullability(ctx.db),
         Box::new([TypeArg::Invariant(schema)]),
     ))
 }
@@ -422,7 +443,7 @@ fn refine_grouping<'db>(
     result: Type<'db>,
     names: bool,
 ) -> Option<Type<'db>> {
-    let TypeKind::Applied { base, .. } = result.kind(ctx.db) else {
+    let TypeKind::Applied { base, outer, .. } = result.kind(ctx.db) else {
         return None;
     };
     if !nominal_is(ctx, *base, API, "GroupBy") {
@@ -463,7 +484,9 @@ fn refine_grouping<'db>(
         // A dynamic selector does not establish a known key schema.
         return Some(replace_arguments(
             ctx,
-            result,
+            *base,
+            *outer,
+            result.nullability(ctx.db),
             Box::new([TypeArg::Star, TypeArg::Invariant(schema)]),
         ));
     };
@@ -484,7 +507,9 @@ fn refine_grouping<'db>(
     let key_schema = schema_type(ctx, call, key_columns, key_types, key_sources)?;
     Some(replace_arguments(
         ctx,
-        result,
+        *base,
+        *outer,
+        result.nullability(ctx.db),
         Box::new([TypeArg::Invariant(key_schema), TypeArg::Invariant(schema)]),
     ))
 }

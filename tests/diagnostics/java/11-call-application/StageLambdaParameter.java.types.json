@@ -45,7 +45,6 @@
 ],
 "known_differences":[
 ["13:29-16:10","e",["java.util.function.BiFunction<java.lang.Integer,java.lang.Throwable,java.util.concurrent.CompletionStage<java.lang.String>>"],["java.util.function.BiFunction<-java.lang.Integer,java.lang.Throwable,+java.util.concurrent.CompletionStage<java.lang.String>>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["14:16-31","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["16:24-43","s",["f(;;java.util.function.Function<java.util.concurrent.CompletionStage<java.lang.String>,java.util.concurrent.CompletionStage<java.lang.String>>)"],["f(;;java.util.function.Function<'T,'T>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

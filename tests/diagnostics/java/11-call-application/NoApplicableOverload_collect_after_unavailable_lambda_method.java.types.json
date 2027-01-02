@@ -33,7 +33,6 @@
 ],
 "known_differences":[
 ["10:16-12:25","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["11:22-54","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["java.util.function.Function<-java.lang.String,+java.lang.Object>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["11:31-47","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+["11:22-54","e",["java.util.function.Function<java.lang.String,java.lang.Object>"],["java.util.function.Function<-java.lang.String,+java.lang.Object>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

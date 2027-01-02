@@ -368,10 +368,11 @@ reports `compiler.err.incompatible.diff.ret.same.type` for it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
+  [tests/diagnostics/java/07-context-and-receivers/OverriddenDefaultSuperCall_same_erasure_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_declaration_site_wildcards_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_final_arg_no_wildcard.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]

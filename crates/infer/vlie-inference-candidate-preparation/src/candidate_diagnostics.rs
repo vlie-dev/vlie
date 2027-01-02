@@ -51,6 +51,9 @@ use vlie_inference_overload_applicability::overload_selection::is_applicable;
 use vlie_inference_overload_applicability::overload_selection::lambda_compat_shapes;
 use vlie_inference_overload_applicability::overload_selection::lambda_shapes_match;
 use vlie_inference_overload_applicability::overload_selection::potentially_applicable;
+use vlie_inference_overload_applicability::overload_selection::{
+    result_shapes, result_shapes_match,
+};
 use vlie_inference_receiver_lookup::overload_inputs::AccessVerdict;
 use vlie_inference_receiver_lookup::overload_inputs::InaccessibleCreation;
 use vlie_inference_receiver_lookup::overload_inputs::PHASES;
@@ -208,12 +211,9 @@ pub fn callback_shapes_fit<'db>(
     params: &[Type<'db>],
     args: &[ExprId<'db>],
 ) -> bool {
-    lambda_shapes_match(
-        ctx,
-        &lambda_compat_shapes(ctx, args),
-        params,
-        candidate.type_params.as_ref().map(|own| own.owner),
-    )
+    let own = candidate.type_params.as_ref().map(|own| own.owner);
+    lambda_shapes_match(ctx, &lambda_compat_shapes(ctx, args), params, own)
+        && result_shapes_match(ctx, &result_shapes(ctx, args), params, own)
 }
 
 /// Diagnose call application.
@@ -267,14 +267,7 @@ pub fn diagnose_call_application<'db>(
         return CallDiagnosis::applies(None);
     }
     if candidates.len() == 1 {
-        for &arg in args {
-            if matches!(
-                ctx.bwsm.body.exprs[arg],
-                vlie_hir_queries::Expr::Lambda { .. }
-            ) {
-                ctx.lone_candidate_lambdas.insert(arg);
-            }
-        }
+        vlie_inference_functional::java_poly_arguments::record_lone_candidate_lambdas(ctx, args);
     }
     let arg_len = arg_tys.len();
     let erroneous_argument = has_erroneous_argument(ctx, args, arg_tys);
@@ -1156,17 +1149,14 @@ pub fn report_no_potentially_applicable<'db>(
     args: &[ExprId<'db>],
     arg_types: &[Type<'db>],
 ) -> bool {
-    if !vlie_inference_context::utils::is_java(ctx)
-        || !args.iter().any(|&arg| {
-            matches!(
-                ctx.bwsm.body.exprs[arg],
-                vlie_hir_queries::Expr::Lambda { .. } | vlie_hir_queries::Expr::MethodRef { .. }
-            )
-        })
-    {
+    if !vlie_inference_context::utils::is_java(ctx) {
         return false;
     }
     let shapes = lambda_compat_shapes(ctx, args);
+    let results = result_shapes(ctx, args);
+    if shapes.iter().all(Option::is_none) && results.iter().all(Vec::is_empty) {
+        return false;
+    }
     // The arity faults of method-reference arguments against `params`.
     let mref_faults = |params: &[Type<'db>]| -> Vec<(ExprId<'db>, usize)> {
         args.iter()
@@ -1204,37 +1194,45 @@ pub fn report_no_potentially_applicable<'db>(
     // argument's own shape; one that doesn't is selection's to judge.
     let none_potentially_applicable = !fitting.is_empty()
         && fitting.iter().all(|sig| {
-            !lambda_shapes_match(
-                ctx,
-                &shapes,
-                &params_of(ctx, sig, args.len()),
-                sig.type_params.as_ref().map(|tp| tp.owner),
-            )
+            let params = params_of(ctx, sig, args.len());
+            let own = sig.type_params.as_ref().map(|own| own.owner);
+            !(lambda_shapes_match(ctx, &shapes, &params, own)
+                && result_shapes_match(ctx, &results, &params, own))
         });
     if !none_potentially_applicable {
         return false;
     }
-    // An implicitly typed lambda argument whose body is neither void- nor
+    // A lambda argument whose body is neither void- nor
     // value-compatible (JLS 15.27.2), with the function types it is checked
     // against, by the candidates' parameter at its position.
-    let neither_compatible = |params: &[Type<'db>]| -> Vec<(usize, Type<'db>)> {
-        args.iter()
+    let neither_compatible = |params: &[Type<'db>]| -> Vec<(usize, ExprId<'db>, Type<'db>)> {
+        shapes
+            .iter()
             .enumerate()
-            .zip(&shapes)
-            .filter(|(_, shape)| shape.as_ref().is_some_and(|s| !s.value_ok && !s.void_ok))
-            .filter(|((_, arg), _)| {
-                vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(
-                    ctx, **arg,
-                )
+            .flat_map(|(i, shape)| {
+                shape
+                    .iter()
+                    .chain(&results[i])
+                    .filter_map(move |s| (!s.value_ok && !s.void_ok).then_some((i, s.literal?)))
             })
-            .filter_map(|((i, _), _)| params.get(i).map(|p| (i, *p)))
-            .filter(|(_, p)| {
+            .filter_map(|(i, leaf)| params.get(i).map(|p| (i, leaf, *p)))
+            .filter(|(_, _, p)| {
                 vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(*p, ctx)
-                    .is_some_and(|(_, ret)| {
-                        !vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, ret)
-                    })
+                    .is_some()
             })
             .collect()
+    };
+    let structurally_checked = |index: usize, leaf: ExprId<'db>| {
+        if args[index] == leaf {
+            return vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(
+                ctx, leaf,
+            );
+        }
+        results[index].iter().any(|shape| {
+            shape.literal.is_some_and(|literal| {
+                !vlie_inference_overload_applicability::overload_selection::pertinent_functional_arg(ctx, literal)
+            })
+        })
     };
     let diagnostic = match fitting.as_slice() {
         [only] => {
@@ -1297,13 +1295,92 @@ pub fn report_no_potentially_applicable<'db>(
                         .is_some_and(|(_, ret)| ret.mentions_type_param_of(ctx.db, owner))
                     })
                 };
-                let Some(&(index, param)) = neither_compatible(&only_params)
-                    .first()
-                    .filter(|(_, param)| names_variable(*param))
+                let incompatible = neither_compatible(&only_params);
+                // A pertinent conditional or switch is checked as an
+                // argument expression. javac wraps the result's congruence
+                // fault in the argument mismatch at that expression.
+                if let Some(&(index, _, param)) = incompatible.iter().find(|&&(index, leaf, _)| {
+                    args[index] != leaf && !structurally_checked(index, leaf)
+                }) {
+                    for &(position, leaf, _) in &incompatible {
+                        if position == index {
+                            ctx.lone_candidate_lambdas.remove(&leaf);
+                        }
+                    }
+                    let printer = ctx.type_printer();
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_diagnostics::Diagnostic::with_args(
+                            vlie_diagnostics::DiagnosticKind::ArgumentTypeMismatch,
+                            ctx.expr_diagnostic_range(args[index]),
+                            [
+                                smol_str::SmolStr::new((index + 1).to_string()),
+                                smol_str::SmolStr::new(method_name),
+                                smol_str::SmolStr::new(printer.display_type(param)),
+                                smol_str::SmolStr::new(
+                                    "a lambda neither void- nor value-compatible",
+                                ),
+                            ],
+                        ));
+                    return true;
+                }
+                let Some(&(index, leaf, param)) = incompatible
+                    .iter()
+                    .find(|(_, _, param)| names_variable(*param))
                 else {
-                    return false;
+                    let mut poly_diagnostics = Vec::new();
+                    let mut rejected_poly = false;
+                    for &(index, leaf, param) in &incompatible {
+                        if args[index] == leaf {
+                            continue;
+                        }
+                        let Some((_, ret)) = vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(param, ctx) else { continue };
+                        let void = vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, ret);
+                        let implicit = vlie_inference_receiver_lookup::callback_signatures::lambda_is_implicitly_typed(ctx, leaf);
+                        rejected_poly = true;
+                        if !void
+                            && structurally_checked(index, leaf)
+                            && (only.is_generic() || !implicit)
+                            && let vlie_hir_queries::Expr::Lambda { body, .. } =
+                                ctx.bwsm.body.exprs[leaf]
+                        {
+                            poly_diagnostics.push(vlie_diagnostics::Diagnostic::new(
+                                vlie_diagnostics::DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
+                                ctx.expr_diagnostic_range(body),
+                            ));
+                        }
+                        // Generic inference cannot supply an attributed poly
+                        // argument after structural rejection. The proper
+                        // descriptor still decides the congruence diagnostic.
+                        if only.is_generic() {
+                            let kind = if void {
+                                vlie_diagnostics::DiagnosticKind::LambdaReturnsValueForVoid
+                            } else {
+                                vlie_diagnostics::DiagnosticKind::LambdaMissingReturnValue
+                            };
+                            poly_diagnostics.push(vlie_diagnostics::Diagnostic::new(
+                                kind,
+                                ctx.expr_diagnostic_range(leaf),
+                            ));
+                        }
+                    }
+                    ctx.in_progress.diagnostics.extend(poly_diagnostics);
+                    return rejected_poly;
                 };
-                ctx.lone_candidate_lambdas.remove(&args[index]);
+                let report_structural = args[index] != leaf && structurally_checked(index, leaf);
+                ctx.lone_candidate_lambdas.remove(&leaf);
+                // A failed poly result is diagnosed structurally, before
+                // javac can attribute its enclosing conditional or switch.
+                if report_structural
+                    && let vlie_hir_queries::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[leaf]
+                {
+                    ctx.in_progress
+                        .diagnostics
+                        .push(vlie_diagnostics::Diagnostic::new(
+                        vlie_diagnostics::DiagnosticKind::LambdaBodyNeitherValueNorVoidCompatible,
+                        ctx.expr_diagnostic_range(body),
+                    ));
+                }
                 let printer = ctx.type_printer();
                 let diagnostic = vlie_diagnostics::Diagnostic::with_args(
                     vlie_diagnostics::DiagnosticKind::ArgumentTypeMismatch,
@@ -1347,18 +1424,22 @@ pub fn report_no_potentially_applicable<'db>(
             // structural check it runs against a candidate whose function
             // type returns a value (`DeferredAttr`), whichever candidate
             // selection then types it against.
-            let mut reported: Vec<usize> = Vec::new();
+            let mut reported: Vec<ExprId<'db>> = Vec::new();
             for sig in &fitting {
                 let sig_params = params_of(ctx, sig, args.len());
-                for (index, _) in neither_compatible(&sig_params) {
-                    if !reported.contains(&index) {
-                        reported.push(index);
+                for (index, leaf, param) in neither_compatible(&sig_params) {
+                    if !reported.contains(&leaf)
+                        && structurally_checked(index, leaf)
+                        && vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(param, ctx)
+                            .is_some_and(|(_, ret)| !vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, ret))
+                    {
+                        reported.push(leaf);
                     }
                 }
             }
             let bodies: Vec<rowan::TextRange> = reported
                 .iter()
-                .filter_map(|&index| match ctx.bwsm.body.exprs[args[index]] {
+                .filter_map(|&leaf| match ctx.bwsm.body.exprs[leaf] {
                     vlie_hir_queries::Expr::Lambda { body, .. } => {
                         Some(ctx.expr_diagnostic_range(body))
                     }

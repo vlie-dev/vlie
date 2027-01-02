@@ -28,7 +28,6 @@
 ],
 "known_differences":[
 ["12:26-17:6","t",["t(java.lang.String)"],[],3777,"The attributed call’s class/method type-argument vector is retained on only one side at the written invocation site."],
-["12:26-17:6","s",["f(;java.util.Collection<+java.lang.String>;:void)"],["f(;java.util.Collection<+:error>;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],
-["15:43-51","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["12:26-17:6","s",["f(;java.util.Collection<+java.lang.String>;:void)"],["f(;java.util.Collection<+:error>;:void)"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."]
 ]
 }

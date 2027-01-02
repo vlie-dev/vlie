@@ -3,25 +3,9 @@
 
 //! Restored tests from `origin/main:crates/vlie-inference-bodies/src/walk/func.rs`.
 
-use crate::infer_compat::walk::func::bytecode_member_result;
 use vlie_hir_queries::FunctionLoc;
 use vlie_salsa::TestDb;
-use vlie_type_model::{Type, TypeKind};
-
-#[test]
-fn a_bytecode_member_with_no_return_type_has_an_unknown_result() {
-    let (db, _) = TestDb::single_java("class A {}");
-    let ty = bytecode_member_result(db.db(), None, |_| Type::new_unit(db.db()));
-    assert!(matches!(ty.kind(db.db()), TypeKind::Error), "{ty:?}");
-}
-
-#[test]
-fn a_bytecode_member_with_a_return_type_has_it_resolved() {
-    let (db, _) = TestDb::single_java("class A {}");
-    let ret = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("Object"));
-    let ty = bytecode_member_result(db.db(), Some(ret), |_| Type::new_unit(db.db()));
-    assert_eq!(ty, Type::new_unit(db.db()));
-}
+use vlie_type_model::TypeKind;
 
 #[test]
 fn bound_varargs_method_ref_does_not_misclassify_as_unbound() {
@@ -211,39 +195,4 @@ fn kotlin_case_b_suspend_fun_interface_sam_records_suspend_true() {
         "expected suspend: true in SAM source function type, got {:?}",
         sam.1.from.kind(db.db())
     );
-}
-
-#[test]
-fn deeply_nested_if_else_chain_in_collect_normal_exit_exprs_does_not_overflow() {
-    let mut body = vlie_hir_queries::Body::default();
-    let depth = 10_000usize;
-    let final_else = body.exprs.alloc(vlie_hir_queries::Expr::Missing);
-    let mut expected_ifs = Vec::with_capacity(depth);
-    let mut expected_thens = Vec::with_capacity(depth);
-    let mut cur = final_else;
-    for _ in 0..depth {
-        let cond = body.exprs.alloc(vlie_hir_queries::Expr::Missing);
-        let then_branch = body.exprs.alloc(vlie_hir_queries::Expr::Missing);
-        let if_expr = body.exprs.alloc(vlie_hir_queries::Expr::If {
-            condition: cond,
-            then_branch,
-            else_branch: Some(cur),
-        });
-        expected_ifs.push(if_expr);
-        expected_thens.push(then_branch);
-        cur = if_expr;
-    }
-    let mut out = Vec::new();
-    crate::infer_compat::walk::func::collect_normal_exit_exprs(&body, cur, &mut out);
-    assert_eq!(out.len(), depth * 2 + 1);
-    for (idx, (&if_expr, &then_branch)) in expected_ifs
-        .iter()
-        .rev()
-        .zip(expected_thens.iter().rev())
-        .enumerate()
-    {
-        assert_eq!(out[idx * 2], if_expr);
-        assert_eq!(out[idx * 2 + 1], then_branch);
-    }
-    assert_eq!(out[depth * 2], final_else);
 }

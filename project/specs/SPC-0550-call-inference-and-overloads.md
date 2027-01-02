@@ -262,9 +262,10 @@ Java calls follow JLS §15.12.2 and §18.5:
    receiver, and every argument with no expected type — no target is
    guessed from candidates before selection. Standalone expressions get
    their types; explicitly typed lambdas are attributed with their
-   declared parameters; nested generic invocations and diamonds keep
-   their `NestedCall` contexts open; implicitly typed lambdas and
-   inexact method references wait.
+   declared parameters, including zero-parameter lambdas (JLS 15.27.1).
+   Nested generic invocations and diamonds keep their `NestedCall`
+   contexts open; implicitly typed lambdas and inexact method references
+   wait.
 2. Overload selection (`overload::CallSelection`) runs JLS §15.12.2
    phases — strict, loose (with boxing/unboxing), and variable-arity —
    and selects the unique most-specific candidate (JLS §15.12.2.5,
@@ -737,11 +738,20 @@ ambiguous (`K06008`).
   static methods inherited from superinterfaces. Pre-attribution target
   synthesis (`resolve_call_targets`) builds shared
   `Expected::CallbackInputs` for both member and extension overload
-  sets, restricts receiver-as-first- parameter arity matching
-  (`literal_meets_function_type`) to anonymous functions rather than
-  lambda literals, and searches extension candidates on `Function` and
-  `Flexible` receivers as well as when an argument is a callback,
-  suspended call, or nested call.
+  sets. Anonymous function arity matching
+  (`literal_meets_function_type`) counts the written receiver as an
+  input, as well as the context and value parameters. The ordinary
+  `fun(value: T)` expression may have no optional HIR signature. A
+  function or SAM target's receiver and first value parameter
+  interchange to fit the anonymous function's written shape; the written
+  receiver alone determines its body's receiver. Lambda literals keep
+  the target receiver and value-parameter arity. An anonymous function
+  retains its written function type through SAM conversion. Lowering
+  records the conversion from that function type to the selected
+  interface separately from the expression type. The same shape governs
+  pre-attribution and deferred attribution. Extension candidate lookup
+  searches `Function` and `Flexible` receivers as well as when an
+  argument is a callback, suspended call, or nested call.
 - **Class names as callees (`walk/call.rs`)**: A name that is a class
   calls one of its constructors that takes the arguments. When no
   constructor is both applicable and accessible, an applicable `invoke`
@@ -952,6 +962,8 @@ source function of another file is no candidate.
   schema's column property at the extension-property stage. The
   generated property precedes ordinary extensions on that receiver and
   uses the schema declaration's instantiated member type (`SPC-0540`).
+  `vlie-inference-dataframe-kotlin::schema_properties` projects these
+  properties from the receiver type.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for
@@ -1217,7 +1229,9 @@ compatibility (JLS §15.12.2.1):
   the function or SAM signature, including an implicit `it`. Kotlin
   lambda blocks return their last expression and may coerce it to
   `Unit`, so Java's explicit-return body classification does not exclude
-  a Kotlin candidate.
+  a Kotlin candidate. A direct lambda meets the receiver shape of the
+  candidate; a branch result may produce an equivalent ordinary function
+  value with the receiver in its first positional parameter.
 - **SAM target applicability** (`walk/functional.rs`,
   `subtype_checker/functional.rs`): `SamRule` names the eligibility rule
   of the body's language. Java lambdas use the structural rule (JLS
@@ -1289,6 +1303,21 @@ consumed by both typing and diagnosis:
   Inapplicable calls type through `CallSelection::typed_candidate`
   (`recovery_candidate`); a contradictory recovery solve has an
   erroneous result and its overload diagnosis accounts for the failure.
+  A rejected generic method with a structurally inapplicable callback
+  also produces an erroneous result, including a ground or void result.
+  Completion attributes a direct neither-compatible lambda against the
+  recovered callback target and uses individual value returns to
+  establish that target even for explicitly typed and zero-parameter
+  lambdas. A normally completing block with a value return is also
+  neither-compatible. Conditional and switch result shapes participate
+  in the structural applicability decision before callback attribution.
+  A rejected poly callback in a generic invocation has no attributed
+  functional target or selected signature, as in javac's structural
+  check. A lone non-generic candidate supplies its function type to each
+  result leaf for the ordinary void or value congruence diagnostic. The
+  direct callback's recovered signature projects invocation-local
+  captures before it is recorded. No invocation type arguments are
+  published, and the callback's own diagnostics remain available.
 - **Java calls with an unresolved argument:** a type that didn't
   resolve, on its own or as an array element or a type argument, fits
   every parameter. It can apply several candidates, and one in an

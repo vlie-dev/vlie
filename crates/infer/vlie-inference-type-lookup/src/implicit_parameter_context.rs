@@ -72,7 +72,7 @@ pub fn informed_frame<'db>(
 
 /// Whether the scope `declared` lies around `lambda`, whose own `it` then
 /// hides a local of the name declared there.
-pub fn is_declared_around<'db>(
+fn is_declared_around<'db>(
     ctx: &InferenceContext<'db>,
     declared: ScopeIdx<'db>,
     lambda: ParameterlessLambda<'db>,

@@ -39,9 +39,6 @@
 ["35:48-57","s","f(;;:void)"]
 ],
 "known_differences":[
-["29:29-38","e",["Targets.Redeclared"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["30:43-52","e",["Targets.WithObjectMethods"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["31:27-36","e",["Targets.Overrides"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["34:53-62","e",["i(java.io.Serializable,java.lang.Runnable)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["35:48-57","e",["i(java.lang.Cloneable,java.lang.Runnable)"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]

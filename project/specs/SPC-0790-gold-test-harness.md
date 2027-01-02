@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-0518,
@@ -113,7 +113,14 @@ for its public API, invariants, error paths, incremental recomputation
 `tests/crates/vlie-test-mocks/` (`REQ-9420`). The VFS, workspace writes,
 workspace extensions, workspace bootstrap and workspace Git have
 separate companion test crates. Their CI subjects include
-`Workspace, Git and VFS` and `Workspace writes`.
+`Workspace, Git and VFS` and `Workspace writes`. The inference receiver
+lookup, DataFrame, type attribution, type lookup, operand attribution,
+receiver constraints, functional and member attribution crates have
+individual companions under `tests/crates/`. Their focused tests compile
+as unit tests in the companions' `src/` modules and use real in-memory
+Salsa databases through shared test ports. Their CI subjects name each
+package once, and their testing inventories name the companion test
+functions by workspace-relative paths.
 
 ## Behaviour
 
@@ -1089,11 +1096,12 @@ The edit sequence covers:
   crate) of every workspace crate under `crates/` and the root `vlie`
   package. Fails CI, naming the crate and the row, when a test cell
   names no existing test function (a companion test path such as
-  `tests/it/file.rs::name`, or a module path `module::tests::name`,
-  found as a `fn` after a `#[test]` or `#[tokio::test]` attribute,
-  including intervening multiline attributes, with the module path
-  resolved through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a
-  gold directory below `tests/layers/`, `tests/diagnostics/`,
+  `tests/it/file.rs::name`, a workspace-relative companion source path
+  followed by `::name`, or a module path `module::tests::name`, found as
+  a `fn` after a `#[test]` or `#[tokio::test]` attribute, including
+  intervening multiline attributes, with the module path resolved
+  through `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a gold
+  directory below `tests/layers/`, `tests/diagnostics/`,
   `tests/pipeline/` or `tests/projects/`, when a table is malformed or
   has no rows, and when a crate in the test's `REQUIRED` list has no
   section (`REQ-9464`). The parser has tests of its own.

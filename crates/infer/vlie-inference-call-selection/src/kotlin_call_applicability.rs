@@ -65,7 +65,13 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let Some(params) = &self.effective_params else {
             return false;
         };
-        if !self.signature.type_args_fit() {
+        if !self.signature.type_args_fit()
+            || !vlie_inference_type_attribution::functional_targets::literal_input_counts_fit(
+                ctx,
+                expressions,
+                params,
+            )
+        {
             return false;
         }
         let generics = candidate_generics(ctx, &self.signature);

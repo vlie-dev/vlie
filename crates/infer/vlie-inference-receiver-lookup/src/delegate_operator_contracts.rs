@@ -9,7 +9,7 @@ use vlie_hir_queries::{Expr, ExprId};
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_inference_context::context::InferenceContext;
+use vlie_inference_context::context::{DelegateConstraint, InferenceContext};
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_context::state::Candidate;
@@ -198,22 +198,29 @@ pub fn return_constraint<'db>(
     expr: ExprId<'db>,
     factory_result: Type<'db>,
 ) -> Option<(Type<'db>, Type<'db>)> {
-    let target = ctx.delegate_constraints.get(&expr)?;
+    let DelegateConstraint::Resolved {
+        base: declared_base,
+        getter_result,
+        property_type,
+    } = *ctx.delegate_constraints.get(&expr)?
+    else {
+        return None;
+    };
     let TypeKind::Applied { base, args, .. } = factory_result.kind(ctx.db) else {
         return None;
     };
-    if *base != target.base {
+    if *base != declared_base {
         return None;
     }
     let arguments = vlie_inference_context::context::type_args_as_types(ctx.db, *base, args);
     let getter = vlie_inference_context::context::substitute_owner_type_params(
         ctx.db,
         *base,
-        target.getter_result,
+        getter_result,
         &arguments,
         None,
     );
-    Some((getter, target.property_type))
+    Some((getter, property_type))
 }
 
 /// K2's delegate-resolution session shares the outer constraint system

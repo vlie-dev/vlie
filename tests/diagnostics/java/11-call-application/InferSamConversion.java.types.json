@@ -14,8 +14,5 @@
 ["16:28-29","d","java.lang.Object"],
 ["16:34-35","e",":int"],
 ["16:34-35","x",":int"]
-],
-"known_differences":[
-["15:22-30","e",["test.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

@@ -42,9 +42,7 @@
 ["12:27-35","s","f(;;:void)"]
 ],
 "known_differences":[
-["7:18-26","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["10:47-78","e",["java.util.function.BiFunction<java.lang.Integer,java.lang.Integer,java.lang.Integer>"],["f(;java.lang.Integer,java.lang.Integer;:int)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["12:27-35","e",["java.lang.Runnable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
 ["12:27-35","x",[],["java.lang.Runnable"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

@@ -30,8 +30,5 @@
 ["33:79-94","x","CaptureBounds.PublisherEntity<c(,java.lang.Object),c(,java.util.concurrent.Flow.Publisher<c(,java.lang.Object)>)>"],
 ["34:16-23","e","CaptureBounds.PublisherPartBuilder<c(,java.lang.Object),c(,java.util.concurrent.Flow.Publisher<c(,java.lang.Object)>)>"],
 ["34:16-23","x","CaptureBounds.Builder"]
-],
-"known_differences":[
-["25:12-67","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
 ]
 }

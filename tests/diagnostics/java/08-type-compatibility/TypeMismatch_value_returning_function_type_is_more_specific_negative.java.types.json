@@ -28,7 +28,6 @@
 ["16:88-96","x","Timeouts.Executable"]
 ],
 "known_differences":[
-["16:46-97","e",["Timeouts.ThrowingSupplier<java.lang.IllegalStateException>"],["f(;;java.lang.IllegalStateException)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["16:88-96","e",["Timeouts.Executable"],["f(;;:void)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
+["16:46-97","e",["Timeouts.ThrowingSupplier<java.lang.IllegalStateException>"],["f(;;java.lang.IllegalStateException)"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

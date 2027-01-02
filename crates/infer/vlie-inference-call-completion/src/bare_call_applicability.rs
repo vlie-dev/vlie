@@ -193,6 +193,22 @@ pub(crate) fn candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'d
     search(false).or_else(|| search(true))
 }
 
+/// The nearest sole mapped declaration for contextual recovery after the
+/// applicable callable searches have been exhausted.
+pub(crate) fn candidates_for_shape_recovery<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    args: &[ExprId<'db>],
+) -> Option<Vec<Candidate<'db>>> {
+    let names = functions_first(ctx, expr, in_scope(ctx, expr, name, &|_| true));
+    let candidates: Vec<_> = names
+        .iter()
+        .flat_map(|declared| mapped_candidates_by_shape::<Walk>(ctx, expr, args, declared))
+        .collect();
+    (candidates.len() == 1).then_some(candidates)
+}
+
 /// Whether the bare call `call` can invoke `name`.
 pub fn is_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,

@@ -7241,6 +7241,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-dataframe-kotlin-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-dataframe-kotlin",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-diagnostics"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7500,6 +7517,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-functional-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-constraints",
+ "vlie-inference-context",
+ "vlie-inference-functional",
+ "vlie-inference-receiver-constraints",
+ "vlie-inference-receiver-lookup",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-interface"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7550,6 +7589,7 @@ dependencies = [
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
+ "vlie-diagnostics",
  "vlie-hir-queries",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
@@ -7578,6 +7618,7 @@ dependencies = [
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
+ "vlie-diagnostics",
  "vlie-hir-queries",
  "vlie-inference-context",
  "vlie-inference-interface",
@@ -7621,6 +7662,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-member-attribution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-member-attribution",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-nullability-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7652,7 +7713,6 @@ dependencies = [
  "rowan",
  "smol_str",
  "vlie-core",
- "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-hir-queries",
@@ -7667,6 +7727,25 @@ dependencies = [
  "vlie-type-model",
  "vlie-type-relations",
  "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-operand-attribution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-declaration-index",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-flow-facts",
+ "vlie-inference-operand-attribution",
+ "vlie-inference-receiver-lookup",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
 ]
 
 [[package]]
@@ -7733,6 +7812,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-receiver-constraints-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "vlie-declaration-index",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-constraints",
+ "vlie-inference-context",
+ "vlie-inference-receiver-constraints",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-inference-receiver-lookup"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7769,6 +7867,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-receiver-lookup-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-constraints",
+ "vlie-inference-context",
+ "vlie-inference-receiver-lookup",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
+ "vlie-type-relations",
+]
+
+[[package]]
 name = "vlie-inference-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7799,19 +7922,13 @@ dependencies = [
  "vlie-inference-constraints-java",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
- "vlie-inference-dataframe-kotlin",
  "vlie-inference-diagnostics",
  "vlie-inference-expressions",
  "vlie-inference-flow-attribution",
  "vlie-inference-flow-facts",
- "vlie-inference-functional",
  "vlie-inference-interface",
- "vlie-inference-member-attribution",
  "vlie-inference-overload-applicability",
- "vlie-inference-receiver-constraints",
  "vlie-inference-receiver-lookup",
- "vlie-inference-type-attribution",
- "vlie-inference-type-lookup",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-name-resolution",
@@ -7864,6 +7981,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-inference-type-attribution-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-constraints",
+ "vlie-inference-context",
+ "vlie-inference-receiver-lookup",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
+ "vlie-type-relations",
+]
+
+[[package]]
 name = "vlie-inference-type-lookup"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7886,6 +8025,26 @@ dependencies = [
  "vlie-type-model",
  "vlie-type-overrides",
  "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-type-lookup-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-context",
+ "vlie-inference-type-lookup",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-salsa",
+ "vlie-test-mocks",
+ "vlie-test-support",
+ "vlie-type-model",
  "vlie-type-views",
 ]
 
@@ -9365,6 +9524,7 @@ dependencies = [
  "vlie-binary-archives",
  "vlie-compiler-options",
  "vlie-core",
+ "vlie-declaration-index",
  "vlie-declaration-types",
  "vlie-diagnostics",
  "vlie-extension-abi",
@@ -9373,7 +9533,9 @@ dependencies = [
  "vlie-inference-context",
  "vlie-inference-contract-attribution-kotlin",
  "vlie-inference-flow-facts",
+ "vlie-inference-interface",
  "vlie-inference-member-attribution",
+ "vlie-inference-receiver-lookup",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-mcp",
@@ -9382,6 +9544,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-script-execution",
  "vlie-type-model",
+ "vlie-type-views",
  "vlie-vfs",
  "vlie-workspace-writes",
  "vlie-xtask-core",
@@ -9399,6 +9562,7 @@ dependencies = [
  "vlie-compiler-options",
  "vlie-core",
  "vlie-declaration-index",
+ "vlie-declaration-types",
  "vlie-extension-abi",
  "vlie-extension-starlark",
  "vlie-hir-queries",
@@ -9406,6 +9570,8 @@ dependencies = [
  "vlie-inference-bodies",
  "vlie-inference-context",
  "vlie-inference-flow-facts",
+ "vlie-inference-interface",
+ "vlie-inference-receiver-lookup",
  "vlie-item-tree",
  "vlie-mcp",
  "vlie-name-resolution",

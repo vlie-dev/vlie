@@ -287,8 +287,11 @@ SHOULD carry a source pointer to its recovery span.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/layers/items/kotlin/NestedControlBodyLowering.kt,
-  tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-inference-member-attribution-tests/src/delegate_receiver_constraints.rs,
+  tests/diagnostics/kotlin/10-type-inference/DelegateLocalFactoryExpectedTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/DelegateShadowingFactoryExpectedTypeIsClean.kt,
+  tests/layers/items/kotlin/NestedControlBodyLowering.kt]
 
 A local property's `by` delegate expression MUST be lowered and typed on
 its own, distinct from the binding's initializer, since a delegate's

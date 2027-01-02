@@ -142,7 +142,6 @@
 [1,"22:18-24","x","x(kotlin.Array<x(kotlin.String!,kotlin.String?)>!,kotlin.Array<+x(kotlin.String!,kotlin.String?)>?)"]
 ],
 "known_differences":[
-[0,"6:60-73","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [0,"6:60-90","x",["'T"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [0,"8:62-63","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [0,"10:53-57","e",[],[":error"],3779,"Vlie retains an error-bearing recovery type or observation while javac’s attributed value or absence differs."],

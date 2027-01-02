@@ -50,12 +50,9 @@
 ["41:77-85","x","java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"]
 ],
 "known_differences":[
-["25:12-18","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
-["26:38-53","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["26:38-85","e",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["26:56-75","x",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["26:78-85","x",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["41:29-45","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 ["41:29-85","e",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["41:48-74","x",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["41:77-85","x",["java.util.function.Consumer<c(java.lang.Throwable,java.lang.Object)>"],["java.util.function.Consumer<-java.lang.Throwable>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]

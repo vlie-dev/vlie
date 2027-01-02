@@ -111,7 +111,6 @@
 [3,"14:16-23","x","java.lang.String"]
 ],
 "known_differences":[
-[1,"13:16-40","x",[":boolean"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [1,"13:16-48","x",["r.Rule"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
 [2,"8:5-18","e",["kotlin.jvm.JvmOverloads!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
 [2,"9:46-47","x",[],["kotlin.Int!"],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],

@@ -102,7 +102,7 @@ pub fn in_scope<'db>(
 /// The extension properties named `name` that `accepts` takes among the
 /// members of a dispatch receiver of type `dispatch` the code can access,
 /// those of the first of its classes with one.
-pub fn of_dispatch<'db>(
+fn of_dispatch<'db>(
     ctx: &InferenceContext<'db>,
     dispatch: Type<'db>,
     name: &str,
@@ -132,7 +132,7 @@ pub fn of_dispatch<'db>(
 }
 
 /// Whether the code can access the member property `candidate` names.
-pub fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
     match *candidate {
         ResolvedName::Member {
             owner,

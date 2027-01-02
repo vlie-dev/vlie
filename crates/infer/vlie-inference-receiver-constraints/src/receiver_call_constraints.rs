@@ -274,7 +274,7 @@ pub fn extract_postponed_bindings<'db>(
 /// Collects into `out` how an expression of type `actual` that has to be an
 /// `expected` bounds the postponed variables of `actual`, which are in
 /// `relation` to the part of `expected` at their position: the other direction
-/// of [`extract_related_bindings`].
+/// of `extract_related_bindings`.
 pub fn extract_postponed_from_expected<'db>(
     ctx: &InferenceContext<'db>,
     actual: Type<'db>,
@@ -445,7 +445,7 @@ pub fn extract_postponed_from_expected<'db>(
 
 /// [`extract_postponed_bindings`] with `relation`, how `arg_ty` bounds a
 /// variable at the position of `param_ty`.
-pub fn extract_related_bindings<'db>(
+fn extract_related_bindings<'db>(
     ctx: &InferenceContext<'db>,
     param_ty: Type<'db>,
     arg_ty: Type<'db>,
@@ -717,7 +717,7 @@ pub fn has_inferred_argument<'db>(
 }
 
 /// The inference failure [`report_inference_failure`] reports.
-pub fn inference_failure<'db>(
+fn inference_failure<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     violates_declared_bound: bool,
@@ -1081,7 +1081,7 @@ pub fn resolve_unchecked_unbounded<'db>(
 /// for detecting a self-recursive call (K11001, K11010). Handles a top-level
 /// function and a direct method of a top-level class; anonymous-class members
 /// never match.
-pub fn resolved_is_enclosing_fn<'db>(
+fn resolved_is_enclosing_fn<'db>(
     ctx: &InferenceContext<'db>,
     resolved: &ResolvedName<'db>,
 ) -> bool {

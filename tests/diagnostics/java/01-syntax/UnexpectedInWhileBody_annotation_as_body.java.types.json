@@ -9,8 +9,5 @@
 ["2:38-39","e",":int"],
 ["2:38-43","e",":boolean"],
 ["2:42-43","e",":int"]
-],
-"known_differences":[
-["2:37-44","x",[":boolean"],[],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
 ]
 }

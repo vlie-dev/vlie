@@ -885,14 +885,17 @@ and `switch` leaves) propagates its `NestedCall` context via
   non-local). A written Kotlin local or anonymous function block has no
   tail result expression.
 - **Bare `return;` and divergence (JLS §15.27.2, §14.21)**: A block
-  containing any bare `return;` stays void-compatible (`Unit`) and never
-  becomes `Never`, even though `return;` cannot complete normally. A
-  block with no value `return` that can complete normally is
-  void-compatible (`Unit`); one with no bare `return;` that cannot
-  complete normally (`throw`, infinite loop) is value-compatible and
-  types as `Never` (`REQ-2454`), adding no constraint on the result type
-  (`REQ-5871`). Divergence is read from the last statement's recorded
-  type being `Never` (`lambda_block_divergent_type`, supplemented before
+  containing only bare `return;` statements is void-compatible (`Unit`)
+  and never becomes `Never`. A block containing both a bare return and a
+  value return, or a normally completing block containing a value
+  return, is neither value- nor void-compatible and contributes no
+  standalone value-return type to inference (`REQ-5520`). A block with
+  no value `return` that can complete normally is void-compatible
+  (`Unit`); one with no bare `return;` that cannot complete normally
+  (`throw`, infinite loop) is value-compatible and types as `Never`
+  (`REQ-2454`), adding no constraint on the result type (`REQ-5871`).
+  Divergence is read from the last statement's recorded type being
+  `Never` (`lambda_block_divergent_type`, supplemented before
   attribution by the shared statement completion analysis). Typing a
   diverging no-return body as `Never` (and having
   `refine_sam_return_type_arg` ignore `Never`) prevents `Unit` from
@@ -971,7 +974,17 @@ and `switch` leaves) propagates its `NestedCall` context via
   invocation `J10002` (`target_contradicted`) (REQ-2464). If overload
   diagnosis already rejected the call, a contradictory recovery
   inference supplies an erroneous result without a second diagnostic
-  (SPC-0550, SPC-1220).
+  (SPC-0550, SPC-1220). A structurally inapplicable callback in a
+  rejected generic method invocation is attributed for diagnostics. A
+  structurally rejected poly callback argument is visited with unknown
+  inputs and has no attributed target or selected signature. The
+  invocation has an erroneous result, including for a ground or void
+  method result, and publishes no invocation type arguments, even when
+  the remaining bounds are consistent. Reachable value returns in a
+  neither-compatible direct block can instantiate the recovered callback
+  target and its capture-projected signature for lowering facts. The
+  invocation remains inapplicable. Constructor calls follow their
+  ordinary recovery rules.
 - **Array nullability**: Declared Java arrays default to
   `Nullability::Unknown` (platform nullability). For a source
   declaration, `context.rs` reads the outer array nullability from the

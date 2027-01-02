@@ -11,13 +11,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                                                           |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `16` (`delegation`, compiler rule)                                                                                                                                                              |
-| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                                                   |
-| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                               |
-| Gold fixtures     | 86                                                                                                                                                                                              |
-| Emitting crates   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`), `vlie-analysis-declarations-kotlin` (`semantic/delegation.rs`), `vlie-inference-bodies` (`walk/flow.rs` via `walk/delegate.rs`) |
+| Metric            | Value                                                                                                                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `16` (`delegation`, compiler rule)                                                                                                                                                                                            |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                                                                                 |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                                                             |
+| Gold fixtures     | 86                                                                                                                                                                                                                            |
+| Emitting crates   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`), `vlie-analysis-declarations-kotlin` (`semantic/delegation.rs`), `vlie-inference-expressions` (`statement_attribution.rs`, `delegate_contract_attribution.rs`) |
 
 ## Scope
 
