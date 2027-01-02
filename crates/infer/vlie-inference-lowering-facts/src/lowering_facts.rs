@@ -119,7 +119,12 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
             .into_iter()
             .map(|(arg_expr, param_ty)| {
                 let target_ty = subst_method(param_ty);
-                if let Some(from_ty) = expr_type_at(arg_expr) {
+                if let Some(from_ty) = expr_type_at(arg_expr)
+                    && from_ty != target_ty
+                    && !is_coercion_error(db, from_ty)
+                    && !is_coercion_error(db, target_ty)
+                    && !from_ty.has_solver_state(db)
+                {
                     coercion_entries.push((
                         arg_expr,
                         Coercion {
@@ -307,7 +312,9 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
             } => (
                 receiver.is_some(),
                 method_name.clone(),
-                receiver.and_then(expr_type_at),
+                receiver
+                    .and_then(expr_type_at)
+                    .map(|q| ground_opt(q, "a Kotlin reference qualifier")),
             ),
             _ => (false, SmolStr::default(), None),
         };
@@ -448,7 +455,10 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
         if smart_casts.contains(&expr) {
             let declared = ground_opt(declared, "a smart-cast declared type");
             let narrowed = ground_opt(narrowed, "a smart-cast narrowed type");
-            if !is_coercion_error(db, declared) && !is_coercion_error(db, narrowed) {
+            if declared != narrowed
+                && !is_coercion_error(db, declared)
+                && !is_coercion_error(db, narrowed)
+            {
                 coercion_entries.push((
                     expr,
                     Coercion {

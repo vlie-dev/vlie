@@ -261,9 +261,11 @@ the return type covariantly.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  [tests/crates/vlie-inference-lowering-facts-tests/src/coercions.rs,
+  tests/crates/vlie-inference-lowering-facts-tests/src/coercions_kotlin.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/lowering_facts.rs,
-  tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs]
+  tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs,
+  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 Assignability MUST accept, beyond subtyping, primitive widening, boxing,
 unboxing, SAM conversion, platform coercion, literal narrowing, and raw

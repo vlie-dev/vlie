@@ -207,6 +207,10 @@ flowchart TD
     `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
     extracted in
     `crates/infer/vlie-inference-lowering-facts/src/lowering_facts.rs`.
+    Every published lowering table type, including fallback callable
+    reference qualifiers, is grounded before leaving the body, and
+    recorded coercions (including unchecked-argument erasures and smart
+    casts) omit identity, error, and solver-state entries.
   - Never enters a Salsa cycle. Default batch checking leaves
     `collect_lowering_facts = false`, never executes
     `body_inference_with_facts`, and stores `None` for lowering facts in

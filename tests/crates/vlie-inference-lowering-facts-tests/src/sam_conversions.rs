@@ -427,3 +427,351 @@ fn sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_b
         "(String) -> void must not convert to Bounded<?>"
     );
 }
+
+#[test]
+fn kotlin_sam_conversion_respects_function_nullability_and_platform_checks() {
+    let (mut db, sf) = TestDb::single_kotlin("fun interface Consumer { fun accept(x: Int) }");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, sf.file_id(db));
+    let consumer_id = resolve_type_id_in_view(db, view, "", "Consumer").expect("Consumer");
+    let consumer = |nullability| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: consumer_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            nullability,
+        )
+    };
+    let int_ty = vlie_type_views::kotlin_view::value_type(db, view, PrimitiveType::Int);
+    let unit_ty = vlie_type_views::kotlin_view::unit_type(db, view);
+    let fn_with_nullability = |nullability| {
+        Type::new(
+            db,
+            TypeKind::Function {
+                receiver: None,
+                params: Box::new([int_ty]),
+                ret: unit_ty,
+                suspend: false,
+            },
+            nullability,
+        )
+    };
+    let nullable_fn = fn_with_nullability(Nullability::Nullable);
+    let platform_fn = fn_with_nullability(Nullability::Unknown);
+    let non_null_consumer = consumer(Nullability::NotNull);
+    let nullable_consumer = consumer(Nullability::Nullable);
+
+    assert!(
+        !has_conversion(
+            db,
+            sf,
+            nullable_fn,
+            non_null_consumer,
+            CoercionKind::SamConversion
+        ),
+        "nullable function must not convert to non-null SAM interface"
+    );
+    assert!(
+        has_conversion(
+            db,
+            sf,
+            nullable_fn,
+            nullable_consumer,
+            CoercionKind::SamConversion
+        ),
+        "nullable function must convert to nullable SAM interface"
+    );
+
+    let mut body = Body::default();
+    let expr = body.exprs.alloc(Expr::Missing);
+    let facts = extract(
+        db,
+        sf,
+        SamRule::Kotlin,
+        &body,
+        &[Some(platform_fn)],
+        |input| {
+            input.valid_conversions.insert(
+                expr,
+                ValidConversion {
+                    target: non_null_consumer,
+                    constant_narrowing: false,
+                },
+            );
+        },
+    );
+    let kinds: Vec<_> = facts.coercions_of(expr).map(|c| c.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![CoercionKind::SamConversion, CoercionKind::NullCheck]
+    );
+}
+
+#[test]
+fn kotlin_sam_conversion_handles_receivers_generic_sam_methods_and_suspend_mismatches() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public class String {}");
+    let (source, java_file) = db.add_java(
+        "class Base {}\n\
+         class Sub extends Base {}\n\
+         interface Consumer<T> { void accept(T t); }\n\
+         interface GenericSam { <T> void accept(T t); }\n\
+         interface NonFunctional { void a(); void b(); }\n",
+    );
+    let (kt_source, kt_file) =
+        db.add_kotlin("fun interface SuspendConsumer { suspend fun accept(x: String) }");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, java_file);
+    let kt_view = ClassViewKey::of_file(db, kt_file);
+    let applied = |v, pkg: &str, name: &str, args| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: resolve_type_id_in_view(db, v, pkg, name).expect(name),
+                args,
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let string_ty = applied(view, "java.lang", "String", Box::new([]));
+    let base_ty = applied(view, "", "Base", Box::new([]));
+    let sub_ty = applied(view, "", "Sub", Box::new([]));
+    let unit_ty = Type::new_unit(db);
+    let consumer_string = applied(
+        view,
+        "",
+        "Consumer",
+        Box::new([vlie_type_model::TypeArg::Invariant(string_ty)]),
+    );
+    let consumer_extends_base = applied(
+        view,
+        "",
+        "Consumer",
+        Box::new([vlie_type_model::TypeArg::Covariant(base_ty)]),
+    );
+    let generic_sam = applied(view, "", "GenericSam", Box::new([]));
+    let non_functional = applied(view, "", "NonFunctional", Box::new([]));
+    let suspend_consumer = applied(kt_view, "", "SuspendConsumer", Box::new([]));
+
+    let receiver_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: Some(string_ty),
+            params: Box::new([]),
+            ret: unit_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let extra_arity_receiver_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: Some(string_ty),
+            params: Box::new([string_ty]),
+            ret: unit_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let suspend_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([string_ty]),
+            ret: unit_ty,
+            suspend: true,
+        },
+        Nullability::NotNull,
+    );
+    let generic_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([base_ty]),
+            ret: unit_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let sub_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([sub_ty]),
+            ret: unit_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+
+    assert!(
+        has_conversion(
+            db,
+            source,
+            receiver_fn,
+            consumer_string,
+            CoercionKind::SamConversion
+        ),
+        "String.() -> void must convert to Consumer<String> via receiver arity"
+    );
+    assert!(
+        !has_conversion(
+            db,
+            source,
+            extra_arity_receiver_fn,
+            consumer_string,
+            CoercionKind::SamConversion
+        ),
+        "String.(String) -> void has arity 2 and must not convert to Consumer<String>"
+    );
+    assert!(
+        !has_conversion(
+            db,
+            source,
+            suspend_fn,
+            consumer_string,
+            CoercionKind::SamConversion
+        ),
+        "suspend (String) -> void must not convert to non-suspend Consumer<String>"
+    );
+    assert!(
+        has_conversion(
+            db,
+            kt_source,
+            suspend_fn,
+            suspend_consumer,
+            CoercionKind::SamConversion
+        ),
+        "suspend (String) -> void must convert to suspend SuspendConsumer"
+    );
+    assert!(
+        !has_conversion(
+            db,
+            source,
+            receiver_fn,
+            non_functional,
+            CoercionKind::SamConversion
+        ),
+        "multi-method interface must never record SamConversion"
+    );
+    assert!(
+        has_conversion(
+            db,
+            source,
+            generic_fn,
+            consumer_extends_base,
+            CoercionKind::SamConversion
+        ),
+        "(Base) -> void must convert to covariant Consumer<? extends Base>"
+    );
+    assert!(
+        !has_conversion(
+            db,
+            source,
+            sub_fn,
+            consumer_extends_base,
+            CoercionKind::SamConversion
+        ),
+        "(Sub) -> void must not convert to covariant Consumer<? extends Base>"
+    );
+    assert!(
+        has_conversion(
+            db,
+            source,
+            generic_fn,
+            generic_sam,
+            CoercionKind::SamConversion
+        ),
+        "generic SAM method delegates compatibility to assignability"
+    );
+}
+
+#[test]
+fn kotlin_suspend_conversion_preserves_receivers_platform_null_checks_and_ignores_already_suspend()
+{
+    let (mut db, sf) = TestDb::single_kotlin("class Receiver");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, sf.file_id(db));
+    let receiver = Type::new(
+        db,
+        TypeKind::Applied {
+            base: resolve_type_id_in_view(db, view, "", "Receiver").expect("Receiver"),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let int_ty = vlie_type_views::kotlin_view::value_type(db, view, PrimitiveType::Int);
+    let unit_ty = vlie_type_views::kotlin_view::unit_type(db, view);
+    let plain_recv = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: Some(receiver),
+            params: Box::new([int_ty]),
+            ret: unit_ty,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let suspend_recv = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: Some(receiver),
+            params: Box::new([int_ty]),
+            ret: unit_ty,
+            suspend: true,
+        },
+        Nullability::NotNull,
+    );
+    let platform_plain = plain_recv.with_top_nullability(db, Nullability::Unknown);
+    let platform_suspend = suspend_recv.with_top_nullability(db, Nullability::Unknown);
+
+    assert!(
+        has_conversion(
+            db,
+            sf,
+            plain_recv,
+            suspend_recv,
+            CoercionKind::SuspendConversion
+        ),
+        "Receiver.(Int) -> Unit must convert to suspend Receiver.(Int) -> Unit"
+    );
+    assert!(
+        !has_conversion(
+            db,
+            sf,
+            suspend_recv,
+            suspend_recv,
+            CoercionKind::SuspendConversion
+        ),
+        "already-suspend function must not record SuspendConversion"
+    );
+
+    let mut body = Body::default();
+    let expr = body.exprs.alloc(Expr::Missing);
+    let kinds_for = |from| {
+        let facts = extract(db, sf, SamRule::Kotlin, &body, &[Some(from)], |input| {
+            input.valid_conversions.insert(
+                expr,
+                ValidConversion {
+                    target: suspend_recv,
+                    constant_narrowing: false,
+                },
+            );
+        });
+        facts.coercions_of(expr).map(|c| c.kind).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        kinds_for(platform_plain),
+        vec![CoercionKind::NullCheck, CoercionKind::SuspendConversion]
+    );
+    assert_eq!(kinds_for(platform_suspend), vec![CoercionKind::NullCheck]);
+}
