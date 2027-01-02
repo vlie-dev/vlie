@@ -14,6 +14,7 @@ revised: 2026-12-24
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/archive.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 The `ItemTree` MUST NOT store function bodies, expression bodies, or
@@ -45,7 +46,10 @@ its `FileAstId`, because an offset moves with every edit above it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/diet_parity/java.rs,
+  tests/crates/vlie-declaration-tests/tests/it/diet_parity/kotlin.rs,
+  tests/crates/vlie-declaration-tests/tests/it/diet_parity/regressions.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
@@ -62,6 +66,7 @@ over the full CST.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 When an edit changes only a function body, the file's `ItemTree` MUST
@@ -77,6 +82,8 @@ cross-file queries stay memoized.
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_ids.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/ast_ids.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_collector_api/malformed.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `FileAstId` allocation order of `ItemTreeCollector` over the diet
@@ -165,7 +172,8 @@ JVM nested class `Outer$Companion` it compiles to.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_types.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_types.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/kotlin_types.rs,
   tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt,
   tests/diagnostics/java/08-type-compatibility/JupyterErasedSupertype_JavaUse.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -258,7 +266,11 @@ local-class supertype resolution, rather than as separate copies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/java_collector_api/attr.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_collector_api/members.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_collector_api/types.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/items/java/collector_headers/Declarations.java,
   tests/layers/items/kotlin/decl_where_clause.kt,
   tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt]
@@ -292,6 +304,7 @@ MUST change and the queries downstream of it re-run.
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_reconcile_coverage.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/bytecode_mapping.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs]
 
 A Kotlin property read from a library class file MUST reach the

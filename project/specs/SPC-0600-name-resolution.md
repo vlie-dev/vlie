@@ -565,12 +565,13 @@ several imports share a name or one import binds several overloads.
   symbol resolution), compilation-visible classpath archives (explicit
   `module-info.class` and automatic-module JARs), and JDK module
   descriptors, walking `requires transitive` edges breadth-first with
-  cycle protection and honoring qualified `exports ... to` clauses and
-  `--add-exports` options. Another module is read through its main
-  descriptors, omitting test descriptors unless only tests declare the
-  module. `vlie_salsa::is_test_source` classifies descriptor files by
-  their compilation marking (SPC-0160). The importing file's own module
-  is read through the descriptor the file is compiled against
+  cycle protection, from an automatic module to every other automatic
+  module on `--module-path`, and honoring qualified `exports ... to`
+  clauses and `--add-exports` options. Another module is read through
+  its main descriptors, omitting test descriptors unless only tests
+  declare the module. `vlie_salsa::is_test_source` classifies descriptor
+  files by their compilation marking (SPC-0160). The importing file's
+  own module is read through the descriptor the file is compiled against
   (`REQ-2856`): its compilation's, of the module its `ModulePlacements`
   entry names when it has one. A placed file whose compilation holds no
   descriptor of that module reads it as another module does. Compact
@@ -587,15 +588,14 @@ several imports share a name or one import binds several overloads.
   binding the first `ScopedTypeIndex` match for recovery alongside
   declaration-site `K05002`, `KConflictingImport` on a second class or
   typealias of one name (`bind_kotlin_import`, for nested ones too),
-  `K06013`/`K06014` on corrupt/missing-dependency bytecode;
-  source-vs-classpath collisions and star-import ambiguity follow
-  separate rules); (2) source top-level functions/properties, extensions
-  among them, that the importing file's compilation sees via
-  `source_package_members`, and classpath top-level members via
-  `classpath_package_members` (from single-file facades and multi-file
-  parts, skipping `@Metadata(k = 4)` multi-file facade dispatchers) when
-  no source match is visible. Visibility checks run through
-  `visible_by_origin` for both source and compiled classes (with
+  `K06013` on corrupt bytecode; source-vs-classpath collisions and
+  star-import ambiguity follow separate rules); (2) source top-level
+  functions/properties, extensions among them, that the importing file's
+  compilation sees via `source_package_members`, and classpath top-level
+  members via `classpath_package_members` (from single-file facades and
+  multi-file parts, skipping `@Metadata(k = 4)` multi-file facade
+  dispatchers) when no source match is visible. Visibility checks run
+  through `visible_by_origin` for both source and compiled classes (with
   `BytecodeTypeDecl::visibility` reading Kotlin metadata visibility for
   Kotlin callers) and `is_visible` for source top-level callables,
   covering `private` declarations outside their declaring file,
@@ -1973,6 +1973,7 @@ inside it:
 8. `on_demand` imports (star, static star, and implicit imports), then
    `module_on_demand` imports. `StarImportSource::Type` offers
    accessible declared member types (`declared_nested_type_names_in`,
+   which leaves out the local and anonymous classes of a library,
    filtered via `is_java_importable_type` in Java and `type_is_visible`
    in Kotlin). `StarImportSource::Static` offers accessible static
    members via `members_over_type_closure` (preserving JLS 8.3 field

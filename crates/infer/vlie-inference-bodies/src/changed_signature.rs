@@ -7,13 +7,13 @@
 //! the types that a method's own body and its callers read.
 
 pub use vlie_inference_context::state::{ChangedMethod, ChangedSignatures, NewOverload};
+pub use vlie_inference_context::utils::member_function;
 
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::{ExprId, FunctionLoc, InferenceResult, MemberId, function_body};
-use vlie_salsa::{Db, DeclOrigin};
+use vlie_salsa::Db;
 use vlie_type_model::Type;
 
 use crate::InferenceStage;
@@ -164,33 +164,4 @@ fn walked<'db>(
     }
     crate::entry::walk_body(&mut ctx);
     Some(ctx)
-}
-
-/// The body of `member`, a method or constructor that `view` lists: of a
-/// class the workspace declares, a local or an anonymous one. `None` for a
-/// member of a class file, and for one that is no function.
-pub fn member_function<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    member: MemberId<'db>,
-) -> Option<FunctionLoc<'db>> {
-    if vlie_hir_queries::is_local_or_anonymous(db, member.owner) {
-        return vlie_hir_queries::inner_member_function(db, member.owner, member.index);
-    }
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
-    };
-    let file = db.lookup_file(file)?;
-    let declarations = vlie_declaration_index::declarations_in(db, view, file);
-    let loc =
-        vlie_declaration_index::locate_class_path(declarations, &member.owner.fqn(db).class_path)?;
-    Some(
-        vlie_inference_interface::body_inference_hooks::declared_member_function(
-            db,
-            view,
-            file,
-            &loc,
-            member.index,
-        ),
-    )
 }

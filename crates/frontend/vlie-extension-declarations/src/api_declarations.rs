@@ -312,12 +312,10 @@ fn library_class(
 }
 
 /// The member classes of the library class `tid` visible in `view`, in
-/// sorted name order, without anonymous and local classes, whose names start
-/// with a digit.
+/// sorted name order.
 fn nested_classes(db: &dyn Db, view: ClassViewKey<'_>, tid: TypeId<'_>) -> Vec<api::NestedDecl> {
     vlie_declaration_index::declared_nested_type_names_in(db, view, tid)
         .into_iter()
-        .filter(|name| !name.starts_with(|c: char| c.is_ascii_digit()))
         .filter_map(|name| {
             let nested = vlie_declaration_index::declared_nested_type_id_in(db, view, tid, &name)?;
             Some((name, class_kind(type_decl_in(db, view, nested).kind(db))))

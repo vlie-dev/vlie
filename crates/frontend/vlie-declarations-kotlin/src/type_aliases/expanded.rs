@@ -496,8 +496,8 @@ impl ExpansionBudget {
 
 impl<'db> ExpandedAliasType<'db> {
     /// Returns this type made nullable when `use_site` is
-    /// [`Nullability::Nullable`], leaving non-nullable and error types as they
-    /// are.
+    /// [`Nullability::Nullable`], `T & Any` as `T?`, leaving primitive,
+    /// intersection and error types as they are.
     pub fn or_nullable(self: &Arc<Self>, use_site: Nullability) -> Arc<Self> {
         if use_site != Nullability::Nullable {
             return Arc::clone(self);
@@ -566,10 +566,8 @@ impl<'db> ExpandedAliasType<'db> {
                     nullable: Nullability::Nullable,
                 })
             }
-            Self::Primitive(_)
-            | Self::DefinitelyNonNull(_)
-            | Self::Intersection(_)
-            | Self::Error(_) => Arc::clone(self),
+            Self::DefinitelyNonNull(inner) => inner.or_nullable(use_site),
+            Self::Primitive(_) | Self::Intersection(_) | Self::Error(_) => Arc::clone(self),
         }
     }
 

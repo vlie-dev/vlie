@@ -6,18 +6,17 @@
 //! hidden level of `@Deprecated` and `@DeprecatedSinceKotlin`).
 
 use rustc_hash::FxHashMap;
-use smallvec::SmallVec;
-use smol_str::SmolStr;
 use vlie_binary_declarations::kotlin_model::{
     KotlinAnnotation, KotlinAnnotationValue, KotlinProperty,
 };
 use vlie_core::{FileId, KotlinVersion};
+use vlie_declaration_types::kotlin_annotations::{
+    KotlinAnnotationImports, NamedImport, is_kotlin_package,
+};
 use vlie_salsa::Db;
 
 use crate::decl_queries::{ClassViewKey, ScopedTypeIndex, type_decl_in};
-use vlie_item_tree::item_tree::{
-    Annotation, AnnotationArgument, ImportItem, Item, Name, PropertyAccessor,
-};
+use vlie_item_tree::item_tree::{Annotation, AnnotationArgument, Item, Name, PropertyAccessor};
 use vlie_item_tree::queries::{file_header, item_tree};
 
 /// A 3-part `(major, minor, patch)` version bound from `@SinceKotlin` or a
@@ -356,35 +355,8 @@ pub fn gives_way(
     )
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static IMPORT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-/// Reset the per-thread import visit counter.
-pub fn reset_import_visits() {
-    IMPORT_VISITS.with(|c| c.set(0));
-}
-
-#[cfg(feature = "test-utils")]
-/// The number of imports visited by the instrumented reader.
-pub fn import_visits() -> usize {
-    IMPORT_VISITS.with(std::cell::Cell::get)
-}
-
-enum NamedImport {
-    /// `import kotlin.<target>` or `import kotlin.<target> as <alias>`.
-    KotlinStd(Name),
-    /// Any other explicit named import shadowing the simple name.
-    Other,
-}
-
 struct LoadedHeader {
-    /// First explicit named import bound to each simple name.
-    named_imports: FxHashMap<Name, NamedImport>,
-    /// Non-`kotlin` star-imported packages, deduplicated in source order.
-    star_packages: SmallVec<[SmolStr; 4]>,
+    imports: KotlinAnnotationImports,
     package: String,
 }
 
@@ -398,45 +370,12 @@ struct SourceAnnotationResolver<'db> {
     default_std_unshadowed: FxHashMap<&'static str, bool>,
 }
 
-fn is_kotlin_package(path: &[Name]) -> bool {
-    path.len() == 1 && path[0].as_str() == "kotlin"
-}
-
 fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
     let source = db.lookup_file(file)?;
     // Import existence itself reads availability; use the raw header and
     // type index here, so resolving an annotation never re-enters it.
     let header = file_header(db, source);
-    let mut named_imports: FxHashMap<Name, NamedImport> = FxHashMap::default();
-    let mut star_packages: SmallVec<[SmolStr; 4]> = SmallVec::new();
-    for import in header.imports.iter() {
-        #[cfg(feature = "test-utils")]
-        IMPORT_VISITS.with(|c| c.set(c.get() + 1));
-        match import {
-            ImportItem::Named { path, alias } => {
-                if let Some(bound) = alias.as_ref().or_else(|| path.last()) {
-                    let target = if path.len() == 2 && is_kotlin_package(&path[..1]) {
-                        NamedImport::KotlinStd(path[1].clone())
-                    } else {
-                        NamedImport::Other
-                    };
-                    named_imports.entry(bound.clone()).or_insert(target);
-                }
-            }
-            ImportItem::Star { path } if !is_kotlin_package(path) => {
-                let pkg: SmolStr = path
-                    .iter()
-                    .map(Name::as_str)
-                    .collect::<Vec<_>>()
-                    .join(".")
-                    .into();
-                if !star_packages.contains(&pkg) {
-                    star_packages.push(pkg);
-                }
-            }
-            _ => {}
-        }
-    }
+    let imports = KotlinAnnotationImports::new(header.imports.iter());
     let package = header
         .package
         .as_ref()
@@ -448,11 +387,7 @@ fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
                 .join(".")
         })
         .unwrap_or_default();
-    Some(LoadedHeader {
-        named_imports,
-        star_packages,
-        package,
-    })
+    Some(LoadedHeader { imports, package })
 }
 
 impl<'db> SourceAnnotationResolver<'db> {
@@ -485,7 +420,7 @@ impl<'db> SourceAnnotationResolver<'db> {
         let Some(loaded) = self.loaded.as_ref().and_then(Option::as_ref) else {
             return false;
         };
-        if let Some(import) = loaded.named_imports.get(&annotation.name) {
+        if let Some(import) = loaded.imports.named(&annotation.name) {
             return matches!(import, NamedImport::KotlinStd(target) if target.as_str() == class);
         }
         if annotation.name.as_str() != class {
@@ -506,8 +441,12 @@ impl<'db> SourceAnnotationResolver<'db> {
             !index.lookup(package, class).is_empty()
                 || crate::classpath_type_id_from(db, file, package, class).is_some()
         };
-        let unshadowed =
-            !declares(&loaded.package) && !loaded.star_packages.iter().any(|pkg| declares(pkg));
+        let unshadowed = !declares(&loaded.package)
+            && !loaded
+                .imports
+                .star_packages()
+                .iter()
+                .any(|pkg| declares(pkg));
         self.default_std_unshadowed.insert(class, unshadowed);
         unshadowed
     }
@@ -590,7 +529,6 @@ impl<'db> SourceAnnotationResolver<'db> {
 /// The first API version that hides a source callable deprecated at the
 /// hidden level. `@DeprecatedSinceKotlin` replaces the level `@Deprecated`
 /// states.
-/// The version at which a source declaration becomes hidden, if any.
 pub fn source_hidden_since(
     db: &dyn Db,
     file: FileId,
@@ -623,7 +561,6 @@ fn argument<'a>(
 
 /// The first API version that hides a binary callable deprecated at the
 /// hidden level.
-/// The version at which a bytecode declaration becomes hidden, if any.
 pub fn binary_hidden_since(annotations: &[KotlinAnnotation]) -> Option<SinceKotlinVersion> {
     let argument = |class: &str, name: &str| {
         let annotation = annotations.iter().find(|ann| ann.class == class)?;

@@ -141,6 +141,44 @@ pub struct JavacOptions {
 }
 
 impl JavacOptions {
+    /// Select compilation-specific options from the build's captured facts.
+    /// A compilation's arguments replace the module's arguments when given.
+    /// Maven infers a module path from JARs and declared modules; Gradle
+    /// infers it only from declared modules. Inference applies to named
+    /// compilations with no recorded module path. `declares_module` probes
+    /// an archive or class directory for explicit module metadata.
+    /// Returns `None` when the module's options already suffice.
+    pub fn for_build_compilation(
+        &self,
+        own: Option<Self>,
+        build_system: Option<&str>,
+        modular: bool,
+        class_path: &[PathBuf],
+        mut declares_module: impl FnMut(&Path) -> bool,
+    ) -> Option<Self> {
+        let effective = own.as_ref().unwrap_or(self);
+        if !modular
+            || !effective.module_path.is_empty()
+            || !matches!(build_system, Some("maven" | "gradle"))
+        {
+            return own;
+        }
+        let inferred: Vec<_> = class_path
+            .iter()
+            .filter(|entry| {
+                (build_system == Some("maven") && entry.extension().is_some_and(|ext| ext == "jar"))
+                    || declares_module(entry)
+            })
+            .cloned()
+            .collect();
+        if inferred.is_empty() {
+            return own;
+        }
+        let mut effective = own.unwrap_or_else(|| self.clone());
+        effective.module_path = inferred;
+        Some(effective)
+    }
+
     /// Whether the options ask for annotation processing explicitly, as
     /// javac's `JavaCompiler.explicitAnnotationProcessingRequested` reads
     /// them: a processor, a processor path or module path, `-proc:only`,

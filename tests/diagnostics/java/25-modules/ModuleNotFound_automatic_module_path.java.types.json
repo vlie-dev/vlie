@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"ce83836a018f9daa",
+"files":["app/module-info.java"],
+"records":[
+["1:8-11","e",":error"],
+["2:14-21","e",":error"],
+["3:14-20","e",":error"]
+],
+"known_differences":[
+["1:8-11","e",[":error"],[],3779,"Failed module attribution leaves an error type on the module name in javac; Vlie has no expression type for module names."],
+["2:14-21","e",[":error"],[],3779,"Failed module attribution leaves an error type on the present module name in javac; Vlie has no expression type for module names."],
+["3:14-20","e",[":error"],[],3779,"Failed module attribution leaves an error type on the missing module name in javac; Vlie has no expression type for module names."]
+]
+}

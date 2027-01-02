@@ -39,6 +39,8 @@ unsupported or incomplete initializers without inferred facts.
   tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   tests/crates/vlie-declaration-tests/tests/it/bytecode_bound_variables.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/bytecode_members.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/bytecode_mapping.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
@@ -61,8 +63,6 @@ a scope default.
 - revised: 2027-01-02
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-symbols/src/symbol.rs,
-  crates/frontend/vlie-declaration-index/src/decl_provider.rs,
-  crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   crates/frontend/vlie-library-index/src/library_callables.rs,
   tests/crates/vlie-binary-library-tests/tests/it/binary_kotlin_model.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
@@ -76,6 +76,7 @@ a scope default.
   tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_relocation_reconciliation.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/member_index.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt]
 
@@ -248,9 +249,10 @@ to a classpath made only of JARs.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
-  crates/frontend/vlie-binary-archives/src/automatic_module.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_archives.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,

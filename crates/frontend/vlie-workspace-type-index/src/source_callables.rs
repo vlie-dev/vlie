@@ -199,6 +199,14 @@ fn package_units<'db>(db: &'db dyn Db) -> ByName<Box<[SymbolUnit<'db>]>> {
             }
         }
     }
+    by_package(db, units)
+}
+
+/// The modules of each package, packages and modules in name order.
+fn by_package<'db>(
+    db: &'db dyn Db,
+    units: FxHashMap<Name<'db>, Vec<SymbolUnit<'db>>>,
+) -> ByName<Box<[SymbolUnit<'db>]>> {
     let mut packages: Vec<(Box<str>, Box<[SymbolUnit<'db>]>)> = units
         .into_iter()
         .map(|(package, mut units)| {
@@ -308,29 +316,13 @@ fn package_facade_units<'db>(db: &'db dyn Db) -> ByName<Box<[SymbolUnit<'db>]>> 
     let mut units: FxHashMap<Name<'db>, Vec<SymbolUnit<'db>>> = FxHashMap::default();
     for &unit in symbol_units(db).iter() {
         let table = unit_kotlin_facades(db, unit);
-        let mut last_pkg: Option<&str> = None;
-        for entry in table.entries.iter() {
-            let pkg = entry.package.as_ref();
-            if last_pkg == Some(pkg) {
-                continue;
-            }
-            last_pkg = Some(pkg);
-            let name = Name::new(db, SmolStr::new(pkg));
-            let declaring = units.entry(name).or_default();
-            if declaring.last() != Some(&unit) {
-                declaring.push(unit);
-            }
+        // The entries come by package, so each package starts one run.
+        for run in table.entries.chunk_by(|a, b| a.package == b.package) {
+            let name = Name::new(db, SmolStr::new(&run[0].package));
+            units.entry(name).or_default().push(unit);
         }
     }
-    let mut packages: Vec<(Box<str>, Box<[SymbolUnit<'db>]>)> = units
-        .into_iter()
-        .map(|(package, mut units)| {
-            units.sort_by(|a, b| a.module(db).cmp(b.module(db)));
-            (package.text(db).as_str().into(), units.into())
-        })
-        .collect();
-    packages.sort_by(|(a, _), (b, _)| a.cmp(b));
-    packages.into()
+    by_package(db, units)
 }
 
 /// Whether the Kotlin file `source` carries `@file:JvmMultifileClass`,

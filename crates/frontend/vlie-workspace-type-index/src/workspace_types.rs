@@ -20,9 +20,6 @@ use crate::source_facades::{source_facade, source_facade_classes};
 /// Keyed by `(package_dot_joined, simple_name)` — both as `SmolStr` for cheap
 /// comparison without `PackageName` allocation per lookup.
 ///
-/// Also assigns each indexed `TypeId` a stable (within this revision) `u32`
-/// ordinal, recorded in `ordinals`/`by_ordinal`.
-///
 /// `PartialEq` is the comparison Salsa backdates on: when a rebuild produces an
 /// index equal to the previous revision's, dependents are not re-run. It must
 /// therefore be a real structural comparison. An earlier version compared only
@@ -56,7 +53,6 @@ pub struct TypeIndex<'db> {
     by_package: FxHashMap<SmolStr, Vec<(SmolStr, TypeId<'db>)>>,
     package_prefixes: FxHashSet<SmolStr>,
     by_ordinal: Vec<TypeId<'db>>,
-    ordinals: FxHashMap<TypeId<'db>, u32>,
 }
 
 impl<'db> TypeIndex<'db> {
@@ -78,24 +74,12 @@ impl<'db> TypeIndex<'db> {
             by_package: FxHashMap::default(),
             package_prefixes: FxHashSet::default(),
             by_ordinal: Vec::new(),
-            ordinals: FxHashMap::default(),
         }
     }
 
-    /// Returns the `TypeId` assigned to ordinal `index`, or `None` if out of range.
-    pub fn type_id_at(&self, index: u32) -> Option<TypeId<'db>> {
-        self.by_ordinal.get(index as usize).copied()
-    }
-
-    /// All indexed type identities, in their assigned ordinal order.
+    /// Every indexed type identity once, in the order the index found it.
     pub fn types_in_ordinal_order(&self) -> &[TypeId<'db>] {
         &self.by_ordinal
-    }
-
-    /// Returns the stable ordinal assigned to `type_id`, or `None` if `type_id`
-    /// was not produced by this index (e.g. it is a bytecode or error origin).
-    pub fn ordinal_of(&self, type_id: TypeId<'db>) -> Option<u32> {
-        self.ordinals.get(&type_id).copied()
     }
 
     /// Returns all `(simple_name, TypeId)` pairs whose package matches `package`.
@@ -108,7 +92,13 @@ impl<'db> TypeIndex<'db> {
         self.package_prefixes.contains(package)
     }
 
-    fn insert(&mut self, package: SmolStr, name: SmolStr, type_id: TypeId<'db>) {
+    fn insert(
+        &mut self,
+        package: SmolStr,
+        name: SmolStr,
+        type_id: TypeId<'db>,
+        seen: &mut FxHashSet<TypeId<'db>>,
+    ) {
         let pkg_entry = self.by_package.entry(package.clone()).or_default();
         if pkg_entry.is_empty() {
             if package.is_empty() {
@@ -123,17 +113,17 @@ impl<'db> TypeIndex<'db> {
             }
         }
         pkg_entry.push((name.clone(), type_id));
-        self.by_package_name
+        let slot = self
+            .by_package_name
             .entry(package)
             .or_default()
             .entry(name)
-            .or_default()
-            .push(type_id);
-        if !self.ordinals.contains_key(&type_id) {
-            let ordinal = self.by_ordinal.len() as u32;
+            .or_default();
+        // A file that declares a name twice gives both the same identity.
+        if seen.insert(type_id) {
             self.by_ordinal.push(type_id);
-            self.ordinals.insert(type_id, ordinal);
         }
+        slot.push(type_id);
     }
 }
 
@@ -153,6 +143,7 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
 
     let files = workspace.files(db).clone();
     let mut index = TypeIndex::empty();
+    let mut seen = FxHashSet::default();
 
     // A catch-all root can contain fixture copies of real classes. Workspace
     // order spans multiple scans, so index module declarations first, then
@@ -189,7 +180,7 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
                 let fqn = FqName::new(package_str.clone(), Box::new([name.clone()]));
                 let origin = DeclOrigin::Source(file_id);
                 let type_id = TypeId::new(db, origin, fqn);
-                index.insert(package_str.clone(), name.clone(), type_id);
+                index.insert(package_str.clone(), name.clone(), type_id, &mut seen);
             }
         }
     }
@@ -212,7 +203,7 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
         })
         .collect();
     for (package, name, facade) in facades {
-        index.insert(package, name, facade);
+        index.insert(package, name, facade, &mut seen);
     }
 
     // Classpath (JDK / dependency-JAR) types are NOT registered here. A runtime

@@ -15,6 +15,8 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+proptest = "1"
+rustc-hash = { workspace = true }
 serde_json = { workspace = true }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 rkyv.workspace = true
@@ -28,9 +30,9 @@ salsa = "0.28"
 smol_str = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core", features = ["serde"] }
-vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index", features = ["test-utils"] }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
-vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility", features = ["test-utils"] }
+vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility" }
 vlie-workspace-type-index = { path = "../../../crates/frontend/vlie-workspace-type-index" }
 vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations", features = ["test-utils"] }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
@@ -44,6 +46,7 @@ vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 zip = { workspace = true }

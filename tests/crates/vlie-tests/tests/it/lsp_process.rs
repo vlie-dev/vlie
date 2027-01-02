@@ -340,12 +340,22 @@ fn a_full_token_answer_has_its_computation_time_traced() {
             vlie
         });
         server.initialize(workspace.path(), &Value::Null);
+        // Both indexing and didOpen schedule usage collection. Installing
+        // the counts can change the revision and cancel a token request.
+        // Consume the startup completion before opening the document so
+        // the next completion belongs to that open.
+        let usage_collection_finished = |message: &Value| {
+            message["method"] == "$/logTrace"
+                && message["params"]["message"] == "usage collection finished"
+        };
+        server.receive_until(usage_collection_finished);
         let file = workspace.path().canonicalize().unwrap().join("A.java");
         let uri = file_uri(&file);
         server.send(&json!({
         "jsonrpc": "2.0", "method": "textDocument/didOpen",
         "params": {"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}\n"}}
     }));
+        server.receive_until(usage_collection_finished);
         server.send(&json!({
             "jsonrpc": "2.0", "id": 2, "method": "textDocument/semanticTokens/full",
             "params": {"textDocument": {"uri": uri}}

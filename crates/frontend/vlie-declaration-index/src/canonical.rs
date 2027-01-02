@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use vlie_declaration_visibility::compilation_of_file;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, ModulePlacement, TypeId};
 
-use crate::decl_queries::{TypeIndex, binary_name};
+use crate::decl_queries::{TypeIndex, binary_name, bytecode_class_stub};
 use crate::{ClassViewKey, ViewDependence, actuals, class_copy_named, workspace_type_index};
 
 /// Keep only the archive choices a hierarchy walk observes, unless reader-dependent
@@ -357,12 +357,10 @@ pub fn resolve_binary_class<'db>(
     ))
 }
 
-/// The one identity of the class file of binary name `name` in `view`, as a
-/// descriptor naming it resolves: the outermost of its `$`-separated
-/// prefixes that `view` reads as a class, then each member class below it,
-/// as [`crate::declared_nested_type_id_in`] names them. A source class keeps
-/// no say in it, so a source `Box$Lid` and a source `Box.Lid` read the same
-/// platform class.
+/// The one identity of the class file of binary name `name` in `view`,
+/// following its own member entries. A dollar sign in a top-level name or
+/// a member's simple name is preserved, and a missing outer class retains
+/// the binary name recorded in its child's member entry.
 fn class_file_identity<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -370,25 +368,81 @@ fn class_file_identity<'db>(
     name: &str,
 ) -> TypeId<'db> {
     let (_, relative) = crate::decl_provider::split_stub_fqn(name);
-    let segments = crate::decl_provider::binary_class_segments(relative);
-    let qualified = |simple: &str| {
-        if package.is_empty() {
-            simple.to_owned()
-        } else {
-            format!("{package}.{simple}")
+    if !relative.contains('$') {
+        return TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments(package, &[relative]),
+        );
+    }
+    let fqn = class_copy_named(db, view, name)
+        .and_then(|copy| {
+            let stub = bytecode_class_stub(db, copy.jar_index, &copy.class_path)?;
+            Some(binary_class_fqn(db, view, &stub, &copy.class_path))
+        })
+        .unwrap_or_else(|| {
+            let (_, relative) = crate::decl_provider::split_stub_fqn(name);
+            FqName::new(package.clone(), Box::new([SmolStr::new(relative)]))
+        });
+    TypeId::new(db, DeclOrigin::Bytecode, fqn)
+}
+
+/// The identity of a particular stub in the reader's view. Follow member
+/// entries across archives, retaining literal dollars and missing owners'
+/// binary names. Only metadata-only entries use encoded name segments.
+pub(crate) fn binary_class_fqn(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    stub: &vlie_binary_declarations::ClassStub,
+    class_path: &str,
+) -> FqName {
+    let (package, relative) = crate::decl_provider::split_stub_fqn(&stub.fqn);
+    if !relative.contains('$') {
+        return FqName::from_segments(package, &[relative]);
+    }
+    let mut current = stub.fqn.clone();
+    let mut owner = stub.enclosing_class.clone();
+    let mut member = stub.member_class_name.clone();
+    let mut metadata_only =
+        class_path.starts_with(vlie_binary_archives::jar::BUILTINS_SENTINEL_PREFIX);
+    let mut segments = Vec::new();
+    let mut seen = FxHashSet::default();
+    while seen.insert(current.clone()) {
+        let (Some(outer), Some(simple)) = (owner, member) else {
+            if metadata_only {
+                let (_, relative) = crate::decl_provider::split_stub_fqn(&current);
+                segments.extend(
+                    crate::decl_provider::binary_class_segments(relative)
+                        .into_iter()
+                        .rev()
+                        .map(SmolStr::new),
+                );
+                segments.reverse();
+                return FqName::new(SmolStr::new(package), segments.into());
+            }
+            break;
+        };
+        if format!("{outer}${simple}") != current || seen.contains(&outer) {
+            break;
         }
-    };
-    let top = (1..segments.len())
-        .find(|&end| class_copy_named(db, view, &qualified(&segments[..end].join("$"))).is_some())
-        .unwrap_or(segments.len());
-    let class_path = std::iter::once(SmolStr::new(segments[..top].join("$")))
-        .chain(segments[top..].iter().map(SmolStr::new))
-        .collect();
-    TypeId::new(
-        db,
-        DeclOrigin::Bytecode,
-        FqName::new(package.clone(), class_path),
-    )
+        segments.push(simple);
+        current = outer;
+        let Some(copy) = class_copy_named(db, view, &current) else {
+            break;
+        };
+        let Some(stub) = bytecode_class_stub(db, copy.jar_index, &copy.class_path) else {
+            break;
+        };
+        owner = stub.enclosing_class.clone();
+        member = stub.member_class_name.clone();
+        metadata_only = copy
+            .class_path
+            .starts_with(vlie_binary_archives::jar::BUILTINS_SENTINEL_PREFIX);
+    }
+    let (_, relative) = crate::decl_provider::split_stub_fqn(&current);
+    segments.push(SmolStr::new(relative));
+    segments.reverse();
+    FqName::new(SmolStr::new(package), segments.into())
 }
 
 // A synced compilation selects its own ct.sym archive in ClassView. An

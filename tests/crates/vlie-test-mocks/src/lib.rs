@@ -23,6 +23,11 @@
 //! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
+//! | `MemoryCheckout` and the real store checkout satisfy the same transaction contract. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs::checkout_port_has_the_same_transaction_contract_for_both_adapters` |
+//! | Both checkout adapters share content and preserve each checkout's references. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs::checkout_port_shares_content_and_keeps_each_checkouts_references` |
+
+mod checkout;
+pub use checkout::MemoryCheckout;
 
 use std::io;
 use std::path::{Path, PathBuf};

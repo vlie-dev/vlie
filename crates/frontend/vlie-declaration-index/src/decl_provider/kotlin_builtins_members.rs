@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Member construction for modeled stdlib-less [`crate::KotlinBuiltinDecl`]
+//! Member construction for modeled stdlib-less `KotlinBuiltinDecl`
 //! stand-ins (`kotlin.Any` and `kotlin.Unit`).
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use vlie_item_tree::item_tree::{Modifiers, Name, Nullability, TypeRef, Visibilit
 
 const ANY_EQUALS_PARAM_NAMES: &[Option<SmolStr>] = &[Some(SmolStr::new_static("other"))];
 
-pub fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
+fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
     TypeRef::Named {
         qualifier: Box::new([Name::new("kotlin")]),
         name: Name::new(name),

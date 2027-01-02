@@ -135,7 +135,7 @@ pub fn check_unsafe_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// the type `var` names. A variable after the first of a `var` declaration is
 /// inferred with brackets too, as javac reads it. `pat` is the declared
 /// variable and `at` where the declaration stands.
-pub fn declared_local_type<'a, 'db>(
+fn declared_local_type<'a, 'db>(
     ctx: &InferenceContext<'db>,
     type_ref: Option<&'a vlie_item_tree::TypeRef>,
     pat: PatId<'db>,
@@ -236,7 +236,7 @@ pub fn eval_stmt_one<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Whether a callable lexical value accepts the nullable receiver in a
 /// dotted call. The implicit lambda parameter uses the same receiver slot
 /// as an explicitly named value of an extension-function type.
-pub fn extension_function_value_takes<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn extension_function_value_takes<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -297,7 +297,7 @@ pub fn extension_function_value_takes<'db, Walk: vlie_inference_context::ExprWal
 ///   Two operands of one wrapper class keep that wrapper type.
 /// - Reference conditional (15.25.3): any primitive or numeric literal operand
 ///   boxes to its wrapper class before computing JLS 4.10.4 `lub`.
-pub fn java_conditional_type<'db>(
+fn java_conditional_type<'db>(
     ctx: &mut InferenceContext<'db>,
     then_expr: ExprId<'db>,
     a: InferTy<'db>,
@@ -739,7 +739,7 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// it is: one whose receiver type is nullable and takes the receiver's, or a
 /// type parameter that can be nullable. Only a declaration the access can
 /// select counts, so a name alone never makes an unsafe access safe.
-pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn nullable_receiver_extension_in_scope<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     access_expr: ExprId<'db>,
     name: &str,
@@ -1248,7 +1248,7 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// Sequential, so each arm's binding is live only while that arm's
 /// guard/body are evaluated. A Kotlin `when` folds nothing on the way: its
 /// entries give its type together at the end.
-pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,

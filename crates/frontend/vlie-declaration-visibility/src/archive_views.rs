@@ -180,7 +180,7 @@ pub fn class_views(
         })
         .flatten()
         .collect();
-    // Every archive some compilation's `--patch-module` names, which javac
+    // The archives a compilation's `--patch-module` names, which javac
     // reads before the platform for that compilation alone (ADR-0645).
     let patch_positions = |id: &vlie_salsa::CompilationId,
                            compilation: &vlie_salsa::Compilation| {
@@ -208,11 +208,6 @@ pub fn class_views(
                 next += 1;
             }
         }
-        for &patch in &patches {
-            if ranks[patch as usize] == ClassView::UNRANKED {
-                ranks[patch as usize] = ClassView::HIDDEN;
-            }
-        }
         if let Some(own) = platform {
             for &index in &platforms {
                 let slot = &mut ranks[index as usize];
@@ -238,6 +233,14 @@ pub fn class_views(
                 if *slot == ClassView::UNRANKED && !platforms.contains(&(i as u32)) {
                     *slot = ClassView::HIDDEN;
                 }
+            }
+        }
+        // Another compilation's patch is an ordinary archive here, which
+        // only a classpath that lists it reads.
+        for &patch in &patches {
+            let slot = &mut ranks[patch as usize];
+            if *slot == ClassView::UNRANKED {
+                *slot = ClassView::HIDDEN;
             }
         }
         if !compilation.target_platform.uses_jvm() {

@@ -39,6 +39,11 @@ impl<'t> Parser<'t> {
         self.newline_depth -= 1;
     }
 
+    /// Whether no newline is significant at the current token.
+    pub fn newlines_disabled(&self) -> bool {
+        self.newline_depth > 0
+    }
+
     /// Is there a significant newline before the current token?
     pub fn at_newline_boundary(&self) -> bool {
         if self.newline_depth > 0 {

@@ -261,6 +261,7 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                     origin: self.class.origin.clone(),
                     copy: self.class.copy.clone(),
                     compilation: Some(compilation),
+                    reader_fqn: None,
                     java_view: self.class.java_view,
                 },
                 member_index: self.member_index,

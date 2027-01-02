@@ -2396,7 +2396,9 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/kotlin_collector_api/jvm_names.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
   tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
@@ -2523,6 +2525,7 @@ diet-parses the whole file even when the full parse is incremental.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/type_index_api/workspace_types.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]

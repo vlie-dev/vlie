@@ -95,6 +95,17 @@ flowchart LR
  STUB --> PARSE["parse_class_from_bytes"]
 ```
 
+Class stubs retain the non-synthetic member name of their own
+`InnerClasses` entry separately from the lexical enclosing class. A
+class with no member entry is not a member even if its binary name
+contains a dollar sign. The class-stub cache format includes this name.
+
+The module-path selection in `vlie-declaration-visibility` uses the
+archive pool to find only the entries named by a compilation's module
+path. Directory entries select their immediate module children. The
+first archive of each module name in path order supplies the descriptor
+and package set for module imports and module analysis (SPC-0630).
+
 ### Salsa queries and archive identity
 
 Classpath entries are represented in `vlie-salsa` by `JarEntry` (path,
@@ -131,7 +142,7 @@ which return the selected archive's `JarId`):
 | `classpath_class_references`         | `(db, classpath: ClasspathInput) -> Arc<ClassReferences>`                        | Joins the references of every archive but a JDK's, for the implicit files of the declaration graph (`SPC-0270`)                                                                                                                                                                                                                                 |
 | `classpath_jar_indexes`              | `(db, classpath: ClasspathInput) -> Arc<Vec<Arc<JarClassIndex>>>`                | Collects `jar_class_index` for every entry in a `ClasspathInput`                                                                                                                                                                                                                                                                                |
 | `classpath_class_index`              | `(db, classpath: ClasspathInput) -> Arc<MergedClassIndex>`                       | Builds the merged classpath lookup map across all archives in classpath order                                                                                                                                                                                                                                                                   |
-| `jar_module`                         | `(db, jar: JarId<'db>) -> Option<Arc<JarModule>>`                                | Reads the descriptor or automatic module name. Verified archive answers include absence. Directories are read fresh and runtime images have no single module                                                                                                                                                                                    |
+| `jar_module`                         | `(db, jar: JarId<'db>) -> Option<Arc<JarModule>>`                                | Reads the descriptor or automatic module name of a `.jar`, or the root descriptor of an exploded class directory. Verified archive answers include absence. Directories are read fresh; other regular files and runtime images have no single module                                                                                            |
 | `jar_services`                       | `(db, jar: JarId<'db>) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>>`                 | Reads service lists. Verified archives share a memo. Directories are read fresh and runtime images return empty                                                                                                                                                                                                                                 |
 | `jdk_module_descriptors_for_archive` | `(db, archive: JarId<'db>) -> Arc<[ModuleDescriptor]>`                           | Returns decoded JDK module descriptors for one `lib/modules` image or `lib/ct.sym` at `archive.release(db)`, backed by a single-flight process memo and persistent LMDB `Table::DeclIndex` cache (`REQ-9779`)                                                                                                                                   |
 
@@ -300,7 +311,8 @@ incompatible types across compilations (spurious
 (per-compilation symbol table, cross-compilation references by binary
 name), identity is the binary name and contents vary by `ClassViewKey`:
 
-- **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every
+- **Multi-copy listing:**
+  `vlie_declaration_index::class_copies(db, tid)` lists every
   `ClassLocation` for `tid` in pool order.
 - **Archive ranking order
   (`crates/frontend/vlie-declaration-visibility/src/archive_views.rs`):**
@@ -314,8 +326,10 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 
 1. The compilation's own `--patch-module` archive files
    (`vlie_salsa::Compilation::patches`, never source directories), in
-   search order, hiding every other compilation’s patches (`REQ-7932`).
-   Repeated patch archives retain their first search rank.
+   search order, hiding every other compilation’s patches that this
+   compilation's own paths don't list (`REQ-7932`). A patch archive of
+   another compilation that the classpath lists ranks as any classpath
+   archive. Repeated patch archives retain their first search rank.
 2. The compilation's own platform archive
    (`vlie_salsa::Compilation::platform: Option<PlatformArchive>` for
    Java files and `vlie_salsa::Compilation::kotlin_platform` for Kotlin
@@ -546,15 +560,18 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
   `entry_fingerprint` reads metadata once for the entry's kind and
   fingerprint. The module and service readers skip runtime images and
   memoize verified archive answers by fingerprint and digest. The module
+  reader accepts only regular `.jar` archives and exploded class
+  directories holding a root `module-info.class`. The same eligibility
+  rule in `vlie-binary-archives` applies to the bootstrap
+  declared-module probe and the oracle's archive reader. The module
   fingerprint also accounts for the selected release. Elsewhere an entry
-  is first opened as what it is named (class bytes, class index, module
-  readers, service providers): a `modules` path as a runtime image, a
-  `ct.sym` path read at a release as a signature archive, and any other
-  as an archive or file. Only an open that fails asks `Path::is_dir` and
-  reads a class directory, so a directory named `modules` or `ct.sym` is
-  read as a directory, and support for directories adds no `stat` to a
-  JAR entry. A class directory without a root `module-info.class` is no
-  module.
+  is first opened as what it is named (class bytes, class index, service
+  providers): a `modules` path as a runtime image, a `ct.sym` path read
+  at a release as a signature archive, and any other as an archive or
+  file. Only an open that fails asks `Path::is_dir` and reads a class
+  directory, so a directory named `modules` or `ct.sym` is read as a
+  directory, and support for directories adds no `stat` to a JAR entry.
+  A class directory without a root `module-info.class` is no module.
 - **Class directory JPMS rule
   (`crates/frontend/vlie-binary-archives/src/automatic_module.rs`):** A
   class directory is a JPMS module only when it contains a root
@@ -607,7 +624,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 94` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 95` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 32` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
@@ -712,17 +729,17 @@ in `SPC-0730`):
   (`bad_constant_value`, `method_in_old_interface`, `invalid_utf8`) in
   `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
-  `vlie_def::classpath_class_unloadable` reuses the Salsa-memoized,
-  disk-cached `lookup_class_stub` rather than running a fresh
-  read-and-parse probe per import (which doubles corpus analysis time).
-  Unparseable or truncated class files return a minimal named stub with
-  `UnreadableClass::ParseFailed`, which `classpath_class_unloadable`
-  detects. Declaration readers and symbol indexes consume no decoded
-  facts from that stub. An unreadable entry or one containing a
-  different class returns `None`. Sibling classes in the archive
-  continue resolving. Because corruption detection inherits the stub
-  disk cache, a stale cached stub entry can mask a class that became
-  corrupt until the cache is invalidated or cleared.
+  `vlie_declaration_index::classpath_class_unloadable` reuses the
+  Salsa-memoized, disk-cached `lookup_class_stub` rather than running a
+  fresh read-and-parse probe per import (which doubles corpus analysis
+  time). Unparseable or truncated class files return a minimal named
+  stub with `UnreadableClass::ParseFailed`, which
+  `classpath_class_unloadable` detects. Declaration readers and symbol
+  indexes consume no decoded facts from that stub. An unreadable entry
+  or one containing a different class returns `None`. Sibling classes in
+  the archive continue resolving. Because corruption detection inherits
+  the stub disk cache, a stale cached stub entry can mask a class that
+  became corrupt until the cache is invalidated or cleared.
 
 ### Prefetching
 

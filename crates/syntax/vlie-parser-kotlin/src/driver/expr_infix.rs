@@ -149,14 +149,17 @@ impl KtDriver<'_, '_> {
             SyntaxKind::KT_DOT_EXPR
         };
         let mut lhs = m.complete(self.p, kind);
-        if self.p.at(SyntaxKind::LT) && types::try_parse_type_arguments(self.p) {
+        if !self.p.at_newline_boundary()
+            && self.p.at(SyntaxKind::LT)
+            && types::try_parse_type_arguments(self.p)
+        {
             let m_inner = lhs.precede(self.p);
             types::parse_type_arg_list(self.p);
             lhs = m_inner.complete(self.p, SyntaxKind::KT_CALL_EXPR);
             let trailing_follows = !self.p.at_newline_boundary() && self.at_trailing_lambda();
-            if self.p.at(SyntaxKind::L_PAREN) {
+            if !self.p.at_newline_boundary() && self.p.at(SyntaxKind::L_PAREN) {
                 let m_outer = lhs.precede(self.p);
-                self.tasks.push(KtTask::PostfixDotCallFinish { m_outer });
+                self.tasks.push(KtTask::PostfixAfterCallArgs { m: m_outer });
                 self.tasks.push(KtTask::ValueArgList);
                 return None;
             } else if !trailing_follows {
@@ -192,10 +195,7 @@ impl KtDriver<'_, '_> {
     /// current token: `{ }`, `label@{ }` or `@Ann { }`. The `{` after a
     /// delegation expression, `by d { }`, starts the class body.
     fn at_trailing_lambda(&self) -> bool {
-        !self.p.no_trailing_lambda
-            && (self.p.at(SyntaxKind::L_BRACE)
-                || expressions::is_trailing_labeled_lambda_start(self.p)
-                || expressions::is_annotated_trailing_lambda(self.p))
+        !self.p.no_trailing_lambda && expressions::trailing_lambda_at(self.p, 0)
     }
 
     /// Parse the lambda that [`at_trailing_lambda`](Self::at_trailing_lambda)

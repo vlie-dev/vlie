@@ -51,9 +51,10 @@ pub fn lub_infer<'db>(
         {
             InferTy::Resolved(ctx.value_type(promoted))
         } else {
-            InferTy::Resolved(ctx.value_type(
-                vlie_type_relations::subtype_checker::primitives::binary_numeric_promotion(pa, pb),
-            ))
+            // Every pair of numeric primitives has a promoted type.
+            let promoted =
+                vlie_type_model::constant::binary_promotion(pa, pb).expect("numeric operands");
+            InferTy::Resolved(ctx.value_type(promoted))
         };
     }
     // When null and a diverging arm meet, null is the only possible value.

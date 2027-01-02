@@ -12,8 +12,10 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
+- tests: [tests/crates/vlie-inference-bodies-tests/src/expressions.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/java_calls.rs,
+  tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
@@ -32,7 +34,8 @@ declaration target.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-inference-bodies-tests/src/query.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST run per function as a Salsa-tracked query that
 produces an `InferenceResult` side table.
@@ -456,7 +459,8 @@ normally.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_types_api/contracts.rs,
+  tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/crates/vlie-inference-flow-attribution-tests/src/contract_returns.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
@@ -1543,6 +1547,7 @@ decides.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/declaration_resolver.rs,
   tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
@@ -2399,7 +2404,7 @@ the `Function` method, as javac 25 does.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 The common-supertype (LUB) computation MUST treat a postponed
 builder-receiver variable (`TypeKind::InferVar` with

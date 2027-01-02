@@ -162,17 +162,35 @@ fn push_class(buf: &mut Vec<u8>, name_index: u16) {
 /// (internal form, e.g. `com/example/Sub`) with a superclass `super_name`
 /// (also internal form) and no fields, methods, interfaces, or attributes.
 pub(super) fn minimal_class_bytes(this_name: &str, super_name: &str) -> Vec<u8> {
+    class_bytes(this_name, super_name, None)
+}
+
+pub(super) fn minimal_member_class_bytes(outer: &str, name: &str) -> Vec<u8> {
+    class_bytes(
+        &format!("{outer}${name}"),
+        "java/lang/Object",
+        Some((outer, name)),
+    )
+}
+
+fn class_bytes(this_name: &str, super_name: &str, member: Option<(&str, &str)>) -> Vec<u8> {
     let mut buf = Vec::new();
     buf.extend_from_slice(&0xCAFEBABEu32.to_be_bytes());
     buf.extend_from_slice(&0u16.to_be_bytes()); // minor_version
     buf.extend_from_slice(&52u16.to_be_bytes()); // major_version (Java 8)
 
     // #1 Utf8(this_name), #2 Class(#1), #3 Utf8(super_name), #4 Class(#3)
-    buf.extend_from_slice(&5u16.to_be_bytes()); // constant_pool_count
+    buf.extend_from_slice(&(if member.is_some() { 9u16 } else { 5u16 }).to_be_bytes()); // constant_pool_count
     push_utf8(&mut buf, this_name);
     push_class(&mut buf, 1);
     push_utf8(&mut buf, super_name);
     push_class(&mut buf, 3);
+    if let Some((outer, name)) = member {
+        push_utf8(&mut buf, "InnerClasses");
+        push_utf8(&mut buf, outer);
+        push_class(&mut buf, 6);
+        push_utf8(&mut buf, name);
+    }
 
     buf.extend_from_slice(&0x0021u16.to_be_bytes()); // ACC_PUBLIC | ACC_SUPER
     buf.extend_from_slice(&2u16.to_be_bytes()); // this_class
@@ -180,7 +198,17 @@ pub(super) fn minimal_class_bytes(this_name: &str, super_name: &str) -> Vec<u8> 
     buf.extend_from_slice(&0u16.to_be_bytes()); // interfaces_count
     buf.extend_from_slice(&0u16.to_be_bytes()); // fields_count
     buf.extend_from_slice(&0u16.to_be_bytes()); // methods_count
-    buf.extend_from_slice(&0u16.to_be_bytes()); // attributes_count
+    if member.is_some() {
+        buf.extend_from_slice(&1u16.to_be_bytes()); // attributes_count
+        buf.extend_from_slice(&5u16.to_be_bytes()); // InnerClasses
+        buf.extend_from_slice(&10u32.to_be_bytes());
+        buf.extend_from_slice(&1u16.to_be_bytes());
+        for entry in [2u16, 7, 8, 0x0009] {
+            buf.extend_from_slice(&entry.to_be_bytes());
+        }
+    } else {
+        buf.extend_from_slice(&0u16.to_be_bytes()); // attributes_count
+    }
     buf
 }
 
@@ -193,7 +221,7 @@ fn hierarchy_queries_read_bytecode_superclass_and_member_types() {
         ),
         (
             "hierarchy/Base$Member.class",
-            minimal_class_bytes("hierarchy/Base$Member", "java/lang/Object"),
+            minimal_member_class_bytes("hierarchy/Base", "Member"),
         ),
         (
             "hierarchy/Sub.class",

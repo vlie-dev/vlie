@@ -1,21 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The dependency order of type parameters and inference variables that name
-//! each other in their bounds.
+//! Graph traversal and the dependency order of mutually dependent types.
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    /// How often [`strongly_connected_components`] entered a node, followed an
-    /// edge or left a node on this thread.
-    pub static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+use std::collections::VecDeque;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
 
 /// The strongly connected component of each node of the graph whose edges
 /// `depends` lists per node, as a component number per node (iterative Tarjan's
 /// algorithm so deep variable chains cannot overflow the stack). Two nodes
 /// share a number exactly when each reaches the other, and a component that
-/// another one leads to has the smaller number.
+/// another one leads to has the smaller number. An edge to a number that is
+/// no node is ignored.
+///
+/// Takes time and memory proportional to the nodes and edges.
 pub fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
     let n = depends.len();
     let mut index: Vec<Option<usize>> = vec![None; n];
@@ -39,11 +40,8 @@ pub fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
         call_stack.push((start, 0));
 
         while let Some((v, next_edge)) = call_stack.last_mut() {
-            #[cfg(feature = "test-utils")]
-            STEPS.with(|steps| steps.set(steps.get() + 1));
             let v = *v;
-            if *next_edge < depends[v].len() {
-                let w = depends[v][*next_edge];
+            if let Some(&w) = depends[v].get(*next_edge) {
                 *next_edge += 1;
                 if w >= n {
                     continue;
@@ -82,4 +80,69 @@ pub fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
         }
     }
     component
+}
+
+/// Nodes reached by a breadth-first walk, with the shortest distance to each
+/// one and their order of discovery. The root has distance zero.
+pub struct BreadthFirst<N> {
+    /// A distance for every discovered node.
+    pub distances: FxHashMap<N, u32>,
+    /// Each discovered node once, in breadth-first order.
+    pub ordered: Vec<(N, u32)>,
+}
+
+/// Walk the graph starting at `root`. Each reachable node's adjacency row
+/// is read once, each edge once, and ties follow the input adjacency order.
+pub fn breadth_first<'a, N, Edges>(
+    root: &'a N,
+    mut edges: impl FnMut(&N) -> Edges,
+) -> BreadthFirst<N>
+where
+    N: Clone + Eq + Hash + 'a,
+    Edges: IntoIterator<Item = &'a N>,
+{
+    let mut distances = FxHashMap::default();
+    let mut ordered = Vec::new();
+    let mut queue = VecDeque::new();
+    distances.insert(root.clone(), 0);
+    queue.push_back((root, 0u32));
+    while let Some((node, depth)) = queue.pop_front() {
+        ordered.push((node.clone(), depth));
+        for next in edges(node) {
+            if !distances.contains_key(next) {
+                distances.insert(next.clone(), depth + 1);
+                queue.push_back((next, depth + 1));
+            }
+        }
+    }
+    BreadthFirst { distances, ordered }
+}
+
+/// Index the sibling parameters named in each parameter's direct bounds.
+/// Each parameter name and each direct bound name is read once. The first
+/// declaration of a duplicate name wins, and names outside the parameter
+/// list or beyond the representable index range are ignored.
+pub fn parameter_bound_indices<'a, P, Bounds>(
+    parameters: &'a [P],
+    mut name: impl FnMut(&'a P) -> &'a str,
+    mut bounds: impl FnMut(&'a P) -> Bounds,
+) -> Box<[Arc<[u16]>]>
+where
+    Bounds: IntoIterator<Item = &'a str>,
+{
+    let mut by_name = FxHashMap::with_capacity_and_hasher(parameters.len(), Default::default());
+    for (position, parameter) in parameters.iter().enumerate() {
+        if let Ok(index) = u16::try_from(position) {
+            by_name.entry(name(parameter)).or_insert(index);
+        }
+    }
+    parameters
+        .iter()
+        .map(|parameter| {
+            bounds(parameter)
+                .into_iter()
+                .filter_map(|bound| by_name.get(bound).copied())
+                .collect::<Arc<[u16]>>()
+        })
+        .collect()
 }

@@ -18,34 +18,36 @@ use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_binary_archives::{ModuleExports, ModuleRequires};
 use vlie_core::{FileId, Language};
-use vlie_salsa::{Db, JarId, SourceFile};
+use vlie_salsa::{Db, JarEntry, JarId, SourceFile};
 
 use vlie_item_tree::item_tree::{Item, Modifiers, PackageName};
 use vlie_item_tree::queries::item_tree;
 
+use crate::module_path::path_modules;
+
 /// The descriptor facts needed to determine ownership and imported packages.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkspaceModuleDescriptor {
+struct WorkspaceModuleDescriptor {
     /// File containing this descriptor.
-    pub file: FileId,
+    file: FileId,
     /// Module name.
-    pub name: SmolStr,
+    name: SmolStr,
     /// Directory that owns this module.
-    pub root_dir: SmolStr,
+    root_dir: SmolStr,
     /// The compilation that owns this module.
-    pub compilation: Option<vlie_salsa::CompilationId>,
+    compilation: Option<vlie_salsa::CompilationId>,
     /// Whether that compilation compiles tests, as the project model marks it.
-    pub test: bool,
+    test: bool,
     /// Explicit requires directives.
-    pub requires: Box<[ModuleRequires]>,
+    requires: Box<[ModuleRequires]>,
     /// Exported packages.
-    pub exports: Box<[ModuleExports]>,
+    exports: Box<[ModuleExports]>,
 }
 
 /// Every compiled workspace `module-info.java` descriptor, extracted from
 /// [`item_tree`] without full parses or symbol resolution.
 #[salsa::tracked(returns(clone))]
-pub fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]> {
+fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]> {
     let Some(workspace) = db.workspace() else {
         return Arc::default();
     };
@@ -204,7 +206,6 @@ pub fn owning_module_info_file(db: &dyn Db, from: FileId) -> Option<FileId> {
 struct WorkspacePackageInfo {
     file: FileId,
     compilation: Option<vlie_salsa::CompilationId>,
-    test: bool,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -251,7 +252,6 @@ fn workspace_package_info_files(db: &dyn Db) -> Arc<WorkspacePackageInfos> {
             .push(WorkspacePackageInfo {
                 file: file_id,
                 compilation: compilations.and_then(|c| c.compilation_of(db, file_id)),
-                test: vlie_salsa::is_test_source(db, file_id),
             });
     }
     Arc::new(WorkspacePackageInfos { by_package })
@@ -260,7 +260,8 @@ fn workspace_package_info_files(db: &dyn Db) -> Arc<WorkspacePackageInfos> {
 /// The `package-info.java` file declaring `package` for the Java source file
 /// `from`. When `from` belongs to a known compilation, only a descriptor in
 /// that same compilation is returned so an unrelated marked split package
-/// never alters another compilation's nullness defaults.
+/// never alters another compilation's nullness defaults, and a file of no
+/// known compilation reads only a descriptor of none.
 pub fn package_info_file(db: &dyn Db, from: FileId, package: &str) -> Option<FileId> {
     if package.is_empty() {
         return None;
@@ -269,26 +270,25 @@ pub fn package_info_file(db: &dyn Db, from: FileId, package: &str) -> Option<Fil
     let compilation = db
         .file_compilations()
         .and_then(|c| c.compilation_of(db, from));
-    if let Some(comp) = compilation.as_ref() {
-        return infos
-            .iter()
-            .find(|info| info.compilation.as_ref() == Some(comp))
-            .map(|info| info.file);
-    }
     infos
         .iter()
-        .filter(|info| info.compilation.is_none())
-        .min_by_key(|info| info.test)
+        .find(|info| info.compilation == compilation)
         .map(|info| info.file)
 }
 
 /// The archive module named `name` visible to `from`'s compilation, selecting
-/// the first matching archive in [`crate::ClassViewKey`] search order.
+/// the first matching archive on its module path. Without compiler options,
+/// the class view supplies the available module descriptors.
 pub fn archive_module_named(
     db: &dyn Db,
     from: FileId,
     name: &str,
 ) -> Option<Arc<vlie_binary_archives::JarModule>> {
+    if let Some(options) = db.compiler_options() {
+        return path_modules(db, &options.of_file(db, from).module_path)
+            .named(name)
+            .map(|module| Arc::clone(&module.archive));
+    }
     archive_module_entry_named(db, from, name).map(|(_, module)| module)
 }
 
@@ -298,7 +298,8 @@ pub fn archive_module_named(
 /// Resolves `module` across workspace `module-info.java` descriptors,
 /// compilation-visible classpath archives (explicit `module-info.class` and
 /// automatic-module JARs), and JDK module descriptors, following
-/// `requires transitive` edges in deterministic breadth-first order, reading
+/// `requires transitive` edges in deterministic breadth-first order, from an
+/// automatic module to every other one on the module path, reading
 /// another module's main descriptors and never a test compilation's, and
 /// honoring qualified `exports ... to` clauses and `--add-exports` options.
 /// Returns `None` when no workspace, archive, or JDK module matches `module`.
@@ -319,10 +320,14 @@ fn imported_packages<'db>(
     let owner = owning_module(db, from, &workspace);
     let importing = owner.as_ref().map(|own| own.name.as_str());
     let options = vlie_salsa::javac_options_of(db, from);
+    let module_path = db
+        .compiler_options()
+        .map(|_| path_modules(db, &options.module_path));
     let root = name.text(db);
     let mut queue = VecDeque::from([root.clone()]);
     let mut seen = FxHashSet::default();
     let mut packages = Vec::new();
+    let mut automatic_queued = false;
 
     while let Some(current) = queue.pop_front() {
         if !seen.insert(current.clone()) {
@@ -330,6 +335,7 @@ fn imported_packages<'db>(
         }
 
         let sources = descriptors_read(&workspace, owner.as_ref(), &current);
+        let mut automatic = false;
         let mut include = |requires: &[ModuleRequires], exports: &[ModuleExports]| {
             queue.extend(
                 requires
@@ -348,11 +354,23 @@ fn imported_packages<'db>(
             for source in sources {
                 include(&source.requires, &source.exports);
             }
-        } else if let Some((jar, module)) = archive_module_entry_named(db, from, &current) {
+        } else if let Some(path) = module_path.as_ref()
+            && let Some(module) = path.named(&current)
+        {
+            if let Some(desc) = &module.archive.descriptor {
+                include(&desc.requires, &desc.exports);
+            } else {
+                packages.extend(module.packages.iter().cloned());
+                automatic = true;
+            }
+        } else if module_path.is_none()
+            && let Some((jar, module)) = archive_module_entry_named(db, from, &current)
+        {
             if let Some(desc) = &module.descriptor {
                 include(&desc.requires, &desc.exports);
             } else {
                 packages.extend(automatic_module_packages(db, jar));
+                automatic = true;
             }
         } else if let Some(desc) = vlie_library_index::jdk_module_descriptors_for_file(db, from)
             .iter()
@@ -363,6 +381,33 @@ fn imported_packages<'db>(
             return None;
         } else {
             continue;
+        }
+
+        if automatic && !std::mem::replace(&mut automatic_queued, true) {
+            // Every workspace descriptor takes precedence over archives of
+            // its name, including for automatic-module closure.
+            let source_names: FxHashSet<_> = workspace
+                .iter()
+                .map(|module| module.name.as_str())
+                .collect();
+            if let Some(path) = module_path.as_ref() {
+                queue.extend(
+                    path.selected()
+                        .filter(|m| m.is_automatic() && !source_names.contains(m.name.as_str()))
+                        .map(|m| m.name.clone()),
+                );
+            } else {
+                let mut selected = FxHashSet::default();
+                queue.extend(
+                    visible_archive_modules(db, from)
+                        .filter(|(_, _, module)| selected.insert(module.name.clone()))
+                        .filter(|(_, _, module)| {
+                            module.descriptor.is_none()
+                                && !source_names.contains(module.name.as_str())
+                        })
+                        .map(|(_, _, module)| module.name.clone()),
+                );
+            }
         }
 
         let target = importing.unwrap_or("ALL-UNNAMED");
@@ -383,22 +428,28 @@ fn archive_module_entry_named<'db>(
     from: FileId,
     name: &str,
 ) -> Option<(JarId<'db>, Arc<vlie_binary_archives::JarModule>)> {
-    let classpath = db.classpath()?;
-    let jars = classpath.jars(db);
+    visible_archive_modules(db, from)
+        .find(|(_, _, module)| module.name == name)
+        .map(|(_, jar, module)| (jar, module))
+}
+
+/// The modules among the library archives `from` reads, in search order.
+fn visible_archive_modules(
+    db: &dyn Db,
+    from: FileId,
+) -> impl Iterator<Item = (&JarEntry, JarId<'_>, Arc<vlie_binary_archives::JarModule>)> {
+    let jars = db
+        .classpath()
+        .map_or(&[][..], |classpath| classpath.jars(db));
     crate::archives_in(db, crate::ClassViewKey::of_file(db, from))
         .into_iter()
-        .filter_map(|index| jars.get(index as usize))
-        .filter(|entry| {
-            !entry.jdk_platform
-                && !vlie_binary_archives::is_ct_sym_path(&entry.path)
-                && (entry.path.extension().is_some_and(|e| e == "jar") || entry.path.is_dir())
-        })
+        .filter_map(move |index| jars.get(index as usize))
+        .filter(|entry| !entry.jdk_platform)
         .filter_map(|entry| {
             let jar_id = entry.jar_id(db);
             let module = vlie_library_index::jar_module(db, jar_id)?;
-            Some((jar_id, module))
+            Some((entry, jar_id, module))
         })
-        .find(|(_, module)| module.name == name)
 }
 
 fn automatic_module_packages(db: &dyn Db, jar_id: JarId<'_>) -> BTreeSet<SmolStr> {
@@ -408,7 +459,7 @@ fn automatic_module_packages(db: &dyn Db, jar_id: JarId<'_>) -> BTreeSet<SmolStr
         let Some((pkg, _)) = fqn.rsplit_once('.') else {
             continue;
         };
-        if !pkg.is_empty() && !pkg.starts_with("META-INF") {
+        if !pkg.starts_with("META-INF") {
             pkgs.insert(SmolStr::new(pkg));
         }
     }
@@ -419,14 +470,10 @@ fn export_visible_to(targets: &[SmolStr], importing: Option<&str>) -> bool {
     targets.is_empty() || importing.is_some_and(|imp| targets.iter().any(|t| t == imp))
 }
 
+/// The directory of the descriptor at `path`, empty for the relative root.
 fn module_root_dir(path: &str) -> SmolStr {
-    if path == "module-info.java" {
-        return SmolStr::default();
-    }
-    if path == "/module-info.java" {
-        return SmolStr::new_static("/");
-    }
     match path.strip_suffix("/module-info.java") {
+        Some("") => SmolStr::new_static("/"),
         Some(dir) => SmolStr::new(dir),
         None => SmolStr::default(),
     }
@@ -439,8 +486,8 @@ fn path_under(path: &str, dir: &str) -> bool {
     if dir == "/" {
         return path.starts_with('/');
     }
-    path == dir
-        || (path.len() > dir.len() && path.as_bytes()[dir.len()] == b'/' && path.starts_with(dir))
+    path.strip_prefix(dir)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn join_package(pkg: &PackageName) -> SmolStr {

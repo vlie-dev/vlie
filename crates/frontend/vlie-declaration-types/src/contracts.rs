@@ -100,7 +100,7 @@ fn decode_effect(effect: &KotlinEffect) -> Option<ContractEffect> {
             let [arg] = effect.arguments.as_slice() else {
                 return None;
             };
-            let param = contract_param(arg.value_parameter?)?;
+            let param = contract_param(arg.value_parameter?);
             let kind = effect.invocation_kind.map(|k| match k {
                 KotlinInvocationKind::AtMostOnce => InvocationKind::Optional,
                 KotlinInvocationKind::ExactlyOnce => InvocationKind::ExactlyOnce,
@@ -138,10 +138,12 @@ fn decode_effect(effect: &KotlinEffect) -> Option<ContractEffect> {
     }
 }
 
-fn contract_param(raw: u32) -> Option<ContractParam> {
+/// The parameter a metadata expression numbers `raw`: `0` for the receiver,
+/// then the value parameters from `1`.
+fn contract_param(raw: u32) -> ContractParam {
     match raw {
-        0 => Some(ContractParam::Receiver),
-        n => usize::try_from(n - 1).ok().map(ContractParam::Value),
+        0 => ContractParam::Receiver,
+        n => ContractParam::Value(n as usize - 1),
     }
 }
 
@@ -149,75 +151,52 @@ fn decode_cond(expr: &KotlinContractExpr, depth: u32) -> Option<ContractCond> {
     if depth >= MAX_CONTRACT_DEPTH {
         return None;
     }
-    let embedded = match expr.value_parameter {
-        Some(raw) => Some(decode_primitive(raw, expr)?),
-        None => None,
+    let embedded = expr
+        .value_parameter
+        .map(|raw| decode_primitive(contract_param(raw), expr));
+    type ContractJoin = fn(Box<[ContractCond]>) -> ContractCond;
+    let (children, join): (_, ContractJoin) = if !expr.and.is_empty() {
+        (&expr.and, ContractCond::And)
+    } else if !expr.or.is_empty() {
+        (&expr.or, ContractCond::Or)
+    } else {
+        return embedded;
     };
-
-    if !expr.and.is_empty() {
-        let mut operands = Vec::with_capacity(usize::from(embedded.is_some()) + expr.and.len());
-        let has_embedded = embedded.is_some();
-        if let Some(first) = embedded {
-            operands.push(first);
-        }
-        for child in &expr.and {
-            operands.push(decode_cond(child, depth + 1)?);
-        }
-        let combined = if operands.len() == 1 {
-            operands.pop()?
-        } else {
-            ContractCond::And(operands.into_boxed_slice())
-        };
-        return Some(if !has_embedded && expr.negated {
-            ContractCond::Not(Box::new(combined))
-        } else {
-            combined
-        });
+    // The flag negates the expression's own condition when it has one.
+    let negated = embedded.is_none() && expr.negated;
+    let mut operands: Vec<ContractCond> = embedded.into_iter().collect();
+    for child in children {
+        operands.push(decode_cond(child, depth + 1)?);
     }
-
-    if !expr.or.is_empty() {
-        let mut operands = Vec::with_capacity(usize::from(embedded.is_some()) + expr.or.len());
-        let has_embedded = embedded.is_some();
-        if let Some(first) = embedded {
-            operands.push(first);
-        }
-        for child in &expr.or {
-            operands.push(decode_cond(child, depth + 1)?);
-        }
-        let combined = if operands.len() == 1 {
-            operands.pop()?
-        } else {
-            ContractCond::Or(operands.into_boxed_slice())
-        };
-        return Some(if !has_embedded && expr.negated {
-            ContractCond::Not(Box::new(combined))
-        } else {
-            combined
-        });
-    }
-
-    embedded
+    let combined = match operands.len() {
+        1 => operands.pop()?,
+        _ => join(operands.into_boxed_slice()),
+    };
+    Some(if negated {
+        ContractCond::Not(Box::new(combined))
+    } else {
+        combined
+    })
 }
 
-fn decode_primitive(raw_param: u32, expr: &KotlinContractExpr) -> Option<ContractCond> {
-    let param = contract_param(raw_param)?;
+fn decode_primitive(param: ContractParam, expr: &KotlinContractExpr) -> ContractCond {
     if expr.is_null_predicate {
-        return Some(ContractCond::IsNull {
+        return ContractCond::IsNull {
             param,
             negated: expr.negated,
-        });
+        };
     }
     if let Some(ty) = &expr.is_instance_type {
-        return Some(ContractCond::IsType {
+        return ContractCond::IsType {
             param,
             target_type: Box::new(kotlin_metadata_type_ref(ty)),
             negated: expr.negated,
-        });
+        };
     }
     let base = ContractCond::BoolParam(param);
-    Some(if expr.negated {
+    if expr.negated {
         ContractCond::Not(Box::new(base))
     } else {
         base
-    })
+    }
 }

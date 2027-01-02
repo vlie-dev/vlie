@@ -3,8 +3,6 @@
 
 //! Skipping bodies in diet mode.
 
-use vlie_syntax_kind::SyntaxKind;
-
 use super::Parser;
 use crate::parser::ParseMode;
 
@@ -36,33 +34,29 @@ impl<'t> Parser<'t> {
         self.full_body_depth -= 1;
     }
 
-    /// Skip a brace-delimited block in diet mode, emitting a `BLOCK_STUB` node.
+    /// The position where the construct that `parse` reads in full ends. The
+    /// parser stays where it is.
     ///
-    /// The current token must be `{`. The scan ends after its matching `}` or at EOF.
-    pub fn diet_skip_block(&mut self) {
-        debug_assert!(self.at(SyntaxKind::L_BRACE));
-        let m = self.start();
-        let mut depth: u32 = 0;
-        loop {
-            match self.current() {
-                SyntaxKind::L_BRACE => {
-                    depth += 1;
-                    self.bump();
-                }
-                SyntaxKind::R_BRACE => {
-                    if depth == 0 {
-                        break;
-                    }
-                    depth -= 1;
-                    self.bump();
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                SyntaxKind::EOF => break,
-                _ => self.bump(),
-            }
+    /// Only the full grammar tells where a construct with a syntax error ends,
+    /// so a diet parse reads one this way before it skips it. The fault stays
+    /// known: what comes after the construct resynchronizes from it, as it does
+    /// in a full parse.
+    pub fn end_of_full_parse<T>(&mut self, parse: impl FnOnce(&mut Self) -> T) -> usize {
+        let checkpoint = self.checkpoint();
+        self.with_full_bodies(parse);
+        let end = self.pos;
+        let error_end = self.frontier.as_ref().and_then(|f| f.error_end);
+        self.rollback(checkpoint);
+        if let Some(frontier) = &mut self.frontier {
+            frontier.error_end = error_end;
         }
-        m.complete(self, SyntaxKind::BLOCK_STUB);
+        end
+    }
+
+    /// Consume the tokens up to the absolute position `end`.
+    pub fn bump_to(&mut self, end: usize) {
+        while self.pos < end {
+            self.bump();
+        }
     }
 }

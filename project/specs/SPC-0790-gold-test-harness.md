@@ -112,6 +112,12 @@ for its public API, invariants, error paths, incremental recomputation
 (`REQ-9422`), concurrency/cancellation, and port contracts using
 `tests/crates/vlie-test-mocks/` (`REQ-9420`).
 
+Production crates expose their normal public API to unit tests in
+`tests/crates/<crate>-tests/`. Query tests set real Salsa inputs;
+substitutes for external ports are shared by the test crates. Each
+companion belongs to one CI subject, and the owning crate documents
+tested invariants in its `# Testing` inventory (`REQ-9464`).
+
 ## Behaviour
 
 ### Suite layout and execution

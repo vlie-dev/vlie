@@ -187,7 +187,10 @@ class into an error.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_checkout.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/base_overlay.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,

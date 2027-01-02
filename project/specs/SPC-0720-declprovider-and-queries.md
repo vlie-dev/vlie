@@ -45,7 +45,7 @@ model is specified in `SPC-0700`.
 
 ## Boundary
 
-`vlie_def::DeclProvider`
+`vlie_declaration_index::DeclProvider`
 (`crates/frontend/vlie-declaration-index/src/decl_provider.rs`) is a
 `Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the
 provider in `TypeDeclKind` and shares a lazily initialized
@@ -94,6 +94,14 @@ Core declaration methods:
 
 Notes on specific methods:
 
+- `record_component_type_refs(db)` is `Some` for every record, with an
+  empty list for a record that has no component. A class file is a
+  record when its superclass is `java.lang.Record`.
+- `deprecation(db)` and `member_deprecation(db, member_index)` read
+  `@Deprecated` and `@java.lang.Deprecated` in source of both languages,
+  `@kotlin.Deprecated` in Kotlin source, and the doc comment tag.
+- A supertype argument `T & Any` is the type parameter with a stated
+  non-null occurrence, from source and from Kotlin metadata.
 - `member_inline_param_kind(db, member_index, param_index)` classifies a
   Kotlin member's 0-based value parameter into `InlineParamKind`
   (`NonInline`, `Noinline`, `Crossinline`, `Inline`) from its `inline` /
@@ -132,18 +140,23 @@ Notes on specific methods:
   `KotlinApiAvailability { property, getter, setter, hidden_since }`
   whose bounds are three-part
   `SinceKotlinVersion { major, minor, patch }` values checked against a
-  `KotlinApiUseSite` (`Read`, `Write`, or `Reference`).
-  Declaration-level bounds restrict all use sites, `@get:SinceKotlin`
-  restricts `Read` only, and `@set:SinceKotlin` restricts `Write` only.
-  Bounds come from `@SinceKotlin("V")` on source declarations (including
-  source `MemberItem::EnumConstant` entries, while bytecode enum
-  constants remain unrestricted) and accessors (`@get:`, `@set:`, or
-  explicit `get()`/`set()` annotations), and from binary annotations
-  plus `hidden_api_since` on compiled classes, `.kotlin_builtins`, and
-  klibs. `type_alias_api_availability` merges the typealias's own bound
-  with the expanded class's `kotlin_api_availability`. Declarations
-  paired with `@WasExperimental` remain unrestricted because kotlinc
-  enforces them through opt-in diagnostics rather than hiding them.
+  `KotlinApiUseSite` (`Read`, `Write`, or `Reference`). Source
+  availability resolves its annotations using the first named import of
+  each simple name and the distinct star-imported packages in source
+  order. The pure `KotlinAnnotationImports` table in
+  `vlie-declaration-types` reads each import once and is loaded only
+  when an unqualified annotation requires it. Declaration-level bounds
+  restrict all use sites, `@get:SinceKotlin` restricts `Read` only, and
+  `@set:SinceKotlin` restricts `Write` only. Bounds come from
+  `@SinceKotlin("V")` on source declarations (including source
+  `MemberItem::EnumConstant` entries, while bytecode enum constants
+  remain unrestricted) and accessors (`@get:`, `@set:`, or explicit
+  `get()`/`set()` annotations), and from binary annotations plus
+  `hidden_api_since` on compiled classes, `.kotlin_builtins`, and klibs.
+  `type_alias_api_availability` merges the typealias's own bound with
+  the expanded class's `kotlin_api_availability`. Declarations paired
+  with `@WasExperimental` remain unrestricted because kotlinc enforces
+  them through opt-in diagnostics rather than hiding them.
 - `superclass` and `interfaces` return the references as the declaration
   writes them, unresolved and without implicit supertypes: the clauses
   of a source class, or the names in a class file. In a Kotlin class the
@@ -440,7 +453,7 @@ Notes on specific providers:
 | `enclosing_class_type_id` / `enclosing_class_type_id_in` / `enclosing_instance_class` / `enclosing_instance_class_in`                        | Helpers         | Resolves the declaring or enclosing instance class of a member type in the pool or in a `ClassViewKey`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `declared_nested_type_id` / `declared_nested_type_id_in`                                                                                     | Helpers         | Looks up a member type a class itself declares, in the pool or in a `ClassViewKey`. `NestedLookup` tells it from an inherited one, which `vlie-name-resolution` finds. A class-file member resolves by its own class file and, in a Java reader's view, also when the enclosing class file declares it and no class file supplies it.                                                                                                                                                                                                                                                             |
 | `classpath_package_member` / `classpath_package_members`                                                                                     | Helpers         | Selects matching static Kotlin facade members from the sorted package table, reading single-file facades (`k = 2`), multi-file parts (`k = 5`), and built-ins while skipping multi-file facade dispatchers (`k = 4`) whose JVM static methods duplicate their parts without Kotlin metadata, selecting metadata-declared functions and properties and exact ambiguous reconciliation candidates from decoded facades and retaining structural recovery for undecodable ones, checking whether the classpath can hold a facade in that package before creating query keys (`SPC-0700`, `SPC-0740`) |
-| `classpath_class_unloadable` / `classpath_class_missing_dependency`                                                                          | Helpers         | Probes stub loadability (`J04005`) and immediate bytecode supertype presence (`K06014`) of the copy the reading file's compilation reads                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `classpath_class_unloadable` / `classpath_class_missing_dependency`                                                                          | Helpers         | Probes stub loadability (`J04005`) and immediate bytecode supertype presence (`K06014`), parameterized supertypes and member classes of source included, of the copy the reading file's compilation reads                                                                                                                                                                                                                                                                                                                                                                                         |
 | `method_type_param_owner` / `method_type_param_owner_in_view` / `source_method_type_param_owner` / `declared_member` / `declared_member_loc` | Helpers         | Builds location-keyed `TypeId` owners (`Option<TypeId>` for class-based lookup, returning `None` for unresolvable declarations) across source, bytecode, Kotlin source facades, and body-local classes and maps projected JVM member indices back to Kotlin declarations                                                                                                                                                                                                                                                                                                                          |
 
 Key query invariants and contracts:
@@ -464,24 +477,20 @@ Key query invariants and contracts:
   another compilation to the bytecode identity of the same binary name
   in the reader's platform. It joins nested class names with a dollar
   sign for lookup. The identity comes from the selected class file's
-  binary name, as a descriptor naming it resolves: the outermost
-  `$`-separated prefix the reader's view holds as a class, then each
-  member class below it, the path `declared_nested_type_id_in` gives.
-  Binary-name segmentation retains leading, trailing, and consecutive
-  dollar signs in the identifier they name, since an empty segment is
-  never a member-class identifier. Descriptor type references,
-  superclass resolution, workspace-shadow detection, and canonical
-  class-file identities share this segmentation. A declared class named
-  `Factory$` can therefore be imported by that name and used as the type
-  of its static field. A source top-level `Box$Lid` and a source member
-  class `Box.Lid` therefore read one platform class, and a patch holding
-  `Box$Lid` without `Box` supplies the identity `classpath_type_id`
-  gives `Box$Lid`. The selected archive must be the reader's module
-  patch or a visible JDK archive. An ordinary dependency cannot replace
-  source. At `--release N` for Java readers, or `-Xjdk-release=N` for
-  Kotlin readers (independent of `javac`'s `--release`), a class absent
-  from the reader's platform at `N` keeps its source identity
-  (`REQ-7931`, `REQ-7932`).
+  binary name and its actual `InnerClasses` member entry, also for
+  `ct.sym` signatures. Metadata-only entries are identified by their
+  library-index sentinel path. Each member name and enclosing class
+  comes from that entry, so a literal dollar sign stays within the
+  identifier, and a top-level class remains top-level even when its
+  binary name has the prefix of another class. The recorded outer name
+  remains available when its class file is absent. Java can resolve a
+  member declared in the enclosing class before completing its own class
+  file. Kotlin requires the member's own class file. The selected
+  archive must be the reader's module patch or a visible JDK archive. An
+  ordinary dependency cannot replace source. At `--release N` for Java
+  readers, or `-Xjdk-release=N` for Kotlin readers (independent of
+  `javac`'s `--release`), a class absent from the reader's platform at
+  `N` keeps its source identity (`REQ-7931`, `REQ-7932`).
 - **Source precedence.** The compiling source set keeps its own
   declarations. A patched source file and a module that declares
   `java.lang.Object` also keep their source identities.
@@ -552,11 +561,10 @@ Key query invariants and contracts:
   `Any`/`Enum`/`Annotation` supertypes), and
   `vlie_resolve::type_imports` (unqualified and qualified Kotlin builtin
   lookup) likewise resolve and canonicalize builtins in the reader's
-  view. `has_divergent_kotlin_builtins`, private to
-  `vlie-declaration-index`, tracks whether workspace sources declare a
-  builtin or two unique compilation `ClassView`s disagree on a classpath
-  builtin's visibility; it joins `platform_shadowable_files` and
-  `expect_class_files` in `has_reader_dependent_sources` and marks
+  view. `has_divergent_kotlin_builtins` tracks whether workspace sources
+  declare a builtin or two unique compilation `ClassView`s disagree on a
+  classpath builtin's visibility; it joins `platform_shadowable_files`
+  and `expect_class_files` in `has_reader_dependent_sources` and marks
   Kotlin source classes reader-dependent in
   `source_refs_depend_on_reader`.
 - **Cost.** `platform_shadowable_files`, private to
@@ -578,19 +586,26 @@ Key query invariants and contracts:
   predicate with editor consumers. The asking file sees as the
   compilation its class view reads through: its own, else its module's
   `main`, else the whole workspace. `class_copy_decl_of` reads a
-  bytecode provider from a specific archive copy.
-  `source_package_members` finds the functions and properties,
-  extensions included, that Kotlin source declares in a package under a
-  name and that the requesting file's compilation sees. `source_facade`
-  reads the per-file `indexed_file_types` projection (`SPC-0120`), so a
-  body edit leaves the tables that join many files' facades valid.
+  bytecode provider from a specific archive copy, preferring that
+  archive for its enclosing class files. Pool, compilation and projected
+  readers resolve the canonical member identity in their selected owner
+  view, even when the member has only one copy. Method type-parameter
+  providers preserve the same identity; an unscoped method owner uses
+  its recorded class-file archive. The selected providers share
+  content-only caches. `source_package_members` finds the functions and
+  properties, extensions included, that Kotlin source declares in a
+  package under a name and that the requesting file's compilation sees.
+  `source_facade` reads the per-file `indexed_file_types` projection
+  (`SPC-0120`), so a body edit leaves the tables that join many files'
+  facades valid.
 - **Lazy classpath and JDK resolution:** `workspace_type_index` holds
   source types and Kotlin source facades only, while JDK (`lib/modules`,
   `rt.jar`, or per-compilation `lib/ct.sym` at `--release N`) and
   dependency JAR types from `.vlie/project.json` are interned on demand
   via `classpath_type_id` (`REQ-8666`, `REQ-8667`, `REQ-9773`,
   `REQ-9775`).
-- **Archive view keys:** `decl_queries/archive_views.rs` owns archive
+- **Archive view keys:**
+  `vlie-declaration-visibility/src/archive_views.rs` owns archive
   ranking, compilation and projected selections, and `ClassViewKey`. A
   projected selection normalizes its scope to unique, sorted positions
   in the current classpath pool before constructing a rank table.
@@ -624,7 +639,11 @@ Key query invariants and contracts:
   indexes duplicate shared dependencies; storing each declaration once
   in `workspace_type_index` and filtering/ranking via memoized
   `module_visibility(db, assignments)` keeps lookup to one hash probe
-  per candidate.
+  per candidate. Package and name lookup retain repeated declarations,
+  including invalid repeated declarations in a single file. The ordinal
+  list retains each type identity once in first-occurrence order using a
+  construction-local hash set, even when many files declare the same
+  name.
 - **Ranking and non-transitivity:** A module's own declarations rank
   `0`, followed by direct `module_deps` in project-model/classpath order
   without closing transitively over a dependency's private
@@ -632,7 +651,8 @@ Key query invariants and contracts:
   include exported transitive dependencies). Modules with unknown edges
   rank last (`u32::MAX`) and preserve two-pass catch-all ordering from
   `workspace_type_index`. Within a module, compilation dependencies,
-  refinement and friend edges are traversed in breadth-first order, with
+  refinement and friend edges are traversed in breadth-first order by
+  the shared graph walk, reading each reachable adjacency row once, with
   each compilation enqueued once. A source multifile facade collects its
   parts in path order, appending each to its group once.
 - **View-scoped member indices:** A member index belongs to the
@@ -713,10 +733,11 @@ Kotlin property names (`kotlin_property_of_java_getter`,
 
 When a call or property read follows a bare Kotlin class name (such as
 `Result.success(x)`), lookup hops to the companion first via
-`vlie_def::companion_type_id_in` using the reader's `ClassViewKey` (with
-`vlie_def::companion_type_id` delegating to `ClassViewKey::POOL`), which
-reads `DeclProvider::companion_object_name` (from the `ItemTree`'s
-nested `CompanionObject` for source or `@Metadata`'s
+`vlie_declaration_index::companion_type_id_in` using the reader's
+`ClassViewKey` (with `vlie_declaration_index::companion_type_id`
+delegating to `ClassViewKey::POOL`), which reads
+`DeclProvider::companion_object_name` (from the `ItemTree`'s nested
+`CompanionObject` for source or `@Metadata`'s
 `ProtoBuf.Class.companion_object_name` field 4 for bytecode) from the
 view's copy and resolves the ordinary nested type under that name via
 `declared_nested_type_id_in` (`REQ-3009`). When a bytecode owner has no
@@ -825,7 +846,8 @@ instead of falling back to the pool.
   `@kotlin.internal.OnlyInputTypes`, and
   `@kotlin.OverloadResolutionByLambdaReturnType` by qualified bytecode
   name or by resolving source annotations through file imports, aliases,
-  and package shadowing.
+  and package shadowing. An alias import takes the class's own name out
+  of its package, its star imports and the default imports.
 
 ### Local and anonymous classes
 
@@ -848,7 +870,8 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
 
 - **Whole-class and body member extraction (`REQ-3014`, `REQ-5721`):**
   Java local-class member lookup uses whole-class re-extraction
-  (`local_class_item` -> `vlie_def::class_item_from_node` ->
+  (`local_class_item` ->
+  `vlie_item_tree::collector::class_item_from_node` ->
   `java::class::collect_class`) rather than per-method `CstPtr` lookup
   (`LocalClassInfo::methods`), a `CstPtr`-with-fallback split, or
   duplicating `synthesize_record_members`/`synthesize_enum_members` in
@@ -858,17 +881,19 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   disagreeing mechanisms; and whole-class extraction keeps synthesis in
   one collector while exposing real parameter types for overload
   resolution. `anonymous_class_members` extracts the body of a Java
-  anonymous class via `vlie_def::java_anonymous_class_members` and the
-  body of a Kotlin object expression via
-  `vlie_def::kotlin_object_literal_members`, which reads it as an
-  `object` declaration's body, and `local_or_anon_members`,
-  `local_or_anon_methods`, `local_or_anon_member_method`, and
-  `local_or_anon_member_field` expose members in collector index order.
-  `local_class_item` and `local_or_anon_members` are plain helpers (not
-  standalone Salsa queries) that re-run the collector over one class
-  body behind the already-memoized `full_cst` and `function_body`
-  queries (cost proportional to one class body per lookup), and no
-  second `CstPtr`-based lookup mechanism exists beside them.
+  anonymous class via
+  `vlie_item_tree::collector::java_anonymous_class_members` and the body
+  of a Kotlin object expression via
+  `vlie_item_tree::collector::kotlin_object_literal_members`, which
+  reads it as an `object` declaration's body, and
+  `local_or_anon_members`, `local_or_anon_methods`,
+  `local_or_anon_member_method`, and `local_or_anon_member_field` expose
+  members in collector index order. `local_class_item` and
+  `local_or_anon_members` are plain helpers (not standalone Salsa
+  queries) that re-run the collector over one class body behind the
+  already-memoized `full_cst` and `function_body` queries (cost
+  proportional to one class body per lookup), and no second
+  `CstPtr`-based lookup mechanism exists beside them.
 - **Inner-member type parameters and helper alignment:**
   `vlie_hir_queries::local_anon_lookup` exposes `body_class_type_id`,
   `inner_method_owner_class`, `inner_method_type_params`,
@@ -878,17 +903,18 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   `method_type_param_owner_in_view` validate local and anonymous member
   slots against `local_or_anon_members` (requiring `Method`,
   `Constructor`, or `Property` and deriving the member's canonical name
-  before calling `vlie_def::inner_method_type_param_owner`), and
-  delegate source and bytecode classes to `vlie_def`.
-  `inner_method_member` maps HIR's `InnerMember::Method`,
-  `InnerMember::Property`, and `InnerMember::Accessor` positions to the
-  collector slot in `local_or_anon_members` by document-order ordinal
-  (matching `(name, is_constructor)` for methods/constructors and `name`
-  for properties, counting Kotlin primary-constructor `val`/`var`
-  properties through
-  `vlie_def::kotlin_primary_constructor_property_names` from the
-  collector's `KtClassDecl` name extraction, and relying on synthesized
-  members being appended after declared ones).
+  before calling
+  `vlie_declaration_index::inner_method_type_param_owner`), and delegate
+  source and bytecode classes to `vlie_def`. `inner_method_member` maps
+  HIR's `InnerMember::Method`, `InnerMember::Property`, and
+  `InnerMember::Accessor` positions to the collector slot in
+  `local_or_anon_members` by document-order ordinal (matching
+  `(name, is_constructor)` for methods/constructors and `name` for
+  properties, counting Kotlin primary-constructor `val`/`var` properties
+  through
+  `vlie_item_tree::collector::kotlin_primary_constructor_property_names`
+  from the collector's `KtClassDecl` name extraction, and relying on
+  synthesized members being appended after declared ones).
   `inner_method_type_params` reads declared `TypeParam`s for inner
   methods, constructors, and generic properties.
 - **Type parameters and supertype substitution (`REQ-3011`, `REQ-3016`,

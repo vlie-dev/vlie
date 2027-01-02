@@ -474,7 +474,9 @@ lines of the build tool's standard error.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-resolution/src/import_map.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 When the model `vlie sync` writes lists a compilation's class path, Vlie
 MUST NOT resolve a class for that compilation from an archive the list
@@ -543,7 +545,8 @@ re-parse a loadable class for each import.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-visibility/src/archive_views.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
@@ -631,6 +634,7 @@ diagnostics.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
@@ -668,14 +672,17 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-visibility/src/archive_views.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
-copy that compilation reads, before its platform's copy of the same
-class and in no other compilation.
+copy that compilation reads before its platform's copy of the same
+class. The patch grants access only to that compilation. An archive
+another compilation explicitly lists on its class path remains readable
+there at its ordinary class path rank.
 
 javac puts a patch's content into the module it names, ahead of the
 module's own classes (`Locations.PatchModulesLocationHandler`, which

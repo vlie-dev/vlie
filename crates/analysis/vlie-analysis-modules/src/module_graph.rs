@@ -57,23 +57,7 @@ use syntax::{
 pub use syntax::{directive_operand_segments, file_package};
 use warnings::{visible_outside_package, warning_runs};
 
-/// A required module and its transitive-readability flag.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RequiresDir {
-    /// The required module name.
-    pub name: SmolStr,
-    /// `requires transitive`: a module reading this one reads `name` too.
-    pub transitive: bool,
-}
-
-/// A package exported to all modules or to named target modules.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackageDir {
-    /// The dot-separated package name.
-    pub package: SmolStr,
-    /// Named target modules; an empty list denotes an unqualified export.
-    pub targets: Vec<SmolStr>,
-}
+pub use vlie_declaration_visibility::module_path::{PackageDir, RequiresDir};
 
 /// A service and the implementations a descriptor provides.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -11,10 +11,8 @@ description = "Compilation and module visibility, source path ranking, archive v
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
+vlie-type-model = { path = "../vlie-type-model" }
 vlie-item-tree = { path = "../vlie-item-tree" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-salsa = { path = "../../base/vlie-salsa" }

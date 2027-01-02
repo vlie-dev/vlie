@@ -319,6 +319,9 @@ operations), `kind/structure.rs` (walks over a type's parts) and
   variables to appear inside compound types during call inference
   (`SPC-0570`). Fixup maps any unresolved `InferVar` to `Error` so none
   escapes into a Salsa query result.
+- The shared graph algorithms in `vlie_type_model::graph` index sibling
+  parameter bounds by name in linear work and traverse reachability by
+  shortest distance, reading each reachable adjacency row and edge once.
 - **Captured type variables**: `TypeKind::Captured` represents JLS
   §5.1.10 wildcard capture conversion and Kotlin projection capture
   conversion (`*`, `out`, `in`) during inference (`SPC-0580`).
@@ -342,13 +345,13 @@ operations), `kind/structure.rs` (walks over a type's parts) and
   that is in no such cycle. `Type::capture_group` makes the captures of
   one conversion from their bounds: it puts a capture outside the cycle
   in place of its placeholder and leaves those of the cycle to
-  `siblings`. It makes them by the strongly connected components of the
-  bounds (`vlie_type_model::graph`), each component after the ones it
-  names, and rewrites each bound once. `Type::captured_upper` replaces
-  the placeholders with the capture itself and its siblings, so every
-  capture it returns is the one the conversion made, with its whole
-  cycle. A bound that leads back to its capture unfolds without end. A
-  walk through a type's structure (upward projection, closing a
+  `siblings`. It makes captures by the strongly connected components of
+  the bounds (`vlie_type_model::graph`), each component after the ones
+  it names, and rewrites each bound once. `Type::captured_upper`
+  replaces the placeholders with the capture itself and its siblings, so
+  every capture it returns is the one the conversion made, with its
+  whole cycle. A bound that leads back to its capture unfolds without
+  end. A walk through a type's structure (upward projection, closing a
   solution, least containing arguments, wildcard rewriting, and
   printing) therefore keeps the captures it is inside of and stops where
   it meets one again: at `?` for a type argument and at `Object`
@@ -659,7 +662,10 @@ database-free JLS §5.6 numeric promotion, JLS §15 operator typing
 (`unary_promotion`, `binary_promotion`, `unary_result`,
 `binary_result`), and JLS §15.29 compile-time constant representation
 and folding (`Constant`, `fold_unary`, `fold_binary`, `Constant::cast`,
-`Constant::fits`, `Constant::java_string`).
+`Constant::fits`, `Constant::java_string`). The inference crates use
+these same promotion functions for primitive operands, including the
+promoted numeric operands of Kotlin arithmetic. Kotlin-specific
+character arithmetic and unsigned widths are handled separately.
 
 `Constant` equality and hashing compare floating-point values as
 `Double.equals` does: every `NaN` is one value and `0.0` differs from

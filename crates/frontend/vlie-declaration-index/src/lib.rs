@@ -23,6 +23,27 @@
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_bytecode_view_members.rs::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_availability.rs::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_internal_annotations.rs::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
+//! | Class-file signatures and cross-archive member identity agree with the reader's declaration. | bytecode decoding | — | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs::ct_sym_member_identity_and_cross_archive_owner_agree` |
+//! | A shared member copy and its method owner keep each reader's enclosing class identity. | bytecode decoding | REQ-7912 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs::a_shared_member_keeps_each_readers_owner_identity` |
+//! | A Java reader needs the member class file itself to complete a binary dependency. | bytecode decoding | — | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/class_loading.rs::a_java_reader_requires_the_nested_dependency_class_file` |
+//! | A missing supertype is named, parameterized or not. | bytecode decoding | REQ-5864 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/class_loading.rs::the_first_supertype_nothing_declares_is_missing` |
+//! | Only a class of the JDK is proprietary. | bytecode decoding | REQ-5698 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/class_loading.rs::only_the_runtime_image_has_proprietary_classes` |
+//! | Local and anonymous classes of a library are no member types. | bytecode decoding | — | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/nested_types.rs::a_library_class_declares_the_member_classes_its_reader_has` |
+//! | A reader of class files takes the platform's class over a dependency's. | pure data structure or algorithm | REQ-7912 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs::a_reader_of_class_files_takes_the_platforms_class` |
+//! | A patch replaces classes for its own compilation. | pure data structure or algorithm | REQ-7932 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/canonical.rs::a_patch_replaces_classes_for_its_own_compilation` |
+//! | A lookup follows any compilation graph, cycles included. | pure data structure or algorithm | REQ-7028 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/compilation_graphs.rs::a_lookup_follows_any_graph` |
+//! | Warm receiver tables equal new ones. | incremental recomputation | REQ-8538 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/callable_edits.rs::a_warm_table_is_as_a_new_one` |
+//! | A nullability annotation qualifies only the type it is written on. | pure data structure or algorithm | REQ-8463 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/source_nullability.rs::an_annotation_qualifies_the_type_it_is_written_on` |
+//! | An alias import replaces the annotation's own name. | pure data structure or algorithm | REQ-6054 | `tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/kotlin_internal_annotations.rs::an_alias_replaces_the_name_of_its_class` |
+//! | A stated nullness wins over the default of the class. | bytecode decoding | REQ-3101 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/bytecode_members.rs::a_stated_nullness_wins_over_the_default_of_the_class` |
+//! | Java finds no member that only Kotlin can call. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/member_index.rs::java_finds_no_member_that_kotlin_alone_can_call` |
+//! | Erased arguments return only where the signature lost them. | bytecode decoding | REQ-3011 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_types.rs::erased_arguments_come_back_only_where_the_signature_lost_them` |
+//! | A merge keeps the stricter API bound. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_api.rs::a_merge_keeps_the_stricter_bound_of_each_slot` |
+//! | A schema without columns has no members. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/schema.rs::a_schema_without_columns_has_no_members` |
+//! | A missing class is an error without members. | error path | — | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/error.rs::a_missing_class_is_an_error_without_members` |
+//! | Each supertype clause names the class its reader has. | pure data structure or algorithm | — | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/source_supertypes.rs::each_clause_names_the_class_its_reader_has` |
+//! | Type parameter bounds are read once in linear work. | incremental recomputation | — | `tests/crates/vlie-declaration-tests/tests/declaration_provider_work.rs::class_file_parameter_bounds_are_read_once_in_linear_work` |
+//! | A qualified annotation reads no import. | incremental recomputation | — | `tests/crates/vlie-declaration-tests/tests/declaration_provider_work.rs::a_qualified_annotation_reads_no_import` |
 
 pub mod actuals;
 pub mod canonical;
@@ -38,9 +59,8 @@ pub use canonical::{
     source_refs_depend_on_reader,
 };
 pub use decl_provider::{
-    ClassWalk, ClassWalkEvent, DeclProvider, ErrorDecl, KotlinApiAvailability, KotlinApiUseSite,
-    KotlinBuiltinDecl, MembersNamed, SchemaDecl, SinceKotlinVersion, SourceTypeDecl, TypeDecl,
-    TypeDeclKind, class_member, compute_fqn, function_item, is_kotlin_builtin,
+    ClassWalk, ClassWalkEvent, DeclProvider, KotlinApiAvailability, KotlinApiUseSite, MembersNamed,
+    SinceKotlinVersion, TypeDecl, class_member, compute_fqn, function_item, is_kotlin_builtin,
     kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
     kotlin_builtin_type_id_in_view, navigate_class_item, script_property_api_availability,
     source_api_availability, source_property_api_availability, top_level_fn_api_availability,

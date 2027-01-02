@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The declaration of a type: [`TypeDecl`] over the closed [`TypeDeclKind`],
+//! The declaration of a type: [`TypeDecl`] over the closed `TypeDeclKind`,
 //! one kind for each place a declaration comes from, a source item tree or a
 //! class file stub, each answering the [`DeclProvider`] questions. Consumed by
 //! name resolution and type inference.
@@ -11,10 +11,8 @@ mod bytecode_members;
 mod bytecode_supertypes;
 mod error;
 pub mod kotlin_api;
-/// Kotlin builtins projection.
-pub mod kotlin_builtins;
-/// Kotlin builtins members projection.
-pub mod kotlin_builtins_members;
+mod kotlin_builtins;
+mod kotlin_builtins_members;
 /// Kotlin types projection.
 pub mod kotlin_types;
 mod member_index;
@@ -25,22 +23,21 @@ mod source_facade;
 mod source_supertypes;
 mod type_decl;
 
-pub use error::ErrorDecl;
+use error::ErrorDecl;
 pub use kotlin_api::{
     KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, class_gives_way,
     script_property_api_availability, source_api_availability, source_property_api_availability,
     top_level_fn_api_availability,
 };
-pub use kotlin_builtins::{
-    KotlinBuiltinDecl, is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id,
-    kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
-};
 pub(crate) use kotlin_builtins::{builtin_of, is_kotlin_builtin_named, kotlin_builtin_entries};
+pub use kotlin_builtins::{
+    is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    kotlin_builtin_type_id_in_view,
+};
 pub use member_index::MembersNamed;
-pub use schema::SchemaDecl;
-pub use source::SourceTypeDecl;
 pub use source_supertypes::expand_alias_in;
-pub use type_decl::{TypeDecl, TypeDeclKind};
+pub use type_decl::TypeDecl;
+use type_decl::TypeDeclKind;
 pub(crate) use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn};
 pub use vlie_declaration_types::item_nav::{
     ClassWalk, ClassWalkEvent, class_member, compute_fqn, function_item, navigate_class_item,
@@ -62,28 +59,6 @@ use vlie_item_tree::item_tree::{Annotation, Modifiers, Name, TypeRef, Visibility
 
 use vlie_declaration_types::types::synthetic_enum_entries_type_ref;
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static BOUND_VAR_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-pub(super) fn record_bound_var_work() {
-    BOUND_VAR_WORK.with(|work| work.set(work.get() + 1));
-}
-
-#[cfg(feature = "test-utils")]
-/// Reset the per-thread bound variable work counter.
-pub fn reset_bound_var_work() {
-    BOUND_VAR_WORK.with(|work| work.set(0));
-}
-
-#[cfg(feature = "test-utils")]
-/// The number of bound variables visited on the current thread.
-pub fn bound_var_work() -> usize {
-    BOUND_VAR_WORK.with(std::cell::Cell::get)
-}
-
 /// The proof that [`DeclProvider::build_members`] is called by
 /// [`TypeDecl`]'s member cache: no other crate can make one, so no caller
 /// builds the members a second time around the cache.
@@ -97,7 +72,7 @@ impl BuildMembersToken {
 }
 
 /// What every kind of declaration answers about itself. [`TypeDecl`]
-/// dispatches to it through the closed [`TypeDeclKind`], so no declaration
+/// dispatches to it through the closed `TypeDeclKind`, so no declaration
 /// is a trait object and each kind compares by its contents.
 pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// Fully-qualified name of this declaration.

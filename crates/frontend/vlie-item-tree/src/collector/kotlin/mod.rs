@@ -6,14 +6,12 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
-use vlie_parse_queries::AstNode;
 use vlie_parse_queries::SyntaxNode;
-use vlie_parse_queries::ast::kotlin::{KtName, KtNameRef};
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::ImportSpan;
 use crate::collector::{
-    ClassKind, ImportItem, Item, ItemTreeCollector, Name, PackageName, collect_qualified_name,
+    ImportItem, Item, ItemTreeCollector, Name, PackageName, collect_qualified_name, types,
 };
 
 pub(in crate::collector) mod annot;
@@ -21,17 +19,18 @@ pub(super) mod decl;
 pub(super) mod modifiers;
 mod synthetic;
 
-use self::annot::*;
-use self::decl::*;
+use self::annot::kt_annotation_entries;
+use self::decl::{
+    collect_class, collect_function, collect_object, collect_property, collect_typealias,
+};
 
 /// Walk a Kotlin `KT_SOURCE_FILE` CST root and populate the collector.
 pub(super) fn collect_kotlin(col: &mut ItemTreeCollector, root: &SyntaxNode) {
     for child in root.children() {
         match child.kind() {
-            SyntaxKind::KT_ANNOTATION if is_file_target(&child) => {
-                for entry in kt_annotation_entries(&child) {
-                    col.file_annotations.push(entry);
-                }
+            // Only the annotations with the target `file` stand alone.
+            SyntaxKind::KT_ANNOTATION => {
+                col.file_annotations.extend(kt_annotation_entries(&child));
             }
             SyntaxKind::KT_PACKAGE_DIRECTIVE => collect_package(col, &child),
             SyntaxKind::KT_IMPORT_DIRECTIVE => collect_import(col, &child),
@@ -43,7 +42,7 @@ pub(super) fn collect_kotlin(col: &mut ItemTreeCollector, root: &SyntaxNode) {
             // Companion objects are KT_OBJECT_DECL nodes; collect_object upgrades the
             // ClassKind to CompanionObject when the `companion` modifier is present.
             SyntaxKind::KT_OBJECT_DECL => {
-                if let Some(item) = collect_object(col, &child, ClassKind::Object) {
+                if let Some(item) = collect_object(col, &child) {
                     col.items.push(Item::Class(Arc::new(item)));
                 }
             }
@@ -90,45 +89,17 @@ pub(crate) fn import_directive(node: &SyntaxNode) -> Option<(ImportItem, ImportS
     let mut path_segs: Vec<Name> = Vec::new();
     let mut is_star = false;
     let mut alias: Option<Name> = None;
-    let mut after_as = false;
-    let mut first_ident = true;
-
-    // Path segments are wrapped in KT_NAME_REF nodes; the alias is a KT_NAME node.
     for child in node.children_with_tokens() {
         match child {
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_NAME_REF => {
-                if let Some(name) = KtNameRef::cast(n)
-                    .and_then(|nr| nr.ident_token())
-                    .map(|t| Name::new(vlie_parse_queries::identifier_name(t.text())))
-                {
-                    path_segs.push(name);
+            NodeOrToken::Node(n) => {
+                let name = types::ident_text(&n).map(Name::new);
+                match n.kind() {
+                    SyntaxKind::KT_NAME_REF => path_segs.extend(name),
+                    SyntaxKind::KT_NAME => alias = name,
+                    _ => {}
                 }
             }
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_NAME => {
-                alias = KtName::cast(n)
-                    .and_then(|nm| nm.ident_token())
-                    .map(|t| Name::new(vlie_parse_queries::identifier_name(t.text())));
-            }
-            NodeOrToken::Token(t) => match t.kind() {
-                // Un-wrapped fallback: bare IDENT path/alias segments.
-                SyntaxKind::IDENT => {
-                    if first_ident && t.text() == "import" {
-                        first_ident = false;
-                        continue;
-                    }
-                    first_ident = false;
-                    if after_as {
-                        alias = Some(Name::new(vlie_parse_queries::identifier_name(t.text())));
-                        after_as = false;
-                    } else {
-                        path_segs.push(Name::new(vlie_parse_queries::identifier_name(t.text())));
-                    }
-                }
-                SyntaxKind::KT_AS_KW => after_as = true,
-                SyntaxKind::STAR => is_star = true,
-                _ => {}
-            },
-            _ => {}
+            NodeOrToken::Token(t) => is_star |= t.kind() == SyntaxKind::STAR,
         }
     }
 

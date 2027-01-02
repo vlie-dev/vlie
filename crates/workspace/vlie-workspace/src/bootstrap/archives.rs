@@ -37,7 +37,7 @@ impl ArchiveMetadataCache {
         &self.manifest_class_paths[archive]
     }
 
-    fn declares_module(&mut self, entry: &Path) -> bool {
+    pub(super) fn declares_module(&mut self, entry: &Path) -> bool {
         if let Some(&cached) = self.declared_modules.get(entry) {
             return cached;
         }
@@ -182,21 +182,6 @@ pub(super) fn missing_manifest_class_path(
         next.extend(found.into_iter().rev());
     }
     missing
-}
-
-/// The module path Gradle's `JavaCompile` infers for a compilation of a
-/// named module from its `class_path` (ADR-0678): each entry that declares
-/// itself a module, by a `module-info.class` or a manifest
-/// `Automatic-Module-Name`, in class path order.
-pub(super) fn gradle_module_path(
-    class_path: &[PathBuf],
-    cache: &mut ArchiveMetadataCache,
-) -> Vec<PathBuf> {
-    class_path
-        .iter()
-        .filter(|entry| cache.declares_module(entry))
-        .cloned()
-        .collect()
 }
 
 /// The archives `options`' `--patch-module` puts into a module, each with

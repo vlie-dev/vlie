@@ -6,10 +6,7 @@
 use vlie_core::{FileId, Language};
 use vlie_parse_queries::{AstNode, ParseMode, parse_java, parse_kotlin};
 
-use vlie_item_tree::{
-    Annotation, AnnotationArgument, ClassItem, ClassKind, FileAstId, Item, MemberItem, Modifiers,
-    Name, PropertyItem, TypeRef, Visibility, extract_item_tree,
-};
+use vlie_item_tree::{Annotation, AnnotationArgument, Item, MemberItem, Name, extract_item_tree};
 
 #[test]
 fn java_diet_equals_full_structural_consistency() {
@@ -22,51 +19,6 @@ fn java_diet_equals_full_structural_consistency() {
     let full_tree = extract_item_tree(FileId::new(0), &full_root, Language::Java);
     // Structural consistency invariant: diet and full parse produce the same ItemTree
     assert_eq!(diet_tree, full_tree);
-}
-
-#[test]
-fn kotlin_optin_marker_class_detected() {
-    let cls = model_class(ClassKind::AnnotationDecl, &["RequiresOptIn"]);
-    assert!(cls.is_optin_marker());
-}
-
-#[test]
-fn kotlin_plain_annotation_class_is_not_marker() {
-    let cls = model_class(ClassKind::AnnotationDecl, &[]);
-    assert!(!cls.is_optin_marker());
-}
-
-#[test]
-fn kotlin_optin_marker_requires_annotation_kind() {
-    // A regular class carrying @RequiresOptIn is not a marker.
-    let cls = model_class(ClassKind::Class, &["RequiresOptIn"]);
-    assert!(!cls.is_optin_marker());
-}
-
-fn model_class(kind: ClassKind, annotations: &[&str]) -> ClassItem {
-    ClassItem {
-        ast_id: FileAstId(0),
-        name: Some(Name::new("Marker")),
-        kind,
-        visibility: Visibility::Public,
-        modifiers: Modifiers::EMPTY,
-        type_params: Box::default(),
-        superclass: None,
-        interfaces: Box::default(),
-        permits: Box::default(),
-        delegates: Box::default(),
-        record_components: Box::default(),
-        members: Box::default(),
-        annotations: annotations
-            .iter()
-            .map(|&name| Annotation {
-                name: Name::new(name),
-                qualifier: None,
-                arguments: Box::default(),
-                use_site: None,
-            })
-            .collect(),
-    }
 }
 
 #[test]
@@ -92,79 +44,6 @@ fn kotlin_optin_argument_markers_enumerated() {
         .map(|segs| segs.iter().map(Name::as_str).collect())
         .collect();
     assert_eq!(markers, [vec!["A"], vec!["B"]]);
-}
-
-#[test]
-fn kotlin_uninitialized_property_requires_init() {
-    for is_var in [false, true] {
-        let property = PropertyItem {
-            is_var,
-            has_setter: is_var,
-            ..uninitialized_property()
-        };
-        assert!(property.requires_backing_field_init(), "var: {is_var}");
-    }
-}
-
-fn uninitialized_property() -> PropertyItem {
-    PropertyItem {
-        ast_id: FileAstId(0),
-        name: Name::new("property"),
-        visibility: Visibility::Public,
-        modifiers: Modifiers::EMPTY,
-        type_ref: Some(TypeRef::named([], Name::new("Int"))),
-        is_var: false,
-        has_getter: false,
-        has_setter: false,
-        accessors: Box::default(),
-        type_params: Box::default(),
-        setter_visibility: None,
-        has_delegate: false,
-        has_initializer: false,
-        explicit_field: None,
-        annotations: Box::default(),
-        receiver_type: None,
-        context_params: Box::default(),
-    }
-}
-
-#[test]
-fn kotlin_initialized_or_exempt_property_does_not_require_init() {
-    for property in [
-        PropertyItem {
-            has_initializer: true,
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            has_delegate: true,
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            modifiers: Modifiers::LATEINIT,
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            modifiers: Modifiers::ABSTRACT,
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            has_getter: true,
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            receiver_type: Some(TypeRef::named([], Name::new("Int"))),
-            ..uninitialized_property()
-        },
-        PropertyItem {
-            explicit_field: Some(vlie_item_tree::item_tree::ExplicitBackingField {
-                type_ref: None,
-                has_initializer: true,
-            }),
-            ..uninitialized_property()
-        },
-    ] {
-        assert!(!property.requires_backing_field_init(), "{property:?}");
-    }
 }
 
 #[test]

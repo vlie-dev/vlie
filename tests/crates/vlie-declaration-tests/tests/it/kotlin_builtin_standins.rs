@@ -4,32 +4,47 @@
 use vlie_salsa::TestDb;
 
 use smol_str::SmolStr;
-use vlie_declaration_index::decl_provider::{
-    kotlin_builtins::{builtin_descriptors, kotlin_builtin_type_id},
-    kotlin_builtins_members::kotlin_type_ref,
-};
-use vlie_item_tree::Modifiers;
+use vlie_declaration_index::{is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id};
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{Modifiers, Name, TypeRef};
 use vlie_type_model::Nullability;
+
+fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin")]),
+        name: Name::new(name),
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        nullable,
+    }
+}
 
 #[test]
 fn every_builtin_resolves_in_its_own_package_with_known_supertypes() {
     let db = TestDb::new();
     let db = db.db();
-    for (package, builtin) in builtin_descriptors() {
-        let id = kotlin_builtin_type_id(db, builtin.name).expect("a builtin resolves");
-        assert_eq!(id.fqn(db).package.as_str(), package, "{}", builtin.name);
+    let functions = (0..23).flat_map(|n| [format!("Function{n}"), format!("SuspendFunction{n}")]);
+    let names = kotlin_builtin_names().map(str::to_owned).chain(functions);
+    for name in names {
+        let id = kotlin_builtin_type_id(db, &name).expect("a builtin resolves");
+        assert!(is_kotlin_builtin(&id.fqn(db)), "{name}");
         let decl = vlie_declaration_index::type_decl(db, id);
-        assert_eq!(decl.kind(db), builtin.kind, "{}", builtin.name);
+        assert_eq!(decl.fqn(db), id.fqn(db), "{name}");
+        assert_ne!(decl.kind(db), DeclKind::Error, "{name}");
         let supertypes = decl.binary_supertypes(db).unwrap();
-        assert!(supertypes.complete, "{}", builtin.name);
-        assert_eq!(supertypes.superclass.is_none(), builtin.name == "Any");
-        assert_eq!(supertypes.interfaces.len(), builtin.interface_count());
+        assert!(supertypes.complete, "{name}");
+        assert_eq!(supertypes.superclass.is_none(), name == "Any");
+        assert_eq!(
+            supertypes.interfaces.len(),
+            decl.interfaces().len(),
+            "{name}"
+        );
         for supertype in supertypes.interfaces.iter() {
             let expected = vlie_declaration_index::type_decl(db, *supertype)
                 .type_params(db)
                 .len();
             let given = decl.supertype_type_args(db, *supertype).len();
-            assert_eq!(given, expected, "{}", builtin.name);
+            assert_eq!(given, expected, "{name}");
         }
     }
 }

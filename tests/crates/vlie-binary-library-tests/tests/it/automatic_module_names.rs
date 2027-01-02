@@ -235,6 +235,11 @@ fn a_declared_module_needs_a_descriptor_or_a_manifest_name() {
         declared_archive_module(&jar).map(|m| m.name),
         Some(SmolStr::new("de.siegmar.fastcsv"))
     );
+    let klib = named.path().join("named.klib");
+    std::fs::rename(&jar, &klib).unwrap();
+    assert!(declared_archive_module(&klib).is_none());
+    assert!(archive_module(&klib).is_none());
+    assert!(identified_jar_module(&klib, None).0.is_none());
     let plain = tempfile::TempDir::new().unwrap();
     let jar = write_manifest_only_jar(plain.path(), "Manifest-Version: 1.0\n");
     assert_eq!(declared_archive_module(&jar), None);

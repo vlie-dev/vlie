@@ -185,7 +185,7 @@ pub fn adopt_shared_item_tree(
 
 /// Return the path-independent shared item tree, when present. Both the
 /// persistent and in-memory stores keep the same form.
-pub fn shared_path_free_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
+pub(crate) fn shared_path_free_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
     let (artifacts, module_info) = shared_item_tree_slot(db, file)?;
     read_shared_tree(db, file, artifacts.as_ref(), module_info)
 }

@@ -83,3 +83,66 @@ fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
         );
     }
 }
+
+/// REQ-8632: a transaction may reserve and then free overflow pages at its
+/// tail without ever writing them. Those free pages are not truncated data.
+#[test]
+fn unwritten_free_tail_pages_do_not_quarantine_committed_data() {
+    // Cover both an inline free list and a free list stored on overflow pages.
+    for size in [128 * 1024, 8 * 1024 * 1024] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::shared(dir.path()).unwrap();
+        // Give the free-page allocator a list it can reuse.
+        for _ in 0..4 {
+            store
+                .write(|w| w.put(Table::ItemTree, b"kept", &19u32))
+                .unwrap();
+        }
+        let scratch = vec![0xA5; size];
+        store
+            .write(|w| {
+                w.put_raw(Table::ItemTree, b"scratch", &scratch)?;
+                w.delete(Table::ItemTree, b"scratch")?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(store.get::<u32>(Table::ItemTree, b"kept"), Some(19));
+        assert!(!store.is_corrupt());
+        // A fresh extent guard must independently accept the same free tail.
+        drop(store);
+        let store = Store::shared(dir.path()).unwrap();
+        assert_eq!(store.get::<u32>(Table::ItemTree, b"kept"), Some(19));
+        store
+            .write(|w| w.put(Table::ItemTree, b"new", &23u32))
+            .unwrap();
+        assert_eq!(store.get::<u32>(Table::ItemTree, b"new"), Some(23));
+    }
+}
+
+/// REQ-8632: a whole-page truncation of committed live pages is corruption,
+/// even on reopen when no previous physical extent has been observed.
+#[test]
+fn a_page_aligned_missing_live_tail_is_corrupt() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    let path = store.path().join("data.mdb");
+    let first_extent = std::fs::metadata(&path).unwrap().len();
+    let live = vec![0xA5; 128 * 1024];
+    store
+        .write(|w| w.put_raw(Table::ItemTree, b"live", &live))
+        .unwrap();
+    assert!(std::fs::metadata(&path).unwrap().len() > first_extent);
+    drop(store);
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(first_extent)
+        .unwrap();
+    assert!(matches!(
+        Store::shared(dir.path()),
+        Err(StoreError::Corrupt { table: "data.mdb" })
+    ));
+    assert!(path.with_file_name("corrupt").exists());
+}

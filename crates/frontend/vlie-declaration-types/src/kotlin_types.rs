@@ -153,17 +153,16 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         KotlinClassifier::TypeParameter { name, .. } => (Box::default(), name.as_str()),
         KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => {
             if let Some(raw) = ty.raw_class_id() {
-                let Some((pkg_segments, mut class_segments)) = decode_raw_class_id(raw) else {
+                let Some((package, outer, simple)) =
+                    decode_raw_class_id(raw).and_then(|(package, mut classes)| {
+                        let simple = classes.pop()?;
+                        Some((package, classes, simple))
+                    })
+                else {
                     return TypeRef::Error;
                 };
-                let Some(simple) = class_segments.pop() else {
-                    return TypeRef::Error;
-                };
-                let qualifier: Box<[Name]> = pkg_segments
-                    .into_iter()
-                    .chain(class_segments)
-                    .map(Name::new)
-                    .collect();
+                let qualifier: Box<[Name]> =
+                    package.into_iter().chain(outer).map(Name::new).collect();
                 (qualifier, simple)
             } else {
                 crate::bytecode_mapping::split_stub_type_path(path)

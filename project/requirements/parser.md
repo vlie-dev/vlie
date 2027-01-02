@@ -129,8 +129,8 @@ The parser MUST NOT allocate tree nodes; it emits a flat event list that
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
+- tests: [tests/crates/vlie-parser-tests/tests/diet_parse_work.rs,
+  tests/layers/cst/java/unit_diet_method_body_becomes_block_stub.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_fun_block_body_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_fun_expression_body_becomes_stub.kt]
 
@@ -2231,6 +2231,7 @@ undefined behavior.
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_declaration_recovery.rs,
   tests/crates/vlie-ide-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,

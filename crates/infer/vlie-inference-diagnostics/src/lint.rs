@@ -46,6 +46,7 @@ use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, PrimitiveType, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
+use vlie_inference_receiver_lookup::lint_denotes_type::denotes_type;
 
 /// Check lints.
 pub fn check_lints(ctx: &mut InferenceContext<'_>) {
@@ -1499,9 +1500,8 @@ fn member_signature_refs<'db>(
 
 /// Whether `t`, or an array's element type, is parameterized.
 fn has_type_arguments(t: &vlie_item_tree::TypeRef) -> bool {
-    const MAX_DEPTH: usize = 64;
     let mut current = t;
-    for _ in 0..MAX_DEPTH {
+    loop {
         match current.unannotated() {
             vlie_item_tree::TypeRef::Named {
                 type_args,
@@ -1512,17 +1512,13 @@ fn has_type_arguments(t: &vlie_item_tree::TypeRef) -> bool {
             _ => return false,
         }
     }
-    false
 }
 
-pub fn names_variable(t: &vlie_item_tree::TypeRef, variables: &[vlie_item_tree::Name]) -> bool {
+/// Whether the type names any of the declaration's type variables.
+fn names_variable(t: &vlie_item_tree::TypeRef, variables: &[vlie_item_tree::Name]) -> bool {
     use vlie_item_tree::TypeRef as T;
-    const MAX_DEPTH: usize = 64;
-    let mut work = vec![(t, 0usize)];
-    while let Some((current, depth)) = work.pop() {
-        if depth >= MAX_DEPTH {
-            continue;
-        }
+    let mut work = vec![t];
+    while let Some(current) = work.pop() {
         match current.unannotated() {
             T::Named {
                 qualifier,
@@ -1535,11 +1531,11 @@ pub fn names_variable(t: &vlie_item_tree::TypeRef, variables: &[vlie_item_tree::
                     return true;
                 }
                 for a in type_args.iter() {
-                    work.push((a, depth + 1));
+                    work.push(a);
                 }
                 for qa in qualifier_args.iter() {
                     for a in qa.iter() {
-                        work.push((a, depth + 1));
+                        work.push(a);
                     }
                 }
             }
@@ -1548,10 +1544,10 @@ pub fn names_variable(t: &vlie_item_tree::TypeRef, variables: &[vlie_item_tree::
                     return true;
                 }
             }
-            T::Array { element, .. } => work.push((element, depth + 1)),
+            T::Array { element, .. } => work.push(element),
             T::Wildcard {
                 bound: Some((_, b)),
-            } => work.push((b, depth + 1)),
+            } => work.push(b),
             _ => {}
         }
     }
@@ -1689,16 +1685,6 @@ fn static_members_of_unnamed_classes<'db>(
             ));
         }
     }
-}
-
-/// Whether a member access's receiver names a type or a package rather than
-/// a value.
-pub fn denotes_type<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
-    ctx.in_progress.is_type_name(receiver)
-        || matches!(
-            ctx.in_progress.path_resolutions.get(receiver),
-            Some(ResolvedName::Type(_) | ResolvedName::Package(_))
-        )
 }
 
 /// Whether a cast's target is the type its operand already has.

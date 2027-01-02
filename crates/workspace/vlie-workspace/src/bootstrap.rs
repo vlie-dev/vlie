@@ -51,8 +51,7 @@ pub use apply::{
 pub use archives::processor_archives;
 use archives::{
     ArchiveMetadataCache, after_boot_companions, compute_authorized_file_hash, compute_file_hash,
-    gradle_module_path, missing_manifest_class_path, module_path_archives, parse_javac,
-    patch_archives,
+    missing_manifest_class_path, module_path_archives, parse_javac, patch_archives,
 };
 pub use classpath::{
     ClasspathScan, apply_classpath, bootstrap_classpath, bootstrap_classpath_roots, scan_classpath,

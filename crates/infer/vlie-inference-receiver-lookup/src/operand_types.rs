@@ -272,15 +272,9 @@ pub fn java_unary_numeric_promotion<'db>(
     let InferTy::Resolved(t) = &ty else {
         return ty;
     };
-    match unboxed_primitive(ctx.db, *t) {
-        Some(
-            PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char | PrimitiveType::Int,
-        ) => InferTy::Resolved(ctx.value_type(PrimitiveType::Int)),
-        Some(p @ (PrimitiveType::Long | PrimitiveType::Float | PrimitiveType::Double)) => {
-            InferTy::Resolved(ctx.value_type(p))
-        }
-        _ => ty,
-    }
+    unboxed_primitive(ctx.db, *t)
+        .and_then(vlie_type_model::constant::unary_promotion)
+        .map_or(ty, |p| InferTy::Resolved(ctx.value_type(p)))
 }
 
 /// What `op` on a Kotlin number or character returns, as the operator
@@ -298,7 +292,7 @@ pub fn kotlin_arithmetic_result(
         (Char, Char) if op == BinaryOp::Sub => Some(Int),
         (Char, Int) if matches!(op, BinaryOp::Add | BinaryOp::Sub) => Some(Char),
         (Char, _) | (_, Char) => None,
-        _ => Some(vlie_type_relations::subtype_checker::primitives::binary_numeric_promotion(a, b)),
+        _ => vlie_type_model::constant::binary_promotion(a, b),
     }
 }
 

@@ -20,7 +20,7 @@ use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 use vlie_inference_receiver_lookup::extension_declarations::top_level_property_type;
 
 /// Callable applicable.
-pub fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
     arguments: &vlie_inference_context::state::CallArguments<'_, 'db, InferTy<'db>>,

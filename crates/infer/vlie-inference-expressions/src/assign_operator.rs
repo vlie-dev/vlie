@@ -599,7 +599,7 @@ fn is_var<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, member_index: u3
 }
 
 /// The assignment operator's name and the value operator's for `op`.
-pub fn operator_names(op: BinaryOp) -> Option<(ConventionName, ConventionName)> {
+pub(crate) fn operator_names(op: BinaryOp) -> Option<(ConventionName, ConventionName)> {
     use ConventionName as C;
     Some(match op {
         BinaryOp::Add => (C::PlusAssign, C::Plus),

@@ -457,6 +457,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   tests/crates/vlied-tests/tests/it/load_error_contract.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,

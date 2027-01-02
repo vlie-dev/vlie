@@ -45,12 +45,14 @@ use crate::ItemTree;
 mod batch;
 mod checkout;
 mod handles;
+mod port;
 mod workspace;
 
 pub use batch::{BATCH_FILES, Batch, Fresh, persist};
 pub use checkout::{CheckoutStore, StoreEntry, relative_path_below};
 use checkout::{canonical, entry_key, reading};
 pub use handles::{Presence, attach, detach, load, present_masks, probe, probe_paths};
+pub use port::{CheckoutPort, CheckoutWriter};
 pub use workspace::{
     directory_for_model, workspace_store_dir, workspace_store_dir_for_toolchain,
     workspace_store_dir_in,
@@ -319,7 +321,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 25: constructor-property setters, type annotations, and shared
     /// trees use the current declaration and parser-entry invariants.
     /// 26: distinguish declaration annotations from type annotations.
-    const FORMAT_VERSION: u32 = 26;
+    /// 27: preserve declaration identity and implicit permits across diet parsing.
+    const FORMAT_VERSION: u32 = 27;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
@@ -370,6 +373,9 @@ pub fn open_workspace_store_in(
     cache: &Path,
     indexes: &[&dyn StoredIndex],
 ) -> Option<Arc<CheckoutStore>> {
+    if vlie_runtime::filesystem::is_confined() {
+        return None;
+    }
     open_workspace_store_for_model_in(
         project_root,
         cache,
@@ -391,8 +397,30 @@ pub fn open_workspace_store_for_model_in(
     }
     let jdk = vlie_binary_archives::detect_jdk();
     let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
-    let directory =
-        workspace::directory_for_model(project_root, cache, model, jdk.path(), stdlib.as_deref());
+    open_workspace_store_for_toolchain_in(
+        project_root,
+        cache,
+        model,
+        jdk.path(),
+        stdlib.as_deref(),
+        indexes,
+    )
+}
+
+/// Open the workspace store from the captured project model and toolchain.
+/// A confined worker has no persistent store, even with captured inputs.
+pub fn open_workspace_store_for_toolchain_in(
+    project_root: &Path,
+    cache: &Path,
+    model: u64,
+    jdk: Option<&Path>,
+    stdlib: Option<&Path>,
+    indexes: &[&dyn StoredIndex],
+) -> Option<Arc<CheckoutStore>> {
+    if vlie_runtime::filesystem::is_confined() {
+        return None;
+    }
+    let directory = workspace::directory_for_model(project_root, cache, model, jdk, stdlib);
     let checkout = Checkout::new(&canonical(project_root));
     let opened = Store::open_worktree(&directory, &checkout).and_then(|lease| {
         Store::remove_legacy_workspace_store(project_root);

@@ -557,6 +557,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
   tests/crates/vlie-ide-tests/tests/it/mapped_member_completion.rs,
+  tests/crates/vlie-inference-bodies-tests/src/expressions.rs,
+  tests/crates/vlie-inference-expressions-tests/src/operators.rs,
   tests/crates/vlie-binary-library-tests/tests/it/fragment_name_budget.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
@@ -665,6 +667,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_qualified-generic-constructor-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
+  tests/diagnostics/kotlin/10-type-inference/ContainsCallbackOperatorReceivesRightOperand.kt,
   tests/diagnostics/kotlin/10-type-inference/DependencyAnalysisReceiverComparators.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceBounds.kt,
   tests/diagnostics/kotlin/10-type-inference/ForkhandlesReceiverInferenceInvalid.kt,
@@ -1362,8 +1365,7 @@ every expression whose type is parameterized with a wildcard, so that
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
-  tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
-  tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
+  tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java]
 
 The least upper bound of Java reference types MUST be computed as JLS
 4.10.4 defines it, an intersection type where several minimal supertypes
@@ -1420,7 +1422,8 @@ affected inherited signatures.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java]
+  [tests/crates/vlie-declaration-tests/tests/it/java_collector_api/permits.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java]
 
 When a sealed Java class or interface has no permits clause, Vlie MUST
 take its permitted direct subclasses to be those declared in the same
@@ -1565,7 +1568,10 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/typed_java_ast.rs,
+  tests/diagnostics/java/25-modules/ImportModuleNotFound_classpath_only.java,
   tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_archives.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_imports.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
@@ -1634,8 +1640,7 @@ whether the class declares that constructor or gets a default one.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
-  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 Vlie MUST treat a Java type as a subtype of a type variable that isn't
@@ -1938,8 +1943,9 @@ compiles under Vlie today and fails under javac.
 - status: approved
 - revised: 2027-01-02
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
-  tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/class_file_coverage.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/bytecode.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java]
@@ -2632,7 +2638,9 @@ although the build compiles it.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/visibility_api/archive_views.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,

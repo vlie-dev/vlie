@@ -136,9 +136,7 @@ pub(super) enum KtTask {
     PostfixLoop { lhs: CompletedMarker },
     /// Continuation after `.{...}` / `.(...)` / `?.(...)` inside postfix loop.
     PostfixDotFinish { m: Marker, is_safe: bool },
-    /// Continuation after `.m<T>(args)` value args.
-    PostfixDotCallFinish { m_outer: Marker },
-    /// Continuation after `foo(args)` value args; checks trailing lambdas.
+    /// Continuation after call value arguments; checks trailing lambdas.
     PostfixAfterCallArgs { m: Marker },
     /// Continuation after trailing lambdas on `foo(args) { } { }`.
     PostfixTrailingLambdas { m: Marker },

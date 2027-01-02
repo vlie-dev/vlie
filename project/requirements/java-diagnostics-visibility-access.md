@@ -364,7 +364,9 @@ same import inside the main compilation reports nothing.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-5463]
-- tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/automatic_module_names.rs,
+  tests/crates/vlie-declaration-tests/tests/it/visibility_api/module_archives.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_add_exports_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_exported_to_another_module.java]

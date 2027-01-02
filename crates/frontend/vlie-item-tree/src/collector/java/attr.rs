@@ -5,12 +5,14 @@
 
 use rowan::{NodeOrToken, TextRange, TextSize};
 use vlie_core::Language;
-use vlie_parse_queries::AstNode;
 use vlie_parse_queries::SyntaxNode;
-use vlie_parse_queries::ast::java::{ArgList, NameRef};
+use vlie_parse_queries::lexer::java_literal::java_string_value;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::collector::{Annotation, AnnotationArgument, Modifiers, Name, Visibility, child_node};
+use super::name_node_text;
+use crate::collector::{
+    Annotation, AnnotationArgument, Modifiers, Name, Visibility, child_node, child_nodes,
+};
 use crate::decl_syntax::annotation_nodes;
 
 /// The visibility and modifiers of the declaration `node`, with
@@ -64,10 +66,8 @@ pub(super) fn java_modifiers(node: &SyntaxNode) -> (Visibility, Modifiers) {
                 SyntaxKind::VOLATILE_KW => mods |= Modifiers::VOLATILE,
                 SyntaxKind::STRICTFP_KW => mods |= Modifiers::STRICTFP,
                 SyntaxKind::DEFAULT_KW => mods |= Modifiers::DEFAULT,
-                // `sealed` / `non-sealed` are contextual keywords lexed as
-                // identifiers in a Java modifier list.
+                // A contextual keyword, lexed as an identifier.
                 SyntaxKind::IDENT if t.text() == "sealed" => mods |= Modifiers::SEALED,
-                SyntaxKind::IDENT if t.text() == "non-sealed" => mods |= Modifiers::NON_SEALED,
                 _ => {}
             }
         }
@@ -85,62 +85,29 @@ pub(super) fn java_annotations(node: &SyntaxNode) -> Box<[Annotation]> {
 }
 
 pub(crate) fn java_annotation(node: &SyntaxNode) -> Option<Annotation> {
-    // Annotation name segments are wrapped in NAME_REF nodes (`@a.b.Foo`); fall back
-    // to bare IDENT tokens for any un-wrapped segment.
-    let mut segments: Vec<Name> = Vec::new();
-    for child in node.children_with_tokens() {
-        match child {
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => {
-                if let Some(t) = NameRef::cast(n).and_then(|nr| nr.ident_token()) {
-                    segments.push(Name::new(t.text()));
-                }
-            }
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                segments.push(Name::new(t.text()));
-            }
-            _ => {}
-        }
-    }
-    if segments.is_empty() {
-        return None;
-    }
+    let mut segments: Vec<Name> = child_nodes(node, SyntaxKind::NAME_REF)
+        .iter()
+        .filter_map(name_node_text)
+        .collect();
     let name = segments.pop()?;
-    let qualifier = if segments.is_empty() {
-        None
-    } else {
-        Some(segments.into_boxed_slice())
-    };
-    let arguments = node
-        .children()
-        .find_map(ArgList::cast)
-        .map(|args| {
-            args.syntax()
-                .children()
-                .map(|arg| argument(None, &arg))
-                .collect::<Vec<_>>()
-                .into_boxed_slice()
-        })
-        .unwrap_or_else(|| element_value_pairs(node));
+    let qualifier = (!segments.is_empty()).then(|| segments.into_boxed_slice());
     Some(Annotation {
         name,
         qualifier,
-        arguments,
+        arguments: element_values(node),
         use_site: None,
     })
 }
 
-/// The `name = value` pairs of an annotation, `@Deprecated(forRemoval =
-/// true)`, which the parser writes as `ANNOTATION_ELEM` children rather than
-/// an argument list.
-fn element_value_pairs(node: &SyntaxNode) -> Box<[AnnotationArgument]> {
+/// The element values of an annotation, `1` and `forRemoval = true`, each an
+/// `ANNOTATION_ELEM` child.
+fn element_values(node: &SyntaxNode) -> Box<[AnnotationArgument]> {
     node.children()
         .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
         .map(|pair| {
-            let name = pair
-                .children()
-                .find_map(NameRef::cast)
-                .and_then(|nr| nr.ident_token())
-                .map(|t| Name::new(t.text()));
+            let name = child_node(&pair, SyntaxKind::NAME_REF)
+                .as_ref()
+                .and_then(name_node_text);
             // The parser writes an array initializer's elements as the
             // element's own children, between `{` and `}`.
             let is_array = pair
@@ -201,8 +168,8 @@ fn argument(name: Option<Name>, value: &SyntaxNode) -> AnnotationArgument {
 }
 
 /// What an annotation element's value writes, where it is a literal a
-/// reader can take without evaluating it: `true`, a string literal with no
-/// escape, a name whose last identifier is an enum constant's, as
+/// reader can take without evaluating it: `true`, a string literal or text
+/// block, a name whose last identifier is an enum constant's, as
 /// `AccessLevel.PROTECTED` (ADR-0686), or a class literal `a.b.Foo.class`
 /// (ADR-0687).
 #[derive(Default)]
@@ -245,25 +212,33 @@ impl LiteralValue {
                         boolean: Some(token.text() == "true"),
                         ..LiteralValue::default()
                     },
-                    SyntaxKind::STRING_LITERAL => {
-                        let text = token.text();
-                        let inner = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
-                        LiteralValue {
-                            string: inner
-                                .and_then(|s| crate::collector::constants::unescape(s, true)),
-                            ..LiteralValue::default()
-                        }
-                    }
+                    // A lone surrogate, which the text can't hold, gives none.
+                    kind @ (SyntaxKind::STRING_LITERAL | SyntaxKind::TEXT_BLOCK) => LiteralValue {
+                        string: java_string_value(kind, token.text())
+                            .as_str()
+                            .map(Into::into),
+                        ..LiteralValue::default()
+                    },
                     _ => LiteralValue::default(),
                 }
             }
+            // The last name of the path itself: `Level.` names no constant yet,
+            // and `level().HIGH` is no path.
             SyntaxKind::NAME_EXPR | SyntaxKind::FIELD_ACCESS_EXPR => LiteralValue {
                 enum_constant: value
-                    .descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::IDENT)
-                    .last()
-                    .map(|t| Name::new(t.text())),
+                    .descendants()
+                    .all(|n| {
+                        matches!(
+                            n.kind(),
+                            SyntaxKind::NAME_EXPR
+                                | SyntaxKind::FIELD_ACCESS_EXPR
+                                | SyntaxKind::NAME_REF
+                        )
+                    })
+                    .then(|| child_node(value, SyntaxKind::NAME_REF))
+                    .flatten()
+                    .as_ref()
+                    .and_then(name_node_text),
                 ..LiteralValue::default()
             },
             _ => LiteralValue::default(),

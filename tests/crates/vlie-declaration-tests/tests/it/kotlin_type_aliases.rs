@@ -294,3 +294,25 @@ fn library_alias_declarations_preserve_metadata_visibility() {
         Visibility::Internal
     );
 }
+
+#[test]
+fn a_nullable_use_site_replaces_definitely_non_null_alias_parameter() {
+    let parameter = Arc::new(ExpandedAliasType::AliasParam {
+        index: 0,
+        name: Name::new("T"),
+        nullable: Nullability::Unknown,
+    });
+    let definitely = Arc::new(ExpandedAliasType::DefinitelyNonNull(parameter));
+    assert!(Arc::ptr_eq(
+        &definitely.or_nullable(Nullability::NotNull),
+        &definitely
+    ));
+    assert!(Arc::ptr_eq(
+        &definitely.or_nullable(Nullability::Unknown),
+        &definitely
+    ));
+    assert!(
+        matches!(definitely.or_nullable(Nullability::Nullable).as_ref(),
+        ExpandedAliasType::AliasParam { index: 0, name, nullable: Nullability::Nullable } if name.as_str() == "T")
+    );
+}

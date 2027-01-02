@@ -8,6 +8,81 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A Kotlin `super` delegation maps spread arrays and literal targets to its selected constructor, rejecting an incompatible spread. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs::kotlin_super_delegation_maps_spread_and_contextual_integer_argument` |
+//! | A Kotlin `this` delegation maps spread arrays and literal targets to its selected constructor, rejecting an incompatible spread. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs::kotlin_this_delegation_maps_spread_and_contextual_integer_argument` |
+//! | Builder inference fixes variables in a source receiver type alias from body calls and rejects unconstrained builders. | public API | REQ-8466 | `tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs::builder_inference_solves_receiver_variables_through_source_typealias` |
+//! | Builder inference fixes postponed variables carried by Java generic flexible array result types. | public API | REQ-8466 | `tests/crates/vlie-inference-bodies-tests/src/delegation_and_builder.rs::builder_inference_solves_variables_in_flexible_java_array_types` |
+//! | Named-parameter completion leaves the trailing parameter available after positional and named vararg elements, and rejects a wrong argument type. | public API | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/review_facades.rs::kotlin_nameable_parameters_source_vararg_named_and_positional` |
+//! | Mixed positional and named arguments leave only the correctly mapped nameable slots. | public API | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/review_facades.rs::kotlin_nameable_parameters_mixed_named_and_positional` |
+//! | A bound discovered later for a nested generic call is charged to its enclosing call. | public API | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/review_facades.rs::bounded_late_t_charges_enclosing_call` |
+//! | The expression-walk port returns and records the same literal type in the real and scripted implementations. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_returns_and_records_the_expression_type` |
+//! | The expression-walk port records types of children in a walked body. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_records_child_body_expression_types` |
+//! | Both walk implementations complete a call and ignore a noncall. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_completes_calls_and_ignores_non_calls` |
+//! | The walk port refuses to retype a standalone non-poly argument. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_refuses_to_retype_a_non_poly_argument` |
+//! | An unknown receiver gives no operator or callback candidate. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_unknown_receiver_has_no_operator_or_callback_candidate` |
+//! | Empty extension-property candidates give no selected property. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_empty_extension_candidates_select_nothing` |
+//! | A class outside an implicit-parameter lambda has no recorded implicit parameter. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_outside_lambda_class_records_no_implicit_parameter` |
+//! | A literal condition carries no local narrowing fact. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_literal_condition_has_no_local_narrowings` |
+//! | An unresolved Kotlin callable reference has error type. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_port_unresolved_reference_has_error_type` |
+//! | A nested mock walk script restores the outer response even when it unwinds. | port contract | REQ-9420 | `tests/crates/vlie-inference-bodies-tests/src/walk_contract.rs::walk_script_restores_outer_response_after_nested_scope` |
+//! | A moved Java call selects the applicable more-specific rival and ignores rivals outside its receiver hierarchy. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::moved_java_calls_compete_with_applicable_rivals_and_ignore_unreachable_owners` |
+//! | A Kotlin call continues to a farther import only when the nearer method is inapplicable. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::moved_kotlin_call_falls_back_only_when_nearer_import_is_inapplicable` |
+//! | A Java call stops at a nearer named import even when its method is inapplicable. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::moved_java_call_stops_at_nearer_import_even_when_inapplicable` |
+//! | Moved local and anonymous members map to their declaring bodies and read captured locals. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::local_and_anonymous_method_bodies_recover_their_lexical_owner` |
+//! | An absent source file or declaration path yields no changed body or member body. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::stale_source_member_or_missing_file_has_no_body` |
+//! | Solved generic-call type arguments belong only to the selected method owner. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::solved_method_arguments_require_the_selected_parameter_owner` |
+//! | Implicit Kotlin property and member return types remain available to Kotlin and JVM readers, except cycles. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::implicit_property_and_member_returns_project_to_the_reading_language` |
+//! | A read of an omitted result type reports the reached recursion cycle. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::implicit_read_reports_only_a_cycle_reached_by_the_read` |
+//! | The Java and Kotlin source type-node projections distinguish primitive, reference and error positions. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::source_type_nodes_convert_primitive_and_boxed_positions` |
+//! | Schema navigation refuses a nonschema member, an out-of-range column and a stale call address. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::schema_navigation_refuses_plain_members_and_obsolete_column_addresses` |
+//! | Inference-backed name resolution distinguishes enhanced and classic switch selectors. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::inference_resolution_facts_read_switch_selector_types` |
+//! | The memo flush evicts an unused acyclic file-diagnostic result on revision advance. | public API | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::body_memo_flush_evicts_acyclic_file_diagnostics_on_the_next_revision` |
+//! | A compound assignment using `plus` reports a result type that cannot be assigned back. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/assign_operator.rs::value_only_compound_assign_with_incompatible_plus_return_emits_type_mismatch` |
+//! | Nested catches and rethrows with matching throws clauses remain diagnostic-free. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/checked.rs::deeply_nested_try_blocks_stay_linear` |
+//! | Deprecated local classes suppress deprecation warnings only in their own bodies. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/deprecation.rs::deprecated_local_class_suppresses_deprecation_warning` |
+//! | A DSL marker hides outer receiver extension operators and properties. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/dsl_scope.rs::dsl_marker_hides_outer_member_extension_operator_and_property` |
+//! | Identity warnings apply to the variadic argument, with no warning on an extra fixed-arity argument. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/identity.rs::non_varargs_extra_argument_does_not_report_identity_warning` |
+//! | An erroneous value-based type does not leak an error placeholder into an identity diagnostic. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/identity.rs::error_typed_value_based_does_not_leak_error_in_diagnostic` |
+//! | Redundant-cast lint stays silent when type arguments are unresolved. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/lint.rs::cast_with_unknown_type_argument_does_not_emit_redundant_cast` |
+//! | An annotated type-variable parameter does not suppress unchecked raw-call lint. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/lint.rs::raw_call_with_annotated_type_variable_parameter_emits_unchecked_call` |
+//! | An unchecked assignment in a deep ternary chain is reported within the inference stack bound. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/lint.rs::deeply_nested_ternary_chain_does_not_overflow_stack` |
+//! | Serializable method references report nonpublic access where the lint applies. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/serial_access.rs::serializable_method_reference_reports_non_public_member_access` |
+//! | Serializable member-access checks handle anonymous and local owners. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/serial_access.rs::anonymous_and_local_owner_members_do_not_panic` |
+//! | The Boolean exhaustiveness diagnostic does not apply to a switch over Object. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/switch_labels.rs::object_switch_with_boolean_cases_and_default_does_not_report_boolean_exhaustiveness` |
+//! | An unresolved case variable does not produce a cascading pattern-required error. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/former_diagnostic_queries/switch_labels.rs::unresolved_case_variable_does_not_cascade_pattern_required` |
+//! | The inherited-method closure exposed to body clients reuses a body-only edit and rechecks a signature edit. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::inherited_method_closure_reuses_body_only_edits_and_rechecks_signature_edits` |
+//! | Raw, parameterized and non-class Java type references are distinguished. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::java_rawness_distinguishes_erased_parameterized_and_non_class_types` |
+//! | Opted-in body queries share the converged inference result and lowering facts. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::opted_in_cyclic_body_shares_inference_and_lowering_result` |
+//! | Java iteration on an array uses its element type without resolving a member. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::array_iteration_uses_array_element_without_a_member_call` |
+//! | A numeric conditional is not a poly reference argument. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::numeric_conditional_is_not_retyped_as_a_poly_reference_argument` |
+//! | A source write cancels an active file diagnostic query and the next revision recomputes its diagnostics. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::writing_an_input_cancels_running_type_diagnostics` |
+//! | A changed body leaves another file's type-diagnostic memo reusable. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::editing_one_body_preserves_unrelated_type_diagnostics_memo` |
+//! | An equal inferred return type backdates callers and a changed type invalidates them. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::unchanged_implicit_return_backdates_callers_and_changed_type_invalidates_them` |
+//! | A recursive implicit return recovers when its cyclic edge is removed. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::implicit_return_recovers_after_a_cycle_is_broken` |
+//! | Uncached inference returns the same types and resolutions as cached inference. | incremental recomputation | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::uncached_inference_agrees_with_memo_and_is_not_the_memo` |
+//! | Java detached arguments use invocation conversion, including rejection of implicit constant narrowing. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/detached.rs::invocation_conversion_does_not_narrow_an_integer_constant` |
+//! | Detached Java arguments that declare an anonymous class are refused. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/detached.rs::detached_java_argument_accepts_simple_expression_and_rejects_anonymous_class` |
+//! | Detached Kotlin bodies accept immutable bindings and refuse mutable bindings and body classes. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/detached.rs::detached_kotlin_body_distinguishes_val_var_and_local_classes` |
+//! | Membership callbacks and their comparison operands have their inferred Kotlin types. | public API | REQ-9716 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::membership_infers_callback_and_comparison_expression_types` |
+//! | Membership operators evaluate the right receiver before scheduling the left callback. | public API | REQ-9716 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::membership_evaluates_right_receiver_before_left_callback` |
+//! | Expression evaluation schedules the left operand, right operand and completion in that order. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::eval_one_schedules_children_before_binary_completion` |
+//! | Expression completion promotes typed Java numeric operands. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::post_expr_uses_inferred_operands_for_java_numeric_promotion` |
+//! | The worklist records types for a nested binary expression and its enclosing operation. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::worklist_types_both_nested_arithmetic_operands_and_root` |
+//! | Call completion records the selected declaration and ignores non-call expressions. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::post_call_args_records_selected_method_and_ignores_non_call` |
+//! | Only Java field initializer bodies have a written field target. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/expressions.rs::java_field_target_applies_only_to_initializer_bodies` |
+//! | Changed-signature inference keeps its results distinct from the ordinary inference memo. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::changed_method_result_is_visible_to_new_inference_only` |
+//! | A binary member has no source body. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::binary_members_have_no_source_body` |
+//! | An added overload loses only calls for which it displaces the original selection. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::new_overload_loses_only_calls_it_can_steal` |
+//! | Moved-call checking accepts in-range argument positions and refuses absent ones. | pure data structure or algorithm | REQ-9419 | `tests/crates/vlie-inference-bodies-tests/src/changed_signature.rs::moving_a_call_checks_that_written_arguments_exist` |
+//! | A Java anonymous-class body is classified as possibly cyclic. | public API | REQ-2201 | `tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs::a_body_declaring_an_anonymous_class_may_cycle` |
+//! | Source Java and Kotlin bodies select the acyclic or fixpoint query observable in Salsa events. | incremental recomputation | REQ-2201 | `tests/crates/vlie-inference-bodies-tests/src/query.rs::inference_dispatch_selects_acyclic_or_fixpoint_query` |
+//! | Each implicit-return cycle member reports consistently across query order. | incremental recomputation | REQ-6051 | `tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs::implicit_recursion_reports_every_member_whatever_is_inferred_first` |
+//! | Breaking and restoring an implicit-return cycle updates all affected files. | incremental recomputation | REQ-1039 | `tests/crates/vlie-inference-bodies-tests/src/former_query_cycles.rs::declaring_one_return_type_breaks_and_reverting_restores_the_cycle` |
+//! | Java field initializers read normalized written nullability. | public API | REQ-2004 | `tests/crates/vlie-inference-bodies-tests/src/former_entry.rs::java_field_initializer_reads_normalized_written_target` |
+//! | The inference result retains a selected call declaration. | public API | REQ-2200 | `tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs::call_resolution_populated` |
+//! | The inference result retains a selected field declaration. | public API | REQ-2200 | `tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs::field_access_resolution_populated` |
+//! | The inference result retains a selected method-reference declaration. | public API | REQ-2200 | `tests/crates/vlie-inference-bodies-tests/src/former_body_inference/body_shapes.rs::method_ref_resolution_populated` |
+//! | Captured receiver types preserve each of their declared bounds. | public API | REQ-2060 | `tests/crates/vlie-inference-bodies-tests/src/former_body_inference/receiver_types.rs::wildcard_capture_preserves_the_declared_upper_bound_shape` |
 //! | Type-use and declaration annotations before a Java array qualify the element and array respectively. | pure data structure or algorithm | REQ-2004 | `tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs::java_source_null_marked_reference_array_enhances_element_type` |
 //! | A bare Java type variable under `@NullMarked` keeps its argument's nullability while explicit non-null and JSR-305 qualifiers require `T & Any`. | pure data structure or algorithm | REQ-2004 | `tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs::null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null` |
 //! | Deep owner substitution and renaming leave no variable of the original owner. | property over generated input | REQ-9889 | `tests/crates/vlie-inference-tests/tests/restored/context.rs::map_owner_type_params_survives_deep_nesting` |
@@ -85,6 +160,125 @@
 //! | Symmetric invariant generic comparisons stay linear via memoization even after a reused checker's memo cache saturates. | pure data structure or algorithm | REQ-9311 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::saturated_memo_stays_linear_on_fresh_deep_invariant_generics` |
 //! | Shared SAM descriptor adaptation erases raw functional interface signatures and preserves partially resolved wildcard bounds. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-lowering-facts-tests/src/sam_conversions.rs::sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_bounds` |
 //! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/override_delegation_uncertainty.rs::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
+//!
+//! # Public API and branch inventory
+//!
+//! The body-owned public entry points are mapped below. Reexports have
+//! their deciding implementation in the named owner and use that owner's
+//! focused tests. The body companion additionally holds facade witnesses
+//! that exercise the real inference driver with source inputs.
+//!
+//! - `lib.rs` dispatches `inference`, `inference_uncached`,
+//!   `body_may_cycle`, `body_inference_with_facts` and
+//!   `body_lowering_facts`. The dispatcher-event, uncached-equality,
+//!   anonymous/local-class and declared/omitted Kotlin result tests, and
+//!   shared-facts tests cover dispatch and memo selection. Capture
+//!   completion, including opt-in facts for a cyclic captured-write
+//!   body, has partial witnesses in the mixed capture and lowering-facts
+//!   suites. A separate witness must confirm the complete cyclic-facts
+//!   result itself because the ordinary capture test does not enable
+//!   fact collection.
+//! - `implicit_return`, `ImplicitReturn::ty`, `is_acyclic`,
+//!   `fn_inferred_return_type`, `property_type_from_body`,
+//!   `inferred_member_return_type`, `implicit_declaration_name` and
+//!   `implicit_read_reports_cycle` have direct body-query witnesses for
+//!   acyclic and recursive reads, edits, property/getter names and JVM
+//!   projection. Remaining branches in the graph traversal include
+//!   noncyclic forwarding through a class initializer, a nested error
+//!   type depending on several read edges and a viewed common-file
+//!   declaration. Those require a class-initializer or cross-compilation
+//!   fixture that identifies the exact read edge, because an emitted
+//!   recursion diagnostic alone does not distinguish it.
+//! - `solved_method_type_args` checks call presence and parameter owner;
+//!   `java_class_type_rawness` distinguishes raw, instantiated and
+//!   nonclass types. `type_node_for_java_source` and
+//!   `type_node_for_kotlin_source` check primitive and reference positions.
+//!   Nested type argument conversion belongs to `vlie-type-views`, since
+//!   these entry points convert only the outer node.
+//! - `type_diagnostics` has file-aggregation, cancellation, independent
+//!   memo, cyclic-recovery and configured post-pass witnesses.
+//!   `set_memo_capacity` has an actual eviction witness. Its pool sizes
+//!   are calculated by `MemoBudget`; `cycle_initials` is process-wide
+//!   telemetry and cannot attribute a seed count to a particular test
+//!   running concurrently. Query-dispatch and cycle-convergence tests
+//!   verify the observable contract that the counter describes.
+//! - `schema_source_location` rejects a nonschema owner, out-of-range
+//!   column and stale producer. The existing dataframe source-shift
+//!   witness checks a successful navigation anchor. A forwarded column
+//!   chain and reordered obsolete identity are separate cases that need
+//!   a schema-producer input through the dataframe extension contract.
+//! - `InferredFacts::switch_is_enhanced` uses the real inferred selector
+//!   for enhanced and classic switch statements and rejects a non-switch
+//!   expression. `for_loop_takes`, `callables_applicable_to_call` and
+//!   `kotlin_nameable_parameters` are body facade entry points over
+//!   decisions in `vlie-inference-expressions`. The nameable-parameter
+//!   wrapper directly checks inferred arguments, and the owner tests
+//!   exercise iterator selection and callable applicability. The
+//!   body-level `for_loop_takes` wrapper only chooses the worklist
+//!   implementation; its decision is in the expression owner, and a
+//!   direct wrapper integration witness is still missing.
+//! - The `member_function` facade uses the lower context owner for
+//!   source, local and anonymous member bodies and binary or absent
+//!   source declarations.
+//!   `inference_with_changes` keeps speculative results separate from
+//!   normal memos, including the lexical creator. `moved_calls` covers
+//!   written and added arguments, missing written positions, applicable
+//!   rivals, inaccessible owners and Java/Kotlin import precedence.
+//!   `new_overload.rs` detects an added overload stealing an existing
+//!   call. The remaining alternate constructor and unbound callable
+//!   reference paths require a declaration-reference witness, since a
+//!   method invocation cannot distinguish the two reference searches.
+//!   The Kotlin local-function shadow branch and imported equal-scope
+//!   resolution need direct competitors to cover the separate decisions.
+//! - `detached_java.rs` and `java_argument.rs` check ordinary and
+//!   anonymous-class arguments, invocation conversion and checked
+//!   exceptions. The method-reference case where a default constructor
+//!   cannot accept a SAM's parameters requires a detached reference with
+//!   that explicit descriptor to distinguish selection from argument
+//!   attribution.
+//! - `entry.rs` owns `walk_body`, `java_field_type`,
+//!   `omitted_result_type`, `kotlin_written_return_ty`,
+//!   `kotlin_declared_return_ty`, `maybe_emit_null_return`,
+//!   `maybe_emit_return_platform_coercion`, `bind_context_params` and
+//!   `infer_param_default`. The body-shape, Kotlin nullability and
+//!   argument-default suites exercise normal entry. `detached_kotlin_inference`
+//!   directly excludes mutable locals and classes. Explicit return-type
+//!   comparison, malformed parameter patterns, default parameter recovery,
+//!   receiver/context-parameter bindings and platform-return language
+//!   version gates are separate incomplete branches; these require
+//!   written-return, parameter, or compiler-version inputs rather than
+//!   just another body walk through a literal.
+//! - `call_entry.rs` owns `post_call_args`, `infer_call_combine`,
+//!   `infer_for_each` and `retype_poly_argument_in_place`. Tests exercise
+//!   selection, ignored non-call, array iteration, generic calls,
+//!   Kotlin constructor delegation spread and contextual integer
+//!   arguments, source alias and Java flexible-array builder
+//!   inference, overloads, and exclusion of numeric conditionals.
+//!   Remaining
+//!   uncovered decisions include selected PCLA stub receivers, late
+//!   unchecked invocation erasure, static companion property dispatch,
+//!   imported callable values and conditional poly-reference arm
+//!   retyping. Each needs its own bound/receiver context; ordinary
+//!   selected-call cases would not distinguish these decisions.
+//! - `expr/eval.rs` schedules children and expected types; `expr/post.rs`
+//!   settles typed children. `infer_expr`, `eval_one`, `post_expr` and
+//!   `run_worklist` have direct witnesses. Remaining post-step branches
+//!   include incomplete qualifier recovery, static nested construction,
+//!   diamond anonymous failure, primitive synchronized locks, unchecked
+//!   compound concatenation and annotation primitive-array expectation.
+//!   The relevant source shape must expose the subexpression's own type
+//!   or report position to check each decision. `expr/mod.rs` only
+//!   reexports the three routines.
+//! - `worklist_walk.rs` implements `WorklistWalk` for these operations.
+//!   `assume_expr_non_null` and Elvis null assumptions update the flow
+//!   state; nested `try`/`finally` paths update deferred return exits.
+//!   These still need explicit null-contract and exit-flow witnesses,
+//!   since an ordinary arithmetic worklist walk exercises no refinement.
+//!
+//! The remaining branches above are coverage gaps tracked by #4281.
+//! Binary fixture migration is tracked by #4279. A test that checks
+//! an adjacent diagnostic or a successful complete body does not by
+//! itself demonstrate that those paths are covered.
 
 pub mod call_entry;
 mod changed_signature;

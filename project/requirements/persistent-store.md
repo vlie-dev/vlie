@@ -230,6 +230,7 @@ only on a mismatch.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-store-tests/tests/it/store_mapping_faults.rs,
   crates/base/vlie-store/src/sys.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the
@@ -259,6 +260,7 @@ configuration inputs, including inputs outside workspace roots.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/lock.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST
@@ -283,6 +285,10 @@ lock MUST be treated as stale.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/shared_trees.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_collector_api/import_spans.rs,
+  tests/crates/vlie-declaration-tests/tests/it/type_index_api/stored_trees.rs,
+  tests/crates/vlie-declaration-tests/tests/item_tree_counters.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -395,6 +401,7 @@ maintenance operations on unrelated directories MUST be independent.
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_model_api/persist_batch.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 When a workspace file changes, the process MUST rewrite only the

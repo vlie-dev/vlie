@@ -73,7 +73,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     let mut stub = ClassStub::new(fqn);
     stub.kind = kind;
     let member_info = member_type_info(&class_file);
-    let member_flags = member_info.as_ref().map(|(flags, _)| *flags);
+    let member_flags = member_info.as_ref().map(|(flags, _, _)| *flags);
     stub.visibility = member_flags
         .map(member_type_visibility)
         .unwrap_or(visibility);
@@ -81,12 +81,17 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         .is_some_and(|f| !f.contains(cafebabe::attributes::InnerClassAccessFlags::STATIC));
     stub.enclosing_class = member_info
         .as_ref()
-        .map(|(_, outer)| outer.clone())
+        .map(|(_, outer, _)| outer.clone())
         .or_else(|| enclosing_method_class(&class_file));
     let inner_outer_fqn = stub
         .is_inner
-        .then(|| member_info.as_ref().map(|(_, outer)| outer.as_str()))
+        .then(|| member_info.as_ref().map(|(_, outer, _)| outer.as_str()))
         .flatten();
+    stub.member_class_name = member_info.as_ref().and_then(|(flags, _, name)| {
+        (!flags.contains(cafebabe::attributes::InnerClassAccessFlags::SYNTHETIC))
+            .then(|| name.clone())
+            .flatten()
+    });
     stub.is_anonymous = is_anonymous(&class_file);
     stub.modality = modality;
     stub.source_file = class_file
@@ -1006,7 +1011,11 @@ fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
 /// `None` for a top-level, local or anonymous class.
 fn member_type_info(
     class_file: &cafebabe::ClassFile<'_>,
-) -> Option<(cafebabe::attributes::InnerClassAccessFlags, SmolStr)> {
+) -> Option<(
+    cafebabe::attributes::InnerClassAccessFlags,
+    SmolStr,
+    Option<SmolStr>,
+)> {
     use cafebabe::attributes::AttributeData;
     let this: &str = &class_file.this_class;
     class_file.attributes.iter().find_map(|attr| {
@@ -1015,8 +1024,15 @@ fn member_type_info(
         };
         entries.iter().find_map(|e| {
             let outer = e.outer_class_info.as_ref()?;
-            (e.inner_class_info == this)
-                .then(|| (e.access_flags, SmolStr::from(outer.replace('/', "."))))
+            (e.inner_class_info == this).then(|| {
+                (
+                    e.access_flags,
+                    SmolStr::from(outer.replace('/', ".")),
+                    e.inner_name
+                        .as_ref()
+                        .map(|name| SmolStr::new(name.as_ref())),
+                )
+            })
         })
     })
 }

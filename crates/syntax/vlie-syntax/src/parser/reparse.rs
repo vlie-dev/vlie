@@ -172,6 +172,9 @@ fn body_tokens(
 /// Parse `text`, whose tokens are `tokens`, as one body of `kind` in `mode`,
 /// and return its green tree, errors and height only when the grammar entry
 /// consumed exactly `text` into one `kind` node that its own `}` closes.
+///
+/// A stub is as high as the full tree that showed its end, because the nesting
+/// budgets decide where that tree ends.
 fn parse_body(
     kind: SyntaxKind,
     text: &str,
@@ -188,8 +191,29 @@ fn parse_body(
     if language == Language::Java {
         p.report_one_error_per_fault(lexer::java::lexer_faults(diagnostics));
     }
+    let mut full_height = 0;
     if !parse_body_fn(&mut p, kind, language, mode) {
-        return None;
+        // The brackets of a stub don't show its end. A full parse that the
+        // whole text satisfies does.
+        let full_kind = match (kind, language) {
+            (SyntaxKind::BLOCK_STUB, Language::Java) => SyntaxKind::BLOCK,
+            (SyntaxKind::BLOCK_STUB, _) => SyntaxKind::KT_BLOCK,
+            _ => return None,
+        };
+        (_, _, full_height) = parse_body(
+            full_kind,
+            text,
+            tokens,
+            diagnostics,
+            language,
+            ParseMode::Full,
+            parse_body_fn,
+        )?;
+        let stub = p.start();
+        while !p.at_end() {
+            p.bump();
+        }
+        stub.complete(&mut p, kind);
     }
     if !p.at_end() {
         return None;
@@ -202,7 +226,7 @@ fn parse_body(
     (green.kind() == crate::parser::VlieLang::kind_to_raw(kind)
         && u32::from(green.text_len()) as usize == text.len()
         && brace_interior(&SyntaxNode::new_root(green.clone())).is_some())
-    .then_some((green, errors, height))
+    .then_some((green, errors, height.max(full_height)))
 }
 
 /// Whether a body's tokens open with `{`, pair every `(`, `[` and `{` with

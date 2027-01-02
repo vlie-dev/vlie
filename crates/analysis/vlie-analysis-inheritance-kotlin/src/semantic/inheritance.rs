@@ -186,6 +186,7 @@ impl SemanticCheck for KotlinSupertypeListCheck {
 
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
+            DiagnosticKind::KMissingDependencyClass,
             DiagnosticKind::KDelegationInInterface,
             DiagnosticKind::KDelegationInExpectClass,
             DiagnosticKind::KSupertypeInitializedInInterface,
@@ -218,6 +219,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let fim = cx.import_map();
         let mut seen = FxHashSet::default();
+        let mut missing_dependencies = FxHashSet::default();
         // A class may extend at most one class; every extendable class supertype
         // beyond the first is `MANY_CLASSES_IN_SUPERTYPE_LIST`.
         let mut class_count = 0usize;
@@ -358,6 +360,34 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
                 continue;
             };
+            // FIR checks the dependency when a declaration inherits from
+            // the binary type. A named import by itself is valid even if
+            // the class file's superclass is missing from this classpath.
+            if matches!(tid.origin(cx.db()), DeclOrigin::Bytecode)
+                && let Some(missing) = vlie_declaration_index::classpath_class_missing_dependency(
+                    cx.db(),
+                    cx.file().file_id(cx.db()),
+                    tid,
+                )
+                && missing_dependencies.insert(missing.clone())
+                && let Some(owner) = node.parent()
+            {
+                let subclass_name = owner_name(&owner).unwrap_or_default();
+                let range = owner
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::KT_NAME)
+                    .map_or(ty.text_range(), |name| {
+                        text_size::TextRange::new(
+                            owner.text_range().start(),
+                            name.text_range().end(),
+                        )
+                    });
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KMissingDependencyClass,
+                    range,
+                    [missing, subclass_name],
+                ));
+            }
             let name = || last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
 
             let decl = cx.type_decl(tid);

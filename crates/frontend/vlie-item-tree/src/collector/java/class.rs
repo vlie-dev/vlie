@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use rowan::NodeOrToken;
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_parse_queries::AstNode;
@@ -17,13 +16,13 @@ use vlie_parse_queries::ast::java::{
 use vlie_syntax_kind::SyntaxKind;
 
 use super::attr::{java_annotations, java_modifiers};
-use super::{java_name, java_name_at, java_name_or_error};
+use super::{java_name, java_name_or_error};
 use crate::collector::{
     ClassItem, ClassKind, ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FunctionItem,
     InitializerItem, ItemTreeCollector, MemberItem, Modifiers, Name, ParamItem, TypeRef,
     Visibility, child_node, types,
 };
-use crate::decl_syntax::{default_value_node, parameter_nodes};
+use crate::decl_syntax::parameter_nodes;
 
 pub(crate) fn collect_class(
     col: &mut ItemTreeCollector,
@@ -33,11 +32,7 @@ pub(crate) fn collect_class(
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = java_modifiers(node);
     let annotations = java_annotations(node);
-    let name = if kind == ClassKind::Record {
-        java_name_at(node, 1).or_else(|| java_name(node))
-    } else {
-        java_name(node)
-    };
+    let name = java_name(node);
     // The type-param list, optional superclass, and body node differ per declaration
     // kind, so cast to the concrete typed node per arm. Enums and annotation types
     // have no type-param list, and only a plain class can declare a superclass.
@@ -89,7 +84,7 @@ pub(crate) fn collect_class(
     let permits = collect_type_list(node, SyntaxKind::PERMITS_LIST);
 
     let record_components = if kind == ClassKind::Record {
-        collect_record_components(col, node)
+        collect_record_components(node)
     } else {
         Box::new([])
     };
@@ -148,25 +143,22 @@ pub(crate) fn is_java_type(kind: SyntaxKind) -> bool {
 
 /// The components of the record `node`, read from the nodes
 /// [`parameter_nodes`] finds.
-pub(super) fn collect_record_components(
-    _col: &mut ItemTreeCollector,
-    node: &SyntaxNode,
-) -> Box<[ParamItem]> {
-    if RecordDecl::cast(node.clone()).is_none() {
-        return Box::new([]);
-    }
+fn collect_record_components(node: &SyntaxNode) -> Box<[ParamItem]> {
     parameter_nodes(node, Language::Java)
         .iter()
         .map(java_record_component)
         .collect()
 }
 
-pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
+fn java_record_component(node: &SyntaxNode) -> ParamItem {
     let mut type_ref = node
         .children()
         .find(|c| is_java_type(c.kind()))
         .map(|n| types::java_type_ref(&n))
         .unwrap_or(TypeRef::Error);
+    // javac reports brackets after a component's name and still reads them
+    // into its type, as it reads a method parameter's.
+    type_ref = types::java_trailing_dimensions(type_ref, node);
     // A varargs component (`String... xs`) declares a `String[]` field and
     // accessor, and the canonical constructor's varargs parameter (JLS
     // 8.10.1), modeled as a method's varargs parameter is: `VARARG` on the
@@ -389,7 +381,7 @@ pub fn synthesize_enum_members(
     // `valueOf(double)` beside it overloads it (JLS 8.9.3, 8.4.9).
     let has_value_of = members.iter().any(|m| {
         matches!(m, MemberItem::Method(f) if f.name.as_str() == "valueOf"
-            && matches!(&*f.params, [p] if names_string(&p.type_ref)))
+            && matches!(&*f.params, [p] if names_string(p.type_ref.unannotated())))
     });
     if !has_value_of {
         members.push(MemberItem::Method(FunctionItem {
@@ -442,17 +434,8 @@ fn names_string(type_ref: &TypeRef) -> bool {
 }
 
 /// The declared checked-exception types of a method/constructor (`throws A, B`).
-fn collect_throws(node: &SyntaxNode) -> Box<[crate::collector::TypeRef]> {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::THROWS_LIST)
-        .map(|tl| {
-            tl.children()
-                .filter(|c| is_java_type(c.kind()))
-                .map(|c| types::java_type_ref(&c))
-                .collect::<Vec<_>>()
-                .into_boxed_slice()
-        })
-        .unwrap_or_default()
+fn collect_throws(node: &SyntaxNode) -> Box<[TypeRef]> {
+    collect_type_list(node, SyntaxKind::THROWS_LIST)
 }
 
 // ── Class body members ────────────────────────────────────────────────────────
@@ -469,7 +452,10 @@ pub(crate) fn collect_class_body(
             SyntaxKind::METHOD_DECL => {
                 if let Some(mut m) = collect_method(col, &child) {
                     if owner_kind.members_are_implicitly_public() {
-                        if !m.has_body
+                        // JLS 9.4: a method that is none of `private`,
+                        // `default` and `static` is implicitly `abstract`,
+                        // also where a body it can't have follows it.
+                        if m.visibility != Visibility::Private
                             && !m.modifiers.contains(Modifiers::STATIC)
                             && !m.modifiers.contains(Modifiers::DEFAULT)
                         {
@@ -510,11 +496,6 @@ pub(crate) fn collect_class_body(
                     ast_id: col.alloc_id(),
                     is_static,
                 }));
-            }
-            SyntaxKind::ANNOTATION_ELEM => {
-                if let Some(m) = collect_annotation_elem(col, &child) {
-                    members.push(MemberItem::Method(m));
-                }
             }
             SyntaxKind::CLASS_DECL => {
                 if let Some(item) = collect_class(col, &child, ClassKind::Class) {
@@ -615,8 +596,11 @@ pub(crate) fn collect_method(
         m.body().is_some() || node.children().any(|c| c.kind() == SyntaxKind::BLOCK_STUB);
 
     // An annotation interface's element, which the parser reads as a
-    // method, can give a default after `default`.
-    let has_default_value = default_value_node(node, Language::Java).is_some();
+    // method, gives its default after a `default` outside the modifiers.
+    // `default {}` has no value node, so the keyword tells it.
+    let has_default_value = node
+        .children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::DEFAULT_KW);
 
     Some(FunctionItem {
         ast_id,
@@ -636,47 +620,6 @@ pub(crate) fn collect_method(
     })
 }
 
-pub(super) fn collect_annotation_elem(
-    col: &mut ItemTreeCollector,
-    node: &SyntaxNode,
-) -> Option<FunctionItem> {
-    let ast_id = col.alloc_id();
-    let (mut visibility, mut modifiers) = java_modifiers(node);
-    // JLS §9.6.1: an annotation type element is implicitly `public abstract`
-    // — no access modifier may be written on one at all. Keeping the written
-    // (empty) modifiers left it package-private, so reading such an element
-    // from another package reported J04001.
-    if visibility == Visibility::PackagePrivate {
-        visibility = Visibility::Public;
-    }
-    modifiers |= Modifiers::ABSTRACT;
-    let annotations = java_annotations(node);
-    let name = java_name_or_error(node);
-    let return_type = node
-        .children()
-        .find(|c| is_java_type(c.kind()))
-        .map(|n| types::java_type_ref(&n));
-
-    let has_default_value = default_value_node(node, Language::Java).is_some();
-
-    Some(FunctionItem {
-        ast_id,
-        name,
-        visibility,
-        modifiers,
-        type_params: Box::new([]),
-        params: Box::new([]),
-        return_type,
-        receiver_type: None,
-        context_params: Box::new([]),
-        annotations,
-        has_body: false,
-        has_expression_body: false,
-        has_default_value,
-        throws: Box::new([]),
-    })
-}
-
 pub(crate) fn collect_fields(
     col: &mut ItemTreeCollector,
     node: &SyntaxNode,
@@ -692,11 +635,10 @@ pub(crate) fn collect_fields(
         modifiers |= Modifiers::STATIC | Modifiers::FINAL;
     }
     let annotations = java_annotations(node);
-    let type_node = node.children().find(|c| is_java_type(c.kind()));
-    let type_ref = type_node
-        .as_ref()
-        .map(types::java_type_ref)
-        .unwrap_or(TypeRef::Error);
+    let type_ref = node
+        .children()
+        .find(|c| is_java_type(c.kind()))
+        .map_or(TypeRef::Error, |n| types::java_type_ref(&n));
 
     field_declarators(node)
         .map(|(name, declarator, has_initializer)| FieldItem {
@@ -704,10 +646,7 @@ pub(crate) fn collect_fields(
             name,
             visibility,
             modifiers,
-            type_ref: match declarator {
-                Some(node) => types::java_trailing_dimensions(type_ref.clone(), &node),
-                None => type_ref.clone(),
-            },
+            type_ref: types::java_trailing_dimensions(type_ref.clone(), &declarator),
             annotations: annotations.clone(),
             has_initializer,
         })
@@ -719,38 +658,16 @@ pub(crate) fn collect_fields(
 /// including on recovery nodes with missing types or names.
 pub(crate) fn field_declarators(
     node: &SyntaxNode,
-) -> impl Iterator<Item = (Name, Option<SyntaxNode>, bool)> {
-    let type_end = node
-        .children()
-        .find(|c| is_java_type(c.kind()))
-        .map(|n| n.text_range().end());
-
-    node.children_with_tokens().filter_map(move |child| {
-        let type_end = type_end?;
-        match child {
-            // First declarator: its name is a bare IDENT token after the type.
-            NodeOrToken::Token(t)
-                if t.kind() == SyntaxKind::IDENT && t.text_range().start() >= type_end =>
-            {
-                Some((Name::new(t.text()), None, false))
-            }
-            // Each declarator wraps its name in a NAME node. It can write
-            // trailing array dimensions and an initializer of its own.
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::DECLARATOR => {
-                let name_scope = n
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::NAME)
-                    .unwrap_or_else(|| n.clone());
-                let name = name_scope.children_with_tokens().find_map(|it| match it {
-                    NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t),
-                    _ => None,
-                })?;
-                let has_initializer = n.children_with_tokens().any(|e| e.kind() == SyntaxKind::EQ);
-                Some((Name::new(name.text()), Some(n), has_initializer))
-            }
-            _ => None,
-        }
-    })
+) -> impl Iterator<Item = (Name, SyntaxNode, bool)> {
+    node.children()
+        .filter(|n| n.kind() == SyntaxKind::DECLARATOR)
+        .filter_map(|declarator| {
+            let name = java_name(&declarator)?;
+            let has_initializer = declarator
+                .children_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::EQ);
+            Some((name, declarator, has_initializer))
+        })
 }
 
 pub(crate) fn collect_constructor(
@@ -766,7 +683,7 @@ pub(crate) fn collect_constructor(
         && let Some(record) = node.parent().and_then(|body| body.parent())
         && record.kind() == SyntaxKind::RECORD_DECL
     {
-        collect_record_components(col, &record)
+        collect_record_components(&record)
     } else {
         collect_param_list(node)
     };

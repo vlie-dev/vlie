@@ -20,6 +20,12 @@
 //!   and records the fault so the surrounding [`guarded`] region discards
 //!   the result without jumping over locks or destructors.
 
+mod free_tail;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use free_tail::{Extent, all_absent_pages_free};
+
 /// A copy of the range protected by the store's resize gate.
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
@@ -214,12 +220,15 @@ pub(super) fn faulted() -> bool {
     false
 }
 
-/// The probe's view of the committed extent: the data file must hold every
-/// page the latest commit names. A file cut inside a page reads as zeros
-/// instead of faulting, so this length check is the only signal for it.
+/// The probe's view of the committed extent: every live page must exist.
+/// A file cut inside a page reads as zeros instead of faulting, so the
+/// physical length check is the only signal for it. LMDB can legitimately
+/// leave the final allocated pages unwritten when they are all free.
 pub(super) struct Guard {
     file: std::fs::File,
     page_size: usize,
+    observed_len: AtomicU64,
+    free_tail: parking_lot::Mutex<Option<Extent>>,
 }
 
 impl Guard {
@@ -227,7 +236,12 @@ impl Guard {
         install()?;
         let file = std::fs::File::open(dir.join("data.mdb"))?;
         let page_size = env.unnamed_database_stat().page_size as usize;
-        Ok(Self { file, page_size })
+        Ok(Self {
+            file,
+            page_size,
+            observed_len: AtomicU64::new(0),
+            free_tail: parking_lot::Mutex::new(None),
+        })
     }
 
     /// Resolve the mapping after LMDB opens or remaps it, under exclusive access.
@@ -251,23 +265,89 @@ impl Guard {
     /// Whether the file still holds the latest commit. Call it inside a
     /// [`guarded`] region, because the commit number is read from the map.
     pub(super) fn extent_intact(&self, env: &crate::Env) -> bool {
-        if !self
-            .file
-            .metadata()
-            .is_ok_and(|m| m.len() >= (2 * self.page_size) as u64)
-        {
-            return false;
+        loop {
+            // Read the previous physical high-water mark before sampling
+            // length, so another writer growing the file cannot make our
+            // earlier observation appear to be a truncation.
+            let observed = self.observed_len.load(Ordering::Relaxed);
+            let Some(extent) = self.sample_extent(env, observed) else {
+                return false;
+            };
+            let Some(end) = extent
+                .last_page
+                .checked_add(1)
+                .and_then(|pages| pages.checked_mul(self.page_size))
+            else {
+                return false;
+            };
+            if extent.bytes >= end {
+                if extent.bytes as u64 > observed {
+                    self.observed_len
+                        .fetch_max(extent.bytes as u64, Ordering::Relaxed);
+                }
+                return true;
+            }
+
+            // LMDB's metadata can name free pages it never materialized.
+            // Prove the absent tail consists exclusively of free pages;
+            // reuse that proof only for this exact commit and file size.
+            let mut proof = self.free_tail.lock();
+            let Some(current) = self.sample_extent(env, self.observed_len.load(Ordering::Relaxed))
+            else {
+                return false;
+            };
+            if current.bytes < extent.bytes {
+                return false;
+            }
+            if current != extent {
+                continue;
+            }
+            if *proof != Some(extent) {
+                let free = all_absent_pages_free(&self.file, self.page_size, extent);
+                let Some(after) =
+                    self.sample_extent(env, self.observed_len.load(Ordering::Relaxed))
+                else {
+                    return false;
+                };
+                if after.bytes < extent.bytes {
+                    return false;
+                }
+                if extent != after {
+                    // The disk-page read did not see a stable commit. It
+                    // cannot decide the older or newer extent; resample.
+                    continue;
+                }
+                if !free {
+                    return false;
+                }
+                *proof = Some(extent);
+            }
+            if extent.bytes as u64 > observed {
+                self.observed_len
+                    .fetch_max(extent.bytes as u64, Ordering::Relaxed);
+            }
+            return true;
         }
-        // Sample the length *after* reading the commit, so concurrent growth
-        // can't make a valid commit look truncated.
-        // SAFETY: `mdb_env_info` only reads the meta page with no locks or allocations.
-        let Ok(info) = (unsafe { try_read(|| env.info()) }) else {
-            return false;
-        };
-        info.last_page_number
-            .checked_add(1)
-            .and_then(|pages| pages.checked_mul(self.page_size))
-            .is_some_and(|end| self.file.metadata().is_ok_and(|m| m.len() >= end as u64))
+    }
+
+    fn sample_extent(&self, env: &crate::Env, observed: u64) -> Option<Extent> {
+        let minimum = observed.max(self.page_size.checked_mul(2)? as u64);
+        if self.file.metadata().ok()?.len() < minimum {
+            return None;
+        }
+        // Sample length after the commit, so concurrent growth can't make
+        // a valid commit look truncated. SAFETY: mdb_env_info reads the meta
+        // page without locks or allocations.
+        let info = unsafe { try_read(|| env.info()) }.ok()?;
+        let bytes = self.file.metadata().ok()?.len();
+        if bytes < minimum {
+            return None;
+        }
+        Some(Extent {
+            id: info.last_txn_id,
+            last_page: info.last_page_number,
+            bytes: usize::try_from(bytes).ok()?,
+        })
     }
 }
 

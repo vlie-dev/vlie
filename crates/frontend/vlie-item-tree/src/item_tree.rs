@@ -10,7 +10,6 @@
 use std::sync::Arc;
 
 use rkyv::{Archive, Deserialize as Decode, Serialize as Encode};
-use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 use vlie_core::FileId;
 pub use vlie_type_model::Nullability;
@@ -34,7 +33,7 @@ impl From<WireNullability> for Nullability {
 }
 
 /// Identifier stored inline or in shared string storage. Cheap to clone.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub struct Name(SmolStr);
 
 impl Name {
@@ -65,7 +64,7 @@ impl std::fmt::Display for Name {
 /// Qualified package / module name (e.g. `com.example.app`).
 ///
 /// Stored as a sequence of [`Name`] segments for efficient prefix matching.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub struct PackageName(pub Box<[Name]>);
 
 impl PackageName {
@@ -82,7 +81,7 @@ impl PackageName {
 ///
 /// This is a plain data struct (not a Salsa tracked struct). It is returned
 /// wrapped in `Arc` from the `item_tree` Salsa query.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ItemTree {
     /// File whose declaration surface this tree summarizes.
     #[rkyv(with = vlie_store::rkyv_with::Coordinate)]
@@ -120,7 +119,7 @@ pub struct FileHeader {
 /// source span is file-local position data that shifts with every edit above
 /// it, so it lives in [`crate::queries::import_spans`], index for index with
 /// [`ItemTree::imports`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub enum ImportItem {
     /// `import com.example.Foo` (+ optional `as Alias`)
     Named {
@@ -144,9 +143,7 @@ pub enum ImportItem {
 }
 
 /// Visibility levels — Java + Kotlin unified.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub enum Visibility {
     Public,
     Protected,
@@ -174,9 +171,7 @@ impl ArchivedVisibility {
 ///
 /// Covers both Java and Kotlin modifiers. Uses `u64` to leave room for future
 /// flags as both languages continue to evolve.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub struct Modifiers(pub u64);
 
 impl Modifiers {
@@ -277,10 +272,6 @@ impl Modifiers {
     pub fn is_companion(self) -> bool {
         self.contains(Self::COMPANION)
     }
-
-    pub fn is_non_sealed(self) -> bool {
-        self.contains(Self::NON_SEALED)
-    }
 }
 
 impl std::ops::BitOr for Modifiers {
@@ -312,7 +303,7 @@ impl Default for Modifiers {
 /// An annotation instance (not the annotation class declaration).
 ///
 /// Preserves the annotation name and the argument facts used by semantic checks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct Annotation {
     /// Annotation type name (unresolved, e.g. `"Override"`, `"JvmName"`).
     pub name: Name,
@@ -346,7 +337,7 @@ impl Annotation {
 }
 
 /// One argument in an annotation usage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 #[rkyv(serialize_bounds(__S: rkyv::ser::Sharing + rkyv::ser::Writer + rkyv::ser::Allocator, __S::Error: rkyv::rancor::Source))]
 #[rkyv(deserialize_bounds(__D: rkyv::de::Pooling, __D::Error: rkyv::rancor::Source))]
 #[rkyv(bytecheck(bounds(__C: rkyv::validation::ArchiveContext + rkyv::validation::SharedContext, __C::Error: rkyv::rancor::Source)))]
@@ -416,10 +407,12 @@ pub enum ClassParameterRole {
 impl ClassParameterRole {
     /// Whether an annotation with the use-site target `use_site` is on this
     /// declaration. One without a target is on both, because either can be
-    /// what its class allows.
+    /// what its class allows, and one with `all` is on every declaration.
     pub fn has(self, use_site: Option<&str>) -> bool {
         match self {
-            ClassParameterRole::Parameter => use_site.is_none_or(|target| target == "param"),
+            ClassParameterRole::Parameter => {
+                use_site.is_none_or(|target| matches!(target, "param" | "all"))
+            }
             ClassParameterRole::Property => use_site != Some("param"),
         }
     }
@@ -430,7 +423,7 @@ impl ClassParameterRole {
 /// Note: [`Modifiers::REIFIED`] is a transient parsing artifact. It is
 /// transferred to [`TypeParam::is_reified`] during ItemTree extraction and
 /// never stored on a `TypeParam`'s modifier set.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct TypeParam {
     pub name: Name,
     /// Upper bounds (`extends`/`:` clause).
@@ -446,9 +439,7 @@ pub struct TypeParam {
 }
 
 /// Kotlin type-parameter variance.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub enum Variance {
     Invariant,
     /// Kotlin `out`.
@@ -458,7 +449,7 @@ pub enum Variance {
 }
 
 /// Top-level declaration item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub enum Item {
     /// Shared, so a class's declaration holds its own item without a copy
     /// and without the rest of the file (ADR-0862).
@@ -476,9 +467,7 @@ pub enum Item {
 /// Discriminator for class-like declarations.
 ///
 /// Embedded in [`ClassItem`] to avoid a proliferation of similar `Item` variants.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub enum ClassKind {
     Class,
     Interface,
@@ -537,7 +526,7 @@ impl ClassKind {
 }
 
 /// A class, interface, enum, record, annotation type, or Kotlin object.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 #[rkyv(serialize_bounds(__S: rkyv::ser::Sharing + rkyv::ser::Writer + rkyv::ser::Allocator, __S::Error: rkyv::rancor::Source))]
 #[rkyv(deserialize_bounds(__D: rkyv::de::Pooling, __D::Error: rkyv::rancor::Source))]
 #[rkyv(bytecheck(bounds(__C: rkyv::validation::ArchiveContext + rkyv::validation::SharedContext, __C::Error: rkyv::rancor::Source)))]
@@ -565,19 +554,6 @@ pub struct ClassItem {
 }
 
 impl ClassItem {
-    /// Whether this class is an opt-in *marker*: an `annotation class` itself
-    /// annotated with `@RequiresOptIn` (or the deprecated `@Experimental`), which
-    /// makes any API it annotates require opt-in at the use site. Matched by the
-    /// marker annotation's simple name — the standard, qualifier-independent way
-    /// opt-in markers are recognized.
-    pub fn is_optin_marker(&self) -> bool {
-        self.kind == ClassKind::AnnotationDecl
-            && self
-                .annotations
-                .iter()
-                .any(|a| a.simple_name_is("RequiresOptIn") || a.simple_name_is("Experimental"))
-    }
-
     /// Whether this is a Java enum that is implicitly sealed because one of
     /// its constants has a class body (JLS 8.9); every other enum is
     /// implicitly final.
@@ -591,7 +567,7 @@ impl ClassItem {
 }
 
 /// A function or method declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct FunctionItem {
     pub ast_id: FileAstId,
     pub name: Name,
@@ -622,7 +598,7 @@ pub struct FunctionItem {
 }
 
 /// A Kotlin property declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct PropertyItem {
     pub ast_id: FileAstId,
     pub name: Name,
@@ -662,7 +638,7 @@ pub struct PropertyItem {
 
 /// A Kotlin property's explicit backing field. Code inside the class or file
 /// that declares the property reads the field through the property's name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ExplicitBackingField {
     /// `None` when the field's type is its initializer's.
     pub type_ref: Option<TypeRef>,
@@ -670,7 +646,7 @@ pub struct ExplicitBackingField {
 }
 
 /// One explicitly written property accessor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct PropertyAccessor {
     /// Declaration identity of the accessor.
     pub ast_id: FileAstId,
@@ -708,29 +684,10 @@ impl PropertyItem {
             None => self.type_ref.as_ref(),
         }
     }
-
-    /// Whether this property has a backing field that the constructor / an `init`
-    /// block must assign on every path (the `MustBeInitialized` candidate).
-    ///
-    /// Sound (no false positives): a property requires backing-field
-    /// initialization only when it is concrete (`!ABSTRACT`), not `lateinit`, has
-    /// no initializer, is not delegated (`by`), and has no custom getter — a
-    /// custom getter supplies reads without a backing field. Interface / abstract
-    /// members and computed properties are excluded, so a property that clears
-    /// this bar genuinely leaves an uninitialized field unless an `init` block
-    /// assigns it. An extension property (which never has a backing field) is
-    /// likewise excluded.
-    pub fn requires_backing_field_init(&self) -> bool {
-        !self.modifiers.contains(Modifiers::ABSTRACT)
-            && !self.modifiers.contains(Modifiers::LATEINIT)
-            && !self.has_value()
-            && !self.has_getter
-            && self.receiver_type.is_none()
-    }
 }
 
 /// A Java field declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct FieldItem {
     pub ast_id: FileAstId,
     pub name: Name,
@@ -744,7 +701,7 @@ pub struct FieldItem {
 }
 
 /// A constructor declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ConstructorItem {
     pub ast_id: FileAstId,
     pub visibility: Visibility,
@@ -760,7 +717,7 @@ pub struct ConstructorItem {
 
 /// A Java instance or static initializer block (JLS 8.6, 8.7): a body of its
 /// own, which javac attributes and checks like a method's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct InitializerItem {
     pub ast_id: FileAstId,
     /// Whether it is a `static` initializer.
@@ -768,7 +725,7 @@ pub struct InitializerItem {
 }
 
 /// An enum constant declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 #[rkyv(serialize_bounds(__S: rkyv::ser::Sharing + rkyv::ser::Writer + rkyv::ser::Allocator, __S::Error: rkyv::rancor::Source))]
 #[rkyv(deserialize_bounds(__D: rkyv::de::Pooling, __D::Error: rkyv::rancor::Source))]
 #[rkyv(bytecheck(bounds(__C: rkyv::validation::ArchiveContext + rkyv::validation::SharedContext, __C::Error: rkyv::rancor::Source)))]
@@ -791,7 +748,7 @@ pub struct EnumConstantItem {
 }
 
 /// A Kotlin `typealias` declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct TypeAliasItem {
     /// Includes expect and actual on platform aliases.
     pub modifiers: Modifiers,
@@ -805,7 +762,7 @@ pub struct TypeAliasItem {
 }
 
 /// A Java `module-info` declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ModuleItem {
     pub ast_id: FileAstId,
     pub name: Name,
@@ -819,35 +776,35 @@ pub struct ModuleItem {
 /// `requires [transitive] [static] <module>;`
 ///
 /// `modifiers`: only [`Modifiers::STATIC`] and [`Modifiers::TRANSITIVE`] are meaningful.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ModuleRequires {
     pub module_name: PackageName,
     pub modifiers: Modifiers,
 }
 
 /// `exports <package> [to <module>, ...];`
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ModuleExports {
     pub package: PackageName,
     pub to: Box<[PackageName]>,
 }
 
 /// `opens <package> [to <module>, ...];`
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ModuleOpens {
     pub package: PackageName,
     pub to: Box<[PackageName]>,
 }
 
 /// `provides <service> with <impl>, ...;`
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ModuleProvides {
     pub service: TypeRef,
     pub impls: Box<[TypeRef]>,
 }
 
 /// A function / constructor parameter or record component.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub struct ParamItem {
     pub name: Name,
     pub type_ref: TypeRef,
@@ -866,7 +823,7 @@ impl ParamItem {
 }
 
 /// A member of a class body.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 pub enum MemberItem {
     Method(FunctionItem),
     Field(FieldItem),
@@ -927,7 +884,7 @@ impl MemberItem {
 ///
 /// Resolution is a semantic-layer concern and must not happen inside ItemTree
 /// extraction (which must remain single-file and parse-only).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Eq, Archive, Encode, Decode)]
 #[rkyv(serialize_bounds(__S: rkyv::ser::Sharing + rkyv::ser::Writer + rkyv::ser::Allocator, __S::Error: rkyv::rancor::Source))]
 #[rkyv(deserialize_bounds(__D: rkyv::de::Pooling, __D::Error: rkyv::rancor::Source))]
 #[rkyv(bytecheck(bounds(__C: rkyv::validation::ArchiveContext + rkyv::validation::SharedContext, __C::Error: rkyv::rancor::Source)))]
@@ -958,7 +915,6 @@ pub enum TypeRef {
         #[rkyv(omit_bounds)]
         element: Box<TypeRef>,
         /// Nullability of this array dimension.
-        #[serde(default = "platform_array_nullability")]
         #[rkyv(with = WireNullability)]
         nullable: Nullability,
     },
@@ -1016,13 +972,19 @@ pub enum TypeRef {
 
 impl TypeRef {
     /// This type made nullable when `use_site` is, as `Alias?` makes the
-    /// type `Alias` stands for.
+    /// type `Alias` stands for. `T & Any` turns into `T?`.
     pub fn or_nullable(mut self, use_site: Nullability) -> Self {
         if use_site == Nullability::Nullable {
             let mut ty = &mut self;
             loop {
                 match ty {
-                    TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {
+                    TypeRef::DefinitelyNonNull(inner) => {
+                        *ty = std::mem::replace(&mut **inner, TypeRef::Error);
+                    }
+                    TypeRef::Named { nullable, .. }
+                    | TypeRef::Function { nullable, .. }
+                    | TypeRef::Array { nullable, .. }
+                    | TypeRef::TypeVariable { nullable, .. } => {
                         *nullable = Nullability::Nullable;
                         break;
                     }
@@ -1033,10 +995,6 @@ impl TypeRef {
         }
         self
     }
-}
-
-fn platform_array_nullability() -> Nullability {
-    Nullability::Unknown
 }
 
 impl TypeRef {
@@ -1144,7 +1102,10 @@ impl TypeRef {
         };
         let (name, prefix) = qualifier.split_last()?;
         let (type_args, prefix_args) = match qualifier_args.split_last() {
-            Some((last, rest)) => (last.clone(), rest.into()),
+            Some((last, rest)) if rest.iter().any(|args| !args.is_empty()) => {
+                (last.clone(), rest.into())
+            }
+            Some((last, _)) => (last.clone(), Box::default()),
             None => (Box::default(), Box::default()),
         };
         Some(TypeRef::Named {
@@ -1158,9 +1119,7 @@ impl TypeRef {
 }
 
 /// JVM primitive types.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub enum PrimitiveType {
     Boolean,
     Byte,
@@ -1174,9 +1133,7 @@ pub enum PrimitiveType {
 }
 
 /// Wildcard bound direction.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub enum WildcardBound {
     /// `? extends T` (Java) / `out T` (Kotlin use-site variance).
     Extends,
@@ -1193,7 +1150,5 @@ pub enum WildcardBound {
 ///
 /// Survives reparsing as long as the declaration keeps its position in the
 /// file-wide declaration walk.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Archive, Encode, Decode)]
 pub struct FileAstId(pub u32);

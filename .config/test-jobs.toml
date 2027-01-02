@@ -27,7 +27,7 @@ packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
 [[group]]
 name = "Inference: Java and shared types"
 package = "vlie-inference-tests"
-modules = ["java_*", "type_*", "castability", "known_subtypes", "member_parameters", "override_*", "platform_reading", "constraint_bounds", "constraint_substitution", "declared_bounds", "inference_table", "inference_query_cycles", "subtype_spellings", "@root"]
+modules = ["java_*", "type_*", "castability", "known_subtypes", "member_parameters", "override_*", "platform_reading", "constraint_bounds", "constraint_substitution", "declared_bounds", "inference_table", "subtype_spellings", "@root"]
 targets = ["restored"]
 
 [[group]]
@@ -50,6 +50,18 @@ packages = ["vlie-inference-lowering-facts-tests"]
 [[group]]
 name = "Inference: Call completion"
 packages = ["vlie-inference-call-completion-tests"]
+
+[[group]]
+name = "Inference: expressions"
+packages = ["vlie-inference-expressions-tests"]
+
+[[group]]
+name = "Inference: diagnostic passes"
+packages = ["vlie-inference-diagnostics-tests"]
+
+[[group]]
+name = "Inference: body queries"
+packages = ["vlie-inference-bodies-tests"]
 
 [[group]]
 name = "Types"

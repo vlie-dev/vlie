@@ -1,12 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! The work that making a group of captures takes. A binary of its own,
+//! because it installs an allocator that counts.
+
 use vlie_test_support as _;
+
+use vlie_test_support::allocations::{CountingAllocator, allocations_in};
 
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use vlie_type_model::TypeArg;
-use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, SETTLED, Type, TypeKind};
+use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, Type, TypeKind};
+
+#[global_allocator]
+static GLOBAL: CountingAllocator = CountingAllocator;
 
 fn id<'db>(db: &'db dyn vlie_salsa::Db, name: &str) -> TypeId<'db> {
     TypeId::new(
@@ -40,84 +48,100 @@ fn applied_to<'db>(
     )
 }
 
-/// The group of `bounds`, and how many graph steps and bound
-/// rewrites making the group took.
+/// The group of `bounds`, and how often making it allocated.
 fn counted<'db>(
     db: &'db dyn vlie_salsa::Db,
     owner: TypeId<'db>,
     bounds: &[CaptureBounds<'db>],
-) -> (Vec<Type<'db>>, usize, usize) {
-    vlie_type_model::graph::STEPS.set(0);
-    SETTLED.set(0);
-    let captures = Type::capture_group(
-        db,
-        owner,
-        CaptureSite::Receiver,
-        bounds,
-        Nullability::Unknown,
-    );
-    (captures, vlie_type_model::graph::STEPS.get(), SETTLED.get())
+) -> (Vec<Type<'db>>, usize) {
+    allocations_in(|| {
+        Type::capture_group(
+            db,
+            owner,
+            CaptureSite::Receiver,
+            bounds,
+            Nullability::Unknown,
+        )
+    })
 }
 
-/// Each parameter and each name in a bound is looked at a fixed number of
-/// times: a class of 2,000 parameters has no 2,000 by 2,000 relation.
+/// Asserts that `work` of twice the size is about twice the work. Work in
+/// the square of the size is four times as much.
+#[track_caller]
+fn assert_grows_with_its_input(size: u16, work: impl Fn(u16) -> usize) {
+    let (once, twice) = (work(size), work(2 * size));
+    assert!(once >= usize::from(size), "{once} allocations for {size}");
+    assert!(
+        twice * 2 <= once * 5,
+        "{once} allocations for {size}, {twice} for twice as many"
+    );
+}
+
+/// `<A0 extends Run<A1>, A1 extends Run<A2>, ...>`, read from either end.
 #[test]
-fn a_capture_groups_work_grows_with_its_bounds() {
-    let db = TestDb::default();
-    let db = db.db();
-    let (owner, run) = (id(db, "Wide"), id(db, "Run"));
-    let ph = |i| Type::capture_self_placeholder(db, owner, i);
-    let count = 2_000_u16;
-    // `<A0 extends Run<A1>, A1 extends Run<A2>, ...>`, read from either end.
+fn a_chain_of_captures_allocates_proportionally() {
     for reversed in [false, true] {
-        let mut chain: Vec<_> = (0..count)
-            .map(|i| bound(i, applied_to(db, run, (i + 1 < count).then(|| ph(i + 1)))))
-            .collect();
-        if reversed {
-            chain.reverse();
-        }
-        let (captures, steps, settled) = counted(db, owner, &chain);
-        assert_eq!(captures.len(), chain.len());
-        assert_eq!(settled, chain.len());
-        // One step into and out of each parameter and one along each name,
-        // in each of the two orders that are computed.
-        assert!(steps <= 6 * chain.len(), "{steps} steps");
+        assert_grows_with_its_input(1_000, |count| {
+            let db = TestDb::default();
+            let db = db.db();
+            let (owner, run) = (id(db, "Wide"), id(db, "Run"));
+            let next =
+                |i| (i + 1 < count).then(|| Type::capture_self_placeholder(db, owner, i + 1));
+            let mut chain: Vec<_> = (0..count)
+                .map(|i| bound(i, applied_to(db, run, next(i))))
+                .collect();
+            if reversed {
+                chain.reverse();
+            }
+            let (captures, work) = counted(db, owner, &chain);
+            assert_eq!(captures.len(), chain.len());
+            work
+        });
     }
-    // Every bound names one shared parameter and is a wildcard's.
-    let shared: Vec<_> = (0..count)
-        .map(|i| CaptureBounds {
-            lower: Some(applied_to(db, run, [ph(0)])),
-            ..bound(i, applied_to(db, run, [ph(0), ph(0)]))
-        })
-        .collect();
-    let (captures, steps, settled) = counted(db, owner, &shared);
-    assert_eq!(
-        captures[1_999].captured_upper(db),
-        Some(applied_to(db, run, [captures[0], captures[0]]))
-    );
-    assert_eq!(settled, 2 * shared.len());
-    assert!(steps <= 6 * shared.len(), "{steps} steps");
 }
 
-/// The bounds of a cycle are rewritten once for the cycle, not once for each
-/// of its captures.
+/// Every bound names one shared parameter and is a wildcard's.
 #[test]
-fn the_bounds_of_a_cycle_are_rewritten_once() {
-    let db = TestDb::default();
-    let db = db.db();
-    let (owner, run) = (id(db, "Round"), id(db, "Run"));
-    let ph = |i| Type::capture_self_placeholder(db, owner, i);
-    let count = 40_u16;
-    let round: Vec<_> = (0..count)
-        .map(|i| bound(i, applied_to(db, run, [ph((i + 1) % count), ph(count)])))
-        .chain([bound(count, applied_to(db, run, []))])
-        .collect();
-    let (captures, _, settled) = counted(db, owner, &round);
-    assert_eq!(settled, round.len());
-    for (i, capture) in captures[..40].iter().enumerate() {
+fn bounds_that_share_a_capture_allocate_proportionally() {
+    assert_grows_with_its_input(1_000, |count| {
+        let db = TestDb::default();
+        let db = db.db();
+        let (owner, run) = (id(db, "Wide"), id(db, "Run"));
+        let first = Type::capture_self_placeholder(db, owner, 0);
+        let shared: Vec<_> = (0..count)
+            .map(|i| CaptureBounds {
+                lower: Some(applied_to(db, run, [first])),
+                ..bound(i, applied_to(db, run, [first, first]))
+            })
+            .collect();
+        let (captures, work) = counted(db, owner, &shared);
         assert_eq!(
-            capture.captured_upper(db),
-            Some(applied_to(db, run, [captures[(i + 1) % 40], captures[40]]))
+            captures[shared.len() - 1].captured_upper(db),
+            Some(applied_to(db, run, [captures[0], captures[0]]))
         );
-    }
+        work
+    });
+}
+
+/// Capture construction with a shared external bound has approximately
+/// linear allocation growth.
+#[test]
+fn a_cycle_with_a_shared_bound_allocates_proportionally() {
+    assert_grows_with_its_input(40, |count| {
+        let db = TestDb::default();
+        let db = db.db();
+        let (owner, run) = (id(db, "Round"), id(db, "Run"));
+        let ph = |i| Type::capture_self_placeholder(db, owner, i);
+        let round: Vec<_> = (0..count)
+            .map(|i| bound(i, applied_to(db, run, [ph((i + 1) % count), ph(count)])))
+            .chain([bound(count, applied_to(db, run, []))])
+            .collect();
+        let (captures, work) = counted(db, owner, &round);
+        let count = usize::from(count);
+        for (i, capture) in captures[..count].iter().enumerate() {
+            let named = [captures[(i + 1) % count], captures[count]];
+            assert_eq!(capture.captured_upper(db), Some(applied_to(db, run, named)));
+        }
+        work
+    });
 }

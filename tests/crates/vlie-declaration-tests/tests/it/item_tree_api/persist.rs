@@ -132,7 +132,17 @@ fn a_sibling_worktree_starts_warm_and_edits_only_its_own_view() {
     let cache = tempfile::tempdir().unwrap();
     let [main, linked] = worktrees(dir.path());
     let indexes = [erased::<ItemTreeIndex>(), erased::<TypeIndexPersist>()];
-    let open = |root: &Path| open_workspace_store_in(root, cache.path(), &indexes).unwrap();
+    let open = |root: &Path| {
+        open_workspace_store_for_toolchain_in(
+            root,
+            cache.path(),
+            vlie_project_model::load_workspace_model_fingerprint(root),
+            None,
+            None,
+            &indexes,
+        )
+        .unwrap()
+    };
     let (first, second) = (open(&main), open(&linked));
     assert!(Arc::ptr_eq(first.shared(), second.shared()));
 
@@ -679,7 +689,9 @@ fn worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_li
         &vlie_core::logical_path(&root.join("A.java")),
         "package p; class A {}",
     );
-    let first_store = open_workspace_store_for_model_in(&root, cache.path(), 1, &indexes).unwrap();
+    let first_store =
+        open_workspace_store_for_toolchain_in(&root, cache.path(), 1, None, None, &indexes)
+            .unwrap();
     let first_weak = Arc::downgrade(first_store.shared());
     assert_eq!(persist(&db, &first_store, &[src], &indexes).unwrap(), 1);
     assert_eq!(load(&mut db, &first_store, &[src], &indexes), 1);
@@ -695,7 +707,8 @@ fn worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_li
     // Churn through distinct configuration salts; every idle store retires on drop.
     for model in 2..=12u64 {
         let store =
-            open_workspace_store_for_model_in(&root, cache.path(), model, &indexes).unwrap();
+            open_workspace_store_for_toolchain_in(&root, cache.path(), model, None, None, &indexes)
+                .unwrap();
         let weak = Arc::downgrade(store.shared());
         assert_eq!(persist(&db, &store, &[src], &indexes).unwrap(), 1);
         drop(store);

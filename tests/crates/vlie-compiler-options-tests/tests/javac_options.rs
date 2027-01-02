@@ -573,3 +573,93 @@ fn malformed_and_trailing_options_do_not_panic() {
     dup.find_missing_path_elements_with(Path::new("/virtual"), &probe);
     assert_eq!(dup.missing_path_elements, [PathBuf::from("missing.jar")]);
 }
+
+#[test]
+fn a_modular_maven_compilation_infers_its_module_path() {
+    let archives = [
+        "library-1.0.jar",
+        "plain-classes",
+        "module-classes",
+        "declared.jar",
+    ]
+    .map(PathBuf::from);
+    let declared =
+        |path: &Path| path == Path::new("module-classes") || path == Path::new("declared.jar");
+    let inherited = parse(&["--release", "17"]);
+    let own = parse(&["--release", "21"]);
+    for (own_options, release) in [(None, &inherited), (Some(own.clone()), &own)] {
+        let options = inherited
+            .for_build_compilation(own_options, Some("maven"), true, &archives, declared)
+            .unwrap();
+        assert_eq!(
+            options.module_path,
+            [
+                archives[0].clone(),
+                archives[2].clone(),
+                archives[3].clone()
+            ]
+        );
+        let mut expected = release.clone();
+        expected.module_path = options.module_path.clone();
+        assert_eq!(options, expected);
+    }
+    let explicit = parse(&["--module-path", "explicit.jar"]);
+    assert!(
+        explicit
+            .for_build_compilation(None, Some("maven"), true, &archives, declared)
+            .is_none()
+    );
+    assert_eq!(
+        inherited.for_build_compilation(
+            Some(explicit.clone()),
+            Some("maven"),
+            true,
+            &archives,
+            declared
+        ),
+        Some(explicit.clone())
+    );
+    assert_eq!(
+        explicit
+            .for_build_compilation(Some(own.clone()), Some("maven"), true, &archives, declared)
+            .unwrap()
+            .module_path,
+        [
+            archives[0].clone(),
+            archives[2].clone(),
+            archives[3].clone()
+        ]
+    );
+    assert!(
+        inherited
+            .for_build_compilation(None, Some("maven"), false, &archives, declared)
+            .is_none()
+    );
+    assert!(
+        inherited
+            .for_build_compilation(None, Some("maven"), true, &archives[1..2], declared)
+            .is_none()
+    );
+    assert_eq!(
+        inherited.for_build_compilation(
+            Some(own.clone()),
+            Some("maven"),
+            false,
+            &archives,
+            declared
+        ),
+        Some(own)
+    );
+    let gradle = inherited
+        .for_build_compilation(None, Some("gradle"), true, &archives, declared)
+        .unwrap();
+    assert_eq!(
+        gradle.module_path,
+        [archives[2].clone(), archives[3].clone()]
+    );
+    assert!(
+        inherited
+            .for_build_compilation(None, Some("bazel"), true, &archives, declared)
+            .is_none()
+    );
+}

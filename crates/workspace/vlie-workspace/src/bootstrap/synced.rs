@@ -378,15 +378,14 @@ pub(super) fn synced_modules(
             // options name the manifest class path entries javac doesn't
             // find; either needs options of the compilation's own.
             let gradle = config.build_system.as_deref() == Some("gradle");
+            let maven = config.build_system.as_deref() == Some("maven");
             let compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>> =
                 derived
                     .iter()
                     .zip(comp_javac_raw)
                     .filter_map(|(c, own_javac)| {
-                        let mut own_options = own_javac.is_some();
-                        let mut javac = own_javac.unwrap_or_else(|| module_javac_raw.clone());
                         let class_path = m.compilation_archives(config, c);
-                        let modular = gradle
+                        let modular = (gradle || maven)
                             && c.source_roots.iter().any(|r| {
                                 overlay_file_exists(
                                     &vlie_core::join_path(workspace_root, Path::new(r))
@@ -394,10 +393,15 @@ pub(super) fn synced_modules(
                                     overlay,
                                 )
                             });
-                        if modular && javac.module_path.is_empty() {
-                            javac.module_path = gradle_module_path(&class_path, &mut archive_cache);
-                            own_options |= !javac.module_path.is_empty();
-                        }
+                        let selected = module_javac_raw.for_build_compilation(
+                            own_javac,
+                            config.build_system.as_deref(),
+                            modular,
+                            &class_path,
+                            |entry| archive_cache.declares_module(entry),
+                        );
+                        let mut own_options = selected.is_some();
+                        let mut javac = selected.unwrap_or_else(|| module_javac_raw.clone());
                         let class_path: Vec<PathBuf> = if javac.module_path.is_empty() {
                             class_path
                         } else {

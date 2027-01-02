@@ -234,7 +234,8 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_provider_api/kotlin_api.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
@@ -437,6 +438,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/type_index_api/source_callables.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-ide-tests/tests/core/access_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_members.rs]
@@ -660,8 +662,8 @@ boundary.
 - tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs,
   tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
   tests/crates/vlie-salsa-tests/tests/it/refinement.rs,
-  crates/frontend/vlie-declaration-index/src/actuals.rs,
   tests/crates/vlie-declaration-tests/tests/it/actual_views.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_query_api/actuals.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
   tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs]
 
@@ -753,6 +755,9 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/kotlin_diagnostics.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/mixed_language.rs,
+  tests/crates/vlie-inference-bodies-tests/src/former_body_inference/overloads_and_callbacks.rs,
   tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
   tests/crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,

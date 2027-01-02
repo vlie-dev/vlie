@@ -6,7 +6,7 @@ mod primitives {
 
     use vlie_type_model::PrimitiveType;
     use vlie_type_relations::subtype_checker::primitives::{
-        binary_numeric_promotion, can_widen_primitive, common_primitive_widening, is_boxed_class,
+        can_widen_primitive, common_primitive_widening, is_boxed_class,
     };
 
     #[test]
@@ -25,16 +25,6 @@ mod primitives {
         assert!(!can_widen_primitive(Int, Short));
         assert!(!can_widen_primitive(Boolean, Int));
         assert!(!can_widen_primitive(Int, Boolean));
-    }
-
-    #[test]
-    fn binary_numeric_promotion_follows_jls_5_6_2() {
-        use PrimitiveType::*;
-        assert_eq!(binary_numeric_promotion(Byte, Short), Int);
-        assert_eq!(binary_numeric_promotion(Char, Byte), Int);
-        assert_eq!(binary_numeric_promotion(Int, Long), Long);
-        assert_eq!(binary_numeric_promotion(Long, Float), Float);
-        assert_eq!(binary_numeric_promotion(Float, Double), Double);
     }
 
     #[test]

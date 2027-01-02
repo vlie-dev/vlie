@@ -52,8 +52,6 @@ pub fn extract_item_tree(file: FileId, root: &SyntaxNode, language: Language) ->
     col.finish()
 }
 
-pub use constants::type_annotations;
-
 /// Where each import [`extract_item_tree`] reads from `root` is written,
 /// index for index with its [`ItemTree::imports`]: both read each import
 /// node through one function, so an import enters both or neither.
@@ -187,9 +185,7 @@ pub fn class_item_from_node(
     if !matches!(language, Language::Java) {
         return match node.kind() {
             SyntaxKind::KT_CLASS_DECL => kotlin::decl::collect_class(&mut col, node),
-            SyntaxKind::KT_OBJECT_DECL => {
-                kotlin::decl::collect_object(&mut col, node, ClassKind::Object)
-            }
+            SyntaxKind::KT_OBJECT_DECL => kotlin::decl::collect_object(&mut col, node),
             _ => None,
         };
     }

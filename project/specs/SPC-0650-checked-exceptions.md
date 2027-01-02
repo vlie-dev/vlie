@@ -54,8 +54,8 @@ A type is checked if and only if it is a subtype of
 
 Both
 `vlie_analysis::semantic::java::checked::is_checked_exception(cx, checker, tid) -> Option<bool>`
-and `vlie_inference_bodies::walk::checked::Anchors::is_checked`
-implement the same rule:
+and `vlie_inference_diagnostics::checked::Anchors::is_checked` implement
+the same rule:
 
 1. Resolve `java.lang.Throwable`; if it cannot be resolved, return
    `None` (skip the entire checked-exception family, `REQ-2851`).
@@ -154,13 +154,13 @@ The walker tracks:
 
 | Code                                           | Rule                                                                                                                                                                       | Location                                    |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `J23001 UnreportedCheckedException`            | Checked exception from `throw`, method call, constructor call, or expression-resource `close` escaping both enclosing `catch` clauses and the method/lambda's `throws`.    | `vlie-inference-bodies/src/walk/checked.rs` |
-| `J23002 UnreportedExceptionDefaultConstructor` | Implicit default constructor (`DEFAULT_CONSTRUCTOR_SLOT` or local default constructor) whose `super` invokes a superclass constructor declaring a checked exception.       | `vlie-inference-bodies/src/walk/checked.rs` |
-| `J23003 ExceptionNeverThrownInTry`             | `catch` of a checked type absent from the `try` body's thrown set (including TWR implicit `close`), emitted only when that thrown set is fully known (`REQ-5105`).         | `vlie-inference-bodies/src/walk/checked.rs` |
-| `J23005 UnreportedExceptionImplicitClose`      | Declared try-with-resources variable whose implicit `close` throws an unhandled checked exception.                                                                         | `vlie-inference-bodies/src/walk/checked.rs` |
-| `J23007 MethodReferenceThrowsIncompatible`     | Method reference whose target method throws a checked exception not covered by its functional interface's `throws` (JLS 15.13.2).                                          | `vlie-inference-bodies/src/walk/checked.rs` |
-| `J23010 TryResourceCloseMayBeInterrupted`      | Configurable `try` lint (off by default) for a try-with-resources variable (other than `AutoCloseable` itself) whose `close` throws `InterruptedException` or a supertype. | `vlie-inference-bodies/src/walk/checked.rs` |
-| `MultiCatchAlternativesRelated`                | Multi-catch clause (`catch (A \| B e)`) where one alternative is a subtype of another.                                                                                     | `vlie-inference-bodies/src/walk/checked.rs` |
+| `J23001 UnreportedCheckedException`            | Checked exception from `throw`, method call, constructor call, or expression-resource `close` escaping both enclosing `catch` clauses and the method/lambda's `throws`.    | `vlie-inference-diagnostics/src/checked.rs` |
+| `J23002 UnreportedExceptionDefaultConstructor` | Implicit default constructor (`DEFAULT_CONSTRUCTOR_SLOT` or local default constructor) whose `super` invokes a superclass constructor declaring a checked exception.       | `vlie-inference-diagnostics/src/checked.rs` |
+| `J23003 ExceptionNeverThrownInTry`             | `catch` of a checked type absent from the `try` body's thrown set (including TWR implicit `close`), emitted only when that thrown set is fully known (`REQ-5105`).         | `vlie-inference-diagnostics/src/checked.rs` |
+| `J23005 UnreportedExceptionImplicitClose`      | Declared try-with-resources variable whose implicit `close` throws an unhandled checked exception.                                                                         | `vlie-inference-diagnostics/src/checked.rs` |
+| `J23007 MethodReferenceThrowsIncompatible`     | Method reference whose target method throws a checked exception not covered by its functional interface's `throws` (JLS 15.13.2).                                          | `vlie-inference-diagnostics/src/checked.rs` |
+| `J23010 TryResourceCloseMayBeInterrupted`      | Configurable `try` lint (off by default) for a try-with-resources variable (other than `AutoCloseable` itself) whose `close` throws `InterruptedException` or a supertype. | `vlie-inference-diagnostics/src/checked.rs` |
+| `MultiCatchAlternativesRelated`                | Multi-catch clause (`catch (A \| B e)`) where one alternative is a subtype of another.                                                                                     | `vlie-inference-diagnostics/src/checked.rs` |
 
 ### Semantic checks (`crates/analysis/vlie-analysis-hir-java/src/java/`)
 

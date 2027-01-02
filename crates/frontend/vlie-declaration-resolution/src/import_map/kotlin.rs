@@ -154,24 +154,16 @@ pub fn resolve_kotlin_named_import<'db>(
         ));
     }
     let type_id = source_matches.first().copied().or_else(|| {
-        // Not a source type — try the classpath. K06013/K06014: the class
-        // is indexed there but either its own bytes fail to load, or its
-        // declared superclass/interface is itself missing. A named import
-        // forces the load, so check here; still bind the type for recovery.
+        // Not a source type — try the classpath. K06013: the class is
+        // indexed there but its own bytes fail to load. A named import
+        // binds the type for recovery. Missing superclass diagnostics
+        // belong to the declaration that needs its inherited members.
         let tid = vlie_declaration_index::classpath_type_id_from(db, from, &owner_package, last)?;
         if vlie_declaration_index::classpath_class_unloadable(db, from, tid) {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::KDeserializationError,
                 at.span(),
                 [SmolStr::new(dotted(path))],
-            ));
-        } else if let Some(missing_dep) =
-            vlie_declaration_index::classpath_class_missing_dependency(db, from, tid)
-        {
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::KMissingDependencyClass,
-                at.span(),
-                [missing_dep, SmolStr::new(dotted(path))],
             ));
         }
         Some(tid)

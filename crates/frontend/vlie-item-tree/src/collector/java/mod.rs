@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rowan::NodeOrToken;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_parse_queries::ast::java::{HasNameRefs, ImportDecl, ImportModuleDecl};
+use vlie_parse_queries::ast::java::ImportDecl;
 use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -141,6 +141,20 @@ struct CuClassIndex<'a> {
     raw_supers: FxHashMap<Vec<Name>, Vec<Vec<Name>>>,
 }
 
+/// What resolving the supertypes of one compilation unit has found so far.
+#[derive(Default)]
+struct SuperSearch {
+    /// The classes whose supertype clauses are being resolved, whose own
+    /// supertypes no lookup reads (JLS 8.1.4).
+    active: FxHashSet<Vec<Name>>,
+    /// The active classes a lookup passed over since the last clear.
+    skipped: FxHashSet<Vec<Name>>,
+    /// The direct supertypes of each class resolved without passing over
+    /// another one, so they don't depend on where the search began. Without
+    /// them each nesting level would resolve every level around it again.
+    resolved: FxHashMap<Vec<Name>, Vec<Vec<Name>>>,
+}
+
 impl SubtypeIndex {
     fn build(package: Option<&PackageName>, imports: &[ImportItem], items: &[Item]) -> Self {
         let mut declared = FxHashSet::default();
@@ -158,9 +172,10 @@ impl SubtypeIndex {
             raw_supers,
         };
         let mut by_super: FxHashMap<Vec<Name>, Vec<crate::TypeRef>> = FxHashMap::default();
+        let mut search = SuperSearch::default();
         for item in items {
             if let Item::Class(class) = item {
-                gather_direct_subtypes(class, &mut path, &cu, &mut by_super);
+                gather_direct_subtypes(class, &mut path, &cu, &mut search, &mut by_super);
             }
         }
         Self { by_super }
@@ -221,6 +236,7 @@ fn gather_direct_subtypes(
     class: &crate::ClassItem,
     enclosing: &mut Vec<Name>,
     cu: &CuClassIndex<'_>,
+    search: &mut SuperSearch,
     by_super: &mut FxHashMap<Vec<Name>, Vec<crate::TypeRef>>,
 ) {
     let Some(name) = &class.name else {
@@ -231,22 +247,23 @@ fn gather_direct_subtypes(
     sub_path.extend_from_slice(enclosing);
     sub_path.push(name.clone());
     let mut seen_targets: Vec<Vec<Name>> = Vec::new();
+    // Exclude `Sub`'s own supertypes from hierarchy member lookup when
+    // resolving `Sub`'s direct supertype clauses (JLS 8.1.4).
+    search.active.insert(sub_path.clone());
     for full_ref in written_super_paths(class) {
-        // Exclude `Sub`'s own supertypes from hierarchy member lookup when
-        // resolving `Sub`'s direct supertype clauses (JLS 8.1.4).
-        let mut active_supers = FxHashSet::default();
-        active_supers.insert(sub_path.clone());
-        if let Some(target) = cu.resolve_cu_supertype(&full_ref, enclosing, &mut active_supers)
+        if let Some(target) = cu.resolve_cu_supertype(&full_ref, enclosing, search)
             && !seen_targets.contains(&target)
         {
             seen_targets.push(target.clone());
             by_super.entry(target).or_default().push(sub_ref.clone());
         }
     }
+    search.active.remove(&sub_path);
+    search.skipped.clear();
     enclosing.push(name.clone());
     for member in class.members.iter() {
         if let crate::MemberItem::Nested(nested) = member {
-            gather_direct_subtypes(nested, enclosing, cu, by_super);
+            gather_direct_subtypes(nested, enclosing, cu, search, by_super);
         }
     }
     enclosing.pop();
@@ -255,13 +272,13 @@ fn gather_direct_subtypes(
 impl CuClassIndex<'_> {
     /// Resolve member type `seg` declared directly in `owner` or inherited
     /// through `owner`'s transitive compilation-unit supertypes (BFS, cycle-
-    /// guarded via `active_supers`). A direct member `[owner..., seg]` wins
+    /// guarded via [`SuperSearch::active`]). A direct member `[owner..., seg]` wins
     /// over inherited ones.
     fn resolve_member_in_hierarchy(
         &self,
         owner: &[Name],
         seg: &Name,
-        active_supers: &mut FxHashSet<Vec<Name>>,
+        search: &mut SuperSearch,
     ) -> Option<Vec<Name>> {
         let mut direct = Vec::with_capacity(owner.len() + 1);
         direct.extend_from_slice(owner);
@@ -277,23 +294,7 @@ impl CuClassIndex<'_> {
         queue.push_back(owner_vec);
 
         while let Some(curr) = queue.pop_front() {
-            let Some(raw_supers) = self.raw_supers.get(&curr) else {
-                continue;
-            };
-            if !active_supers.insert(curr.clone()) {
-                continue;
-            }
-            let curr_enclosing = &curr[..curr.len().saturating_sub(1)];
-            let mut resolved_supers = Vec::new();
-            for raw_sup in raw_supers {
-                if let Some(sup) = self.resolve_cu_supertype(raw_sup, curr_enclosing, active_supers)
-                {
-                    resolved_supers.push(sup);
-                }
-            }
-            active_supers.remove(&curr);
-
-            for sup in resolved_supers {
+            for sup in self.direct_supers(&curr, search) {
                 let mut candidate = Vec::with_capacity(sup.len() + 1);
                 candidate.extend_from_slice(&sup);
                 candidate.push(seg.clone());
@@ -308,18 +309,63 @@ impl CuClassIndex<'_> {
         None
     }
 
+    /// The compilation-unit classes `class` names as direct supertypes, or
+    /// none while its own clauses are being resolved.
+    fn direct_supers(&self, class: &[Name], search: &mut SuperSearch) -> Vec<Vec<Name>> {
+        let Some(written) = self.raw_supers.get(class) else {
+            return Vec::new();
+        };
+        if search.active.contains(class) {
+            search.skipped.insert(class.to_vec());
+            return Vec::new();
+        }
+        if let Some(found) = search.resolved.get(class) {
+            return found.clone();
+        }
+        search.active.insert(class.to_vec());
+        let skipped_before = std::mem::take(&mut search.skipped);
+        let enclosing = &class[..class.len().saturating_sub(1)];
+        let supers: Vec<Vec<Name>> = written
+            .iter()
+            .filter_map(|full_ref| self.resolve_cu_supertype(full_ref, enclosing, search))
+            .collect();
+        search.active.remove(class);
+        let skipped_any = !search.skipped.is_empty();
+        search.skipped.remove(class);
+        if !skipped_any {
+            search.resolved.insert(class.to_vec(), supers.clone());
+        }
+        search.skipped.extend(skipped_before);
+        supers
+    }
+
     /// Follow a chain of member-type segments `rest` starting from `current`,
     /// resolving each step directly or through inherited CU supertypes.
     fn resolve_member_chain(
         &self,
         mut current: Vec<Name>,
         rest: &[Name],
-        active_supers: &mut FxHashSet<Vec<Name>>,
+        search: &mut SuperSearch,
     ) -> Option<Vec<Name>> {
         for seg in rest {
-            current = self.resolve_member_in_hierarchy(&current, seg, active_supers)?;
+            current = self.resolve_member_in_hierarchy(&current, seg, search)?;
         }
         Some(current)
+    }
+
+    /// The class of this compilation unit the package-qualified `path` names.
+    /// No qualified name, so no import either, reaches a class of the unnamed
+    /// package (JLS 7.5).
+    fn resolve_package_path(&self, path: &[Name], search: &mut SuperSearch) -> Option<Vec<Name>> {
+        if self.pkg_segs.is_empty() {
+            return None;
+        }
+        let (top, rest) = path.strip_prefix(self.pkg_segs)?.split_first()?;
+        let start = vec![top.clone()];
+        if !self.declared.contains(&start) {
+            return None;
+        }
+        self.resolve_member_chain(start, rest, search)
     }
 
     /// Resolve a written supertype reference `full_ref` from `sub_enclosing` to
@@ -328,7 +374,7 @@ impl CuClassIndex<'_> {
         &self,
         full_ref: &[Name],
         sub_enclosing: &[Name],
-        active_supers: &mut FxHashSet<Vec<Name>>,
+        search: &mut SuperSearch,
     ) -> Option<Vec<Name>> {
         let (first, rest) = full_ref.split_first()?;
 
@@ -336,25 +382,19 @@ impl CuClassIndex<'_> {
         //    the walk without falling through to outer scopes or imports.
         for len in (0..=sub_enclosing.len()).rev() {
             let resolved_first = if len > 0 {
-                self.resolve_member_in_hierarchy(&sub_enclosing[..len], first, active_supers)
+                self.resolve_member_in_hierarchy(&sub_enclosing[..len], first, search)
             } else {
                 let top = vec![first.clone()];
                 self.declared.contains(&top).then_some(top)
             };
             if let Some(start) = resolved_first {
-                return self.resolve_member_chain(start, rest, active_supers);
+                return self.resolve_member_chain(start, rest, search);
             }
         }
 
         // 2. Package-qualified reference matching this compilation unit's package.
-        if !self.pkg_segs.is_empty()
-            && let Some(local) = full_ref.strip_prefix(self.pkg_segs)
-            && let Some((top, tail)) = local.split_first()
-        {
-            let start = vec![top.clone()];
-            if self.declared.contains(&start) {
-                return self.resolve_member_chain(start, tail, active_supers);
-            }
+        if let Some(target) = self.resolve_package_path(full_ref, search) {
+            return Some(target);
         }
 
         // 3. Explicit single-type or single-static import matching `first`.
@@ -378,15 +418,8 @@ impl CuClassIndex<'_> {
                 _ => continue,
             };
             matched_explicit = true;
-            if let Some(local) = expanded.strip_prefix(self.pkg_segs)
-                && let Some((top, tail)) = local.split_first()
-            {
-                let start = vec![top.clone()];
-                if self.declared.contains(&start)
-                    && let Some(target) = self.resolve_member_chain(start, tail, active_supers)
-                {
-                    return Some(target);
-                }
+            if let Some(target) = self.resolve_package_path(&expanded, search) {
+                return Some(target);
             }
         }
         if matched_explicit {
@@ -403,15 +436,8 @@ impl CuClassIndex<'_> {
             let mut expanded = Vec::with_capacity(prefix.len() + full_ref.len());
             expanded.extend_from_slice(prefix);
             expanded.extend_from_slice(full_ref);
-            if let Some(local) = expanded.strip_prefix(self.pkg_segs)
-                && let Some((top, tail)) = local.split_first()
-            {
-                let start = vec![top.clone()];
-                if self.declared.contains(&start)
-                    && let Some(target) = self.resolve_member_chain(start, tail, active_supers)
-                {
-                    return Some(target);
-                }
+            if let Some(target) = self.resolve_package_path(&expanded, search) {
+                return Some(target);
             }
         }
         None
@@ -454,15 +480,15 @@ fn collect_package(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 // ── Imports ──────────────────────────────────────────────────────────────────
 
 /// The name of the import `node` as javac's parser reads it, and whether it
-/// ends in `*`: an identifier, then `.` and an identifier or `*` at least
-/// once, up to the first token that breaks that shape. `None` when no such
-/// name stands before it, as in `import foo @bar;` or `import foo.;`: javac
-/// enters no import whose name it couldn't read, so that import declares
-/// nothing and reports nothing past its syntax error (ADR-0530). A fault
-/// after a whole name, such as a missing `;` or `import java.lang @A;`,
-/// leaves the name standing, and javac still resolves it. The offsets are
-/// those of the `.` before each identifier after the first, where javac's
-/// `JCFieldAccess` for the name up to there sits.
+/// ends in `*`: an identifier, then any number of `.` and an identifier or
+/// `*`, up to the first token that breaks that shape. `None` when a `.` ends
+/// it, as in `import foo.;`, or nothing starts it: javac enters no import
+/// whose name it couldn't read, so that import declares nothing and reports
+/// nothing past its syntax error (ADR-0530). A fault after a whole name,
+/// such as a missing `;` or `import java.lang @A;`, leaves the name standing,
+/// and javac still resolves it. The offsets are those of the `.` before each
+/// identifier after the first, where javac's `JCFieldAccess` for the name up
+/// to there sits.
 fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSize>)> {
     let mut segments: Vec<Name> = Vec::new();
     let mut selectors = Vec::new();
@@ -473,19 +499,21 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSiz
         if kind.is_trivia() {
             continue;
         }
-        if segments.is_empty() && matches!(kind, SyntaxKind::IMPORT_KW | SyntaxKind::STATIC_KW) {
+        // The restricted keyword of `import module M;` is the one identifier
+        // that stands outside a `NAME_REF`.
+        if segments.is_empty()
+            && matches!(
+                kind,
+                SyntaxKind::IMPORT_KW | SyntaxKind::STATIC_KW | SyntaxKind::IDENT
+            )
+        {
             continue;
         }
         if star {
             break;
         }
         let ident = match &element {
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => n
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| Name::new(t.text())),
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => name_node_text(n),
             _ => None,
         };
         match (ident, kind) {
@@ -505,7 +533,7 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSiz
             _ => break,
         }
     }
-    (!after_dot && segments.len() + usize::from(star) >= 2).then_some((segments, star, selectors))
+    (!after_dot && !segments.is_empty()).then_some((segments, star, selectors))
 }
 
 fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
@@ -519,6 +547,11 @@ fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 pub(crate) fn import_decl(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)> {
     let import = ImportDecl::cast(node.clone())?;
     let (mut path_segs, is_star, selectors) = import_name(node)?;
+    // A type is imported from a package and a member from a type, so one
+    // name alone is never enough (JLS 7.5).
+    if path_segs.len() + usize::from(is_star) < 2 {
+        return None;
+    }
     let is_static = import.static_token().is_some();
 
     let item = if is_static {
@@ -574,18 +607,11 @@ fn collect_module_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 
 /// The `import module M;` declaration (JEP 511) the `IMPORT_MODULE_DECL`
 /// node `node` writes, as an [`ImportItem::Module`], and where it is
-/// written. The `module` restricted keyword is bumped as a bare token by the
-/// parser and is not wrapped in a `NAME_REF`, so only the dotted module-name
-/// segments are gathered here.
+/// written, or `None` when its name can't be read.
 pub(crate) fn module_import(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)> {
-    let import = ImportModuleDecl::cast(node.clone())?;
-    let name_segs: Vec<Name> = import
-        .name_refs()
-        .filter_map(|name| name_node_text(name.syntax()))
-        .collect();
-    if name_segs.is_empty() {
+    let (name_segs, false, _) = import_name(node)? else {
         return None;
-    }
+    };
     let span = node.text_range();
     Some((
         ImportItem::Module {
@@ -601,21 +627,13 @@ pub(crate) fn module_import(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan
 
 // ── Name helpers ──────────────────────────────────────────────────────────────
 
+/// The name the declaration `node` binds, `None` where none is written or a
+/// keyword stands in its place. A contextual keyword such as `permits` is an
+/// identifier token of its own, so only the `NAME` node tells the name.
 pub(super) fn java_name(node: &SyntaxNode) -> Option<Name> {
-    // A binding name is wrapped in a NAME node; fall back to a bare IDENT token.
-    if let Some(name) = node
-        .children()
+    node.children()
         .find(|c| c.kind() == SyntaxKind::NAME)
         .and_then(|n| name_node_text(&n))
-    {
-        return Some(name);
-    }
-    node.children_with_tokens()
-        .filter_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
-            _ => None,
-        })
-        .next()
 }
 
 /// Text of the IDENT inside a NAME (or NAME_REF) node.
@@ -624,15 +642,6 @@ pub(super) fn name_node_text(node: &SyntaxNode) -> Option<Name> {
         NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
         _ => None,
     })
-}
-
-pub(super) fn java_name_at(node: &SyntaxNode, n: usize) -> Option<Name> {
-    node.children_with_tokens()
-        .filter_map(|c| match c {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(Name::new(t.text())),
-            _ => None,
-        })
-        .nth(n)
 }
 
 pub(super) fn java_name_or_error(node: &SyntaxNode) -> Name {
