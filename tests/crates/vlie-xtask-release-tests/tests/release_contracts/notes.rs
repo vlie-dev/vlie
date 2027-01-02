@@ -495,7 +495,7 @@ mod preparation {
                 }
                 EntryKind::Symlink => files.put_symlink(lock, "missing-lock"),
                 EntryKind::File => {
-                    files.set_failure(FileOperation::Read, lock, ErrorKind::PermissionDenied)
+                    files.set_failure(FileOperation::Read, lock, ErrorKind::PermissionDenied);
                 }
                 EntryKind::Other => unreachable!(),
             }
