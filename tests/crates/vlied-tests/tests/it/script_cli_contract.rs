@@ -14,7 +14,6 @@ use vlied::script_cli::*;
 
 #[test]
 fn transform_diff_refuses_a_created_source_destination() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let path = root.join("New.java");
@@ -42,7 +41,6 @@ fn transform_diff_refuses_a_created_source_destination() {
 
 #[test]
 fn writer_refusals_name_the_cli_override_and_preserve_sources() {
-    let _cache = crate::engine_test_cache();
     for error in [
         WriteError::DirtyFiles {
             paths: vec!["pass allow_dirty/A.java".into()],
@@ -85,7 +83,6 @@ fn test_eval_options(mode: TransactionMode, allow_dirty: bool) -> EvaluationOpti
 
 #[test]
 fn configure_refuses_invalid_flag_and_trust_combinations() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let base_target = Target {
@@ -184,7 +181,6 @@ fn configure_refuses_invalid_flag_and_trust_combinations() {
 
 #[test]
 fn report_output_maps_target_miss_to_exit_3_and_enforces_output_cap() {
-    let _cache = crate::engine_test_cache();
     let base_options = Options {
         config: None,
         quiet: true,
@@ -232,7 +228,6 @@ fn report_output_maps_target_miss_to_exit_3_and_enforces_output_cap() {
 
 #[test]
 fn script_file_reports_unresolvable_workspace_root() {
-    let _cache = crate::engine_test_cache();
     use std::io::Read as _;
 
     let dir = tempfile::tempdir().unwrap();

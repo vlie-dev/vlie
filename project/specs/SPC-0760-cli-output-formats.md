@@ -89,7 +89,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ## Behaviour
 
 Every formatter is a pure `&[FileDiagnostic] -> String` function
-dispatched by `vlied::output::render`
+dispatched by `vlied_output::output::render`
 (`crates/app/vlied-output/src/output.rs`) on `OutputFormat`
 (`src/cli.rs`), selectable via the global `--format` / `-f` option in
 both single-pass and `--watch` modes (`REQ-8869`, `REQ-3230`), and
@@ -239,8 +239,8 @@ on the format:
 The code-scanning formats are whole unless `--limit` is passed, because
 a code-scanning system closes each alert an upload leaves out.
 
-The selection is `vlied::output::limit::cut`, a pure function over the
-reported list that runs before the formatter:
+The selection is `vlied_output::output::limit::cut`, a pure function
+over the reported list that runs before the formatter:
 
 - It keeps the most severe diagnostics: `error`, then `warning`,
   `information` and `hint`. Equal severities are taken in report order,

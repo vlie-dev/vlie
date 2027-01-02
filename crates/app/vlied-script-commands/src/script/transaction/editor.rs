@@ -323,11 +323,6 @@ impl Prepared {
     }
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static REVISION_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Index a publication by the connection and canonical path that own each
 /// document. `same_revision` still checks the private stamp, version and text.
 struct BufferIndex<'a> {
@@ -346,7 +341,10 @@ impl<'a> BufferIndex<'a> {
 
     fn get(&self, buffer: &OpenBuffer) -> Option<&'a OpenBuffer> {
         #[cfg(feature = "test-utils")]
-        REVISION_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
+        tracing::trace!(
+            target: "vlied_script_commands::transaction::revision_lookup",
+            "checked editor buffer revision"
+        );
         self.buffers
             .get(&(buffer.owner, buffer.path.as_path()))
             .copied()

@@ -16,7 +16,6 @@ fn runtime() -> tokio::runtime::Runtime {
 /// stream open, and the stream closes with the report.
 #[test]
 fn a_report_ends_while_its_stream_is_held_open() {
-    let _cache = crate::engine_test_cache();
     runtime().block_on(async {
         let (mut held, stream) = tokio::io::duplex(8);
         let mut report = Report::new(Some(Box::new(stream)));
@@ -35,7 +34,6 @@ fn a_report_ends_while_its_stream_is_held_open() {
 /// for.
 #[test]
 fn a_report_outlives_its_stream() {
-    let _cache = crate::engine_test_cache();
     runtime().block_on(async {
         let mut report = Report::new(Some(Box::new(&b"warning: old model\n"[..])));
         let worker = tokio::time::sleep(std::time::Duration::from_millis(20));

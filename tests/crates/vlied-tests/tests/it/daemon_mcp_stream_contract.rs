@@ -12,7 +12,6 @@ use vlied::daemon::session::McpStop;
 
 #[test]
 fn graceful_shutdown_writes_available_terminal_bytes() {
-    let _cache = crate::engine_test_cache();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_time()
@@ -37,7 +36,6 @@ fn graceful_shutdown_writes_available_terminal_bytes() {
 
 #[tokio::test]
 async fn shutdown_waits_for_a_reader_to_drain_a_full_stream() {
-    let _cache = crate::engine_test_cache();
     use std::future::Future as _;
     use std::task::{Context, Poll, Waker};
 
@@ -65,7 +63,6 @@ async fn shutdown_waits_for_a_reader_to_drain_a_full_stream() {
 
 #[tokio::test]
 async fn an_expired_shutdown_deadline_refuses_even_a_ready_stream() {
-    let _cache = crate::engine_test_cache();
     let (mut output, _reader) = tokio::io::duplex(4);
     let deadline = Instant::now() - std::time::Duration::from_secs(1);
     let error = write_during_shutdown(&mut output, b"late", deadline)
@@ -78,7 +75,6 @@ async fn an_expired_shutdown_deadline_refuses_even_a_ready_stream() {
 /// side never answers.
 #[test]
 fn a_stop_ends_a_blocked_read_and_a_blocked_write() {
-    let _cache = crate::engine_test_cache();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_time()

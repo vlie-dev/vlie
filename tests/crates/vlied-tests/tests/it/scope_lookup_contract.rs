@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use tracing_subscriber::layer::Context;
+use tracing_subscriber::prelude::*;
 use vlied_check::scope::*;
 
 #[test]
 fn path_scope_work_depends_on_path_depth_not_target_count() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let model = serde_json::json!({"version":2,"working_set":[":app"],"modules":[
@@ -32,15 +36,40 @@ fn path_scope_work_depends_on_path_depth_not_target_count() {
         root.join("lib/q/B.java"),
         root.join("app/."),
     ]);
-    PATH_TARGET_LOOKUPS.with(|count| count.set(0));
-    let selected = path_targets(
-        &loaded.db,
-        &loaded.vfs,
-        &loaded.working_set,
-        &loaded.files_indexed,
-        vlied_check::installed_diagnostics_config(&loaded.db),
-        &paths,
-    );
+    struct LookupCounter(Arc<AtomicUsize>);
+    struct Visitor<'a>(&'a mut usize);
+    impl tracing::field::Visit for Visitor<'_> {
+        fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+            if field.name() == "lookups" {
+                *self.0 += value as usize;
+            }
+        }
+        fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+    }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LookupCounter {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == "vlied_check::scope" {
+                let mut count = 0usize;
+                event.record(&mut Visitor(&mut count));
+                self.0.fetch_add(count, Ordering::Relaxed);
+            }
+        }
+    }
+
+    let _trace_guard = crate::TEST_TRACE_LOCK.lock();
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(LookupCounter(Arc::clone(&lookups)));
+    let selected = tracing::subscriber::with_default(subscriber, || {
+        tracing::callsite::rebuild_interest_cache();
+        path_targets(
+            &loaded.db,
+            &loaded.vfs,
+            &loaded.working_set,
+            &loaded.files_indexed,
+            vlied_check::installed_diagnostics_config(&loaded.db),
+            &paths,
+        )
+    });
     let expected: Vec<_> = loaded
         .files_indexed
         .iter()
@@ -56,5 +85,9 @@ fn path_scope_work_depends_on_path_depth_not_target_count() {
         .iter()
         .map(|&id| loaded.vfs.file_path(id).ancestors().count())
         .sum();
-    assert!(PATH_TARGET_LOOKUPS.with(std::cell::Cell::get) <= depth);
+    let observed = lookups.load(Ordering::Relaxed);
+    assert!(
+        observed > 0 && observed <= depth,
+        "observed={observed}, depth={depth}"
+    );
 }

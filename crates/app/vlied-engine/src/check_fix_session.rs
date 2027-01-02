@@ -205,48 +205,78 @@ impl WorkspaceSession {
         // and reports from the warm workspace instead.
         let (fix_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
             let analysis_started = std::time::Instant::now();
-            let mut draft = None;
-            let fixpoint = run_fixpoint(
-                db,
-                &mut draft,
-                &fix_targets,
-                &FixpointOptions::default(),
-                analyzed_fixpoint_view,
-            );
+            if cancellation
+                .as_ref()
+                .is_some_and(|cancellation| cancellation.is_cancelled())
+            {
+                return (
+                    Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled)),
+                    analysis_started.elapsed(),
+                );
+            }
+            let work = vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
+                let mut draft = None;
+                let fixpoint = run_fixpoint(
+                    db,
+                    &mut draft,
+                    &fix_targets,
+                    &FixpointOptions::default(),
+                    analyzed_fixpoint_view,
+                );
 
-            let waves = Waves {
-                formats: formats.clone(),
-                actions: if options.dry_run {
-                    None
+                let waves = Waves {
+                    formats: formats.clone(),
+                    actions: if options.dry_run {
+                        None
+                    } else {
+                        vlied_edit_commands::diagnostic_actions::for_format(format)
+                    },
+                    size: Waves::CHECK_SIZE,
+                    store: store.as_ref(),
+                    costs: costs.as_ref(),
+                    files: files_indexed,
+                    memo_budget,
+                    diet_trees,
+                    ceiling: RebuildCeiling::CHECK,
+                    text: None,
+                    working_set,
+                };
+                let report_db = draft
+                    .as_mut()
+                    .map_or(&mut *db, |draft| draft.database_mut());
+                let validated = if strict {
+                    crate::strict::validate_files(report_db, vfs, project_root, &analyzed)
                 } else {
-                    vlied_edit_commands::diagnostic_actions::for_format(format)
-                },
-                size: Waves::CHECK_SIZE,
-                store: store.as_ref(),
-                costs: costs.as_ref(),
-                files: files_indexed,
-                memo_budget,
-                diet_trees,
-                ceiling: RebuildCeiling::CHECK,
-                text: None,
-                working_set,
-            };
-            let report_db = draft
-                .as_mut()
-                .map_or(&mut *db, |draft| draft.database_mut());
-            let validated = if strict {
-                crate::strict::validate_files(report_db, vfs, project_root, &analyzed)
-            } else {
-                Ok(())
-            };
-            let collected = validated.and_then(|()| {
-                collect_with_timings_sweeping(report_db, vfs, project_root, &analyzed, jobs, &waves)
+                    Ok(())
+                };
+                let collected = validated.and_then(|()| {
+                    collect_with_timings_sweeping(
+                        report_db,
+                        vfs,
+                        project_root,
+                        &analyzed,
+                        jobs,
+                        &waves,
+                    )
                     .map_err(CheckError::from)
-            });
-            (fixpoint, collected, analysis_started.elapsed())
+                });
+                (fixpoint, collected)
+            }));
+            let outcome = match work {
+                Ok((fixpoint, Ok(collected))) => Ok((fixpoint, collected)),
+                Ok((_, Err(err))) => Err(err),
+                Err(panic)
+                    if vlie_lsp_protocol::cancellation::is_cancellation(panic.as_ref())
+                        || vlie_runtime::cancellation::is_checkpoint(panic.as_ref()) =>
+                {
+                    Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))
+                }
+                Err(panic) => std::panic::resume_unwind(panic),
+            };
+            (outcome, analysis_started.elapsed())
         });
 
-        let (fixpoint, collected, analyzing) = fix_run;
+        let (fix_result, analyzing) = fix_run;
 
         if cancellation
             .as_ref()
@@ -255,7 +285,7 @@ impl WorkspaceSession {
             return Err(vlie_analysis::DriverError::Cancelled.into());
         }
 
-        let (diagnostics, file_timings) = match collected {
+        let (fixpoint, (diagnostics, file_timings)) = match fix_result {
             Ok(result) => result,
             Err(err) => {
                 return Err(err.into());

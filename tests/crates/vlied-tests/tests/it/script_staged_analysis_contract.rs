@@ -75,7 +75,6 @@ fn shared_java_workspace() -> (tempfile::TempDir, ScriptWorkspace) {
 
 #[test]
 fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
-    let _cache = crate::engine_test_cache();
     use vlie_script::Analysis;
     let (_root, workspace) = shared_java_workspace();
     let revision = workspace.revision();
@@ -131,7 +130,6 @@ fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
 
 #[test]
 fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
-    let _cache = crate::engine_test_cache();
     use vlie_salsa::Db;
     use vlie_script::{Analysis, TransactionHostError};
     let (_root, workspace) = shared_java_workspace();
@@ -180,7 +178,6 @@ fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
 
 #[test]
 fn script_format_uses_explicit_language_settings() {
-    let _cache = crate::engine_test_cache();
     let (_root, workspace) = configured_workspace();
     let script = Script::text("inline", "tx.format(['A.java', 'B.kt'])")
         .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
@@ -201,7 +198,6 @@ fn script_format_uses_explicit_language_settings() {
 
 #[test]
 fn staged_analysis_keeps_explicit_language_settings() {
-    let _cache = crate::engine_test_cache();
     use vlie_core::{AliasImports, StaticImports};
     use vlie_script::Analysis;
 

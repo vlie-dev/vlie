@@ -15,11 +15,6 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace_git::{GitChangeKind, GitChangeScope, GitScope};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static PATH_TARGET_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// The name every report gives source text read from standard input.
 pub use vlied_output::STDIN_NAME;
 
@@ -175,7 +170,7 @@ fn decode_git_blob(bytes: &[u8]) -> Arc<str> {
 
 /// The working-set files for a whole-workspace check, applying the
 /// `--min-severity error` unbuilt-file skip when eligible.
-pub fn working_set_targets(
+pub(crate) fn working_set_targets(
     db: &VlieDatabase,
     working_set: &vlie_workspace::WorkingSet,
     files_indexed: &[FileId],
@@ -211,20 +206,39 @@ pub fn path_targets(
     let working: FxHashSet<FileId> = working_set_targets(db, working_set, files_indexed, config)
         .into_iter()
         .collect();
-    let matches = |path: &Path| {
-        #[cfg(feature = "test-utils")]
-        PATH_TARGET_LOOKUPS.with(|count| count.set(count.get() + 1));
-        canonical.contains(path)
-    };
-    files_indexed
+    #[cfg(feature = "test-utils")]
+    let mut lookups = 0usize;
+    let selected = files_indexed
         .iter()
         .copied()
         .filter(|&id| {
             let file_path = vfs.file_path(id);
-            matches(file_path)
-                || (working.contains(&id) && file_path.ancestors().skip(1).any(matches))
+            #[cfg(feature = "test-utils")]
+            {
+                lookups += 1;
+            }
+            if canonical.contains(file_path) {
+                return true;
+            }
+            if !working.contains(&id) {
+                return false;
+            }
+            file_path.ancestors().skip(1).any(|ancestor| {
+                #[cfg(feature = "test-utils")]
+                {
+                    lookups += 1;
+                }
+                canonical.contains(ancestor)
+            })
         })
-        .collect()
+        .collect();
+    #[cfg(feature = "test-utils")]
+    tracing::trace!(
+        target: "vlied_check::scope",
+        lookups,
+        "selected path targets"
+    );
+    selected
 }
 
 /// Result of computing the Git change set and its dependent workspace files.
@@ -257,7 +271,11 @@ pub fn hook_baseline_buffers(
         }
         if let GitChangeKind::Renamed(old_path) = change.kind {
             let old = Vfs::canonical_path(&git.root().join(old_path));
-            buffers.push((old, decode_git_blob(change.head.as_deref()?)));
+            let before = change
+                .head
+                .as_deref()
+                .map_or_else(|| Arc::from(""), decode_git_blob);
+            buffers.push((old, before));
             buffers.push((path, Arc::from("")));
         } else {
             let before = change
@@ -321,24 +339,7 @@ pub fn select_changed_and_dependents(
                     });
                 }
             }
-            GitChangeKind::Modified => {
-                let (logical, current) = lookup_current(&change.path);
-                if let Some((primary, after)) = current {
-                    changed_primary_ids.insert(primary);
-                    changed_files.push(vlie_ide_invalidation::ChangedFile {
-                        path: logical,
-                        before: head_text,
-                        after: Some(after),
-                    });
-                } else {
-                    changed_files.push(vlie_ide_invalidation::ChangedFile {
-                        path: logical,
-                        before: head_text,
-                        after: None,
-                    });
-                }
-            }
-            GitChangeKind::Deleted => {
+            GitChangeKind::Modified | GitChangeKind::Deleted => {
                 let (logical, current) = lookup_current(&change.path);
                 if let Some((primary, after)) = current {
                     changed_primary_ids.insert(primary);

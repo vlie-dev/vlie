@@ -23,11 +23,6 @@ use crate::{CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckConte
 pub const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_CALL: usize = 32 * 1024 * 1024;
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static MEMBERSHIP_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 fn workspace_members(db: &vlie_salsa::VlieDatabase) -> io::Result<FxHashSet<FileId>> {
     let workspace = db
         .workspace()
@@ -37,7 +32,10 @@ fn workspace_members(db: &vlie_salsa::VlieDatabase) -> io::Result<FxHashSet<File
 
 fn is_member(members: &FxHashSet<FileId>, id: FileId) -> bool {
     #[cfg(feature = "test-utils")]
-    MEMBERSHIP_LOOKUPS.with(|count| count.set(count.get() + 1));
+    tracing::trace!(
+        target: "vlied_script_commands::overlay::membership_lookup",
+        "checked overlay workspace membership"
+    );
     members.contains(&id)
 }
 

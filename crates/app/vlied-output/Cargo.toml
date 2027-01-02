@@ -11,9 +11,6 @@ description = "CLI diagnostic formatters (text, compact, json, sarif, agent, git
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }

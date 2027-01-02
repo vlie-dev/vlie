@@ -78,7 +78,7 @@ struct ActiveRecorder {
     started: Instant,
     queue: TraceQueue,
     seen_threads: FxHashSet<u64>,
-    writer: Option<JoinHandle<io::Result<()>>>,
+    writer: JoinHandle<io::Result<()>>,
 }
 
 struct SpanRecord {
@@ -116,12 +116,9 @@ impl ActiveRecorder {
     /// after every retained event has been drained.
     fn finish(self) -> io::Result<()> {
         drop(self.queue);
-        if let Some(writer) = self.writer {
-            return writer
-                .join()
-                .map_err(|_| io::Error::other("trace writer thread panicked"))?;
-        }
-        Ok(())
+        self.writer
+            .join()
+            .map_err(|_| io::Error::other("trace writer thread panicked"))?
     }
 }
 
@@ -421,13 +418,6 @@ impl Drop for RequestTraceGuard {
 }
 
 impl RequestTrace {
-    /// Hold the actual live state lock while a downstream test coordinates
-    /// a deterministic stop/finish interleaving.
-    #[cfg(feature = "test-utils")]
-    pub fn hold_state(&self) -> impl Drop + '_ {
-        self.0.state.lock()
-    }
-
     /// Excludes this connection from emitted traces (used for `Control::Trace`).
     pub fn exclude_from_trace(&self) {
         self.0.state.lock().excluded = true;
@@ -587,12 +577,6 @@ struct SpanData {
     tid: u64,
     thread_name: String,
     args: BTreeMap<&'static str, serde_json::Value>,
-}
-
-/// Observe whether the recorder has frozen live-request registration.
-#[cfg(feature = "test-utils")]
-pub fn live_requests_locked() -> bool {
-    LIVE_REQUESTS.is_locked()
 }
 
 /// Whether live trace recording is currently active.
@@ -860,7 +844,7 @@ impl TraceGuard {
             started: Instant::now(),
             queue,
             seen_threads: FxHashSet::default(),
-            writer: Some(writer),
+            writer,
         });
         RECORDING.store(true, Ordering::Release);
         drop(active);

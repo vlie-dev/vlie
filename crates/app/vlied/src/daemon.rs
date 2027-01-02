@@ -142,7 +142,7 @@ fn serve_until_idle(
             idle_secs = idle.as_secs(),
             "started"
         );
-        pressure::watch(host.pressed.clone());
+        pressure::watch(host.pressure_sender());
         tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
         if let Some(address) = listen.and_then(Listen::address) {
             tracing::info!(target: DAEMON_TARGET, "listening at {address}");

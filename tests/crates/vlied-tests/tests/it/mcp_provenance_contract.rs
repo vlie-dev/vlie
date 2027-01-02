@@ -8,7 +8,6 @@ use vlied::mcp::*;
 
 #[test]
 fn diagnostic_provenance_looks_up_each_file_once() {
-    let _cache = crate::engine_test_cache();
     let sources: Vec<_> = (0..128)
         .map(|index| (format!("File{index:03}.java"), "overlay".to_owned()))
         .collect();
@@ -24,7 +23,6 @@ fn diagnostic_provenance_looks_up_each_file_once() {
         object: json!({"file":"other.java"}),
         text: "other".into(),
     });
-    SOURCE_LOOKUPS.with(|count| count.set(0));
     let divergent = vec![
         "File001.java".to_owned(),
         "disk.java".to_owned(),
@@ -38,7 +36,9 @@ fn diagnostic_provenance_looks_up_each_file_once() {
         merge_text_sources(&[], &divergent, TextSource::Overlay).get("disk.java"),
         Some(&"overlay")
     );
-    let records = name_text_sources(&mut items, &merged);
+    let (records, lookups) = crate::count_trace_target("vlied::mcp::source_lookup", || {
+        name_text_sources(&mut items, &merged)
+    });
     assert_eq!(records.lines().count(), sources.len() + 1);
     let paths: Vec<_> = records
         .lines()
@@ -50,7 +50,7 @@ fn diagnostic_provenance_looks_up_each_file_once() {
         })
         .collect();
     assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
-    SOURCE_LOOKUPS.with(|count| assert_eq!(count.get(), items.len()));
+    assert_eq!(lookups, items.len());
     for item in &items[..sources.len()] {
         let EvalItem::Diagnostic { object, .. } = item else {
             panic!("diagnostic");

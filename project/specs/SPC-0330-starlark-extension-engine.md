@@ -1022,25 +1022,25 @@ the snapshot (`REQ-0788`):
   `script ran more than 10,000,000 ticks`, and the call at which it
   stopped when a host call passed it.
 
-`vlied::script::ScriptWorkspace` follows the workspace's source files
-while it is open. A file watcher feeds the change pipeline of
-`vlie check --watch`, and a thread applies each batch to the database.
-That write is the one a run's snapshot holds up. An edit on disk
-restarts a read-only run or ends a staging evaluation with a conflict. A
-restarted run's snapshot holds the whole batch with the file contents
-its diagnostics read. When the files can't be watched, a warning says
-so, and each run answers from the state as loaded. A build file isn't
-followed: the next command sees its edit.
+`vlied_script_commands::script::ScriptWorkspace` follows the workspace's
+source files while it is open. A file watcher feeds the change pipeline
+of `vlie check --watch`, and a thread applies each batch to the
+database. That write is the one a run's snapshot holds up. An edit on
+disk restarts a read-only run or ends a staging evaluation with a
+conflict. A restarted run's snapshot holds the whole batch with the file
+contents its diagnostics read. When the files can't be watched, a
+warning says so, and each run answers from the state as loaded. A build
+file isn't followed: the next command sees its edit.
 
 A `vlie_eval` run in the daemon follows no files itself. It reads the
 analysis the daemon retains for the root, brought up to date before the
 run, or the workspace of an attached editor, whose edits restart a
 read-only run or conflict with a staging evaluation (`SPC-0755`). Both
-share `vlied::script::run_on` with `ScriptWorkspace`, so a script gives
-one answer on the same files (`REQ-0782`). The semantic gate of SPC-0350
-checks returned transform edit sets on each of them. A caller whose next
-snapshot can be missing uses `vlie_script::try_run`, which returns the
-caller's error.
+share `vlied_script_commands::script::run_on` with `ScriptWorkspace`, so
+a script gives one answer on the same files (`REQ-0782`). The semantic
+gate of SPC-0350 checks returned transform edit sets on each of them. A
+caller whose next snapshot can be missing uses `vlie_script::try_run`,
+which returns the caller's error.
 
 #### Discovery and trust of scripts
 

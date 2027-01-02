@@ -11,7 +11,7 @@ use vlie::cli::OutputFormat;
 use vlie_workspace::{LintListing, ListedSet};
 
 use crate::project_cli;
-use crate::streams::report;
+use crate::streams::{emit, report};
 
 /// Prints the listing of the workspace at `project_dir`, and returns the exit
 /// code: `2` if the configuration or the output fails.
@@ -44,13 +44,14 @@ pub fn run(project_dir: &Path, config_path: Option<&Path>, format: OutputFormat)
         report(format_args!("Warning: {warning}"));
     }
     let listing = vlie_workspace::lint_listing(&config);
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    let written = write(&mut out, &listing, format).and_then(|()| out.flush());
-    match written {
+    let mut out = Vec::new();
+    if let Err(error) = write(&mut out, &listing, format) {
+        return project_cli::report_failure(format_args!("cannot write the listing: {error}"));
+    }
+    let rendered = String::from_utf8_lossy(&out);
+    match emit(format_args!("{rendered}")) {
         Ok(()) => 0,
-        Err(error) => {
-            project_cli::report_failure(format_args!("cannot write the listing: {error}"))
-        }
+        Err(code) => code,
     }
 }
 

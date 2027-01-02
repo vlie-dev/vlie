@@ -46,7 +46,6 @@ fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
 
 #[test]
 fn missing_archive_warnings_survive_config_errors_and_session_open() {
-    let _cache = crate::engine_test_cache();
     let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let expected = format!("JAR not found: {}", missing.display());
@@ -128,7 +127,6 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
 
 #[test]
 fn pending_persist_join_swallows_background_panic() {
-    let _cache = crate::engine_test_cache();
     let mut pending = PendingPersist::default();
     pending.set(Some(std::thread::spawn(|| {
         panic!("simulated background persist failure");

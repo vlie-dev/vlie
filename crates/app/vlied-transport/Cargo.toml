@@ -12,7 +12,6 @@ description = "Daemon listeners, canonical root grants, confined path translatio
 workspace = true
 
 [features]
-## Expose stream framing instrumentation to tests.
 test-utils = []
 
 [dependencies]

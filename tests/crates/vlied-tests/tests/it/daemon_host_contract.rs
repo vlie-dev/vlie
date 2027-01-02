@@ -13,7 +13,6 @@ use vlied::daemon::host::*;
 
 #[test]
 fn stale_model_needs_a_worker_only_with_a_build_tool() {
-    let _cache = crate::engine_test_cache();
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     vlie_sync_dispatch::trust_workspace(root).unwrap();
@@ -40,13 +39,16 @@ fn stale_model_needs_a_worker_only_with_a_build_tool() {
 
 #[tokio::test]
 async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
-    let _cache = crate::engine_test_cache();
     use std::time::Duration;
-    let mut host = DaemonHost::of_this_process(None).unwrap();
-    host.test_set_scheduler(vlie_runtime::scheduler::Scheduler::new(2, 1).unwrap());
-    let host = Arc::new(host);
+    let host = Arc::new(
+        DaemonHost::of_this_process(None)
+            .unwrap()
+            .with_scheduler(vlie_runtime::scheduler::Scheduler::new(2, 1).unwrap()),
+    );
     let busy = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
+    let (background, _) = host.scheduler().background();
+    let available_before = background.available_permits();
     for request in [
         Control::Gc,
         Control::Evict(busy.path().as_os_str().to_owned()),
@@ -83,6 +85,11 @@ async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
             .try_lock_owned()
             .expect("waiting maintenance held an unrelated root's admission");
         let (background, _) = host.scheduler().background();
+        assert_eq!(
+            background.available_permits(),
+            available_before,
+            "waiting maintenance took a background permit"
+        );
         let permit = background
             .try_acquire_owned()
             .expect("waiting maintenance took the background permit");
@@ -115,7 +122,6 @@ async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
 
 #[test]
 fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
     let slots: Vec<_> = dirs
@@ -175,7 +181,6 @@ fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
 /// directory exists.
 #[test]
 fn a_call_from_an_address_takes_the_daemons_launch() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let call = |directory: &Path| Call {
@@ -220,7 +225,6 @@ fn a_call_from_an_address_takes_the_daemons_launch() {
 /// its working directory.
 #[test]
 fn only_a_call_like_this_process_is_served() {
-    let _cache = crate::engine_test_cache();
     let root = if cfg!(windows) { r"C:\" } else { "/" };
     let absolute = |name: &str| format!("{root}{name}");
     let engine = |path: &str, length| {
@@ -302,7 +306,6 @@ fn only_a_call_like_this_process_is_served() {
 
 #[test]
 fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entries() {
-    let _cache = crate::engine_test_cache();
     let git = |dir: &Path, args: &[&str]| {
         let status = std::process::Command::new("git")
             .current_dir(dir)
@@ -424,15 +427,19 @@ fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entri
     let after = host.interner().partition_stats(partition);
     assert_eq!(after.live_entries, 5);
     assert_eq!(after.shared_entries, 0);
-    assert!(!host.test_registry().lock().contains_key(&sibling_key));
+    assert!(
+        host.slots()
+            .iter()
+            .all(|slot| slot.root() != sibling_key.path())
+    );
     let remaining = host.sessions();
     assert_eq!(remaining.len(), 1);
     assert_ne!(remaining[0].root, sibling_canonical);
+    assert_eq!(remaining[0].shared_entries, Some(0));
 }
 
 #[test]
 fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -443,26 +450,24 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
     let previous = host.workspace(keys[0].clone());
     let roots = [keys[0].path().to_path_buf(), keys[1].path().to_path_buf()];
     let lookups = std::cell::RefCell::new(Vec::new());
-    let (map, slots) = host.test_attachment_slots(&roots, |root| {
-        let mut registry = host
-            .test_registry()
-            .try_lock()
-            .expect("the registry is free");
+    let slots = host.attach_roots_with(&roots, |root| {
+        // Calling `slots` and `prune_missing_roots_with` acquires the
+        // registry lock; doing so here would deadlock if `attach_roots_with`
+        // held it across `group_for`.
+        assert!(!host.slots().is_empty() || root == roots[0]);
         if root == roots[1] {
-            registry.remove(&keys[0]);
+            host.prune_missing_roots_with(|path| path != keys[0].path());
         }
-        drop(registry);
         lookups.borrow_mut().push(root.to_path_buf());
         vlie_workspace::repo_group_id(root)
     });
     assert_eq!(*lookups.borrow(), [roots[1].clone(), roots[0].clone()]);
-    assert_eq!(map.len(), 2);
+    assert_eq!(host.slots().len(), 2);
     for (key, slot) in keys.iter().zip(&slots) {
-        assert!(Arc::ptr_eq(&map[key], slot));
+        assert!(Arc::ptr_eq(&host.workspace(key.clone()), slot));
     }
     assert!(!Arc::ptr_eq(&slots[0], &previous));
-    drop(map);
-    let (_map, reused) = host.test_attachment_slots(&roots, |_| {
+    let reused = host.attach_roots_with(&roots, |_| {
         panic!("a warm attachment already has its groups")
     });
     assert!(reused.iter().zip(&slots).all(|(a, b)| Arc::ptr_eq(a, b)));
@@ -470,37 +475,66 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
 
 #[test]
 fn delayed_root_retirement_keeps_the_replacement_registered() {
-    let _cache = crate::engine_test_cache();
+    use vlied::daemon::root_watch::{Registration, RootWatcher};
+
     let host = DaemonHost::of_this_process(None).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let root = CanonicalRoot::new(dir.path()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("workspace");
+    std::fs::create_dir(&dir).unwrap();
+    let root = CanonicalRoot::new(&dir).unwrap();
     let old = host.workspace(root.clone());
-    let replacement = host.test_replacement(&old);
-    host.test_registry()
-        .lock()
-        .insert(root.clone(), replacement.clone());
-    host.test_watch(&replacement);
-    // A filesystem observation about the old slot completes only
-    // after another call has published and watched the new slot.
-    assert!(host.test_teardown(&old));
-    host.test_root_watcher()
-        .unwatch(old.root(), old.test_registration());
-    host.test_watch(&old);
-    assert!(
-        host.test_root_watcher()
-            .watches(replacement.root(), replacement.test_registration())
-    );
-    assert!(
-        host.test_registry()
-            .lock()
-            .get(&root)
-            .is_some_and(|slot| Arc::ptr_eq(slot, &replacement))
-    );
+    let replacement_cell = std::cell::RefCell::new(None);
+    // Simulate a delayed filesystem observation about `old` completing only
+    // after another pass retired `old` and registered a replacement slot.
+    host.prune_missing_roots_with(|path| {
+        if path == old.root() {
+            host.prune_missing_roots_with(|p| p != old.root());
+            let replacement = host.workspace(root.clone());
+            assert!(!Arc::ptr_eq(&replacement, &old));
+            *replacement_cell.borrow_mut() = Some(replacement);
+            return false;
+        }
+        true
+    });
+    let replacement = replacement_cell.into_inner().expect("replacement created");
+    assert!(Arc::ptr_eq(&host.workspace(root), &replacement));
+
+    // Removing the directory on disk proves the replacement's real watch
+    // stayed registered and still triggers teardown.
+    std::fs::remove_dir_all(&dir).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(60);
+    while Instant::now() < deadline && !host.slots().is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(host.slots().is_empty());
+
+    // A stale unwatch or stale `is_current() == false` watch call on
+    // `RootWatcher` leaves the active replacement registration intact.
+    let dir2 = tmp.path().join("workspace2");
+    std::fs::create_dir(&dir2).unwrap();
+    let dir2_canon = dir2.canonicalize().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let watcher = RootWatcher::new(move |removed, reg| {
+        let _ = tx.send((removed.to_path_buf(), Arc::clone(reg)));
+        true
+    });
+    let old_reg = Arc::new(Registration);
+    let new_reg = Arc::new(Registration);
+    watcher.watch(&dir2_canon, &old_reg, || true);
+    watcher.watch(&dir2_canon, &new_reg, || true);
+    watcher.unwatch(&dir2_canon, &old_reg);
+    watcher.watch(&dir2_canon, &old_reg, || false);
+    assert_eq!(watcher.watched_root_count(), 1);
+    std::fs::remove_dir_all(&dir2_canon).unwrap();
+    let (removed, fired_reg) = rx
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("replacement registration still fires on deletion");
+    assert_eq!(removed, dir2_canon);
+    assert!(Arc::ptr_eq(&fired_reg, &new_reg));
 }
 
 #[test]
 fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
-    let _cache = crate::engine_test_cache();
     let host = DaemonHost::of_this_process(None).unwrap();
     let retained = tempfile::tempdir().unwrap();
     let removed = tempfile::tempdir().unwrap();
@@ -509,20 +543,23 @@ fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
     let removed_slot = host.workspace(CanonicalRoot::new(removed.path()).unwrap());
     let stale_key = CanonicalRoot::new(recreated.path()).unwrap();
     let stale_slot = host.workspace(stale_key.clone());
-    let replacement = host.test_replacement(&stale_slot);
-    host.test_prune_missing_roots_with(|path| {
-        let mut registry = host
-            .test_registry()
-            .try_lock()
-            .expect("the registry is free");
+    let replacement_cell = std::cell::RefCell::new(None);
+    host.prune_missing_roots_with(|path| {
+        // Accessing the registry inside `exists` would deadlock if
+        // `prune_missing_roots_with` held the registry lock across the check.
+        assert!(!host.slots().is_empty());
         if path == stale_slot.root() {
             // The path has acquired a new slot since the snapshot. An
             // earlier observation must not remove its new session.
-            registry.insert(stale_key.clone(), replacement.clone());
+            host.prune_missing_roots_with(|p| p != stale_slot.root());
+            let replacement = host.workspace(stale_key.clone());
+            *replacement_cell.borrow_mut() = Some(replacement);
             return false;
         }
         path != removed_slot.root()
     });
+    let replacement = replacement_cell.into_inner().expect("replacement created");
+    assert!(!Arc::ptr_eq(&replacement, &stale_slot));
     let slots = host.slots();
     assert_eq!(slots.len(), 2);
     assert!(slots.iter().any(|slot| Arc::ptr_eq(slot, &retained_slot)));
@@ -531,7 +568,6 @@ fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
 
 #[test]
 fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
-    let _cache = crate::engine_test_cache();
     let tmp = tempfile::tempdir().unwrap();
     let root_dir = tmp.path().join("ephemeral");
     std::fs::create_dir_all(root_dir.join("src")).unwrap();
@@ -564,6 +600,7 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
     let group = vlie_workspace::repo_group_id(&root_dir);
     let partition = InternerPartition::new(TenantId::LOCAL, group);
     assert_eq!(host.interner().partition_stats(partition).live_entries, 1);
+    assert_eq!(host.sessions().len(), 1);
 
     // Hold the session lock across root removal so inspection and reclaim
     // must skip teardown rather than blocking.
@@ -599,12 +636,12 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(host.interner().slot_count(partition), 0);
+    assert!(host.slots().is_empty());
     assert!(host.sessions().is_empty());
 }
 
 #[test]
 fn delta_attached_sibling_persists_item_trees_to_its_workspace_store() {
-    let _cache = crate::engine_test_cache();
     let git = |dir: &Path, args: &[&str]| {
         let status = std::process::Command::new("git")
             .current_dir(dir)

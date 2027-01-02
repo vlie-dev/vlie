@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-0722,
@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                              |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/app/vlied/src/daemon.rs`, `crates/app/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project-model` (`path_map.rs`, `config.rs`) |
+| Field         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                                                                                                 |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied`, `vlied-engine`, `vlied-check`, `vlied-navigation`, `vlied-watch`, `vlied-edit-commands`, `vlied-script-commands`, `vlied-format`, `vlied-logging`, `vlied-transport`, `vlied-output`, `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project-model` (`path_map.rs`, `config.rs`) |
 
 ## Scope
 
@@ -1038,14 +1038,16 @@ output carry the client's paths. `base` and `commit` receive individual
 tool errors; untrusted workspace extensions are unavailable. The session
 remains open after a refused call.
 
-Each in-process session has a thread that reads its input and one that
-evaluates its calls, so a script occupies none of the shared analysis
-workers. Requested modern script print output passes to the calling
-client's stderr through an interruptible stream separate from protocol
-stdout and daemon operational logging. During server shutdown both
-streams can drain until a shared one-second deadline, while an
-interrupted session stops immediately. A call resolves its root's slot
-anew and reads one of these states:
+Each in-process session has a thread that reads its input and one
+configured with the analysis stack size
+(`vlie_runtime::depth::stack_size`) that evaluates its calls, so a
+script occupies none of the shared analysis workers. Requested modern
+script print output passes to the calling client's stderr through an
+interruptible stream separate from protocol stdout and daemon
+operational logging. During server shutdown both streams can drain until
+a shared one-second deadline, while an interrupted session stops
+immediately. A call resolves its root's slot anew and reads one of these
+states:
 
 - **An attached editor's workspace.** The call takes a snapshot through
   the endpoint as a finite check does, without the root's admission
@@ -1183,25 +1185,26 @@ Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its
 session lock and removes the map entry when no editor is attached and no
 other callers hold it. Queued command-only calls use the same slot and
-bootstrap fresh state. GC sweeps the retained command databases under
-their session locks, flushes pending stub cache writes, clears the
-process-wide decoded stub memo, compacts open stores according to
-SPC-0175 and purges free allocator pages. GC and eviction also request a
-heap purge on every fixed analysis worker. A stop request ends
-open-ended LSP, MCP, and watch calls and lets admitted finite calls
-finish. An established LSP bridge receives a reconnect outcome from the
-drain and recovers its editor session. During the drain the listener
-continues accepting, answering administration requests and refusing new
-analysis calls with an unstarted outcome. It asks a reconnecting editor
-to wait for the drain using a reconnect outcome. If a connection closes
-before the first progress message, the client treats the call as
-unstarted and uses the standalone path. After calls drain, the daemon
-flushes the stub cache while continuing to accept clients and closes the
-listener under the startup lock when no calls remain. Foreground start
-binds under the startup lock and keeps the engine attached with
-diagnostic logs on stderr. Terminal interrupts request the same graceful
-shutdown. GC attempts every open store, purges free memory, and reports
-any maintenance failures.
+bootstrap fresh state. GC first prunes sessions whose roots have
+disappeared, sweeps the retained command databases under their session
+locks, flushes pending stub cache writes, clears the process-wide
+decoded stub memo, compacts open stores according to SPC-0175 and purges
+free allocator pages. GC and eviction also request a heap purge on every
+fixed analysis worker. A stop request ends open-ended LSP, MCP, and
+watch calls and lets admitted finite calls finish. An established LSP
+bridge receives a reconnect outcome from the drain and recovers its
+editor session. During the drain the listener continues accepting,
+answering administration requests and refusing new analysis calls with
+an unstarted outcome. It asks a reconnecting editor to wait for the
+drain using a reconnect outcome. If a connection closes before the first
+progress message, the client treats the call as unstarted and uses the
+standalone path. After calls drain, the daemon flushes the stub cache
+while continuing to accept clients and closes the listener under the
+startup lock when no calls remain. Foreground start binds under the
+startup lock and keeps the engine attached with diagnostic logs on
+stderr. Terminal interrupts request the same graceful shutdown. GC
+attempts every open store, purges free memory, and reports any
+maintenance failures.
 
 `vlie daemon logs` reads the log itself and starts no daemon. It takes
 the path from a running daemon, as the operating system spells it, and

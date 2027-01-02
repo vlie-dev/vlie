@@ -9,7 +9,6 @@ use vlied_script_commands::overlay::*;
 
 #[test]
 fn proposed_file_membership_is_checked_once_per_buffer() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     std::fs::create_dir(root.join("java")).unwrap();
@@ -47,19 +46,59 @@ fn proposed_file_membership_is_checked_once_per_buffer() {
             format: vlie::cli::OutputFormat::Json,
         },
     };
-    MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
-    let result = WorkspaceSession::default()
-        .check_overlays(request, &buffers, |_| {})
-        .unwrap();
+    let (result, lookups) =
+        crate::count_trace_target("vlied_script_commands::overlay::membership_lookup", || {
+            WorkspaceSession::default()
+                .check_overlays(request, &buffers, |_| {})
+                .unwrap()
+        });
     assert_eq!(result.text_sources.len(), buffers.len());
     assert_eq!(result.files_indexed, buffers.len());
     assert!(!root.join("New.java").exists());
-    assert!(MEMBERSHIP_LOOKUPS.with(std::cell::Cell::get) <= buffers.len());
+    assert!(lookups > 0 && lookups <= buffers.len());
+}
+
+#[test]
+fn read_overlays_covers_empty_stdin_disk_duplicate_stdin_and_size_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(
+        read_overlays(root, root, &[], std::io::empty())
+            .unwrap()
+            .is_empty()
+    );
+
+    let disk_file = root.join("src.java");
+    std::fs::write(&disk_file, "class FromDisk {}\n").unwrap();
+    let args = [
+        (PathBuf::from("A.java"), PathBuf::from("-")),
+        (PathBuf::from("B.java"), PathBuf::from("src.java")),
+    ];
+    let loaded = read_overlays(root, root, &args, "class FromStdin {}\n".as_bytes()).unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].1.as_ref(), "class FromStdin {}\n");
+    assert_eq!(loaded[1].1.as_ref(), "class FromDisk {}\n");
+
+    let dup_stdin = [
+        (PathBuf::from("A.java"), PathBuf::from("-")),
+        (PathBuf::from("B.java"), PathBuf::from("-")),
+    ];
+    assert!(read_overlays(root, root, &dup_stdin, std::io::empty()).is_err());
+
+    let oversized = vec![b' '; MAX_TEXT + 1];
+    assert!(
+        read_overlays(
+            root,
+            root,
+            &[(PathBuf::from("Big.java"), PathBuf::from("-"))],
+            oversized.as_slice(),
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn overlay_limits_and_paths() {
-    let _cache = crate::engine_test_cache();
     let root = tempfile::tempdir().unwrap();
     let max: Arc<str> = Arc::from(" ".repeat(MAX_TEXT));
     let mut entries: Vec<_> = (0..4)
@@ -82,7 +121,6 @@ fn overlay_limits_and_paths() {
 
 #[test]
 fn overlay_last_proposal_for_a_path_wins() {
-    let _cache = crate::engine_test_cache();
     let root = tempfile::tempdir().unwrap();
     let path = PathBuf::from("New.java");
     let inputs = [
@@ -97,7 +135,6 @@ fn overlay_last_proposal_for_a_path_wins() {
 #[cfg(unix)]
 #[test]
 fn overlay_symlinks_cannot_escape_root() {
-    let _cache = crate::engine_test_cache();
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();

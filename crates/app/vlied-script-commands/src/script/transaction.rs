@@ -51,8 +51,6 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
 }
 
 mod editor;
-#[cfg(feature = "test-utils")]
-pub use editor::REVISION_LOOKUPS;
 pub use editor::{changed_buffer, inverse_edits};
 
 /// Owned connection records from the analysis revision.
@@ -77,16 +75,6 @@ impl Prepared {
     /// Current transaction report.
     pub fn report(&self) -> &TransactionReport {
         &self.report
-    }
-
-    /// Construct a specified initial report for a writer failure fixture.
-    #[cfg(feature = "test-utils")]
-    pub fn test_from_report(report: TransactionReport) -> Self {
-        Self {
-            batch: WriteBatch::default(),
-            report,
-            editor: None,
-        }
     }
 
     pub fn new(
@@ -326,18 +314,11 @@ pub fn finish_staged(
     )));
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static INTRODUCED_GROUP_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Group findings by file in first-seen order to preserve view precedence.
 pub fn group_introduced(introduced: &[(FileId, Diagnostic)]) -> Vec<(FileId, Vec<&Diagnostic>)> {
     let mut by_file: Vec<(FileId, Vec<&Diagnostic>)> = Vec::new();
     let mut indices = FxHashMap::default();
     for (file_id, diagnostic) in introduced {
-        #[cfg(feature = "test-utils")]
-        INTRODUCED_GROUP_STEPS.with(|steps| steps.set(steps.get() + 1));
         let index = *indices.entry(*file_id).or_insert_with(|| {
             let index = by_file.len();
             by_file.push((*file_id, Vec::new()));

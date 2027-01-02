@@ -400,7 +400,8 @@ answering requests as each capability becomes available.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/watch_start_contract.rs,
+- tests: [tests/crates/vlied-tests/tests/it/watch_lifecycle_contract.rs,
+  tests/crates/vlied-tests/tests/it/watch_start_contract.rs,
   tests/crates/vlied-tests/tests/it/interrupt_handler_contract.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,

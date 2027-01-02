@@ -7,7 +7,6 @@ use vlied::invocation::options;
 
 #[test]
 fn foreground_options_are_order_independent_and_reject_duplicates() {
-    let _cache = crate::engine_test_cache();
     for args in [
         &["--verbose", "--log-format", "json"][..],
         &["--log-format", "json", "--verbose"],
@@ -36,7 +35,6 @@ fn foreground_options_are_order_independent_and_reject_duplicates() {
 
 #[test]
 fn options_rejects_duplicate_listen_and_token_file_and_handles_root_flags() {
-    let _cache = crate::engine_test_cache();
     for args in [
         &[
             "--listen",

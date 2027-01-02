@@ -10,6 +10,22 @@
 //! workspace for each owning project per `REQ-8723` and respecting
 //! `.gitignore`), filters by `--changed-since <REF>` when requested, and runs
 //! per-file formatting outside Salsa (`SPC-0110`) through `vlie-formatter`.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Formatter option resolution honors `.vlie.toml` and `.editorconfig` and falls back to defaults on malformed config for non-fmt callers. | configuration, project-model or command-line parsing | REQ-8872 | `tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs::options_for_and_options_or_default_handle_valid_and_malformed_configs` |
+//! | `--changed-since`, `--diff`, `--check`, and `--stdin` enforce flag compatibility and unified diff headers. | configuration, project-model or command-line parsing | REQ-8202 | `tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs::changed_since_diff_check_and_stdin_cover_git_and_usage_paths` |
+//! | Target discovery honors glob patterns and `.gitignore`, propagates workspace config warnings, and reports non-UTF-8 I/O errors. | an error path that no source file can reach | REQ-8852, REQ-3203 | `tests/crates/vlied-tests/tests/it/format_cli_options_contract.rs::discover_targets_and_organize_cover_errors_panics_and_happy_path` |
+//! | Import organization skips malformed, partial, or capped files without touching disk and reuses twin source entries in O(1) content checks. | a pure data structure or algorithm | REQ-9931 | `tests/crates/vlied-tests/tests/it/format_organization.rs::omitted_formatter_copies_check_only_matching_content` |
+//! | Formatting refuses files modified since read or held in unsaved editor buffers before committing atomic writes. | concurrency or cancellation | REQ-8723 | `tests/crates/vlied-tests/tests/it/fmt_engine.rs::formatting_refuses_a_file_with_an_unsaved_editor_buffer` |
+//!
+//! ## Review exclusions
+//!
+//! - `--changed-since` delegates Git revision diffing to `git`; replacing
+//!   live Git invocation with a VCS port is tracked in the v0.0.7 design
+//!   follow-up issue.
 
 mod options;
 pub mod organize;

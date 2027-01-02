@@ -183,7 +183,10 @@ fn resolve_root_from(
         return Ok(enclosing);
     }
     #[cfg(feature = "test-utils")]
-    PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
+    tracing::trace!(
+        target: "vlied_edit_commands::refactor::preview_root_lookup",
+        "canonicalized preview root"
+    );
     let canonical_cwd = Vfs::canonical_path(cwd);
     if canonical.starts_with(&canonical_cwd) {
         Ok(canonical_cwd)
@@ -551,12 +554,13 @@ pub fn resolve_text_range(
         }
         None => start,
     };
+    if end < start {
+        return Err(RefactorError::InvalidRange {
+            input: raw.to_owned(),
+            reason: "end position precedes start position".to_owned(),
+        });
+    }
     Ok(TextRange::new(start, end))
-}
-
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static PREVIEW_ROOT_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn display_label(path: &Path, cwd: &Path, canonical_cwd: &Path) -> String {
@@ -574,7 +578,10 @@ pub fn render_preview(
 ) -> Result<String, RefactorError> {
     let mut out = String::new();
     #[cfg(feature = "test-utils")]
-    PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
+    tracing::trace!(
+        target: "vlied_edit_commands::refactor::preview_root_lookup",
+        "canonicalized preview root"
+    );
     let canonical_cwd = Vfs::canonical_path(cwd);
     for file_edit in &tx.file_edits {
         if file_edit.edits.is_empty() {

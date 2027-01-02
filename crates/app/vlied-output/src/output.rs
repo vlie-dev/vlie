@@ -29,13 +29,14 @@ use crate::FileDiagnostic;
 
 pub use self::baseline::suppress_baseline;
 pub use self::gitlab::format as format_gitlab;
+use self::sarif::diagnostic_fingerprint;
 pub use self::sarif::format_sarif;
-pub use self::sarif::{diagnostic_fingerprint, sarif_document};
+pub use self::sarif::sarif_document;
 
 /// A diagnostic with its file-relative position resolved to 0-indexed line
 /// and UTF-16 column offsets, and its severity/code/message pre-extracted —
 /// the common shape every formatter in this module renders from.
-pub struct Located<'a> {
+pub(crate) struct Located<'a> {
     rule: Option<&'static str>,
     fixes: &'a [serde_json::Value],
     path: PathBuf,
@@ -60,7 +61,7 @@ pub struct Located<'a> {
 
 /// A related location resolved to 0-indexed line and UTF-16 column positions,
 /// matching [`Located`].
-pub struct LocatedRelated {
+pub(crate) struct LocatedRelated {
     path: PathBuf,
     start_line: u32,
     start_col: u32,
@@ -78,7 +79,7 @@ pub fn line_col_utf16(index: &LineIndex, source: &str, offset: u32) -> (u32, u32
 }
 
 /// Reuse the index of a source whose backing allocation remains alive for the cache lifetime.
-pub fn cached_line_index<'c>(
+pub(crate) fn cached_line_index<'c>(
     cache: &'c mut FxHashMap<(usize, usize), LineIndex>,
     source: &str,
 ) -> &'c LineIndex {
@@ -361,7 +362,7 @@ pub fn render_with_skipped_extensions(
 
 /// Normalize, sort, and deduplicate text provenance records by `/`-normalized
 /// path, keeping the last entry when duplicate paths appear.
-pub fn normalize_text_sources(
+pub(crate) fn normalize_text_sources(
     sources: &[(PathBuf, vlie_lsp_protocol::text_source::TextSource)],
 ) -> Vec<(String, vlie_lsp_protocol::text_source::TextSource)> {
     let mut by_path: FxHashMap<String, vlie_lsp_protocol::text_source::TextSource> =

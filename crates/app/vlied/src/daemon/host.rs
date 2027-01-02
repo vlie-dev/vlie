@@ -189,75 +189,29 @@ impl DaemonHost {
         &self.scheduler
     }
 
-    /// Install a scheduler with a controlled lane budget for a fixture.
+    /// Configure the scheduler used for the daemon's admitted work.
     #[cfg(feature = "test-utils")]
-    pub fn test_set_scheduler(&mut self, scheduler: vlie_runtime::scheduler::Scheduler) {
+    pub fn with_scheduler(mut self, scheduler: vlie_runtime::scheduler::Scheduler) -> Self {
         self.scheduler = scheduler;
+        self
     }
 
-    /// Registry of retained roots, to inject a concurrent attachment or retirement.
-    #[cfg(feature = "test-utils")]
-    pub fn test_registry(&self) -> &Arc<Mutex<WorkspaceRegistry>> {
-        &self.workspaces
+    /// Sender signaled when the operating system reports memory pressure.
+    pub fn pressure_sender(&self) -> tokio::sync::watch::Sender<bool> {
+        self.pressed.clone()
     }
 
-    /// Root watcher for a fixture-driven removal event.
+    /// Resolve and register workspace slots for `added`, resolving missing
+    /// repository groups via `group_for` without holding the registry lock.
     #[cfg(feature = "test-utils")]
-    pub fn test_root_watcher(&self) -> &RootWatcher {
-        &self.root_watcher
-    }
-
-    /// Resolve a fixture's attachment while its lookup simulates a registry race.
-    #[cfg(feature = "test-utils")]
-    pub fn test_attachment_slots<'a>(
-        &'a self,
+    pub fn attach_roots_with(
+        &self,
         added: &[PathBuf],
-        group: impl Fn(&Path) -> RepoGroupId,
-    ) -> (
-        parking_lot::MutexGuard<'a, WorkspaceRegistry>,
-        Vec<Arc<WorkspaceSlot>>,
-    ) {
-        lock_attachment_slots(&self.workspaces, &self.interner, added, group)
-    }
-
-    /// Construct a replacement for a fixture's previously registered slot.
-    #[cfg(feature = "test-utils")]
-    pub fn test_replacement(&self, slot: &WorkspaceSlot) -> Arc<WorkspaceSlot> {
-        WorkspaceSlot::new(
-            slot.root.clone(),
-            slot.repo_group,
-            &self.workspaces,
-            &self.interner,
-        )
-    }
-
-    /// Register the fixture's replacement slot with the actual watcher.
-    #[cfg(feature = "test-utils")]
-    pub fn test_watch(&self, slot: &Arc<WorkspaceSlot>) {
-        slot.watch(&self.root_watcher, &self.workspaces);
-    }
-
-    /// Deliver a fixture's filesystem removal event for a particular slot.
-    #[cfg(feature = "test-utils")]
-    pub fn test_teardown(&self, slot: &WorkspaceSlot) -> bool {
-        teardown_removed_root(
-            &self.workspaces,
-            &self.interner,
-            &slot.root,
-            &slot.watch_registration,
-        )
-    }
-
-    /// Run reclamation with a fixture-controlled root existence query.
-    #[cfg(feature = "test-utils")]
-    pub fn test_prune_missing_roots_with(&self, exists: impl Fn(&Path) -> bool) {
-        self.prune_missing_roots_with(exists);
-    }
-
-    /// Notify the host that the operating system reports memory pressure.
-    #[cfg(feature = "test-utils")]
-    pub fn signal_memory_pressure(&self) {
-        self.pressed.send_replace(true);
+        group_for: impl Fn(&Path) -> RepoGroupId,
+    ) -> Vec<Arc<WorkspaceSlot>> {
+        let (_map, slots) =
+            lock_attachment_slots(&self.workspaces, &self.interner, added, group_for);
+        slots
     }
 
     /// Reads this process's own state. Call it before another thread starts,
@@ -363,10 +317,17 @@ impl DaemonHost {
     /// on disk (for example after `git worktree remove`) and prune its
     /// zero-reference interner entries without waiting on any active session lock.
     pub fn prune_missing_roots(&self) {
-        self.prune_missing_roots_with(Path::exists);
+        self.prune_missing_roots_inner(Path::exists);
     }
 
-    fn prune_missing_roots_with(&self, exists: impl Fn(&Path) -> bool) {
+    /// Tear down any workspace session for which `exists` returns `false`,
+    /// keeping the registry lock released while `exists` runs.
+    #[cfg(feature = "test-utils")]
+    pub fn prune_missing_roots_with(&self, exists: impl Fn(&Path) -> bool) {
+        self.prune_missing_roots_inner(exists);
+    }
+
+    fn prune_missing_roots_inner(&self, exists: impl Fn(&Path) -> bool) {
         // Keep the registry available during filesystem access. The retained
         // slot identifies the session observed before the check.
         for slot in self.slots() {
@@ -378,6 +339,7 @@ impl DaemonHost {
         }
     }
 
+    /// Shared workspace content interner.
     #[cfg(feature = "test-utils")]
     pub fn interner(&self) -> &Arc<ContentInterner> {
         &self.interner
@@ -392,11 +354,6 @@ impl DaemonHost {
     pub(super) fn connected(&self) -> Connected<'_> {
         self.clients.fetch_add(1, Ordering::Relaxed);
         Connected(self)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn lsp_link(&self) -> Arc<HostLink> {
-        Self::track_link(&self.lsp)
     }
 
     fn track_link(registry: &Mutex<Vec<Weak<HostLink>>>) -> Arc<HostLink> {
@@ -419,7 +376,7 @@ impl DaemonHost {
 
     /// Register an editor endpoint in the same canonical root slots used
     /// for finite calls, as its workspace folders come and go.
-    pub(super) fn lsp_roots(&self) -> (LspRoots, Arc<Mutex<Vec<PathBuf>>>) {
+    pub fn lsp_roots(&self) -> (LspRoots, Arc<Mutex<Vec<PathBuf>>>) {
         let workspaces = self.workspaces.clone();
         let interner = self.interner.clone();
         let root_watcher = self.root_watcher.clone();
@@ -748,6 +705,13 @@ impl DaemonHost {
                 ControlReply::Done
             }
             Control::Gc => {
+                let prune_host = Arc::clone(self);
+                if tokio::task::spawn_blocking(move || prune_host.prune_missing_roots())
+                    .await
+                    .is_err()
+                {
+                    return ControlReply::Error("maintenance failed".into());
+                }
                 let slots: Vec<_> = self.workspaces.lock().values().cloned().collect();
                 for slot in slots {
                     // Waiting for a root consumes neither permit nor worker.
@@ -979,12 +943,6 @@ impl WorkspaceSlot {
         &self.admission
     }
 
-    /// The watcher identity, for simulating a stale removal event.
-    #[cfg(feature = "test-utils")]
-    pub fn test_registration(&self) -> &Arc<Registration> {
-        &self.watch_registration
-    }
-
     fn new(
         root: PathBuf,
         repo_group: RepoGroupId,
@@ -1163,11 +1121,13 @@ impl WorkspaceSlot {
         self.metrics.lock().last_used
     }
 
+    /// Whether the session's analysis database is currently hibernated.
     #[cfg(feature = "test-utils")]
     pub fn is_hibernated(&self) -> bool {
         self.metrics.lock().hibernated
     }
 
+    /// Whether the session's memos have been swept since its last call.
     #[cfg(feature = "test-utils")]
     pub fn is_swept(&self) -> bool {
         self.metrics.lock().swept

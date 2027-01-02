@@ -11,7 +11,6 @@ use vlied_edit_commands::editor_session::*;
 
 #[test]
 fn unsaved_path_selection_preserves_spelling_and_visits_each_buffer_once() {
-    let _cache = crate::engine_test_cache();
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let paths: Vec<OsString> = (0..64)
@@ -40,16 +39,19 @@ fn unsaved_path_selection_preserves_spelling_and_visits_each_buffer_once() {
             session: "third".into(),
         },
     ];
-    PATH_LOOKUPS.with(|count| count.set(0));
+    let (selected, lookups) =
+        crate::count_trace_target("vlied_edit_commands::editor_session::path_lookup", || {
+            among(held, &paths)
+        });
     assert_eq!(
-        among(held, &paths),
+        selected,
         [
             (paths[63].clone(), "first".into()),
             (paths[0].clone(), "first".into()),
             (paths[63].clone(), "second".into()),
         ]
     );
-    assert_eq!(PATH_LOOKUPS.with(std::cell::Cell::get), 4);
+    assert_eq!(lookups, 4);
 }
 
 /// What a fake daemon does with the query.
@@ -112,21 +114,18 @@ fn ask_failing(fault: Fault) -> io::Error {
 
 #[test]
 fn a_daemon_that_answers_with_an_error_fails_the_check() {
-    let _cache = crate::engine_test_cache();
     let error = ask_failing(Fault::Error).to_string();
     assert!(error.contains("a session is stuck"), "{error}");
 }
 
 #[test]
 fn a_daemon_that_drops_the_query_fails_the_check() {
-    let _cache = crate::engine_test_cache();
     let error = ask_failing(Fault::Hangup).to_string();
     assert!(error.contains("did not answer the request"), "{error}");
 }
 
 #[test]
 fn a_daemon_that_stays_silent_fails_the_check() {
-    let _cache = crate::engine_test_cache();
     let error = ask_failing(Fault::Silence).to_string();
     assert!(error.contains("in time"), "{error}");
 }

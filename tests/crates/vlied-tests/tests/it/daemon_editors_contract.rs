@@ -15,7 +15,6 @@ use vlied::daemon::editors::*;
 
 #[test]
 fn shared_editor_writers_are_selected_once_in_registration_order() {
-    let _cache = crate::engine_test_cache();
     let editors = Editors::default();
     let writers: Vec<_> = (0..4).map(|_| WorkspaceActor::new().unwrap()).collect();
     let mut endpoints = Vec::new();
@@ -32,7 +31,10 @@ fn shared_editor_writers_are_selected_once_in_registration_order() {
     editors.serve(&disconnected);
     drop(disconnected);
 
-    let selected = editors.served_writers();
+    let (selected, lookups) =
+        crate::count_trace_target("vlied::daemon::editors::writer_lookup", || {
+            editors.served_writers()
+        });
     assert_eq!(selected.len(), writers.len());
     assert!(
         selected
@@ -40,7 +42,7 @@ fn shared_editor_writers_are_selected_once_in_registration_order() {
             .zip(&writers)
             .all(|(a, b)| Arc::ptr_eq(a, b))
     );
-    assert_eq!(editors.writer_lookups(), endpoints.len());
+    assert_eq!(lookups, endpoints.len());
 }
 
 struct Registration {
@@ -118,7 +120,6 @@ async fn assert_answers(registration: &mut Registration) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_does_not_answer_refuses_and_stays_registered() {
-    let _cache = crate::engine_test_cache();
     let mut registration = registration().await;
     let asked = ask(&registration.editors, "/a");
     let _unanswered = query(&mut registration.worker).await;
@@ -132,7 +133,6 @@ async fn a_worker_that_does_not_answer_refuses_and_stays_registered() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_worker_that_stops_reading_cannot_block_a_query_or_probe() {
-    let _cache = crate::engine_test_cache();
     use std::os::unix::fs::PermissionsExt as _;
     let directory = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -168,7 +168,6 @@ async fn a_worker_that_stops_reading_cannot_block_a_query_or_probe() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_answer_refuses_and_stays_registered() {
-    let _cache = crate::engine_test_cache();
     let mut registration = registration().await;
     let asked = ask(&registration.editors, "/a");
     let _query = query(&mut registration.worker).await;
@@ -180,7 +179,6 @@ async fn an_unreadable_answer_refuses_and_stays_registered() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_query_too_large_to_send_refuses_and_stays_registered() {
-    let _cache = crate::engine_test_cache();
     let mut registration = registration().await;
     let huge = "a".repeat(9 * 1024 * 1024);
 
@@ -191,7 +189,6 @@ async fn a_query_too_large_to_send_refuses_and_stays_registered() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_protocol_error_refuses_every_later_query_while_the_worker_runs() {
-    let _cache = crate::engine_test_cache();
     let mut registration = registration().await;
     let asked = ask(&registration.editors, "/a");
     let _query = query(&mut registration.worker).await;
@@ -207,7 +204,6 @@ async fn a_protocol_error_refuses_every_later_query_while_the_worker_runs() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_leaves_holds_nothing() {
-    let _cache = crate::engine_test_cache();
     let Registration {
         editors,
         mut worker,
@@ -225,7 +221,6 @@ async fn a_worker_that_leaves_holds_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draining_daemon_still_asks_and_then_lets_go() {
-    let _cache = crate::engine_test_cache();
     let mut registration = registration().await;
     registration.stop.send_replace(true);
     assert_answers(&mut registration).await;

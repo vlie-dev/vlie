@@ -648,6 +648,7 @@ LSP 3.18 sections:
   tests/crates/vlie-xtask-core-tests/tests/it/rpc_api.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
+  tests/crates/vlied-tests/tests/it/transport_streams_listen_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
 The LSP server MUST implement the Language Server Protocol version
@@ -692,6 +693,7 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
   tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
+  tests/crates/vlied-tests/tests/it/transport_streams_listen_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
 The LSP server MUST handle every request and notification that the LSP
@@ -2421,6 +2423,8 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_cli.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs,
+  tests/crates/vlied-tests/tests/it/check_core_contract.rs,
+  tests/crates/vlied-tests/tests/it/load_scope_contract.rs,
   tests/crates/vlied-tests/tests/it/scope_lookup_contract.rs,
   tests/crates/vlied-tests/tests/it/scope_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,

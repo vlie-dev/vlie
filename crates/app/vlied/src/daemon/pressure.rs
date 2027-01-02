@@ -142,11 +142,16 @@ pub mod macos {
         fn dispatch_resume(object: *mut c_void);
     }
 
+    /// Record a memory pressure warning on the daemon watch channel.
+    pub fn signal_warning(pressed: &watch::Sender<bool>) {
+        pressed.send_replace(true);
+    }
+
     extern "C" fn warned(context: *mut c_void) {
         // SAFETY: the context is the sender `watch` leaked for this source,
         // which is never freed.
         let pressed = unsafe { &*context.cast::<watch::Sender<bool>>() };
-        pressed.send_replace(true);
+        signal_warning(pressed);
     }
 
     pub fn watch(pressed: watch::Sender<bool>) {
@@ -172,14 +177,5 @@ pub mod macos {
             dispatch_source_set_event_handler_f(source, warned);
             dispatch_resume(source);
         }
-    }
-
-    /// Drive the installed callback using a fixture-owned context.
-    #[cfg(feature = "test-utils")]
-    pub fn test_pressure_event(pressed: watch::Sender<bool>) {
-        let context = Box::into_raw(Box::new(pressed));
-        warned(context.cast());
-        // SAFETY: the synchronous callback has returned, and no dispatch source owns this box.
-        drop(unsafe { Box::from_raw(context) });
     }
 }

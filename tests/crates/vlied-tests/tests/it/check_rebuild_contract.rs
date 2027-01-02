@@ -6,15 +6,14 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::DiagnosticKind;
 
+use crate::seed_rebuild_pressure;
 use vlied_check::check::*;
 use vlied_check::load::load;
-use vlied_check::waves::seed_rebuild_pressure;
 use vlied_check::{CheckScope, Sources, Waves};
 use vlied_engine::WorkspaceSession;
 
 #[test]
 fn oracle_types_read_the_loaded_workspace() {
-    let _cache = crate::engine_test_cache();
     use vlie_core::type_record::{SemanticShape, TypeRecord, TypeRole};
     let dir = tempfile::TempDir::new().unwrap();
     let java = dir.path().join("Types.java");
@@ -79,7 +78,6 @@ fn oracle_types_read_the_loaded_workspace() {
 /// database's inputs, including the diagnostic baseline.
 #[test]
 fn run_check_reports_with_rebuilt_inputs() {
-    let _cache = crate::engine_test_cache();
     use salsa::Setter as _;
     use vlie_salsa::{CompletionStats, ExternalDiagnostics};
 
@@ -185,7 +183,6 @@ fn run_check_reports_with_rebuilt_inputs() {
 /// checking also finishes a multi-wave CLI check after reclaiming storage.
 #[test]
 fn run_check_reports_modeled_java_project_across_waves() {
-    let _cache = crate::engine_test_cache();
     let tmp = vlied_tests::gate_project(61, 25);
     let root = tmp.path();
     let sources = root.join("src/main/java/app");

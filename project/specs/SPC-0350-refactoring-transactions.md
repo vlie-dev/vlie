@@ -47,7 +47,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write_with_trial` and `SemanticGate::check_delta_with_trial`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                    |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied_edit_commands::transaction`), and `vlied_edit_commands::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write_with_trial` and `SemanticGate::check_delta_with_trial`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied_script_commands::script::transaction`, `vlie_lsp::session`).                                                                                                                                        |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-session/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script-execution/src/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-edit-commands/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-edit-commands/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-edit-commands/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-script-commands/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
@@ -59,19 +59,20 @@ moves, and completion auto-imports) and script edit set, its syntax-only
 validation contract, the `admit` check a writer on disk passes, its
 conversion to LSP `WorkspaceEdit`, the shared atomic disk writer
 (`vlie_workspace::write`) with backup/restore recovery, and the
-host-layer conversion and unified-diff preview (`vlied::transaction`),
-and split editor/disk commits (`vlied::script::transaction`,
-`vlie_lsp::session`). Semantic conflict checks belong to each
-refactoring producer (such as rename in `SPC-0360`). The script host
-validates the semantics of merged edits in the workspace's write turn.
-Transform file-selection preconditions belong to the script host
-(`SPC-0330`).
+host-layer conversion and unified-diff preview
+(`vlied_edit_commands::transaction`), and split editor/disk commits
+(`vlied_script_commands::script::transaction`, `vlie_lsp::session`).
+Semantic conflict checks belong to each refactoring producer (such as
+rename in `SPC-0360`). The script host validates the semantics of merged
+edits in the workspace's write turn. Transform file-selection
+preconditions belong to the script host (`SPC-0330`).
 
 The CLI consumer `vlie rename` renders the validated transaction as a
 unified diff by default. With `--apply`, it validates and admits the
 transaction, converts it with the workspace disk reader's source
 encodings, and submits the owned batch through
-`vlied::transaction::write_batch`, including the unsaved-buffer check.
+`vlied_edit_commands::transaction::write_batch`, including the
+unsaved-buffer check.
 
 ## Boundary
 
@@ -99,7 +100,7 @@ flowchart LR
  Val -->|"Ok(validated)"| Admit["vlie_ide_edit::transaction::admit(db, tx)"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
- Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename, refactor and fix --apply)"]
+ Admit -->|"Ok(())"| Cli["vlied_edit_commands::transaction::write_batch (rename, refactor and fix --apply)"]
  Admit -->|"Err(AdmitError)"| Err
 ```
 
@@ -616,13 +617,14 @@ other pre-flight check, with every replaced, created, deleted, and moved
 path and every move destination, and gets back an `UnsavedBuffer`
 (`path`, `session`) for each buffer in the way.
 
-`vlied::transaction::write_batch` is the host's writer: it answers the
-callback from the daemon of this user and build (`SPC-0755`). A buffer
-is unsaved when its text differs from the file on disk, which includes a
-buffer of a file that doesn't exist yet. Every connection's buffer
-counts, whatever folders its session has open. With no daemon serving
-the endpoint, the check passes. A daemon that serves it and can't be
-asked, or has a session that doesn't answer, refuses the write.
+`vlied_edit_commands::transaction::write_batch` is the host's writer: it
+answers the callback from the daemon of this user and build
+(`SPC-0755`). A buffer is unsaved when its text differs from the file on
+disk, which includes a buffer of a file that doesn't exist yet. Every
+connection's buffer counts, whatever folders its session has open. With
+no daemon serving the endpoint, the check passes. A daemon that serves
+it and can't be asked, or has a session that doesn't answer, refuses the
+write.
 
 The query sees the language server sessions of that daemon. It doesn't
 see an editor that doesn't run `vlie lsp`, a server started with
@@ -772,7 +774,7 @@ transaction status (SPC-0750).
 
 ### Host-layer conversion and unified-diff preview (`crates/app/vlied-edit-commands/src/transaction.rs`)
 
-`vlied::transaction::to_write_batch_with_reader(db, tx, reader)`
+`vlied_edit_commands::transaction::to_write_batch_with_reader(db, tx, reader)`
 converts a validated `RefactoringTransaction` into a `WriteBatch` for
 Java and Kotlin edits, verifying each edited file's `ContentHash`
 against `db` (`ConvertError::MissingFile`,
@@ -786,14 +788,15 @@ backslash separators required by Windows verbatim paths. The preview and
 the range-refactoring preview use the same native path conversion to
 compute relative labels and render slash-separated logical paths.
 
-`vlied::transaction::render_unified_diff(db, tx, base_dir)` renders a
-unified-diff preview without writing to disk (`REQ-8755`), reusing
-`crate::fmt::write_unified_diff` and `similar` for text hunks alongside
-rename, `/dev/null` create, and `/dev/null` delete headers (including
-for empty created or deleted files). `vlie run` passes the physical
-transaction returned by the semantic gate to these host functions, then
-calls the writer only on an explicit `--apply` invocation. The gate
-admits the physical transaction before staging any trial text.
+`vlied_edit_commands::transaction::render_unified_diff(db, tx, base_dir)`
+renders a unified-diff preview without writing to disk (`REQ-8755`),
+reusing `vlied_format::write_unified_diff` and `similar` for text hunks
+alongside rename, `/dev/null` create, and `/dev/null` delete headers
+(including for empty created or deleted files). `vlie run` passes the
+physical transaction returned by the semantic gate to these host
+functions, then calls the writer only on an explicit `--apply`
+invocation. The gate admits the physical transaction before staging any
+trial text.
 
 ## Failure paths
 
@@ -820,4 +823,4 @@ admits the physical transaction before staging any trial text.
 | Failure after first write/rename                                      | `WriteError::RolledBack`; all prior changes restored from `.vlie/transactions/<run>/` (`REQ-0648`)                         |
 | Rollback or `restore` cannot restore, clean up, or flush              | `WriteError::RestoreIncomplete { path, run_id, source }`; copies preserved under `.vlie/transactions/<run>/`               |
 | Post-commit removal of `.vlie/transactions/<run>/` fails              | `WriteError::CleanupFailed { path, run_id, source }`; edits stay committed, names `discard <run>`                          |
-| A `vlie refactor` operand is a symbolic link                          | `vlied::refactor` refuses before loading the workspace and exits `2`                                                       |
+| A `vlie refactor` operand is a symbolic link                          | `vlied_edit_commands::refactor` refuses before loading the workspace and exits `2`                                         |

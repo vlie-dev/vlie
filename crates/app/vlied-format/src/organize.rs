@@ -36,17 +36,6 @@ pub(super) fn prepare(db: &mut VlieDatabase, roots: &[PathBuf]) -> Vec<String> {
     warnings
 }
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static TWIN_CONTENT_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Read and reset the thread-local count of actual text comparisons.
-#[cfg(feature = "test-utils")]
-pub fn take_twin_content_checks() -> usize {
-    TWIN_CONTENT_CHECKS.with(|checks| checks.replace(0))
-}
-
 /// The first lookup of an omitted source indexes the live files by language
 /// and content hash. Each hit still verifies the actual text.
 pub type ContentIndex = FxHashMap<(Language, ContentHash), Vec<FileId>>;
@@ -67,12 +56,9 @@ pub fn analyzed_file(
     language: Language,
     text: &str,
 ) -> SourceFile {
-    let same = |file: &SourceFile| {
-        #[cfg(feature = "test-utils")]
-        TWIN_CONTENT_CHECKS.with(|checks| checks.set(checks.get() + 1));
-        file.language(db) == language && file.content(db).as_ref() == text
-    };
-    let indexed = vfs.lookup(&Vfs::canonical_path(path));
+    let same =
+        |file: &SourceFile| file.language(db) == language && file.content(db).as_ref() == text;
+    let indexed = vfs.lookup_canonical(&Vfs::canonical_path(path));
     if let Some(file) = indexed.and_then(|id| db.lookup_file(id)).filter(same) {
         return file;
     }

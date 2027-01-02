@@ -17,7 +17,7 @@
 //! | Repeated proposals for one path use the final text. | configuration, project-model or command-line parsing | REQ-0668 | `tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs::overlay_last_proposal_for_a_path_wins` |
 //! | Proposed paths through symlinks remain inside the workspace. | configuration, project-model or command-line parsing | REQ-0668 | `tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs::overlay_symlinks_cannot_escape_root` |
 //! | Proposed Java and Kotlin files require one membership lookup per buffer, including a new file outside discovered roots. | property over generated input | REQ-0668 | `tests/crates/vlied-tests/tests/it/overlay_validation_contract.rs::proposed_file_membership_is_checked_once_per_buffer` |
-//! | Staged edits use a shared membership index updated across create, edit, delete, recreate and rename operations. | property over generated input | REQ-0665, REQ-0668 | `tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs::staged_file_membership_work_is_linear_for_existing_edits` |
+//! | Staged edits apply create, edit, uncoalesced create-then-edit, delete, recreate and rename operations in an isolated snapshot. | property over generated input | REQ-0665, REQ-0668 | `tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs::staged_snapshot_applies_edits_creates_uncoalesced_create_edit_deletes_and_renames` |
 //! | Unsaved paths retain the first requested spelling and each holding session with one membership lookup per buffer. | property over generated input | REQ-0650 | `tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs::unsaved_path_selection_preserves_spelling_and_visits_each_buffer_once` |
 //! | Path-scope selection depends on path depth and honors exact files outside the working set. | property over generated input | REQ-9907 | `tests/crates/vlied-tests/tests/it/scope_lookup_contract.rs::path_scope_work_depends_on_path_depth_not_target_count` |
 //! | Hook baseline selection canonicalizes supplied and requested paths once and retains their precedence. | property over generated input | REQ-6225 | `tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs::hook_prior_buffer_selection_canonicalizes_each_path_once` |
@@ -171,7 +171,7 @@
 //! | A client that is behind with its output still gets its input to the call. | concurrency or cancellation | REQ-9812 | `tests/crates/vlied-tests/tests/it/transport_streams.rs::input_passes_a_client_that_is_behind_with_its_output` |
 //! | The answer to an invalid message goes between two messages of the server. | concurrency or cancellation | REQ-9810 | `tests/crates/vlied-tests/tests/it/transport_streams.rs::an_answer_goes_between_two_messages_of_the_server` |
 //! | PSI samples reject missing, negative and overflowing totals. | configuration, project-model or command-line parsing | REQ-0765 | `tests/crates/vlied-tests/tests/it/daemon_pressure_linux_contract.rs::stall_totals_handle_boundaries_and_malformed_samples` |
-//! | Linux PSI reads only bounded, complete regular-file samples, and a FIFO override cannot block opening. | error path that no source file can reach | REQ-0765 | `tests/crates/vlied-tests/tests/it/daemon_pressure_linux_contract.rs::pressure_file_samples_are_bounded_and_complete` |
+//! | Linux PSI reads only bounded, complete regular-file samples, and a FIFO override cannot block opening. | an error path that no source file can reach | REQ-0765 | `tests/crates/vlied-tests/tests/it/daemon_pressure_linux_contract.rs::pressure_file_samples_are_bounded_and_complete` |
 //! | Serial file analysis subtracts stub decode and saturates at zero. | a pure data structure or algorithm | REQ-3910 | `tests/crates/vlied-tests/tests/it/check_engine.rs::file_analysis_serial_subtracts_decode_and_saturates` |
 //! | Pooled file analysis and throughput use wall time even when decode effort exceeds it. | a pure data structure or algorithm | REQ-3910 | `tests/crates/vlied-tests/tests/it/check_engine.rs::file_analysis_parallel_preserves_wall_time` |
 //! | The log relay retries interrupted reads, preserves the preceding output and propagates other failures. | an error path that no source file can reach | REQ-0764 | `tests/crates/vlied-tests/tests/it/rotating_log.rs::relay_retries_interrupted_reads_and_reports_other_read_errors` |
@@ -337,6 +337,15 @@
 //! | Query CLI rejects non-directory workspace roots with exit 2. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/query_cli_contract.rs::run_rejects_non_directory_root_with_exit_2` |
 //! | Fix CLI returns exit 2 on missing arguments, malformed targets, and non-directory roots. | configuration, project-model or command-line parsing | REQ-3227 | `tests/crates/vlied-tests/tests/it/fix_cli_contract.rs::run_returns_exit_2_for_usage_and_non_directory_errors` |
 //! | Rename CLI returns exit 2 for non-directory roots. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/rename_cli_contract.rs::run_returns_exit_2_for_non_directory_root` |
+//! | Daemon control requests report status, session lists, serve policy matches, and reject connection-bound variants. | configuration, project-model or command-line parsing | REQ-0764 | `tests/crates/vlied-tests/tests/it/daemon_control_contract.rs::control_status_list_serves_and_errors_cover_admin_variants` |
+//! | Daemon buffer queries enforce daemon PID ownership and editor folder attachment refuses merging distinct writers. | concurrency or cancellation | REQ-0767 | `tests/crates/vlied-tests/tests/it/daemon_control_contract.rs::control_buffer_queries_and_lsp_roots_enforce_pid_and_writer_ownership` |
+//! | Daemon eviction rejects relative paths, removes idle slots, and preserves slots held by another caller. | concurrency or cancellation | REQ-0676 | `tests/crates/vlied-tests/tests/it/daemon_control_contract.rs::control_evict_validates_paths_and_removes_idle_slots` |
+//! | Explicit daemon GC prunes sessions whose roots disappeared from disk while compacting retained sessions. | incremental recomputation | REQ-0764 | `tests/crates/vlied-tests/tests/it/daemon_control_contract.rs::control_gc_prunes_missing_roots_and_compacts_retained_sessions` |
+//! | MCP script host dispatches inline, exploration, packaged, provenance, untrusted, and protocol-error outcomes. | configuration, project-model or command-line parsing | REQ-0767 | `tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs::script_host_metadata_print_and_eval_cover_inline_packaged_and_errors` |
+//! | Daemon MCP session threads initialize, evaluate across distinct roots, and reflect workspace trust transitions live. | concurrency or cancellation | REQ-0668 | `tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs::daemon_mcp_session_thread_serves_initialize_eval_and_trust_transitions` |
+//! | MCP helper utilities select overlay or disk text sources and map server I/O failures to exit code 2. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs::mcp_helpers_cover_text_source_and_exit_code` |
+//! | Engine command dispatch handles fast subcommands, check error paths, output writes, bench queries, and refused commands. | configuration, project-model or command-line parsing | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_command_contract.rs::run_command_covers_fast_subcommands_and_error_paths` |
+//! | Engine editor-protocol reporting emits build and protocol identity JSON and usage refusal exits 2. | configuration, project-model or command-line parsing | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_command_contract.rs::invocation_report_editor_protocol_and_refuse_return_expected_codes` |
 //!
 //! ## Review exclusions
 //!
@@ -405,23 +414,8 @@ use vlied_output::{doctor, list_groups, project_cli, streams};
 pub mod bench;
 pub mod mcp;
 
-pub use vlie_salsa::CallCancellation;
-pub use vlied_check::{
-    ChangedMode, CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope,
-    CheckScopeReport, CheckTimings, FileTiming, Measure, Session, SharingContext, SourceStats,
-    Surroundings, TextInput, WatchScope, cst_dump, open_store, read_source, worker_editor_buffers,
-    worker_text_sources,
-};
-pub use vlied_edit_commands::check_fix;
-pub use vlied_edit_commands::{editor_session, fix, refactor, transaction};
-pub use vlied_engine::{
-    EditorRun, QueryError, QueryResult, RunSource, WorkspaceSession, run_check,
-    run_check_for_output, run_check_scoped, run_script_with_editor,
-};
-pub use vlied_navigation::navigation;
-pub use vlied_output::{
-    FileDiagnostic, RelatedLocation, STDIN_NAME, agent, init, output, relativize,
-    stale_model_diagnostic, version,
-};
-pub use vlied_script_commands::{read_overlays, script};
-pub use vlied_watch::{WatchError, WatchOptions, run_check_watch};
+pub(crate) use vlied_check::{CheckError, worker_editor_buffers};
+pub use vlied_engine::WorkspaceSession;
+pub(crate) use vlied_engine::{QueryResult, RunSource, run_script_with_editor};
+pub(crate) use vlied_output::{output, relativize};
+pub(crate) use vlied_script_commands::script;

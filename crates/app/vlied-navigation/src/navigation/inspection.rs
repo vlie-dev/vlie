@@ -207,7 +207,7 @@ pub(super) fn symbols(
 }
 
 /// The declarations a search shows and what it leaves out.
-pub struct Listing {
+struct Listing {
     limit: usize,
     rows: Vec<Declaration>,
     omitted: usize,
@@ -217,7 +217,7 @@ pub struct Listing {
 
 impl Listing {
     /// Start a listing with the maximum displayed row count.
-    pub fn new(limit: usize) -> Self {
+    fn new(limit: usize) -> Self {
         Self {
             limit,
             rows: Vec::new(),
@@ -227,7 +227,7 @@ impl Listing {
     }
 
     /// The omitted declarations and distinct owning files.
-    pub fn omitted(&self) -> Omitted {
+    fn omitted(&self) -> Omitted {
         Omitted {
             results: self.omitted,
             files: self.files.len(),
@@ -238,12 +238,11 @@ impl Listing {
         self.rows.len() >= self.limit
     }
 
-    pub fn omit_many(&mut self, file: &str, count: usize) {
+    fn omit_many(&mut self, file: &str, count: usize) {
         if count == 0 {
             return;
         }
         self.omitted += count;
-        tracing::trace!(target: "vlied_navigation::omitted_file_lookup", "checking omitted owning file");
         if !self.files.contains(file) {
             self.files.insert(file.to_owned());
         }

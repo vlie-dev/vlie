@@ -157,7 +157,7 @@ modules = ["api_change", "base_overlay", "baseline_cli", "build_id", "check_*", 
 [[group]]
 name = "Daemon analysis and workspace lifecycle"
 package = "vlied-tests"
-modules = ["check_engine", "check_rebuild_contract", "cst_dump_engine", "diagnostics_engine", "diagnostic_reporting_parity_contract", "load_*", "scope_*", "store_costs", "toolchain_engine", "watch_*", "waves_engine", "wave_order_contract", "interrupt_handler_contract", "working_set_engine", "workspace_session_engine", "workspace_recovery_contract", "workspace_bench", "worktrees", "strict_structure_contract", "navigation_*", "session_retry_contract", "query_cli_contract"]
+modules = ["check_core_contract", "check_engine", "check_rebuild_contract", "cst_dump_engine", "diagnostics_engine", "diagnostic_reporting_parity_contract", "load_*", "scope_*", "store_costs", "toolchain_engine", "watch_*", "waves_engine", "waves_worker_contract", "wave_order_contract", "interrupt_handler_contract", "working_set_engine", "workspace_session_engine", "workspace_recovery_contract", "workspace_bench", "worktrees", "strict_structure_contract", "navigation_*", "session_retry_contract", "query_cli_contract"]
 
 [[group]]
 name = "Daemon editing, scripts and formatting"

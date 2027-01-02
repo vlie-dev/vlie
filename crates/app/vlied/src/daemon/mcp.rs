@@ -85,6 +85,7 @@ pub(super) fn start(
     };
     std::thread::Builder::new()
         .name("vlie-mcp-session".to_owned())
+        .stack_size(vlie_runtime::depth::stack_size())
         .spawn(move || {
             trace.begin_phase("work", Some("mcp"), None);
             let entered = scope.context().enter();

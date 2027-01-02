@@ -9,7 +9,6 @@ use vlied::daemon::session::{McpStop, Session, Stop};
 
 #[tokio::test]
 async fn a_session_delivers_its_outcome_or_failed_run_when_sender_disappears() {
-    let _cache = crate::engine_test_cache();
     let (sender, outcome) = oneshot::channel();
     let mut session = Session::new(outcome, None);
     sender.send(Outcome::Exited(1)).unwrap();
@@ -22,7 +21,6 @@ async fn a_session_delivers_its_outcome_or_failed_run_when_sender_disappears() {
 
 #[test]
 fn every_session_stop_variant_signals_its_owner_once() {
-    let _cache = crate::engine_test_cache();
     let session = |stop| {
         let (_sender, outcome) = oneshot::channel();
         Session::new(outcome, Some(stop))

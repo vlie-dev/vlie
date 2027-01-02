@@ -30,7 +30,7 @@ fn severity_sarif_level(severity: Severity) -> &'static str {
 /// 64-bit xxHash3 digest over length-framed `/` normalized path bytes,
 /// little-endian 0-indexed line/UTF-16-column bounds, and length-framed
 /// diagnostic code bytes, formatted as 16 lowercase hex digits.
-pub fn diagnostic_fingerprint(d: &Located<'_>) -> String {
+pub(super) fn diagnostic_fingerprint(d: &Located<'_>) -> String {
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
     let path = path_to_json_string(&d.path);
     hasher.update(&(path.len() as u64).to_le_bytes());

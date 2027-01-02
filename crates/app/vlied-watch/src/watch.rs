@@ -216,10 +216,11 @@ pub fn run_check_watch(
         vlie_workspace::discover_sources(vec![session.project_dir().to_path_buf()], reader);
     let scanner = BackgroundScanner::new(discover, senders.disk, senders.snapshot_request_tx)
         .with_roots(vec![session.project_dir().to_path_buf()])
-        .spawn();
+        .spawn()
+        .map(ScannerGuard::new);
     let (watcher, scanner) = change_sources(watcher, scanner, stderr)?;
+    let _sources = ChangeSourcesGuard { watcher, scanner };
     if interrupted() {
-        stop(watcher, scanner);
         return Ok(());
     }
 
@@ -323,7 +324,7 @@ pub fn run_check_watch(
         }
     }
 
-    stop(watcher, scanner);
+    drop(_sources);
     vlie_library_index::flush_stub_cache();
     Ok(())
 }
@@ -350,11 +351,36 @@ pub fn load_for_watch(
     .map(|(loaded, _)| loaded)
 }
 
-fn stop(watcher: Option<NativeWatcher>, scanner: Option<ScannerHandle>) {
-    if let Some(scanner) = scanner {
-        scanner.stop();
+/// Stops and joins a [`ScannerHandle`] when dropped, including if
+/// [`change_sources`] returns an error while reporting a watcher warning.
+struct ScannerGuard(Option<ScannerHandle>);
+
+impl ScannerGuard {
+    fn new(handle: ScannerHandle) -> Self {
+        Self(Some(handle))
     }
-    drop(watcher);
+}
+
+impl Drop for ScannerGuard {
+    fn drop(&mut self) {
+        if let Some(scanner) = self.0.take() {
+            scanner.stop();
+        }
+    }
+}
+
+/// Stops the background scanner thread and drops the native watcher on every
+/// exit path (including early errors) so no scanner thread is left detached.
+struct ChangeSourcesGuard {
+    watcher: Option<NativeWatcher>,
+    scanner: Option<ScannerGuard>,
+}
+
+impl Drop for ChangeSourcesGuard {
+    fn drop(&mut self) {
+        drop(self.scanner.take());
+        drop(self.watcher.take());
+    }
 }
 
 /// The change sources a watch runs on: both when both started, the one that
@@ -387,7 +413,7 @@ pub fn change_sources<W, S>(
 
 /// The native watcher over every root of `source_roots`, or why it didn't
 /// start: it fails to create, or it watches none of the roots. A root it
-/// can't watch is named on stderr.
+/// can't watch is logged as a warning.
 pub fn start_watcher(
     source_roots: &[PathBuf],
     disk: DiskSender,
@@ -402,7 +428,7 @@ pub fn start_watcher(
     Ok(watcher)
 }
 
-/// Register each of `roots` with `watch`, naming each that fails on stderr,
+/// Register each of `roots` with `watch`, logging each failure as a warning,
 /// and fail when roots were given and none registered, because a watcher
 /// over no root reports no change.
 pub fn watch_roots<E: std::fmt::Display>(

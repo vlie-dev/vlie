@@ -7,7 +7,6 @@ use vlied::process::*;
 
 #[test]
 fn a_canceled_check_exits_2_with_an_error_line() {
-    let _cache = crate::engine_test_cache();
     let mut stderr = Vec::new();
     let error = vlied_check::CheckError::Analysis(vlie_analysis::DriverError::Cancelled);
     assert_eq!(check_failure_exit(&error, &mut stderr), 2);
@@ -17,7 +16,6 @@ fn a_canceled_check_exits_2_with_an_error_line() {
 
 #[test]
 fn strict_check_structural_failure_exits_2() {
-    let _cache = crate::engine_test_cache();
     let mut stderr = Vec::new();
     let error = vlied_check::CheckError::Structural("A.java: broken: ExprId out of range".into());
     assert_eq!(check_failure_exit(&error, &mut stderr), 2);
@@ -45,7 +43,6 @@ impl std::io::Write for FullDevice {
 /// stderr itself fails on write.
 #[test]
 fn a_worker_panic_exits_2() {
-    let _cache = crate::engine_test_cache();
     let result: std::thread::Result<i32> = std::thread::spawn(|| panic!("analysis failed")).join();
 
     assert_eq!(worker_exit_code(&result), 2);
@@ -54,7 +51,6 @@ fn a_worker_panic_exits_2() {
 
 #[test]
 fn a_worker_that_returns_exits_with_its_code() {
-    let _cache = crate::engine_test_cache();
     assert_eq!(worker_exit_code(&std::thread::spawn(|| 0).join()), 0);
     assert_eq!(worker_exit_code(&std::thread::spawn(|| 1).join()), 1);
     assert_eq!(worker_exit_code(&std::thread::spawn(|| 2).join()), 2);
@@ -64,7 +60,6 @@ fn a_worker_that_returns_exits_with_its_code() {
 /// stdout or stderr fails to write (such as `/dev/full`).
 #[test]
 fn watch_exits_2_when_either_output_stream_fails() {
-    let _cache = crate::engine_test_cache();
     let _serial = crate::TEST_INTERRUPT_LOCK.lock();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
@@ -105,7 +100,6 @@ fn watch_exits_2_when_either_output_stream_fails() {
 
 #[test]
 fn check_failure_exit_prints_baseline_error_chain() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing-baseline.jsonl");
     let baseline_err = vlie_workspace::read_baseline(&missing, dir.path()).unwrap_err();
@@ -119,7 +113,6 @@ fn check_failure_exit_prints_baseline_error_chain() {
 
 #[test]
 fn terminal_state_applies_handoff_overrides() {
-    let _cache = crate::engine_test_cache();
     let handoff = Handoff {
         stdout_terminal: Some(true),
         stderr_terminal: Some(false),

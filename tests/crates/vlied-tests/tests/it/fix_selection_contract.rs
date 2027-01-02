@@ -10,30 +10,29 @@ use vlied_edit_commands::fix::*;
 
 #[test]
 fn offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate() {
-    let _cache = crate::engine_test_cache();
     let candidate = |n: u32, title: &str| OfferedFix {
         id: format!("fix-{}", n % 32),
         title: format!("{title} {n}"),
         position: Some((1, n / 32 + 1)),
     };
     let mut offered = OfferedFixes::default();
-    OFFERED_MEMBERSHIP.with(|steps| steps.set(0));
-    for n in 0..128 {
-        offered.push(candidate(n, "first"));
-    }
-    for n in (0..128).rev() {
-        offered.push(candidate(n, "second"));
-    }
+    let ((), steps) = crate::count_trace_target("vlied_edit_commands::fix::offered_lookup", || {
+        for n in 0..128 {
+            offered.push(candidate(n, "first"));
+        }
+        for n in (0..128).rev() {
+            offered.push(candidate(n, "second"));
+        }
+    });
     assert_eq!(
         offered.ordered(),
         (0..128).map(|n| candidate(n, "first")).collect::<Vec<_>>()
     );
-    assert_eq!(OFFERED_MEMBERSHIP.with(std::cell::Cell::get), 256);
+    assert_eq!(steps, 256);
 }
 
 #[test]
 fn multi_view_selection_picks_most_severe_view_matching_merge_views() {
-    let _cache = crate::engine_test_cache();
     use std::sync::Arc;
     use vlie_core::{ContentHash, Language};
     use vlie_diagnostics::DiagnosticKind;

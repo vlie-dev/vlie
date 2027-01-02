@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates / modules | `vlie-extension-abi` (data model and `API_VERSION`), `vlie-extension-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-extension-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-declaration-index::extensions`, `vlie-analysis-modules` (`class_files.rs`), `vlie-lsp-protocol` (`diagnostics.rs`), `vlie-lsp-session` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied::Session` (`session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `vlie-extension-abi` (data model and `API_VERSION`), `vlie-extension-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-extension-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-declaration-index::extensions`, `vlie-analysis-modules` (`class_files.rs`), `vlie-lsp-protocol` (`diagnostics.rs`), `vlie-lsp-session` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied_check::Session` (`crates/app/vlied-check/src/session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
@@ -157,26 +157,27 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 
 `cargo xtask bench edit` evaluates the 50 ms budget for recomputing a
 changed file's diagnostics. It loads a corpus project in process via
-`vlied::Session`, analyzes every file once, and walks outward from the
-median-size `.java` or `.kt` file until it finds a method or function
-block body to edit. It inserts a statement into that body and times from
-before `Session::set_text` through `Session::diagnostics` for that file
-alone and for the whole project; the minimum over `--runs` is the
-`body:file` figure. The report prints each project's figure with a
+`vlied_check::Session`, analyzes every file once, and walks outward from
+the median-size `.java` or `.kt` file until it finds a method or
+function block body to edit. It inserts a statement into that body and
+times from before `Session::set_text` through `Session::diagnostics` for
+that file alone and for the whole project; the minimum over `--runs` is
+the `body:file` figure. The report prints each project's figure with a
 `within` or `OVER` verdict against `EDIT_BUDGET` (50 ms) and separates
 the work each phase re-ran between the single-file refresh
 (`<edit>:file:rerun:<phase>:<counter>`) and the project refresh
 (`<edit>:project:rerun:<phase>:<counter>`).
 
-- `vlied::Session`, `vlied` watch mode, and `vlie-lsp` workspace pulls
-  share `vlie_ide_diagnostic_reports::DiagnosticCache`, which retains
-  complete (`!report.partial`) per-file reports and each file's
-  `CrossFileSurface` (`vlie_ide_invalidation::file_declaration_hash`
-  plus Kotlin `function_contract` effects), cross-file `related` file
-  targets, and pre-deduplication `J06010` source-path miss status.
-  `vlied::Session` also retains `CompletedClassFiles` per analyzed file.
-  A body-only edit that leaves the edited file's cross-file surface
-  equal invalidates only the edited file, any cached file whose
+- `vlied_check::Session`, `vlied_watch` watch mode, and `vlie-lsp`
+  workspace pulls share `vlie_ide_diagnostic_reports::DiagnosticCache`,
+  which retains complete (`!report.partial`) per-file reports and each
+  file's `CrossFileSurface`
+  (`vlie_ide_invalidation::file_declaration_hash` plus Kotlin
+  `function_contract` effects), cross-file `related` file targets, and
+  pre-deduplication `J06010` source-path miss status.
+  `vlied_check::Session` also retains `CompletedClassFiles` per analyzed
+  file. A body-only edit that leaves the edited file's cross-file
+  surface equal invalidates only the edited file, any cached file whose
   diagnostics carry a `related` location into it, and any cached file
   with a pre-deduplication `J06010` source-path miss; untouched files
   reuse their retained reports and completed class files without

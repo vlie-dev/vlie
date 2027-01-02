@@ -45,8 +45,6 @@ pub struct Editors {
     workers: Mutex<Vec<mpsc::Sender<Query>>>,
     /// [`ANSWER_PATIENCE`], shorter in tests.
     patience: Duration,
-    #[cfg(feature = "test-utils")]
-    writer_lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for Editors {
@@ -62,19 +60,11 @@ impl Editors {
             served: Mutex::default(),
             workers: Mutex::default(),
             patience,
-            #[cfg(feature = "test-utils")]
-            writer_lookups: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
 
 impl Editors {
-    /// Count writer lookups made by the registry.
-    #[cfg(feature = "test-utils")]
-    pub fn writer_lookups(&self) -> usize {
-        self.writer_lookups.load(Ordering::Relaxed)
-    }
-
     /// Record a session this daemon serves itself.
     pub fn serve(&self, endpoint: &Arc<SessionEndpoint>) {
         let mut served = self.served.lock();
@@ -91,7 +81,10 @@ impl Editors {
                 continue;
             };
             #[cfg(feature = "test-utils")]
-            self.writer_lookups.fetch_add(1, Ordering::Relaxed);
+            tracing::trace!(
+                target: "vlied::daemon::editors::writer_lookup",
+                "selected attached editor writer"
+            );
             // Each retained Arc keeps its identity alive throughout the scan.
             if seen.insert(Arc::as_ptr(&writer)) {
                 writers.push(writer);

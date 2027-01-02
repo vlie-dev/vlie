@@ -14,22 +14,15 @@ use vlie_vfs::Vfs;
 
 use super::{CallCancellation, QueryError, QueryResult, WorkspaceSession, query_count};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    static COMMAND_CONFIG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(feature = "test-utils")]
-pub fn take_command_config_reads() -> usize {
-    COMMAND_CONFIG_READS.with(|count| count.replace(0))
-}
-
 fn read_command_config(
     root: &Path,
     path: Option<&Path>,
 ) -> Result<vlie_sync_dispatch::Config, vlie_sync_dispatch::ConfigError> {
     #[cfg(feature = "test-utils")]
-    COMMAND_CONFIG_READS.with(|count| count.set(count.get() + 1));
+    tracing::trace!(
+        target: "vlied_engine::workspace_session::command_config_read",
+        "read command configuration"
+    );
     match path {
         Some(path) => vlie_sync_dispatch::load(path),
         None => vlie_sync_dispatch::load_from(root),

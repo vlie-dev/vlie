@@ -29,27 +29,55 @@ fn check(
 
 #[test]
 fn command_configuration_reads_run_on_the_caller() {
-    let _cache = crate::engine_test_cache();
-    use vlied_engine::workspace_session::editor::take_command_config_reads;
-
     let (_dir, root, _) = folder();
     let editor = Editor::open(&[&root]);
     let mut session = WorkspaceSession::retained();
     session.set_editor(Some(Arc::clone(&editor.endpoint)));
-    take_command_config_reads();
 
-    check(&mut session, &root, None);
+    let (_, default_reads) = crate::count_trace_target(
+        "vlied_engine::workspace_session::command_config_read",
+        || check(&mut session, &root, None),
+    );
     assert!(!session.is_loaded());
-    assert_eq!(take_command_config_reads(), 1);
+    assert_eq!(default_reads, 1);
 
-    check(&mut session, &root, Some(&root.join(".vlie.toml")));
+    let (_, explicit_reads) = crate::count_trace_target(
+        "vlied_engine::workspace_session::command_config_read",
+        || check(&mut session, &root, Some(&root.join(".vlie.toml"))),
+    );
     assert!(!session.is_loaded());
-    assert_eq!(take_command_config_reads(), 2);
+    assert_eq!(explicit_reads, 2);
 
-    let query = session
-        .query(&root, vlie::cli::QueryOperation::Symbols, None, None)
-        .unwrap();
+    // An invalid explicit config fails directly on the caller without loading
+    // a fallback disk workspace or disturbing the attached editor.
+    let bad_cfg = root.join("broken.toml");
+    std::fs::write(&bad_cfg, "[broken").unwrap();
+    let Err(err) = session.check_editor(CheckRequest {
+        project_dir: &root,
+        config_path: Some(&bad_cfg),
+        jobs_flag: Some(1),
+        scope: CheckScope::WorkingSet,
+        min_severity: None,
+        reporting: CheckReporting {
+            strict: false,
+            measure: Measure::default(),
+            format: vlie::cli::OutputFormat::Text,
+        },
+    }) else {
+        panic!("expected malformed config error");
+    };
+    assert!(matches!(err, vlied_check::CheckError::Config(_)), "{err:?}");
+    assert!(!session.is_loaded());
+
+    let (query, query_reads) = crate::count_trace_target(
+        "vlied_engine::workspace_session::command_config_read",
+        || {
+            session
+                .query(&root, vlie::cli::QueryOperation::Symbols, None, None)
+                .unwrap()
+        },
+    );
     assert!(query.warm);
     assert!(!session.is_loaded());
-    assert_eq!(take_command_config_reads(), 1);
+    assert_eq!(query_reads, 1);
 }

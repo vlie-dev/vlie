@@ -10,7 +10,6 @@ use vlied_transport::listen::{Listen, Listeners};
 #[cfg(unix)]
 #[tokio::test]
 async fn failed_local_bind_closes_the_addressed_listener() {
-    let _cache = crate::engine_test_cache();
     use std::ffi::OsStr;
     use std::os::unix::fs::PermissionsExt as _;
     let directory = tempfile::Builder::new()
@@ -42,7 +41,6 @@ async fn failed_local_bind_closes_the_addressed_listener() {
 /// long before its idle time.
 #[test]
 fn a_warned_daemon_with_no_client_exits() {
-    let _cache = crate::engine_test_cache();
     // A socket's path is short, and so is this one, with every ancestor
     // of it trusted.
     #[cfg(unix)]
@@ -64,7 +62,7 @@ fn a_warned_daemon_with_no_client_exits() {
         .unwrap();
     let why = runtime.block_on(async {
         let listeners = Listeners::new(endpoint.bind().unwrap(), None);
-        host.signal_memory_pressure();
+        host.pressure_sender().send_replace(true);
         let idle = Duration::from_secs(3600);
         let signal = None::<std::future::Ready<&'static str>>;
         accept_calls(&endpoint, listeners, idle, &host, signal).await
@@ -75,7 +73,6 @@ fn a_warned_daemon_with_no_client_exits() {
 /// A termination signal ends a daemon with its specific signal reason.
 #[test]
 fn a_termination_signal_records_its_reason() {
-    let _cache = crate::engine_test_cache();
     #[cfg(unix)]
     let dir = {
         use std::os::unix::fs::PermissionsExt as _;

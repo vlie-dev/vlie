@@ -21,7 +21,6 @@ fn capture_summary(timings: &[vlied_check::FileTiming], dest: &str) -> String {
 
 #[test]
 fn timing_summary_orders_files_and_handles_zero_wall_time() {
-    let _cache = crate::engine_test_cache();
     let timings: Vec<_> = [("slow.java", 3), ("zero.kt", 0), ("fast.kt", 1)]
         .into_iter()
         .map(|(name, seconds)| vlied_check::FileTiming {
@@ -31,24 +30,29 @@ fn timing_summary_orders_files_and_handles_zero_wall_time() {
             wall: Duration::from_secs(seconds),
         })
         .collect();
-    let summary = capture_summary(&timings, "1");
+    let (summary, ranked) = crate::count_trace_target("vlied::timings::ranked_files", || {
+        capture_summary(&timings, "1")
+    });
+    assert_eq!(ranked, 1);
     assert!(summary.contains("top 1 75.0%, top 10 100.0%"), "{summary}");
     assert!(summary.find("slow.java").unwrap() < summary.find("fast.kt").unwrap());
     assert!(summary.find("fast.kt").unwrap() < summary.find("zero.kt").unwrap());
     assert!(!summary.contains("NaN"));
     assert_eq!(capture_summary(&timings, ""), summary);
-    RANKED_FILES.with(|ranked| ranked.set(0));
-    assert!(capture_summary(&timings[1..2], "1").is_empty());
-    let zero_timings: Vec<_> = (0..256)
-        .map(|index| vlied_check::FileTiming {
-            path: PathBuf::from(format!("zero{index}.kt")),
-            lines: 6,
-            bodies: 1,
-            wall: Duration::ZERO,
-        })
-        .collect();
-    assert!(capture_summary(&zero_timings, "1").is_empty());
-    RANKED_FILES.with(|ranked| assert_eq!(ranked.get(), 0));
+
+    let ((), zero_ranked) = crate::count_trace_target("vlied::timings::ranked_files", || {
+        assert!(capture_summary(&timings[1..2], "1").is_empty());
+        let zero_timings: Vec<_> = (0..256)
+            .map(|index| vlied_check::FileTiming {
+                path: PathBuf::from(format!("zero{index}.kt")),
+                lines: 6,
+                bodies: 1,
+                wall: Duration::ZERO,
+            })
+            .collect();
+        assert!(capture_summary(&zero_timings, "1").is_empty());
+    });
+    assert_eq!(zero_ranked, 0);
     let dir = tempfile::tempdir().unwrap();
     assert!(
         capture_summary(&timings, dir.path().to_str().unwrap()).contains("Could not write timings")
@@ -57,7 +61,6 @@ fn timing_summary_orders_files_and_handles_zero_wall_time() {
 
 #[test]
 fn timing_writer_reports_write_and_flush_failures() {
-    let _cache = crate::engine_test_cache();
     struct FailedDestination {
         write_fails: bool,
     }
@@ -94,7 +97,6 @@ fn timing_writer_reports_write_and_flush_failures() {
 
 #[test]
 fn timing_json_lines_round_trip_file_names() {
-    let _cache = crate::engine_test_cache();
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("timings.jsonl");
     report_file_timings(&[], output.to_str().unwrap());

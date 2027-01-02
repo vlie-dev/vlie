@@ -8,7 +8,7 @@ pub use scheduling::saturate_batch;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
@@ -25,20 +25,24 @@ pub mod editor;
 mod script;
 pub use script::{EditorRun, RunSource, run_script_with_editor};
 
-#[cfg(feature = "test-utils")]
-thread_local! {
-    pub static HOOK_CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+static NEXT_WATCHER_ID: AtomicU64 = AtomicU64::new(1);
 
 struct AsyncWatcher {
+    id: u64,
     cancelled: Arc<AtomicBool>,
     ready: Arc<Mutex<Option<(NativeWatcher, DiskReceiver)>>>,
 }
 
 impl AsyncWatcher {
     fn spawn(reader: vlie_vfs::DiskReader, roots: Vec<PathBuf>) -> Self {
+        let id = NEXT_WATCHER_ID.fetch_add(1, Ordering::Relaxed);
         let cancelled = Arc::new(AtomicBool::new(false));
         let ready = Arc::new(Mutex::new(None));
+        tracing::debug!(
+            target: "vlied_engine::workspace_session::watcher",
+            watcher_id = id,
+            "started workspace watcher"
+        );
         let cancel_flag = Arc::clone(&cancelled);
         let ready_slot = Arc::clone(&ready);
         let started = std::thread::Builder::new()
@@ -79,7 +83,11 @@ impl AsyncWatcher {
             tracing::warn!(%error, "cannot start the workspace watcher; \
                  calls verify disk state by scanning");
         }
-        Self { cancelled, ready }
+        Self {
+            id,
+            cancelled,
+            ready,
+        }
     }
 
     fn drain_known(&self, vfs: &Vfs, events: &mut Vec<vlie_vfs::RawFileEvent>) {
@@ -103,6 +111,11 @@ impl Drop for AsyncWatcher {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
         *self.ready.lock() = None;
+        tracing::debug!(
+            target: "vlied_engine::workspace_session::watcher",
+            watcher_id = self.id,
+            "cancelled workspace watcher"
+        );
     }
 }
 
@@ -249,11 +262,7 @@ impl WorkspaceSession {
         paths: &[PathBuf],
         supplied: &[(PathBuf, Arc<str>)],
     ) -> Vec<(PathBuf, Arc<str>)> {
-        let canonical = |path: &Path| {
-            #[cfg(feature = "test-utils")]
-            HOOK_CANONICALIZATIONS.with(|count| count.set(count.get() + 1));
-            Vfs::canonical_path(path)
-        };
+        let canonical = Vfs::canonical_path;
         let mut buffers: Vec<_> = supplied
             .iter()
             .map(|(path, text)| (canonical(path), Arc::clone(text)))
@@ -669,26 +678,6 @@ impl WorkspaceSession {
     /// Whether a workspace has been initialized.
     pub fn is_loaded(&self) -> bool {
         self.loaded.is_some()
-    }
-
-    /// The cancellation signal of the current watcher.
-    #[cfg(feature = "test-utils")]
-    pub fn test_watcher_cancellation(&self) -> Option<Arc<AtomicBool>> {
-        self.watcher
-            .as_ref()
-            .map(|watcher| watcher.cancelled.clone())
-    }
-
-    /// Force the disk-change fallback without a watcher.
-    #[cfg(feature = "test-utils")]
-    pub fn test_remove_watcher(&mut self) {
-        self.watcher = None;
-    }
-
-    /// Whether there are still stamps from a prior archive scan.
-    #[cfg(feature = "test-utils")]
-    pub fn test_archive_stamps_empty(&self) -> bool {
-        self.archive_stamps.is_empty()
     }
 
     /// Current loaded workspace, if the session has one.

@@ -10106,9 +10106,7 @@ dependencies = [
 name = "vlied"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "anstream",
  "clap",
- "globset",
  "libc",
  "libmimalloc-sys",
  "mimalloc",
@@ -10116,10 +10114,8 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "rustix",
- "salsa",
  "serde",
  "serde_json",
- "similar",
  "thiserror",
  "tokio",
  "toml",
@@ -10168,7 +10164,6 @@ dependencies = [
  "vlied-transport",
  "vlied-watch",
  "windows-sys 0.61.2",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -10474,9 +10469,11 @@ dependencies = [
  "vlie-store",
  "vlie-sync-dispatch",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
+ "vlie-workspace-extensions",
  "vlie-workspace-git",
  "vlie-workspace-writes",
  "vlied",

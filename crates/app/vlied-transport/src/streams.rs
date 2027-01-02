@@ -101,6 +101,7 @@ impl CallInput {
             && (input.write_all(bytes).await.is_err() || input.flush().await.is_err())
         {
             self.input = None;
+            self.translator = None;
         }
     }
 }
