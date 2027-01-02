@@ -40,7 +40,6 @@ struct Output<'a, 'v> {
     text: String,
     chars: usize,
     values: u64,
-    string_scans: usize,
     /// `(rendered_chars, max_subtree_height)` for completed compound values
     /// and expensive shared scalars (strings > 32 bytes, big integers).
     sizes: FxHashMap<ValueIdentity<'v>, (usize, usize)>,
@@ -63,7 +62,6 @@ impl<'v> Output<'_, 'v> {
     }
 
     fn string(&mut self, text: &str) -> Result<usize, ScriptError> {
-        self.string_scans += 1;
         // Each UTF-8 char is at most 4 bytes, so `text.len() / 4 + 2` is a
         // sound lower bound on the quoted JSON character count.
         if self.chars > MAX_RESULT_CHARS
@@ -284,41 +282,16 @@ pub struct Rendered {
 /// Returns [`ScriptError::ResultSize`] for a result over the bound and
 /// [`ScriptError::Unrenderable`] for a value JSON has no form for.
 pub fn render<'v>(run: &Run, heap: Heap<'v>, value: Value<'v>) -> Result<Rendered, ScriptError> {
-    render_measured(run, heap, value).0
-}
-
-/// The renderer's actual character count and count of scanned strings.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct RenderMetrics {
-    /// Total rendered characters, saturated at the address space limit.
-    pub chars: usize,
-    /// String values scanned while computing the JSON output.
-    pub string_scans: usize,
-}
-
-/// Render a result and report the work performed, including results refused
-/// for exceeding the size bound.
-pub fn render_measured<'v>(
-    run: &Run,
-    heap: Heap<'v>,
-    value: Value<'v>,
-) -> (Result<Rendered, ScriptError>, RenderMetrics) {
     let mut out = Output {
         run,
         heap,
         text: String::new(),
         chars: 0,
         values: 0,
-        string_scans: 0,
         sizes: FxHashMap::default(),
         diagnostics: Vec::new(),
     };
-    let traversal = out.value(value, 0);
-    let metrics = RenderMetrics {
-        chars: out.chars,
-        string_scans: out.string_scans,
-    };
-    let result = traversal.and_then(|_| {
+    out.value(value, 0).and_then(|_| {
         if out.chars > MAX_RESULT_CHARS {
             return Err(ScriptError::ResultSize {
                 chars: out.chars,
@@ -329,6 +302,5 @@ pub fn render_measured<'v>(
             text: out.text,
             diagnostics: out.diagnostics,
         })
-    });
-    (result, metrics)
+    })
 }

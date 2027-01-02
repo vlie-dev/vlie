@@ -43,7 +43,10 @@ fn a_failing_extension_reports_at_its_class_and_nothing_else_changes() {
             "    return [report(\"fine\", error = False)]",
         ),
     ]);
-    let host = StarlarkHost::from_sources(&sources).unwrap();
+    let mut host = StarlarkHost::default();
+    for source in sources.iter() {
+        host.load_source(source).unwrap();
+    }
     db.db_mut()
         .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
     db.seal_workspace();
@@ -80,7 +83,10 @@ fn a_budget_overrun_reports_the_limit_it_passed() {
         ),
         source("grows", "q.Grows", "    return [0] * 4000000"),
     ]);
-    let host = StarlarkHost::from_sources(&sources).unwrap();
+    let mut host = StarlarkHost::default();
+    for source in sources.iter() {
+        host.load_source(source).unwrap();
+    }
     db.db_mut()
         .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
     db.seal_workspace();
@@ -130,7 +136,10 @@ fn unsupported_kotlin_outputs_report_extension_failure() {
         let body =
             format!("    return [method(\"generated\", primitive_type(\"void\")), {output}]");
         let sources = [source("kotlin", "q.Gen", &body)];
-        let host = StarlarkHost::from_sources(&sources).unwrap();
+        let mut host = StarlarkHost::default();
+        for source in &sources {
+            host.load_source(source).unwrap();
+        }
         db.db_mut()
             .set_extension_host(Arc::new(host), BTreeSet::new(), BTreeSet::new());
         db.seal_workspace();

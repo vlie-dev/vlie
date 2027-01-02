@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use crate::support::sandbox_symbols;
     use std::collections::BTreeSet;
     use vlie_extension_starlark::{LoadError, RuleModule};
 
@@ -48,7 +49,7 @@ mod cases {
     /// clock, or random-number builtin is exposed.
     #[test]
     fn rule_file_globals_expose_no_ambient_capabilities() {
-        let exposed = vlie_extension_starlark::engine::exposed_rule_symbols();
+        let exposed = sandbox_symbols(false);
         let names: BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
         let reviewed: BTreeSet<&str> = REVIEWED_RULE_GLOBALS.iter().copied().collect();
         let unreviewed: Vec<_> = names.difference(&reviewed).collect();
@@ -61,6 +62,22 @@ mod cases {
             missing.is_empty(),
             "expected rule-file globals missing: {missing:?}"
         );
+
+        let references = format!("VALUES = [{}]\n", REVIEWED_RULE_GLOBALS.join(", "));
+        let loaded = RuleModule::load("reviewed.star", &references).unwrap();
+        assert_eq!(loaded.exported_names(), ["VALUES"]);
+        for name in super::super::starlark_plugin::REVIEWED_SYMBOLS {
+            if !reviewed.contains(name) {
+                let source = format!("X = {name}\n");
+                assert!(
+                    matches!(
+                        RuleModule::load("rule.star", &source),
+                        Err(LoadError::Starlark(_))
+                    ),
+                    "{name}"
+                );
+            }
+        }
 
         let forbidden_words = [
             "file",

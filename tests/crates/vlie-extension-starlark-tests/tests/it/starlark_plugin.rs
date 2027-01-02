@@ -1,86 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use smol_str::SmolStr;
-
 use vlie_extension_abi::*;
-use vlie_extension_starlark::{Extension, LoadError};
+use vlie_extension_starlark::LoadError;
 
-const MANIFEST: &str = r#"
-[extension]
-id = "test"
-version = "0.1.0"
-api = ">=1.0, <2.0"
-kinds = ["plugin"]
-
-[plugin]
-entry = "test.star"
-
-[enable]
-processor = "p.Processor"
-"#;
-
-fn plugin(body: &str) -> Extension {
-    let source = format!(
-        "def _members(cls):\n{body}\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
-    );
-    Extension::from_files(MANIFEST, &source).unwrap()
-}
-
-fn string_type() -> Type {
-    Type::Class {
-        name: "String".into(),
-        args: Vec::new(),
-        nullable: Nullness::Unknown,
-    }
-}
-
-fn annotation(qualified: &str) -> AnnotationDecl {
-    AnnotationDecl {
-        name: qualified.rsplit('.').next().unwrap().into(),
-        qualified_name: Some(qualified.into()),
-        values: Vec::new(),
-    }
-}
-
-fn field(name: &str, ty: Type, modifiers: &[&str]) -> FieldDecl {
-    FieldDecl {
-        slot: 0,
-        name: name.into(),
-        ty,
-        access: Access::Private,
-        modifiers: modifiers.iter().copied().map(SmolStr::new).collect(),
-        annotations: Vec::new(),
-        has_initializer: false,
-    }
-}
-
-fn class(name: &str, annotations: Vec<AnnotationDecl>, mut fields: Vec<FieldDecl>) -> ClassDecl {
-    for (slot, f) in fields.iter_mut().enumerate() {
-        f.slot = slot as u32;
-    }
-    ClassDecl {
-        modality: vlie_extension_abi::Modality::Open,
-        properties: Vec::new(),
-        name: name.into(),
-        kind: ClassKind::Class,
-        access: Access::Public,
-        modifiers: Vec::new(),
-        annotations,
-        type_params: Vec::new(),
-        fields,
-        record_components: Vec::new(),
-        constructors: Vec::new(),
-        methods: Vec::new(),
-        nested: Vec::new(),
-        enclosing: Vec::new(),
-        package: "p".into(),
-        imports: Vec::new(),
-        superclass: None,
-        interfaces: Vec::new(),
-        config: Vec::new(),
-    }
-}
+use super::support::{
+    MANIFEST, annotation, class, field, load_plugin, plugin, sandbox_symbols, string_type,
+};
 
 /// REQ-0756, REQ-0758: granting or revoking workspace trust is CLI-only and
 /// never exposed through the Starlark host API or prelude.
@@ -92,7 +18,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
     };
 
     // The symbols plugin code can name, with their parameters and members.
-    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = sandbox_symbols(true);
     let named = |name: &str| exposed.iter().find(|symbol| symbol.name == name);
     // The list is the real one: it holds the prelude's entry point with the
     // parameters plugins pass it, and the host's own globals.
@@ -171,10 +97,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
             "def _members(cls):\n    return []\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members, {argument})\n"
         );
         assert!(
-            matches!(
-                Extension::from_files(MANIFEST, &source),
-                Err(LoadError::Starlark(_))
-            ),
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::Starlark(_))),
             "`plugin` must reject the argument `{argument}`"
         );
     }
@@ -188,16 +111,13 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
             "def _members(cls):\n    {call}\n    return []\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
         );
         assert!(
-            matches!(
-                Extension::from_files(MANIFEST, &source),
-                Err(LoadError::Starlark(_))
-            ),
+            matches!(load_plugin(MANIFEST, &source), Err(LoadError::Starlark(_))),
             "Starlark must reject `{call}` as an unbound symbol"
         );
     }
 }
 
-const REVIEWED_SYMBOLS: &[&str] = &[
+pub(super) const REVIEWED_SYMBOLS: &[&str] = &[
     "False",
     "None",
     "True",
@@ -262,11 +182,18 @@ const REVIEWED_SYMBOLS: &[&str] = &[
 /// each is documented, so a new host global fails here until it is reviewed.
 #[test]
 fn the_exposed_symbols_are_a_reviewed_documented_list() {
-    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = sandbox_symbols(true);
     let reviewed: std::collections::BTreeSet<&str> = REVIEWED_SYMBOLS.iter().copied().collect();
     let names: std::collections::BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
-    let unreviewed: Vec<_> = names.difference(&reviewed).collect();
-    assert!(unreviewed.is_empty(), "unreviewed symbols: {unreviewed:?}");
+    assert_eq!(names, reviewed);
+    // Every reviewed name must actually bind when the production plugin
+    // loader runs the source, including the constructors imported from the
+    // prelude.
+    let references = format!(
+        "VALUES = [{}]\nPLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+        REVIEWED_SYMBOLS.join(", ")
+    );
+    assert!(load_plugin(MANIFEST, &references).is_ok());
     for symbol in &exposed {
         let reaches_out = ["build", "exec", "env", "file", "net", "time", "random"]
             .iter()

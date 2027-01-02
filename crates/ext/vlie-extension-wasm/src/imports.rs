@@ -24,10 +24,11 @@ pub use bindings::vlie::ext::{semantic, types};
 // the Salsa cancellation probe on its own thread for precisely the call.
 scoped_tls_hkt::scoped_thread_local!(static CANCELLATION: for<'a> &'a (dyn Fn() -> bool + 'a));
 
-pub fn with_cancellation<T>(probe: &dyn Fn() -> bool, run: impl FnOnce() -> T) -> T {
+pub(super) fn with_cancellation<T>(probe: &dyn Fn() -> bool, run: impl FnOnce() -> T) -> T {
     CANCELLATION.set(probe, run)
 }
 
+/// Store-owned state for one invocation of the generated semantic imports.
 pub struct CallState {
     pub(super) limits: Limits,
     pub(super) cancelled: bool,
@@ -47,11 +48,6 @@ impl Default for CallState {
 }
 
 impl CallState {
-    /// Whether a semantic host call observed cancellation.
-    pub fn was_cancelled(&self) -> bool {
-        self.cancelled
-    }
-
     fn unavailable<T>(&mut self, input_bytes: usize) -> wasmtime::Result<Option<T>> {
         // A probe can call Salsa. After an unwind, only its payload is read;
         // Wasmtime exits the call and the runtime discards the entire store.

@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2027-01-01
+revised: 2027-01-02
 states:
   [
     REQ-9460,
@@ -175,6 +175,7 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `PathProbe`           | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
 | `CostLedger`          | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
 | `LibrarySourceReader` | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
+| `Analysis`            | `vlie-script-execution`          | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
 | `EvalHost`            | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
 `tests/crates/vlie-test-mocks/tests/ports.rs` carries paired contract
@@ -291,7 +292,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 179 member crates grouped in ten
-directories under `crates/<group>/`, and 48 test crates under
+directories under `crates/<group>/`, and 51 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -465,14 +466,14 @@ together (`default-members`).
 
 #### `crates/ext/`
 
-| Crate                     | Purpose                                                                                                              |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `vlie-extension-abi`      | Versioned extension data model, ExtensionHost, ActiveExtensions, and wit/vlie-ext.wit contract (SPC-0330, SPC-0333). |
-| `vlie-extension-starlark` | Sandboxed StarlarkHost runtime with deterministic tick and heap budgets (SPC-0330).                                  |
-| `vlie-extension-wasm`     | Deterministic Wasmtime component host with reviewed WIT imports and cancellation trampoline (SPC-0333).              |
-| `vlie-script`             | Starlark script host and workspace query and edit bindings.                                                          |
-| `vlie-script-api`         | Script binding declarations, API introspection, reference rendering and skill discovery.                             |
-| `vlie-script-execution`   | Script execution state, snapshot analysis, resource limits and staged transaction validation.                        |
+| Crate                     | Purpose                                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie-extension-abi`      | Versioned extension data model, compatibility rules, ExtensionHost, ActiveExtensions, and wit/vlie-ext.wit contract (SPC-0330, SPC-0333). |
+| `vlie-extension-starlark` | Sandboxed StarlarkHost runtime with deterministic tick and heap budgets (SPC-0330).                                                       |
+| `vlie-extension-wasm`     | Deterministic Wasmtime component host with reviewed WIT imports and cancellation trampoline (SPC-0333).                                   |
+| `vlie-script`             | Starlark script host and workspace query and edit bindings.                                                                               |
+| `vlie-script-api`         | Script binding declarations, API introspection, reference rendering and skill discovery.                                                  |
+| `vlie-script-execution`   | Script execution state, error construction, path projection, snapshot analysis, resource limits and staged transaction validation.        |
 
 #### `crates/app/`
 
@@ -556,6 +557,7 @@ and the issue's test inventory.
 | `vlie-declaration-tests`          | Public declaration indexing, visibility, type projection, Kotlin facade, and declaration provider tests.              |
 | `vlie-diagnostics-tests`          | Public diagnostic model, configuration, and compiler key tests.                                                       |
 | `vlie-extension-abi-tests`        | Versioned extension data model and host interface contract tests.                                                     |
+| `vlie-extension-starlark-tests`   | Unit tests for Starlark manifests, arguments, value conversion, runtime and rules.                                    |
 | `vlie-extension-wasm-tests`       | WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests.            |
 | `vlie-formatter-tests`            | Public Java and Kotlin formatting and import layout tests.                                                            |
 | `vlie-gold`                       | Shared gold rendering, fixture headers, strict type record comparison, and reference compiler environment.            |
@@ -575,7 +577,9 @@ and the issue's test inventory.
 | `vlie-release-check-tests`        | Public release policy and HTTP transport tests.                                                                       |
 | `vlie-runtime-tests`              | Public runtime scheduler, cancellation, confined filesystem, and telemetry tests.                                     |
 | `vlie-salsa-tests`                | Public Salsa database, input, identity, memoization, and cancellation tests.                                          |
-| `vlie-script-tests`               | Starlark script host, plugin and rule evaluation, argument schema, and sandbox contract tests.                        |
+| `vlie-script-api-tests`           | Script API catalog, description, ranking, reference and skill contract tests.                                         |
+| `vlie-script-execution-tests`     | Script execution state, selection, resource limits and staged edit contract tests.                                    |
+| `vlie-script-tests`               | Starlark script host, owned values, argument binding and workspace call contract tests.                               |
 | `vlie-store-tests`                | Public persistent workspace and shared library storage tests.                                                         |
 | `vlie-sync-inputs-tests`          | Public build input discovery, content snapshot, and model freshness tests.                                            |
 | `vlie-syntax-kind-tests`          | Public syntax token taxonomy and classification tests.                                                                |

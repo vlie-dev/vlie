@@ -156,10 +156,6 @@ ctx.edits
 
 #[test]
 fn a_second_pass_resolves_the_previous_pass_output() {
-    use std::sync::atomic::AtomicBool;
-
-    use crate::support::{invocation, snapshot};
-
     let mut db = workspace(&[("C.java", "class C { int old() { return 1; } }")]);
     let script = Script::text(
         "two passes",
@@ -174,31 +170,22 @@ def main(ctx, args):
     return ctx.edits
 "#,
     );
-    let results = vlie_script::run_passes(
-        invocation(&script, Limits::default()),
-        &AtomicBool::new(false),
-        2,
-        &mut |previous| {
-            if let Some(tx) = previous {
-                for edit in &tx.file_edits {
-                    let file = db.lookup_file(edit.file).unwrap();
-                    let text = apply(file.content(&*db), &edit.edits);
-                    db.set_file_text(file, &text);
-                }
-            }
-            Ok(snapshot(&db))
-        },
-    )
-    .unwrap();
-    assert_eq!(results.len(), 2);
-    let tx = results[1]
+    let first = run_with(&db, &script, &[], Limits::default())
         .result
-        .as_ref()
-        .unwrap()
-        .transaction
-        .as_ref()
         .unwrap();
-    assert!(changed(&db, tx, "C.java").contains("int last()"));
+    assert!(first.next_pass);
+    let first_tx = first.transaction.unwrap();
+    assert!(changed(&db, &first_tx, "C.java").contains("int middle()"));
+    for edit in &first_tx.file_edits {
+        let file = db.lookup_file(edit.file).unwrap();
+        let text = apply(file.content(&*db), &edit.edits);
+        db.set_file_text(file, &text);
+    }
+    let second = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    assert!(!second.next_pass);
+    assert!(changed(&db, &second.transaction.unwrap(), "C.java").contains("int last()"));
 }
 
 #[test]
@@ -360,35 +347,126 @@ fn a_rename_preserves_the_kotlin_spelling_of_a_java_accessor() {
 }
 
 #[test]
-fn a_pass_request_needs_changes_and_respects_the_pass_bound() {
-    use std::sync::atomic::AtomicBool;
-
-    use crate::support::{invocation, snapshot};
-
+fn script_owner_staged_evaluation_refuses_another_pass() {
+    use vlie_runtime::evaluation::{EvalMode, Verify};
     let db = workspace(&[("C.java", "class C { int old() { return 1; } }")]);
-    for (source, reason) in [
-        ("ctx.edits.next_pass()\nctx.edits", "nonempty edit set"),
-        (
-            concat!(
-                "ctx.edits.rename(ctx.find('C#old').items[0], 'newName')\n",
-                "ctx.edits.next_pass()\nctx.edits"
-            ),
-            "1-pass limit",
-        ),
+    for source in [
+        "ctx.edits.next_pass()\nctx.edits",
+        "ctx.edits.rename(ctx.find('C#old').items[0], 'newName')\nctx.edits.next_pass()\nctx.edits",
     ] {
-        let script = Script::text("pass", source);
-        let error = vlie_script::run_passes(
-            invocation(&script, Limits::default()),
-            &AtomicBool::new(false),
-            1,
-            &mut |previous| {
-                assert!(previous.is_none());
-                Ok(snapshot(&db))
-            },
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains(reason), "{error}");
+        let script =
+            Script::text("pass", source).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let error = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap_err();
+        assert_eq!(
+            error,
+            ScriptError::Raised("another transform pass requires the transform runner".to_owned())
+        );
     }
+    let script = Script::text(
+        "pass",
+        "ctx.edits.rename(ctx.find('C#old').items[0], 'newName')\nctx.edits",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    assert!(!result.next_pass);
+    assert!(changed(&db, &result.transaction.unwrap(), "C.java").contains("newName"));
+}
+
+#[test]
+fn script_owner_packaged_transform_must_return_its_edit_set() {
+    use std::sync::Arc;
+    use vlie_extension_starlark::{Stability, args::ArgSchema};
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    let db = workspace(&[("C.java", "class C {}")]);
+    let script = |source| {
+        Script::packaged(
+            "transform",
+            Arc::from(source),
+            ArgSchema::default(),
+            Stability::Experimental,
+        )
+        .with_preconditions(Vec::new())
+        .with_evaluation(EvalMode::DryRun, Verify::ParseOk)
+    };
+    let refused = run_with(
+        &db,
+        &script("def main(ctx, args): return 1"),
+        &[],
+        Limits::default(),
+    )
+    .result
+    .unwrap_err();
+    assert_eq!(
+        refused,
+        ScriptError::Raised("the script returned no edit set".to_owned())
+    );
+    let accepted = run_with(
+        &db,
+        &script("def main(ctx, args): return ctx.edits"),
+        &[],
+        Limits::default(),
+    )
+    .result
+    .unwrap();
+    assert!(accepted.gate_pending);
+    assert!(accepted.transaction.unwrap().is_empty());
+}
+
+#[test]
+fn script_owner_edit_locations_and_function_changes_require_workspace_source() {
+    use vlie_core::Language;
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_salsa::{ClasspathInput, TestDb};
+
+    let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
+        assert!(std::env::var_os("CI").is_none());
+        return;
+    };
+    let mut db = TestDb::new();
+    let classpath = ClasspathInput::new(db.db(), vec![jdk.clone()].into());
+    db.db_mut().set_classpath(classpath);
+    db.add_file_at(
+        "/w/A.java",
+        "class A { int f(int x) { return x; } }",
+        Language::Java,
+    );
+    db.seal_workspace();
+    let error = transaction(
+        &db,
+        "ctx.edits.replace(ctx.find('java.util.List#get').items[0].location, 'other')\nctx.edits",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, ScriptError::Raised(message) if message.contains("location must be in written workspace source"))
+    );
+    let tx = transaction(
+        &db,
+        "ctx.edits.replace(ctx.find('A#f').items[0].location, 'g')\nctx.edits",
+    )
+    .unwrap();
+    assert!(changed(&db, &tx, "A.java").contains("int g(int x)"));
+
+    let script = |target| {
+        Script::text(
+            "change",
+            format!("tx.change_signature('{target}', name='g')\n0"),
+        )
+        .with_evaluation(EvalMode::DryRun, Verify::ParseOk)
+    };
+    let error = run_with(&db, &script("java.util.List#get"), &[], Limits::default())
+        .result
+        .unwrap_err();
+    assert!(
+        matches!(error, ScriptError::Raised(message) if message.contains("target is declared outside the workspace"))
+    );
+    let accepted = run_with(&db, &script("A#f"), &[], Limits::default())
+        .result
+        .unwrap();
+    assert!(changed(&db, &accepted.transaction.unwrap(), "A.java").contains("int g(int x)"));
 }
 
 #[test]
@@ -1455,4 +1533,103 @@ tx.rename_file('p/OldK.kt', 'p/NewK.kt')
         }),
         "{value}"
     );
+}
+
+#[test]
+fn script_owner_transaction_ranges_refuse_invalid_bytes_and_line_numbers() {
+    let source = "// 😀\nclass A {}\n";
+    let db = workspace(&[("A.java", source)]);
+    // The emoji starts at byte 3 and occupies four UTF-8 bytes.
+    let tx = staged(&db, "tx.replace('A.java', 3, 7, 'x')").unwrap();
+    assert_eq!(changed(&db, &tx, "A.java"), "// x\nclass A {}\n");
+    for (call, reason) in [
+        (
+            "tx.replace('A.java', 4, 7, 'x')",
+            "invalid UTF-8 byte range",
+        ),
+        (
+            "tx.replace('A.java', 7, 3, 'x')",
+            "invalid UTF-8 byte range",
+        ),
+        ("tx.insert('A.java', 999, 'x')", "invalid UTF-8 byte range"),
+        ("tx.insert('A.java', -1, 'x')", "negative offset or line"),
+        (
+            "tx.replace_lines('A.java', 0, 1, 'x')",
+            "lines are numbered from one",
+        ),
+        (
+            "tx.replace_lines('A.java', 1, 999, 'x')",
+            "line is outside the file",
+        ),
+        ("tx.insert('Missing.java', 0, 'x')", "no source file"),
+    ] {
+        let error = staged(&db, call).unwrap_err();
+        assert!(error.contains(reason), "{call}: {error}");
+    }
+    let tx = staged(&db, "tx.replace_lines('A.java', 1, 2, '// note\\n')").unwrap();
+    assert_eq!(changed(&db, &tx, "A.java"), "// note\nclass A {}\n");
+}
+
+#[test]
+fn script_owner_code_action_ids_delegate_to_the_host_and_preserve_refusals() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use vlie_core::FileId;
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_script::{Analysis, CodeActionMode, Snapshot, TransactionHostError};
+
+    struct FixHost;
+    impl Analysis for FixHost {
+        fn diagnostics(
+            &self,
+            db: &VlieDatabase,
+            files: &[FileId],
+            fixes: CodeActionMode,
+        ) -> Option<Vec<serde_json::Value>> {
+            vlie_test_mocks::MemoryScriptAnalysis::default().diagnostics(db, files, fixes)
+        }
+        fn transaction_code_action(
+            &self,
+            db: &VlieDatabase,
+            id: &str,
+        ) -> Result<RefactoringTransaction, TransactionHostError> {
+            match id {
+                "add-note" => {
+                    let mut tx = RefactoringTransaction::new("Insert note");
+                    tx.insert(db, FileId::new(0), 0u32.into(), "// note\n")
+                        .unwrap();
+                    Ok(tx)
+                }
+                "ambiguous" => Err(TransactionHostError::AmbiguousFix(id.to_owned())),
+                _ => Err(TransactionHostError::FixNotFound(id.to_owned())),
+            }
+        }
+    }
+    let db = workspace(&[("A.java", "class A {}")]);
+    let evaluate = |id| {
+        let script = Script::text("inline", format!("tx.apply_code_action('{id}')"))
+            .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        vlie_script::run(
+            crate::support::invocation(&script, Limits::default()),
+            &AtomicBool::new(false),
+            &mut || Snapshot {
+                analysis: Arc::new(FixHost),
+                ..crate::support::snapshot(&db)
+            },
+        )
+        .result
+    };
+    let result = evaluate("add-note").unwrap();
+    assert_eq!(
+        changed(&db, &result.transaction.unwrap(), "A.java"),
+        "// note\nclass A {}"
+    );
+    for (id, message) in [
+        ("missing", "no offered fix has identifier missing"),
+        ("ambiguous", "matches multiple edits"),
+    ] {
+        let error = evaluate(id).unwrap_err();
+        assert!(error.to_string().contains(message));
+    }
 }

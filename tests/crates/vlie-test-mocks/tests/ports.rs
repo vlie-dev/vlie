@@ -209,13 +209,10 @@ fn extension_host_contract_holds_for_mock_and_starlark_host() {
     );
 
     // Real StarlarkHost loaded with the bundled Lombok extension.
-    let bundled = vlie_extension_starlark::BUNDLED[0];
-    let source = vlie_extension_starlark::ExtensionSource {
-        origin: vlie_extension_starlark::ExtensionOrigin::Bundled,
-        manifest: Arc::from(bundled.manifest),
-        entry: Arc::from(bundled.entry),
-    };
-    let starlark = vlie_extension_starlark::StarlarkHost::from_sources(&[source]).unwrap();
+    let mut starlark = vlie_extension_starlark::StarlarkHost::default();
+    for source in vlie_extension_starlark::StarlarkHost::bundled_sources() {
+        starlark.load_source(&source).unwrap();
+    }
     assert_extension_host_contract(&starlark, "lombok", &decl);
 }
 
@@ -739,4 +736,179 @@ fn eval_host_contract_holds_for_mock_and_daemon_script_host() {
     );
     assert_eval_host_contract(&real_host, &root);
     assert_eq!(*captured_prints.lock(), vec!["hello\n".to_owned()]);
+}
+
+/// The diagnostic port selects source files, orders its source findings by
+/// path, and changes only the offered actions when the caller omits fixes.
+fn assert_script_analysis_selection_contract(
+    host: &dyn vlie_script::Analysis,
+    db: &vlie_salsa::VlieDatabase,
+    uses: vlie_core::FileId,
+    other: vlie_core::FileId,
+) {
+    use vlie_script::CodeActionMode;
+    fn selected(records: Vec<Value>) -> Vec<Value> {
+        records
+            .into_iter()
+            .filter(|record| {
+                record["file"]
+                    .as_str()
+                    .is_some_and(|path| path.ends_with("Use.java") || path.ends_with("Other.java"))
+            })
+            .collect()
+    }
+    let diagnostics =
+        |files: &[vlie_core::FileId], mode| selected(host.diagnostics(db, files, mode).unwrap());
+    assert!(diagnostics(&[], CodeActionMode::Include).is_empty());
+    let with = diagnostics(&[uses], CodeActionMode::Include);
+    assert!(!with.is_empty());
+    assert!(
+        with.iter()
+            .all(|finding| finding["file"].as_str().unwrap().ends_with("Use.java"))
+    );
+    assert!(with.iter().any(|finding| {
+        finding["codeActions"]
+            .as_array()
+            .is_some_and(|fixes| fixes.iter().any(|fix| fix["id"] == "add-import:p.Single"))
+    }));
+    let omitted = diagnostics(&[uses], CodeActionMode::Omit);
+    let expected: Vec<_> = with
+        .iter()
+        .map(|finding| {
+            let mut finding = finding.clone();
+            finding["codeActions"] = json!([]);
+            finding
+        })
+        .collect();
+    assert_eq!(omitted, expected);
+    let other_only = diagnostics(&[other], CodeActionMode::Include);
+    assert!(!other_only.is_empty());
+    assert!(
+        other_only
+            .iter()
+            .all(|finding| finding["file"].as_str().unwrap().ends_with("Other.java"))
+    );
+    let both = diagnostics(&[uses, other], CodeActionMode::Include);
+    assert_eq!(both, [other_only, with].concat());
+}
+
+#[test]
+fn script_analysis_selection_contract_holds_for_memory_and_check_adapter() {
+    use vlie_script::{Analysis, CodeActionMode};
+    use vlie_test_mocks::MemoryScriptAnalysis;
+    use vlied_script_commands::script::{ScriptWorkspace, analysis::CheckAnalysis};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (path, text) in [
+        ("src/p/Single.java", "package p; public class Single {}\n"),
+        ("src/q/Use.java", "package q; class Use { Single field; }\n"),
+        (
+            "src/q/Other.java",
+            "package q; class Other { int field = true; }\n",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    let model = json!({
+        "version":3, "model_features":vlie_sync_core::MODEL_FEATURES,
+        "build_files":{}, "module_edges_complete":true,
+        "modules":[{"id":"app", "path":".", "source_roots":[{"path":"src","kind":"source","language":"java"}],
+            "compilations":[{"name":"main","target_platform":"jvm","source_roots":["src"],"scopes":["main"],"classpath":[]}]}]
+    });
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    let workspace = ScriptWorkspace::open(
+        &root,
+        None,
+        &[],
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )
+    .expect("open analysis contract workspace");
+    let rev = workspace.revision();
+    let uses = rev.vfs.lookup(&root.join("src/q/Use.java")).unwrap();
+    let other = rev.vfs.lookup(&root.join("src/q/Other.java")).unwrap();
+    let real = CheckAnalysis::staged(
+        workspace.check_settings().clone(),
+        rev.vfs,
+        rev.layout,
+        rev.config,
+    );
+    let mut records = Vec::new();
+    for (file, name) in [(uses, "Use.java"), (other, "Other.java")] {
+        let findings = real
+            .diagnostics(&rev.db, &[file], CodeActionMode::Include)
+            .unwrap();
+        assert!(
+            findings.iter().any(|record| record["file"]
+                .as_str()
+                .is_some_and(|path| path.ends_with(name))),
+            "fixture for {name}: {findings:?}"
+        );
+        records.extend(
+            findings
+                .into_iter()
+                .filter(|record| {
+                    record["file"]
+                        .as_str()
+                        .is_some_and(|path| path.ends_with(name))
+                })
+                .map(|record| (Some(file), record)),
+        );
+    }
+    let mock = MemoryScriptAnalysis::seeded(records);
+    assert_script_analysis_selection_contract(&mock, &rev.db, uses, other);
+    assert_script_analysis_selection_contract(&real, &rev.db, uses, other);
+}
+
+#[test]
+fn memory_script_analysis_preserves_workspace_findings_and_refuses_cancelled_reads() {
+    use vlie_core::FileId;
+    use vlie_script::{Analysis, CodeActionMode};
+    use vlie_test_mocks::{MemoryScriptAnalysis, TestDb};
+
+    let mut db = TestDb::new();
+    let (_, file) = db.add_java("class A {}");
+    db.seal_workspace();
+    let early = json!({"file":"A.java","range":{"start":{"line":0,"character":1}},"codeActions":[{"id":"early"}]});
+    let later = json!({"file":"A.java","range":{"start":{"line":0,"character":5}},"codeActions":[{"id":"later"}]});
+    let global = json!({"message":"workspace","codeActions":[]});
+    let invalid = json!({"file":"Gone.java","codeActions":[]});
+    let mock = MemoryScriptAnalysis::seeded([
+        (Some(file), later.clone()),
+        (None, global.clone()),
+        (Some(FileId::new(99)), invalid),
+        (Some(file), early.clone()),
+    ]);
+    assert_eq!(
+        mock.diagnostics(
+            db.db(),
+            &[file, file, FileId::new(99)],
+            CodeActionMode::Include
+        ),
+        Some(vec![early.clone(), later.clone(), global.clone()])
+    );
+    assert_eq!(
+        mock.diagnostics(db.db(), &[], CodeActionMode::Include),
+        Some(vec![global.clone()])
+    );
+    let mut early = early;
+    early["codeActions"] = json!([]);
+    let mut later = later;
+    later["codeActions"] = json!([]);
+    assert_eq!(
+        mock.diagnostics(db.db(), &[file], CodeActionMode::Omit),
+        Some(vec![early, later, global])
+    );
+    let cancellation = Arc::new(vlie_salsa::CallCancellation::default());
+    let mut snapshot = db.db().clone();
+    snapshot.set_call(Some(cancellation.clone()));
+    cancellation.cancel();
+    assert_eq!(
+        mock.diagnostics(&snapshot, &[file], CodeActionMode::Include),
+        None
+    );
 }

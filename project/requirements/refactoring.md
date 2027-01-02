@@ -62,10 +62,11 @@ conflict and shadowing validation.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
-  tests/crates/vlied-tests/tests/it/script.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_gates.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/edit_merge.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/semantic.rs,
   tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_gates.rs]
+  tests/crates/vlied-tests/tests/it/script.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
 introduce any new error-level diagnostic in any file they touch or in a
@@ -232,9 +233,9 @@ and changes to generated source files are overwritten on the next build.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
-  crates/ide/vlie-ide-edit/src/transaction.rs,
-  tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs]
+- tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/semantic.rs]
 
 Vlie MUST refuse any file created by a Starlark script if the created
 file fails any validation check required of an edited file, including
@@ -252,11 +253,11 @@ editing existing ones.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
-  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
-  tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs]
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
 specifying which files it applies to so that Vlie skips all non-matching
@@ -391,13 +392,18 @@ reject the whole transaction with `ValidationError::OverlappingEdits`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/edit_file_edits.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/edit_merge.rs,
+  tests/crates/vlie-script-execution-tests/tests/it/semantic.rs]
 
 When a file changed between computing a transaction's edits and
 validating them, validation MUST reject the whole transaction with
-`ValidationError::StaleContent`.
+`TransactionError::StaleContent`. A merge of edits for one file from
+different content hashes MUST refuse the transaction before combining
+the incompatible edits.
 
 ## REQ-1438
 

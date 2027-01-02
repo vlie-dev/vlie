@@ -108,6 +108,14 @@ impl<'a> StagedRead<'a> {
     }
 }
 
+/// A rename preview names a file absent from the current snapshot.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the file is gone")]
+pub struct MissingPreviewFile(
+    /// The file requested by the rename preview.
+    pub FileId,
+);
+
 /// One run's shared state.
 pub struct Run {
     db: Mutex<Option<VlieDatabase>>,
@@ -139,6 +147,9 @@ pub struct Run {
     stop: Mutex<Option<Stop>>,
     /// Ticks charged for host calls, which the evaluator doesn't count.
     charged: AtomicU64,
+    /// A host charge exceeded the representable count. The count saturates,
+    /// but even a run configured with the maximum budget must refuse it.
+    charge_overflowed: AtomicBool,
     /// The evaluator's own ticks at the last host call that could read them.
     ticked: AtomicU64,
     /// When the script last reached a check or a host call.
@@ -262,6 +273,7 @@ impl Run {
             stopped: AtomicBool::new(false),
             stop: Mutex::new(None),
             charged: AtomicU64::new(0),
+            charge_overflowed: AtomicBool::new(false),
             ticked: AtomicU64::new(0),
             progress: Mutex::new(Instant::now()),
             lines: Mutex::default(),
@@ -636,7 +648,12 @@ impl Run {
     /// the budget.
     pub fn is_over_budget(&self) -> bool {
         let ticked = self.ticked.load(Ordering::Relaxed);
-        ticked.saturating_add(self.charged.load(Ordering::Relaxed)) > self.limits.ticks
+        ticked
+            .checked_add(self.charged.load(Ordering::Relaxed))
+            .is_none_or(|total| {
+                total > self.limits.ticks
+                    || (total == u64::MAX && self.charge_overflowed.load(Ordering::Relaxed))
+            })
     }
 
     pub fn charged_ticks(&self) -> u64 {
@@ -646,7 +663,17 @@ impl Run {
     /// Charges for the items a host call returned, or for ticks spent before
     /// the script's own evaluator starts.
     pub fn charge_items(&self, count: u64) {
-        self.charged.fetch_add(count, Ordering::Relaxed);
+        // A charge must never make the run appear farther from its budget.
+        if self
+            .charged
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |spent| {
+                spent.checked_add(count)
+            })
+            .is_err()
+        {
+            self.charged.store(u64::MAX, Ordering::Relaxed);
+            self.charge_overflowed.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Reads the base snapshot directly (used by staging primitives and final
@@ -934,6 +961,25 @@ impl Run {
         path.strip_prefix(self.root.as_str())
             .and_then(|below| below.strip_prefix('/'))
             .unwrap_or(path)
+    }
+
+    /// Project a rename preview's moves onto workspace-relative paths in
+    /// path and new-name order.
+    ///
+    /// # Errors
+    /// Returns an error if any file has disappeared from the snapshot.
+    pub fn preview_moves(
+        &self,
+        db: &VlieDatabase,
+        moves: &[(FileId, String)],
+    ) -> Result<Vec<(String, String)>, MissingPreviewFile> {
+        let mut out = Vec::with_capacity(moves.len());
+        for (file, new_name) in moves {
+            let file = db.lookup_file(*file).ok_or(MissingPreviewFile(*file))?;
+            out.push((self.shown_path(file.path(db)).to_owned(), new_name.clone()));
+        }
+        out.sort();
+        Ok(out)
     }
 
     /// The workspace root's logical path.

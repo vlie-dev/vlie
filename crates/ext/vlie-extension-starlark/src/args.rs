@@ -39,6 +39,13 @@ pub enum ArgType {
     Target,
 }
 
+/// A checked text occurrence. Lists accumulate their individual items before
+/// becoming an owned argument value.
+enum TextValue {
+    Scalar(ArgValue),
+    ListItem(SmolStr),
+}
+
 impl ArgType {
     /// The type a manifest's `type` names, with the `values` it lists.
     ///
@@ -113,13 +120,14 @@ impl ArgType {
         accepted.then(|| ArgValue::Str(word.into()))
     }
 
-    fn check_text(&self, text: &str) -> Option<ArgValue> {
-        match self {
+    fn check_text(&self, text: &str) -> Option<TextValue> {
+        let value = match self {
             ArgType::Int => text.parse().ok().map(ArgValue::Int),
             ArgType::Bool => text.parse().ok().map(ArgValue::Bool),
-            ArgType::List => Some(ArgValue::List([text.into()].into())),
+            ArgType::List => return Some(TextValue::ListItem(text.into())),
             _ => self.check_word(text),
-        }
+        };
+        value.map(TextValue::Scalar)
     }
 
     /// The value `json` is for this type, or `None` when it isn't one.
@@ -336,18 +344,14 @@ impl ArgSchema {
         for (name, text) in given {
             let index = self.find_index(name)?;
             let arg = &self.0[index];
-            if arg.ty == ArgType::List {
-                match &mut slots[index] {
-                    None => slots[index] = Some(Slot::List(vec![SmolStr::new(text)])),
-                    Some(Slot::List(items)) => items.push(SmolStr::new(text)),
-                    Some(Slot::Value(_)) => return Err(ArgError::Repeated(arg.name.clone())),
+            let value = arg.ty.check_text(text).ok_or_else(|| arg.invalid())?;
+            match (&mut slots[index], value) {
+                (slot @ None, TextValue::Scalar(value)) => *slot = Some(Slot::Value(value)),
+                (slot @ None, TextValue::ListItem(item)) => {
+                    *slot = Some(Slot::List(vec![item]));
                 }
-            } else {
-                let value = arg.ty.check_text(text).ok_or_else(|| arg.invalid())?;
-                if slots[index].is_some() {
-                    return Err(ArgError::Repeated(arg.name.clone()));
-                }
-                slots[index] = Some(Slot::Value(value));
+                (Some(Slot::List(items)), TextValue::ListItem(item)) => items.push(item),
+                _ => return Err(ArgError::Repeated(arg.name.clone())),
             }
         }
         let values = slots

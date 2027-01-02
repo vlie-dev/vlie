@@ -524,8 +524,12 @@ impl FixtureHeader {
                         .push(parse_override(value).map_err(error)?);
                 }
                 "processors" => {
+                    use vlie_salsa::ExtensionHost;
+
+                    let host = crate::config::bundled_host()
+                        .map_err(|message| error(message.to_owned()))?;
                     for id in value.split([',', ' ']).filter(|c| !c.is_empty()) {
-                        if vlie_extension_starlark::bundled_named(id).is_none() {
+                        if !host.extensions().iter().any(|info| info.id == id) {
                             return Err(error(format!("no bundled extension has the id {id:?}")));
                         }
                         header.processors.push(id.to_string());

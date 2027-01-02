@@ -185,7 +185,7 @@ fn script_path(scripts: &PackagedScripts, path: &str, from: usize) -> Result<Doc
             script.name
         ));
     };
-    Ok(argument_entry(script, at, from))
+    Ok(argument_entry(script, &args[at], args.get(at + 1), from))
 }
 
 /// The description of a value by the type expression `value::type_of` gives
@@ -467,7 +467,18 @@ fn script_line(script: &PackagedScriptInfo) -> (String, Doc) {
     )
 }
 
-pub fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
+/// Advance a bounded page over the entries it returned. An entry that
+/// cannot fit even on an empty page is omitted, so skip it to allow later
+/// entries to be read without producing a self-referencing cursor.
+fn page_next(from: usize, total: usize, kept: usize) -> Option<usize> {
+    if from >= total {
+        return None;
+    }
+    let next = from + kept.max(1);
+    (next < total).then_some(next)
+}
+
+fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
     let (members, omitted) = bounded(scripts.iter().skip(from).map(script_line).collect());
     let kept = scripts.len().saturating_sub(from).saturating_sub(omitted);
     let mut entry = vec![
@@ -481,8 +492,7 @@ pub fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
         ),
         ("members", members),
     ];
-    if omitted > 0 && kept > 0 {
-        let next = from + kept;
+    if let Some(next) = page_next(from, scripts.len(), kept) {
         entry.push(("next", Doc::text(format!("{SCRIPTS}:{next}"))));
     }
     Doc::map(entry)
@@ -517,7 +527,7 @@ fn argument_name(script: &PackagedScriptInfo, decl: &ArgDecl) -> String {
 }
 
 /// What a script's listing says of one argument: its two types and default.
-fn argument_line(decl: &ArgDecl) -> (String, Doc) {
+fn argument_fields(decl: &ArgDecl) -> Vec<(&'static str, Doc)> {
     let mut entry = vec![
         (
             "type",
@@ -534,12 +544,16 @@ fn argument_line(decl: &ArgDecl) -> (String, Doc) {
     });
     entry.push(("default", default));
     entry.push(("doc", Doc::text(cut(decl.description(), LINE_CHARS))));
-    (decl.name().to_owned(), Doc::map(entry))
+    entry
 }
 
 fn script_entry(script: &PackagedScriptInfo) -> Doc {
     let args = script.args.args();
-    let (kept, omitted) = bounded(args.iter().map(argument_line).collect());
+    let (kept, omitted) = bounded(
+        args.iter()
+            .map(|decl| (decl.name().to_owned(), Doc::map(argument_fields(decl))))
+            .collect(),
+    );
     let mut entry = vec![
         ("name", Doc::text(format!("scripts.{}", script.name))),
         ("doc", Doc::text(cut(&script.description, LINE_CHARS))),
@@ -555,17 +569,15 @@ fn script_entry(script: &PackagedScriptInfo) -> Doc {
 }
 
 /// One argument in full, with its values from the `from`th.
-fn argument_entry(script: &PackagedScriptInfo, at: usize, from: usize) -> Doc {
-    let args = script.args.args();
-    let Some(decl) = args.get(at) else {
-        return Doc::None;
-    };
+fn argument_entry(
+    script: &PackagedScriptInfo,
+    decl: &ArgDecl,
+    following: Option<&ArgDecl>,
+    from: usize,
+) -> Doc {
     let name = argument_name(script, decl);
-    let (_, line) = argument_line(decl);
-    let mut entry = vec![("name".to_owned(), Doc::text(name.clone()))];
-    if let Doc::Map(line) = line {
-        entry.extend(line);
-    }
+    let mut entry = vec![("name", Doc::text(name.clone()))];
+    entry.extend(argument_fields(decl));
     if let ArgType::Enum(values) = decl.ty() {
         let rest = values.iter().skip(from);
         let kept = fit(
@@ -573,16 +585,16 @@ fn argument_entry(script: &PackagedScriptInfo, at: usize, from: usize) -> Doc {
             VALUES_CHARS,
             |value| value.json().chars().count(),
         );
-        let next = from + kept.len();
-        entry.push(("values".to_owned(), Doc::List(kept)));
-        if next < values.len() && next > from {
-            entry.push(("more".to_owned(), Doc::text(format!("{name}:{next}"))));
+        let next = page_next(from, values.len(), kept.len());
+        entry.push(("values", Doc::List(kept)));
+        if let Some(next) = next {
+            entry.push(("more", Doc::text(format!("{name}:{next}"))));
         }
     }
-    if let Some(next) = args.get(at + 1) {
-        entry.push(("next".to_owned(), Doc::text(argument_name(script, next))));
+    if let Some(next) = following {
+        entry.push(("next", Doc::text(argument_name(script, next))));
     }
-    Doc::Map(entry)
+    Doc::map(entry)
 }
 
 /// The types, calls, fields and scripts ranked by their names and descriptions.

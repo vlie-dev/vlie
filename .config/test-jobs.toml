@@ -88,8 +88,12 @@ name = "Workspace, Git and VFS"
 packages = ["vlie-workspace-tests", "vlie-workspace-git-tests", "vlie-workspace-extensions-tests", "vlie-vfs-tests", "vlie-sync-inputs-tests"]
 
 [[group]]
-name = "Extensions and scripts"
-packages = ["vlie-extension-abi-tests", "vlie-extension-wasm-tests", "vlie-script-tests"]
+name = "Extension interface and runtimes"
+packages = ["vlie-extension-abi-tests", "vlie-extension-starlark-tests", "vlie-extension-wasm-tests"]
+
+[[group]]
+name = "Script API and execution"
+packages = ["vlie-script-api-tests", "vlie-script-execution-tests", "vlie-script-tests"]
 
 [[group]]
 name = "LSP scheduling and file watching"

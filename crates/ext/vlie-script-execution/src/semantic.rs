@@ -47,11 +47,13 @@ pub struct SemanticGate<'a> {
 
 impl SemanticGate<'_> {
     /// Returns the admitted physical transaction whose trial revision passed
-    /// the semantic gate. Callers must use this transaction for disk writes
-    /// so multiple compilation views of a file become one edit. The gate runs
-    /// until `cancelled`, which a watching thread asks repeatedly, says to
-    /// stop. The owned draft is discarded before the gate returns, including on
-    /// cancellation or unwind.
+    /// the semantic gate, reusing a matching final staged draft when one
+    /// already exists. The caller must pass a trial built from this same
+    /// admitted workspace revision and use the returned transaction for disk
+    /// writes so multiple compilation views of a file become one edit.
+    /// The gate runs until `cancelled`, which a watching thread asks repeatedly,
+    /// says to stop. The owned draft is discarded before the gate returns,
+    /// including on cancellation or unwind.
     ///
     /// # Errors
     /// Refuses new error-level diagnostics in touched or dependent files, or
@@ -59,24 +61,6 @@ impl SemanticGate<'_> {
     ///
     /// # Panics
     /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
-    pub fn validate_for_write(
-        &self,
-        workspace: &VlieDatabase,
-        tx: &RefactoringTransaction,
-        cancelled: impl Fn() -> bool + Send + Sync,
-    ) -> Result<RefactoringTransaction, ScriptError> {
-        self.validate_for_write_with_trial(workspace, tx, None, cancelled)
-    }
-
-    /// Admit a transaction, reusing a matching final staged draft when one
-    /// already exists. The caller must pass a trial built from this same
-    /// admitted workspace revision.
-    ///
-    /// # Errors
-    /// As [`Self::validate_for_write`].
-    ///
-    /// # Panics
-    /// Propagates unexpected analysis panics.
     pub fn validate_for_write_with_trial(
         &self,
         workspace: &VlieDatabase,
@@ -102,35 +86,17 @@ impl SemanticGate<'_> {
 
     /// Computes the semantic diagnostic delta (`fixed` count and `introduced`
     /// error-level diagnostics rendered via `render`) in touched, created, and
-    /// dependent files. The gate runs until `cancelled`, which a watching
-    /// thread asks repeatedly, says to stop. The owned draft is discarded
-    /// before this returns, including on cancellation or unwind.
+    /// dependent files, reusing a matching final staged draft when available.
+    /// The caller must pass a trial built from this same admitted workspace
+    /// revision. The gate runs until `cancelled`, which a watching thread asks
+    /// repeatedly, says to stop. The owned draft is discarded before this
+    /// returns, including on cancellation or unwind.
     ///
     /// # Errors
     /// Returns a script error when the transaction or analysis cannot be
     /// validated, or when cancelled or past the attempt deadline.
-    ///
     /// # Panics
     /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
-    pub fn check_delta(
-        &self,
-        workspace: &VlieDatabase,
-        tx: &RefactoringTransaction,
-        cancelled: impl Fn() -> bool + Send + Sync,
-        render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
-    ) -> Result<DiagnosticsDelta, ScriptError> {
-        self.check_delta_with_trial(workspace, tx, None, cancelled, render)
-    }
-
-    /// Compute the diagnostic delta using a matching final staged draft, if
-    /// available. The caller must pass a trial built from this same
-    /// admitted workspace revision.
-    ///
-    /// # Errors
-    /// As [`Self::check_delta`].
-    ///
-    /// # Panics
-    /// Propagates unexpected analysis panics.
     pub fn check_delta_with_trial(
         &self,
         workspace: &VlieDatabase,
@@ -320,7 +286,7 @@ impl SemanticGate<'_> {
                 edit.file = physical;
                 changed = true;
             }
-            changed |= edits.join(edit);
+            changed |= edits.join(edit).map_err(raised)?;
         }
         tx.file_edits = edits;
         for (file, _) in &mut tx.moves {

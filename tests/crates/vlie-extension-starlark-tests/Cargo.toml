@@ -1,0 +1,25 @@
+[package]
+name = "vlie-extension-starlark-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Unit tests for Starlark manifests, arguments, value conversion, runtime and rules."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+semver = "1"
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+starlark = { workspace = true }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

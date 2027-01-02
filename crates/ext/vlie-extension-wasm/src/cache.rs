@@ -28,7 +28,7 @@ const CACHE_DOMAIN: &[u8] = b"vlie-wasm-cache-v1\0";
 const MAGIC: &[u8; 8] = b"VLIECW01";
 
 /// Fixed envelope header size: magic (8) + key digest (32) + payload SHA-256 (32) + length (8).
-pub const HEADER_LEN: usize = 8 + 32 + 32 + 8;
+const HEADER_LEN: usize = 8 + 32 + 32 + 8;
 
 /// Upper bound on a single cached `.cwasm` file read into memory.
 /// A 1 MiB source component compiles to well under 64 MiB; capping reads keeps
@@ -37,21 +37,14 @@ const MAX_CACHED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Disk cache of compiled WebAssembly components keyed by pack content hash,
 /// `wasmtime` version, and engine configuration hash.
-pub struct DiskCache {
+pub(super) struct DiskCache {
     dir: PathBuf,
 }
 
 impl DiskCache {
     /// Create a disk cache rooted at `dir`.
-    pub fn new(dir: PathBuf) -> Self {
+    pub(super) fn new(dir: PathBuf) -> Self {
         Self { dir }
-    }
-
-    /// Return the on-disk path for a pack's cache entry under the given engine.
-    pub fn entry_path(&self, engine: &Engine, content_hash: &[u8; 32]) -> PathBuf {
-        let config_hash = engine_config_hash(engine);
-        let digest = self.entry_digest(&config_hash, content_hash);
-        self.entry_path_for_digest(&digest)
     }
 
     /// Attempt to load and deserialize a compiled component from the cache.
@@ -59,7 +52,7 @@ impl DiskCache {
     /// Returns `None` if the cache directory or entry is missing, unreadable,
     /// non-regular, not private to the current user, mismatched, truncated,
     /// tampered, or fails deserialization.
-    pub(crate) fn load(
+    pub(super) fn load(
         &self,
         engine: &Engine,
         config_hash: &[u8; 32],
@@ -94,7 +87,7 @@ impl DiskCache {
     ///
     /// Failures are logged and ignored so an unwritable or unsafe cache
     /// directory never prevents a valid pack from loading.
-    pub(crate) fn store(
+    pub(super) fn store(
         &self,
         config_hash: &[u8; 32],
         content_hash: &[u8; 32],
@@ -126,7 +119,8 @@ impl DiskCache {
         compute_entry_digest(content_hash, version, config_hash)
     }
 
-    pub fn entry_path_for_digest(&self, digest: &[u8; 32]) -> PathBuf {
+    /// Path belonging to an already computed cache key.
+    fn entry_path_for_digest(&self, digest: &[u8; 32]) -> PathBuf {
         let mut filename = String::with_capacity(64 + 6);
         for byte in digest {
             let _ = write!(&mut filename, "{byte:02x}");
@@ -140,7 +134,7 @@ impl DiskCache {
 /// compatibility environment (target triple, Cranelift/ISA flags, tunables,
 /// features, and module version) together with all host-configured engine
 /// settings.
-pub fn engine_config_hash(engine: &Engine) -> [u8; 32] {
+pub(super) fn engine_config_hash(engine: &Engine) -> [u8; 32] {
     let mut hasher = Sha256Hasher(Sha256::new());
     engine.precompile_compatibility_hash().hash(&mut hasher);
     engine.get_consume_fuel().hash(&mut hasher);
@@ -158,7 +152,9 @@ pub fn engine_config_hash(engine: &Engine) -> [u8; 32] {
     hasher.finalize()
 }
 
-pub fn compute_entry_digest(
+/// Bind the source digest, engine version, and complete configuration to one
+/// deterministic cache key.
+fn compute_entry_digest(
     content_hash: &[u8; 32],
     wasmtime_version: &str,
     config_hash: &[u8; 32],
@@ -166,7 +162,7 @@ pub fn compute_entry_digest(
     let mut hasher = Sha256::new();
     hasher.update(CACHE_DOMAIN);
     hasher.update(content_hash);
-    let version_len = u64::try_from(wasmtime_version.len()).unwrap_or(u64::MAX);
+    let version_len = wasmtime_version.len() as u64;
     hasher.update(version_len.to_le_bytes());
     hasher.update(wasmtime_version.as_bytes());
     hasher.update(config_hash);
@@ -199,7 +195,9 @@ fn verify_private_cache_dir(dir: &Path) -> bool {
     true
 }
 
-pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
+/// Read one bounded, private cache file without following its final link.
+/// Returns `None` when the directory or file fails the admission checks.
+fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
     if !verify_private_cache_dir(dir) {
         return None;
     }
@@ -211,7 +209,7 @@ pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
         );
         return None;
     }
-    let max_bytes = u64::try_from(MAX_CACHED_BYTES).unwrap_or(u64::MAX);
+    let max_bytes = MAX_CACHED_BYTES as u64;
     if link_meta.len() > max_bytes {
         tracing::debug!(
             path = %path.display(),
@@ -220,17 +218,9 @@ pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
         );
         return None;
     }
-    let file = open_no_follow(path).ok()?;
-    let file_meta = file.metadata().ok()?;
+    let (file, file_meta) = open_no_follow(path).ok()?;
     if !file_meta.is_file() {
         return None;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if !check_opened_windows_reparse(path, file_meta.file_attributes()) {
-            return None;
-        }
     }
     if file_meta.len() > max_bytes {
         tracing::debug!(
@@ -252,20 +242,24 @@ pub fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
             return None;
         }
     }
-    let capacity = usize::try_from(file_meta.len())
-        .unwrap_or(0)
-        .min(MAX_CACHED_BYTES);
-    let mut bytes = Vec::with_capacity(capacity.saturating_add(1));
-    file.take(max_bytes.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
+    // The verified file length fits usize because it is at most 64 MiB.
+    let capacity = file_meta.len() as usize;
+    let mut bytes = Vec::with_capacity(capacity + 1);
+    file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() > MAX_CACHED_BYTES {
         return None;
     }
     Some(bytes)
 }
 
-pub fn open_no_follow(path: &Path) -> io::Result<fs::File> {
+/// Open a cache entry without following a final link and read its metadata
+/// from the opened descriptor. The caller still checks its regular-file type
+/// and ownership. On Windows, opened reparse points are refused here.
+///
+/// # Errors
+/// Returns the operating system error if the path cannot be opened or its
+/// metadata cannot be read, or permission denied if it is a reparse point.
+fn open_no_follow(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -279,24 +273,29 @@ pub fn open_no_follow(path: &Path) -> io::Result<fs::File> {
     {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        // Opening a directory reparse point itself requires backup semantics.
+        // Regular-file validation still happens at the cache reader boundary.
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
     }
-    options.open(path)
-}
-
-pub const WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-
-/// Returns `false` when an opened Windows file carries `FILE_ATTRIBUTE_REPARSE_POINT`,
-/// guarding against a symlink/reparse swap between `symlink_metadata` and `open`.
-pub fn check_opened_windows_reparse(path: &Path, file_attributes: u32) -> bool {
-    if (file_attributes & WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-        tracing::debug!(
-            path = %path.display(),
-            "ignoring reparse-point WebAssembly cache entry"
-        );
-        return false;
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            tracing::debug!(
+                path = %path.display(),
+                "ignoring reparse-point WebAssembly cache entry"
+            );
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "WebAssembly cache entry is a reparse point",
+            ));
+        }
     }
-    true
+    Ok((file, metadata))
 }
 
 #[cfg(unix)]
@@ -334,9 +333,10 @@ fn parse_envelope<'a>(
         return None;
     }
     let expected_payload_hash = &header[40..72];
-    let len_bytes: [u8; 8] = header[72..80].try_into().ok()?;
+    let mut len_bytes = [0; 8];
+    len_bytes.copy_from_slice(&header[72..80]);
     let expected_len = u64::from_le_bytes(len_bytes);
-    if u64::try_from(payload.len()).ok()? != expected_len {
+    if payload.len() as u64 != expected_len {
         tracing::debug!(
             path = %path.display(),
             expected_len,
@@ -356,23 +356,18 @@ fn parse_envelope<'a>(
     Some(payload)
 }
 
-pub fn write_atomic(
+/// Publish a key-bound cache envelope using a temporary file in the cache root.
+///
+/// # Errors
+/// Returns an error when the envelope is too large, the directory is unsafe,
+/// or writing and atomically replacing the destination fails.
+fn write_atomic(
     dir: &Path,
     path: &Path,
     entry_digest: &[u8; 32],
     payload: &[u8],
 ) -> io::Result<()> {
-    write_atomic_within(dir, path, entry_digest, payload, MAX_CACHED_BYTES)
-}
-
-pub fn write_atomic_within(
-    dir: &Path,
-    path: &Path,
-    entry_digest: &[u8; 32],
-    payload: &[u8],
-    max_bytes: usize,
-) -> io::Result<()> {
-    if HEADER_LEN.saturating_add(payload.len()) > max_bytes {
+    if payload.len() > MAX_CACHED_BYTES - HEADER_LEN {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "compiled WebAssembly component exceeds the cache entry size limit",
@@ -394,7 +389,7 @@ pub fn write_atomic_within(
             .set_permissions(fs::Permissions::from_mode(0o600))?;
     }
     let payload_hash: [u8; 32] = Sha256::digest(payload).into();
-    let payload_len = u64::try_from(payload.len()).unwrap_or(u64::MAX);
+    let payload_len = payload.len() as u64;
     temporary.write_all(MAGIC)?;
     temporary.write_all(entry_digest)?;
     temporary.write_all(&payload_hash)?;

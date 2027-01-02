@@ -25,7 +25,10 @@ fn bundled_sources() -> Vec<ExtensionSource> {
 fn set(db: &mut TestDb, sources: &[ExtensionSource], enable: &[&str], disable: &[&str]) {
     let enable: BTreeSet<SmolStr> = enable.iter().copied().map(SmolStr::new).collect();
     let disable: BTreeSet<SmolStr> = disable.iter().copied().map(SmolStr::new).collect();
-    let host = StarlarkHost::from_sources(sources).expect("test extensions must load");
+    let mut host = StarlarkHost::default();
+    for source in sources {
+        host.load_source(source).expect("test extensions must load");
+    }
     db.db_mut().set_extension_host(
         Arc::new(vlie_workspace_extensions::ExtensionHosts::from(host)),
         enable,

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Script execution state, snapshot analysis, resource limits and staged transaction validation."
+description = "Script execution state, error construction, path projection, snapshot analysis, resource limits and staged transaction validation."
 
 [lints]
 workspace = true

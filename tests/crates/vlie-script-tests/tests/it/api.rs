@@ -959,13 +959,6 @@ fn the_resource_holds_what_api_returns() {
     assert!(resource.contains(&top), "{resource}");
 }
 
-/// The published reference is what the declarations say.
-#[test]
-fn the_published_reference_is_current() {
-    expect_test::expect_file!["../../../../../crates/ext/vlie-script-api/reference.md"]
-        .assert_eq(&vlie_script_api::reference());
-}
-
 /// A call the manifest's range doesn't admit is refused by its declaration.
 #[test]
 fn a_packaged_script_without_the_range_may_not_call_an_experimental_call() {

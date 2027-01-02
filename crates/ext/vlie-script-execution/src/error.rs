@@ -87,6 +87,25 @@ pub enum ScriptError {
     ChangedTwice,
 }
 
+impl ScriptError {
+    /// A target argument selected multiple declarations, optionally naming
+    /// examples of the candidates.
+    pub fn ambiguous_target(name: &str, target: &str, count: usize, targets: &[String]) -> Self {
+        let reason = if targets.is_empty() {
+            format!("`{target}` selects {count} declarations")
+        } else {
+            format!(
+                "`{target}` selects {count} declarations, such as {}",
+                targets.join(", ")
+            )
+        };
+        Self::Target {
+            name: name.to_owned(),
+            reason,
+        }
+    }
+}
+
 impl From<LoadError> for ScriptError {
     fn from(error: LoadError) -> Self {
         ScriptError::Load(error.to_string())

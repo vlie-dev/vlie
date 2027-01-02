@@ -590,12 +590,13 @@ receive a recorded compiler verdict.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-02
 - verification: judgement
 - verifier: person
 
-A property that a source file can show MUST be tested by a gold fixture
-in the gold tree of the layer that owns it.
+A property of the complete compiler or service pipeline that a source
+file can show MUST be tested by a gold fixture in the gold tree of the
+layer that owns it. Its crate-level unit tests remain independent.
 
 One form per layer lets a fixture receive a compiler verdict, which a
 source held in a Rust string can't, and lets a catalog row land as one
@@ -622,12 +623,14 @@ fast in isolation.
 
 - class: non-functional
 - status: approved
-- revised: 2027-01-01
+- revised: 2027-01-02
 - verification: judgement
 - verifier: person
 
-Every crate MUST carry focused unit tests covering its public API,
-invariants, incremental recomputation, concurrency or cancellation,
+Every crate MUST have focused unit tests in its companion test crate
+under `tests/crates/`, calling the public API and covering each
+reachable branch, boundary, and error path. These tests cover its public
+API, invariants, incremental recomputation, concurrency or cancellation,
 generated-input properties, pure algorithms, parsing or configuration,
 bytecode decoding, error paths, and port contracts using shared
 substitutes from `tests/crates/vlie-test-mocks/` without relying on live

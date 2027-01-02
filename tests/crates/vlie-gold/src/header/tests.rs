@@ -338,3 +338,17 @@ fn malformed_lines_are_rejected_with_their_line() {
         assert_eq!(error.line, line, "{source:?}: {error}");
     }
 }
+
+#[test]
+fn processor_header_names_a_loaded_bundled_extension() {
+    let source = "//! processors: lombok\nclass C {}\n";
+    let header = FixtureHeader::parse(source).unwrap();
+    assert_eq!(header.processors, ["lombok"]);
+    let error = FixtureHeader::parse("//! processors: lombok,unknown\n").unwrap_err();
+    assert_eq!(error.line, 1);
+    assert!(
+        error
+            .message
+            .contains("no bundled extension has the id \"unknown\"")
+    );
+}

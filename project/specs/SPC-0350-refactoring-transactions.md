@@ -47,7 +47,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                                          |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write_with_trial` and `SemanticGate::check_delta_with_trial`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                    |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-session/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script-execution/src/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-edit-commands/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-edit-commands/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-edit-commands/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-script-commands/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
@@ -92,7 +92,7 @@ flowchart LR
  Tx --> Val["RefactoringTransaction::validate(db)"]
  Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
  Val -->|"Ok(validated)"| Host["Script host transaction"]
- Host -->|"Returned transform or verify=no_new_errors: write turn of CLI, retained session, editor or copy"| Gate["SemanticGate (validate_for_write / check_delta)"]
+ Host -->|"Returned transform or verify=no_new_errors: write turn of CLI, retained session, editor or copy"| Gate["SemanticGate (validate_for_write_with_trial / check_delta_with_trial)"]
  Host -->|"Staging (parse_ok / none): selected verification and admission"| Preview
  Gate -->|"Admitted physical transaction / zero introduced errors"| Preview["CLI diff or atomic writer"]
  Gate -->|"New error"| Err
@@ -126,21 +126,21 @@ resolver, including an explicit configuration passed to the command. It
 validates the resulting transaction with
 `RefactoringTransaction::validate_with_syntax` and checks file origins
 with `admit`. The default `validate` enables the syntax check. Each
-primitive's semantic checks consult the original snapshot. A dependent
-pass uses the staged output of the preceding pass (SPC-0330).
+primitive's semantic checks consult the original snapshot. Staged
+evaluations and the CLI refuse requests for another pass (SPC-0330).
 
 ### Script semantic gate
 
-The script host's `SemanticGate` (`validate_for_write` for returned
-transform edit sets and `check_delta` for `verify = "no_new_errors"`
-staging evaluations) checks for error-level diagnostics introduced in
-edited, created, or dependent source files (`REQ-0643`, `REQ-0652`,
-`REQ-6221`). The gate validates and reads before-state diagnostics from
-the immutable workspace revision the script read, using its warm query
-memos. Only its changed trial inputs use an `AnalysisDraft`. An empty,
-unchanged, or inadmissible transaction creates none. The run finishes
-evaluation and releases its snapshot before the writer validates
-admission at that revision:
+The script host's `SemanticGate` (`validate_for_write_with_trial` for
+returned transform edit sets and `check_delta_with_trial` for
+`verify = "no_new_errors"` staging evaluations) checks for error-level
+diagnostics introduced in edited, created, or dependent source files
+(`REQ-0643`, `REQ-0652`, `REQ-6221`). The gate validates and reads
+before-state diagnostics from the immutable workspace revision the
+script read, using its warm query memos. Only its changed trial inputs
+use an `AnalysisDraft`. An empty, unchanged, or inadmissible transaction
+creates none. The run finishes evaluation and releases its snapshot
+before the writer validates admission at that revision:
 
 - **A script's own workspace** (`run` and `eval`). The writer validates
   the revision under the lock used to apply disk changes. A disk change
@@ -194,16 +194,16 @@ looks up those ids by native filesystem paths, converting the logical
 paths of temporary sources before looking them up in the VFS.
 
 Staging evaluations use the selected `verify` option described in
-SPC-0330; under `verify = "no_new_errors"`, `SemanticGate::check_delta`
-runs before `dry_run` returns or `commit` writes, returning
-`diagnostics_delta: {fixed, introduced}` in CLI JSON shape and rolling
-back with status `rolled_back` and zero writes when any new error-level
-diagnostic appears. A packaged transform's returned edit set passes this
-gate as well. Its diff and write batch are made from the admitted
-transaction inside the turn, and `commit` calls the writer after the
-turn, which refuses a target that changed on disk. A change of the
-workspace before the turn ends it with a conflict in place of the
-retries above.
+SPC-0330; under `verify = "no_new_errors"`,
+`SemanticGate::check_delta_with_trial` runs before `dry_run` returns or
+`commit` writes, returning `diagnostics_delta: {fixed, introduced}` in
+CLI JSON shape and rolling back with status `rolled_back` and zero
+writes when any new error-level diagnostic appears. A packaged
+transform's returned edit set passes this gate as well. Its diff and
+write batch are made from the admitted transaction inside the turn, and
+`commit` calls the writer after the turn, which refuses a target that
+changed on disk. A change of the workspace before the turn ends it with
+a conflict in place of the retries above.
 
 The gate validates the transaction and its origins again, verifies that
 every created path's canonicalized target stays inside the canonical
@@ -335,9 +335,11 @@ Builder and utility methods:
   `map_files` or by collecting the entries into a new list. The
   positions therefore always follow from the entries, and two lists are
   equal exactly when their entries are. `push` adds an entry, and `join`
-  adds the edits to the entry that the file already has. The script host
-  combines the edits of several compilation views of one source with
-  `join`.
+  adds the edits to the entry that the file already has. Joining another
+  entry for a file requires identical content hashes; a mismatch returns
+  `TransactionError::StaleContent` before appending any edits. The
+  script host combines the edits of several compilation views of one
+  source with `join`.
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
 - `placeholder(option, file, edit, span)` marks the part of an edit's

@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 
 use smol_str::SmolStr;
-use starlark::environment::{FrozenModule, Globals, LibraryExtension, Module};
+use starlark::environment::{FrozenModule, Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::structs::FrozenStructRef;
@@ -310,108 +310,16 @@ impl std::fmt::Debug for Extension {
     }
 }
 
-pub(crate) fn globals() -> &'static Globals {
+/// The common Starlark sandbox globals for plugins, repository rules and
+/// scripts. Script hosts add their own explicitly admitted bindings and
+/// `print` to this builder.
+pub fn globals_builder() -> GlobalsBuilder {
+    GlobalsBuilder::extended_by(&[LibraryExtension::StructType])
+}
+
+fn globals() -> &'static Globals {
     static GLOBALS: OnceLock<Globals> = OnceLock::new();
-    GLOBALS.get_or_init(|| Globals::extended_by(&[LibraryExtension::StructType]))
-}
-
-/// One symbol plugin code can name: a host global or a public symbol of the
-/// prelude.
-#[derive(Debug)]
-pub struct ExposedSymbol {
-    /// The name plugin code calls it by.
-    pub name: String,
-    /// The names of the parameters it takes, when it is a function or a type
-    /// with a constructor.
-    pub parameters: Vec<String>,
-    /// The names of the members reached through it, when it is a namespace
-    /// or a type.
-    pub members: Vec<String>,
-}
-
-/// Every symbol the host exposes to plugin code, by name: the host globals
-/// and the prelude's public symbols, each with the parameters and members
-/// its own documentation states. The prelude is loaded as a plugin's load
-/// does, and a prelude that doesn't load is an error, never a shorter list.
-pub fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
-    let prelude = prelude()?;
-    Ok(symbols_of(globals(), Some(prelude)))
-}
-
-/// Every symbol the host exposes to repository rule files: the sandboxed host
-/// globals without the plugin prelude, extracted with the same walk as
-/// [`exposed_symbols`] so both sandbox checks cannot drift.
-pub fn exposed_rule_symbols() -> Vec<ExposedSymbol> {
-    symbols_of(globals(), None)
-}
-
-fn symbols_of(globals: &Globals, prelude: Option<&FrozenModule>) -> Vec<ExposedSymbol> {
-    use starlark::docs::{DocFunction, DocItem, DocMember};
-
-    fn parameters(function: &DocFunction) -> Vec<String> {
-        let params = &function.params;
-        params
-            .pos_only
-            .iter()
-            .chain(&params.pos_or_named)
-            .chain(&params.args)
-            .chain(&params.named_only)
-            .chain(&params.kwargs)
-            .map(|param| param.name.clone())
-            .collect()
-    }
-
-    let prelude_members = prelude
-        .map(|module| module.documentation().members)
-        .unwrap_or_default();
-    let mut symbols: Vec<ExposedSymbol> = globals
-        .documentation()
-        .members
-        .into_iter()
-        .chain(prelude_members)
-        .map(|(name, item)| {
-            let (parameters, members) = match &item {
-                DocItem::Member(DocMember::Function(function)) => {
-                    (parameters(function), Vec::new())
-                }
-                DocItem::Member(DocMember::Property(_)) => (Vec::new(), Vec::new()),
-                DocItem::Type(ty) => (
-                    ty.constructor.as_ref().map(parameters).unwrap_or_default(),
-                    ty.members.keys().cloned().collect(),
-                ),
-                DocItem::Module(module) => (Vec::new(), module.members.keys().cloned().collect()),
-            };
-            ExposedSymbol {
-                name,
-                parameters,
-                members,
-            }
-        })
-        .collect();
-    // A name the documentation leaves out is still a name Starlark code can
-    // use, so it is listed too, with nothing known about it.
-    let prelude_names: Vec<String> = prelude
-        .map(|module| {
-            module
-                .names()
-                .map(|name| name.as_str().to_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    let undocumented: Vec<String> = globals
-        .names()
-        .map(|name| name.as_str().to_owned())
-        .chain(prelude_names)
-        .filter(|name| !symbols.iter().any(|symbol| symbol.name == *name))
-        .collect();
-    symbols.extend(undocumented.into_iter().map(|name| ExposedSymbol {
-        name,
-        parameters: Vec::new(),
-        members: Vec::new(),
-    }));
-    symbols.sort_by(|a, b| a.name.cmp(&b.name));
-    symbols.dedup_by(|a, b| a.name == b.name);
-    symbols
+    GLOBALS.get_or_init(|| globals_builder().build())
 }
 
 /// The dialect every evaluation parses: the standard one without `load`, so
@@ -536,13 +444,6 @@ fn members_field(plugin: FrozenValue) -> Result<FrozenValue, LoadError> {
 }
 
 impl Extension {
-    /// Loads an extension from its manifest's text and its entry file's,
-    /// refusing an invalid or incompatible manifest before any Starlark
-    /// runs (REQ-1456).
-    pub fn from_files(manifest: &str, entry: &str) -> Result<Extension, LoadError> {
-        Extension::load(Manifest::parse(manifest)?, entry)
-    }
-
     /// Loads the entry file `source` of the extension `manifest` describes,
     /// under the default [`Budget`].
     pub fn load(manifest: Manifest, source: &str) -> Result<Extension, LoadError> {
@@ -579,11 +480,6 @@ impl Extension {
     /// The extension's id, as `[extensions]` names it.
     pub fn name(&self) -> &str {
         &self.manifest.id
-    }
-
-    /// The extension's validated manifest.
-    pub fn manifest(&self) -> &Manifest {
-        &self.manifest
     }
 
     /// The binary name of the processor the plugin stands in for, or
@@ -634,12 +530,6 @@ impl Extension {
     /// when the plugin's files import nothing (ADR-0688).
     pub fn config_import(&self) -> Option<&SmolStr> {
         self.plugin.config_import.as_ref()
-    }
-
-    /// Whether `class` is a candidate for this plugin: it mentions one of
-    /// the plugin's annotations, or a configuration file applies to it.
-    pub fn applies_to(&self, class: &ClassDecl) -> bool {
-        class.mentions_any(&self.annotations) || !class.config.is_empty()
     }
 
     /// What the plugin gives `class`, stopping it at `budget`, or when

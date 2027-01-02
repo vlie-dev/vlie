@@ -34,11 +34,18 @@ pub(crate) fn value<'v>(heap: Heap<'v>, json: &Json) -> Value<'v> {
     match json {
         Json::Null => Value::new_none(),
         Json::Bool(flag) => Value::new_bool(*flag),
-        Json::Number(number) => match (number.as_i64(), number.as_f64()) {
-            (Some(int), _) => heap.alloc(int),
-            (None, Some(float)) => heap.alloc(float),
-            (None, None) => Value::new_none(),
-        },
+        Json::Number(number) => {
+            if let Some(int) = number.as_i64() {
+                heap.alloc(int)
+            } else if let Some(int) = number.as_u64() {
+                heap.alloc(int)
+            } else if let Some(float) = number.as_f64() {
+                heap.alloc(float)
+            } else {
+                Value::new_none()
+            }
+        }
+
         Json::String(text) => heap.alloc(text.as_str()),
         Json::Array(items) => {
             let items: Vec<Value<'v>> = items.iter().map(|item| value(heap, item)).collect();

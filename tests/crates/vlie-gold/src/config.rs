@@ -4,10 +4,27 @@
 //! Fixture-level extension and diagnostics configuration for [`crate::GoldWriter`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
+use vlie_extension_starlark::StarlarkHost;
 use vlie_salsa::TestDb;
 
 use crate::header::{FixtureHeader, HeaderError};
+
+/// Shares the immutable compiled bundled plugins across gold fixtures.
+pub(crate) fn bundled_host() -> Result<&'static Arc<StarlarkHost>, &'static str> {
+    static HOST: OnceLock<Result<Arc<StarlarkHost>, String>> = OnceLock::new();
+    HOST.get_or_init(|| {
+        let mut host = StarlarkHost::default();
+        for source in StarlarkHost::bundled_sources() {
+            host.load_source(&source)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(Arc::new(host))
+    })
+    .as_ref()
+    .map_err(String::as_str)
+}
 
 /// Applies `//! processors:`, `//! enable:`, `//! disable:` and the path lint
 /// headers from `header` to `db`.
@@ -18,21 +35,17 @@ pub(crate) fn apply_fixture_config(
     // `processors:` enables each named bundled plugin, as a build that
     // runs its processor does (ADR-0686).
     if !header.processors.is_empty() {
-        let sources = vlie_extension_starlark::StarlarkHost::bundled_sources();
         let enable = header
             .processors
             .iter()
             .map(smol_str::SmolStr::new)
             .collect();
-        let host =
-            vlie_extension_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
-                HeaderError {
-                    line: 1,
-                    message: error.to_string(),
-                }
-            })?;
+        let host = bundled_host().map_err(|message| HeaderError {
+            line: 1,
+            message: message.to_owned(),
+        })?;
         db.db_mut()
-            .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
+            .set_extension_host(host.clone(), enable, Default::default());
     }
     // `enable:` and `disable:` set rules, as a `.vlie.toml` does.
     let path_lints = header.path_lints();

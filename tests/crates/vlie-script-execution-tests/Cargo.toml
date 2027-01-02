@@ -1,0 +1,41 @@
+[package]
+name = "vlie-script-execution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Script execution state, selection, resource limits and staged edit contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-script-api = { path = "../../../crates/ext/vlie-script-api" }
+starlark = { workspace = true }
+vlie-script-execution = { path = "../../../crates/ext/vlie-script-execution" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["script"] }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

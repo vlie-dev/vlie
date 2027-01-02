@@ -42,7 +42,8 @@ fn load(host: &mut CollectedExtensions, id: &str, annotation: &str, wat: &str) {
 }
 
 fn starlark() -> StarlarkHost {
-    StarlarkHost::from_sources(&[ExtensionSource {
+    let mut host = StarlarkHost::default();
+    host.load_source(&ExtensionSource {
         origin: ExtensionOrigin::Bundled,
         manifest: Arc::from(r#"
 [extension]
@@ -56,7 +57,8 @@ entry = "good.star"
 always = true
 "#),
         entry: Arc::from("def members(cls):\n    return [report(\"fine\", error = False)]\n\nPLUGIN = plugin(annotations = [\"q.Ok\"], members = members)\n"),
-    }]).expect("test Starlark extension must load")
+    }).expect("test Starlark extension must load");
+    host
 }
 
 #[test]

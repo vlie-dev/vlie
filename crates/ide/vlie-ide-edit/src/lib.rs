@@ -12,6 +12,7 @@
 //! | An added import leaves each comment of the block with its import. | a pure data structure or algorithm | REQ-9934 | `tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs::an_added_import_leaves_each_comment_with_its_import` |
 //! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `tests/crates/vlie-ide-tests/tests/it/transaction_target_spellings.rs::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
 //! | A transaction with two entries for one file is refused. | a pure data structure or algorithm | REQ-9919 | `tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs::two_entries_of_one_file_are_refused` |
+//! | Joining file edits from different snapshots refuses the entire append and retains the original entry. | a pure data structure or algorithm | REQ-1437 | `tests/crates/vlie-ide-tests/tests/it/edit_file_edits.rs::joining_different_snapshot_hashes_of_one_file_leaves_original_edits_intact` |
 
 pub mod add_override;
 pub mod code_action_api;

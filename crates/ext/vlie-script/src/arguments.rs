@@ -273,18 +273,7 @@ fn select(run: &Arc<Run>, name: &str, target: &str) -> Result<DeclarationValue, 
         (None, _) => Err(refused(format!("`{target}` selects no declaration"))),
         (Some(_), others) => {
             let count = others + 1;
-            Err(refused(ambiguous_target_message(target, count, &targets)))
+            Err(ScriptError::ambiguous_target(name, target, count, &targets))
         }
-    }
-}
-
-pub fn ambiguous_target_message(target: &str, count: usize, targets: &[String]) -> String {
-    if targets.is_empty() {
-        format!("`{target}` selects {count} declarations")
-    } else {
-        format!(
-            "`{target}` selects {count} declarations, such as {}",
-            targets.join(", ")
-        )
     }
 }

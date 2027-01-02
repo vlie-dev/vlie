@@ -781,9 +781,9 @@ fn optional<'v, T>(
 }
 
 fn slot(value: Value<'_>, what: &str) -> Result<u32, String> {
-    value
-        .unpack_i32()
-        .and_then(|i| u32::try_from(i).ok())
+    u32::unpack_value(value)
+        .ok()
+        .flatten()
         .ok_or_else(|| format!("{what} is not a non-negative slot number"))
 }
 

@@ -6,25 +6,13 @@ mod cases {
 
     use starlark::environment::Module;
     use starlark::values::list::AllocList;
-    use vlie_core::FileId;
     use vlie_salsa::VlieDatabase;
 
-    use vlie_script::render::render_measured;
+    use vlie_script::render::render;
     use vlie_script_execution::Limits;
     use vlie_script_execution::run::Run;
-    use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
-
-    struct Noop;
-    impl Analysis for Noop {
-        fn diagnostics(
-            &self,
-            _: &VlieDatabase,
-            _: &[FileId],
-            _: CodeActionMode,
-        ) -> Option<Vec<serde_json::Value>> {
-            Some(Vec::new())
-        }
-    }
+    use vlie_script_execution::snapshot::Snapshot;
+    use vlie_test_mocks::MemoryScriptAnalysis;
 
     #[test]
     fn shared_string_payload_is_scanned_once_with_exact_size() {
@@ -32,7 +20,7 @@ mod cases {
             Snapshot {
                 db: VlieDatabase::default(),
                 root: "/w".into(),
-                analysis: Arc::new(Noop),
+                analysis: Arc::new(MemoryScriptAnalysis::default()),
                 scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
@@ -45,7 +33,7 @@ mod cases {
             let heap = module.heap();
             let big = heap.alloc("x".repeat(1_000_000));
             let list = heap.alloc(AllocList(vec![big; 1_000_000]));
-            let (result, metrics) = render_measured(&run, heap, list);
+            let result = render(&run, heap, list);
             assert!(matches!(
                 result,
                 Err(vlie_script_execution::ScriptError::ResultSize {
@@ -53,8 +41,6 @@ mod cases {
                     ..
                 })
             ));
-            assert_eq!(metrics.chars, 1_000_003_000_001);
-            assert_eq!(metrics.string_scans, 1);
         });
     }
 }

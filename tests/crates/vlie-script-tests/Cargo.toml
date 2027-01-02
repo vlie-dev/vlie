@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Starlark script host, plugin and rule evaluation, argument schema, and sandbox contract tests."
+description = "Starlark script host, owned values, argument binding and workspace call contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
@@ -16,37 +16,23 @@ workspace = true
 
 [dev-dependencies]
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
-allocative = "0.3"
-expect-test = "1"
-globset = "0.4"
 parking_lot = { workspace = true }
-pulldown-cmark = { workspace = true }
-rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 serde_json = { workspace = true }
-semver = "1"
-smol_str = { workspace = true }
 starlark = { workspace = true }
-thiserror = "2"
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
-vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
-vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-script-api = { path = "../../../crates/ext/vlie-script-api" }
 vlie-script-execution = { path = "../../../crates/ext/vlie-script-execution" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
-vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
-vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
-vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
-yaml-rust2 = { version = "0.13", default-features = false }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["script"] }
 
 [[test]]
 name = "it"

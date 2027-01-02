@@ -7,9 +7,11 @@ The verification tiers are in [WORKFLOW.md](WORKFLOW.md).
 
 ## Gold first
 
-Issue #82 sets these rules. Test anything a source file can show with a
-gold fixture in the tree of the layer that owns it, because a fixture
-can carry a compiler verdict and a source inside a Rust string can't.
+Issue #82 sets these rules. Test the observable pipeline behavior a
+source file can show with a gold fixture in the tree of the layer that
+owns it, because a fixture can carry a compiler verdict. A crate's own
+unit tests also cover the public decisions made for the same source
+input.
 
 - Put a diagnostics fixture in `tests/diagnostics/<lang>/<MM-slug>/`,
   and a layer fixture in `tests/layers/<layer>/<lang>/`, where it
@@ -220,14 +222,13 @@ The section holds one table, with one row per invariant:
   input, a pure data structure or algorithm, configuration,
   project-model or command-line parsing, bytecode decoding, a port
   contract or isolated crate boundary using `vlie-test-mocks`, or an
-  error path that no source file can reach.
+  error path.
 - **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
   when none does.
-- **Test:** `module::tests::name` for a test in `src/`,
-  `tests/crates/<crate>-tests/tests/it/file.rs::name` (or shorthand
-  `tests/it/file.rs::name`) for a test in a companion test crate, or a
-  gold tree such as `tests/layers/cst/` when a gold fixture guards the
-  invariant.
+- **Test:** `tests/crates/<crate>-tests/tests/it/file.rs::name` (or
+  shorthand `tests/it/file.rs::name`) for a test in a companion test
+  crate, or a gold tree such as `tests/layers/cst/` when a gold fixture
+  guards the invariant.
 
 A worked row, as it reads in a crate's root module doc:
 

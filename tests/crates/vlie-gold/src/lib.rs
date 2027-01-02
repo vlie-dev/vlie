@@ -58,6 +58,7 @@
 //! | Only a gold that holds the rendered text to the byte passes. | an error path that no source file can reach | REQ-9406 | `layer::tests::a_missing_empty_or_malformed_gold_fails` |
 //! | A header key without a value fails. | configuration, project-model or command-line parsing | — | `header::tests::a_key_that_states_nothing_is_rejected` |
 //! | A repeated single-valued header key fails. | configuration, project-model or command-line parsing | — | `header::tests::a_repeated_single_valued_key_is_rejected` |
+//! | A processor header names a loaded bundled extension. | configuration, project-model or command-line parsing | — | `header::tests::processor_header_names_a_loaded_bundled_extension` |
 //! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
 
 #[cfg(test)]
@@ -403,12 +404,21 @@ fn check_embedded_files(files: &[FixtureFile]) -> Result<(), String> {
 /// The fixture's project files as configuration files, each with the paths
 /// its import lines name among the others, relative to its directory, as
 /// the bootstrap reads them from a project (ADR-0687, ADR-0688).
-fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfigFile> {
-    let keywords: Vec<smol_str::SmolStr> = vlie_extension_starlark::bundled()
+fn project_config_files(
+    files: &[FixtureFile],
+) -> Result<Vec<vlie_salsa::ExtensionConfigFile>, HeaderError> {
+    use vlie_salsa::ExtensionHost;
+
+    let host = config::bundled_host().map_err(|message| HeaderError {
+        line: 1,
+        message: message.to_owned(),
+    })?;
+    let keywords: Vec<&str> = host
+        .extensions()
         .iter()
-        .filter_map(|e| e.config_import().cloned())
+        .filter_map(|e| e.config_import.as_deref())
         .collect();
-    files
+    Ok(files
         .iter()
         .filter_map(|f| {
             let name = f.name.as_deref()?;
@@ -419,7 +429,7 @@ fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfi
                 .filter_map(|line| {
                     let line = line.trim();
                     let target = keywords.iter().find_map(|k| {
-                        line.strip_prefix(k.as_str())
+                        line.strip_prefix(*k)
                             .filter(|rest| rest.starts_with([' ', '\t']))
                     })?;
                     joined_path(dir, target.trim())
@@ -432,7 +442,7 @@ fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfi
                 imports,
             })
         })
-        .collect()
+        .collect())
 }
 
 /// `relative` taken from the fixture directory `dir`, `..` and `.`
@@ -660,7 +670,7 @@ impl GoldWriter {
             files.into_iter().partition(FixtureFile::is_project_file);
         let mut db = TestDb::new();
         if !project_files.is_empty() {
-            let config = project_config_files(&project_files);
+            let config = project_config_files(&project_files)?;
             // ADR-0688: each project file is also one an import line can
             // name.
             let imported: std::sync::Arc<[vlie_salsa::ExtensionConfigFile]> =

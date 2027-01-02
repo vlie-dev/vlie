@@ -5,7 +5,9 @@
 
 use vlie_test_support as _;
 
+mod bridge_contracts;
 mod host_contracts;
 mod model_contracts;
+mod support;
 mod version_contract;
 mod wit;
