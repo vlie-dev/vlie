@@ -9,8 +9,9 @@ use vlie_salsa::{Db, VlieDatabase};
 use vlie_vfs::Vfs;
 use vlie_workspace::{
     bootstrap::{
-        classpath::{apply_classpath, bootstrap_classpath_roots, scan_classpath},
+        apply_classpath, bootstrap_classpath_roots,
         platform::{PlatformCache, jdk_view_release_across, platform_view},
+        scan_classpath,
     },
     bootstrap_workspace,
 };

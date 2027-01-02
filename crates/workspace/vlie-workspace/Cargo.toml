@@ -8,10 +8,6 @@ repository.workspace = true
 publish.workspace = true
 description = "Workspace bootstrap, layout placement, VFS-to-Salsa application, and source loading."
 
-# What the tests start: CI installs it in this crate's job only.
-[package.metadata.vlie]
-test-tools = ["bazel", "jdk", "jdk-11", "maven"]
-
 [lints]
 workspace = true
 
@@ -37,12 +33,3 @@ vlie-sync-core = { path = "../vlie-sync-core" }
 vlie-vfs = { path = "../vlie-vfs" }
 walkdir = "2"
 
-[dev-dependencies]
-tempfile = "3"
-vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-store = { path = "../../base/vlie-store" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
-zip = { workspace = true }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }

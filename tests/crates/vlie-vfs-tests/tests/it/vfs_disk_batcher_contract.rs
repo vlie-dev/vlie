@@ -38,3 +38,23 @@ fn the_batcher_emits_coalesced_batches_and_ends_with_its_senders() {
     drop(tx);
     handle.join().unwrap();
 }
+
+#[test]
+fn batcher_stops_when_consumer_refuses_a_batch() {
+    let (tx, rx) = disk_channel(2);
+    let (emitted, observed) = std::sync::mpsc::channel();
+    let worker = spawn_disk_batcher(
+        rx,
+        Debouncer::new(Duration::ZERO, 0, Duration::ZERO, Duration::ZERO),
+        move |events| {
+            emitted.send(events).unwrap();
+            false
+        },
+    )
+    .unwrap();
+    assert!(tx.send(event("A.kt", ChangeKind::Created)));
+    assert_eq!(observed.recv().unwrap()[0].kind, ChangeKind::Created);
+    worker.join().unwrap();
+    assert!(tx.is_disconnected());
+    assert!(!tx.send(event("B.kt", ChangeKind::Modified)));
+}

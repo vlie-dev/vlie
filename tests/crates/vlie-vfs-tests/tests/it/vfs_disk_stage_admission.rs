@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use vlie_test_mocks::vfs::MemoryDiskStageSource;
 use vlie_vfs::{
-    ChangeKind, FileDurability, FileId, FileLanguage, RawFileEvent, Vfs,
-    validate::{DiskStage, Staged, Walk},
+    ChangeKind, FileDurability, FileId, FileLanguage, RawFileEvent, Vfs, validate::DiskStageSource,
 };
 
 fn java(dir: &Path, name: &str, text: &str) -> PathBuf {
@@ -45,20 +44,29 @@ fn staging_reads_only_admitted_or_held_paths() {
         .into_iter()
         .map(|path| event(path, ChangeKind::Modified))
         .collect();
-    let stage = vfs.prepare_disk_stage(&events).read();
-    assert_eq!(stage.reads().len(), 3);
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    for (path, content) in [
+        (&normal, "class Normal {}"),
+        (&hidden, "class Hidden"),
+        (&excluded, "class Staged {}"),
+        (&unrelated, "not source"),
+        (&held, "staged"),
+    ] {
+        source.file(path, Ok(content.as_bytes().to_vec()));
+    }
+    source.directory(Vfs::canonical_path(&directory));
+    let stage = vfs.prepare_disk_stage(&events).read_from(&source);
     for path in [&normal, &excluded, &held] {
-        assert!(
-            stage.reads().contains_key(path),
+        assert_eq!(
+            source.read_count(path),
+            1,
             "missing staged read for {path:?}"
         );
     }
-    for path in [&hidden, &unrelated] {
-        assert!(
-            !stage.reads().contains_key(path),
-            "unadmitted read for {path:?}"
-        );
+    for path in [&hidden, &unrelated, &directory] {
+        assert_eq!(source.read_count(path), 0, "unadmitted read for {path:?}");
     }
+    source.file(&held, Ok(b"later".to_vec()));
     std::fs::write(&held, "later").unwrap();
     let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
     assert!(validation.unread.is_empty());
@@ -117,8 +125,9 @@ fn staging_leaves_unadmitted_paths_interned_after_planning() {
         .map(|path| event(path, ChangeKind::Modified))
         .collect();
     let plan = vfs.prepare_disk_stage(&events);
-    let stage = plan.read();
-    assert!(stage.reads().is_empty());
+    let source = MemoryDiskStageSource::new(vfs.disk_reader());
+    let stage = plan.read_from(&source);
+    assert!(paths.iter().all(|path| source.read_count(path) == 0));
     let files: Vec<_> = paths
         .iter()
         .map(|path| {
@@ -150,19 +159,11 @@ fn an_incomplete_directory_stage_reports_unread_paths_without_deleting_members()
     let unread = root.join("unread");
     let mut vfs = Vfs::new();
     let id = loaded(&mut vfs, &file);
-    let stage = DiskStage::from_observations(
-        vfs.disk_reader(),
-        vec![Staged::Rescan {
-            dir: root,
-            walk: Arc::new(Walk {
-                files: Vec::new(),
-                complete: false,
-                unread: vec![unread.clone()],
-            }),
-        }],
-        FxHashMap::default(),
-        FxHashSet::default(),
-    );
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    source.unread_walk(&root, &unread);
+    let stage = vfs
+        .prepare_disk_stage(&[event(&root, ChangeKind::Created)])
+        .read_from(&source);
     let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
     assert_eq!(result.unread, [unread]);
     assert!(result.changes.is_empty());
@@ -197,7 +198,6 @@ fn created_pruned_excluded_directory_is_not_walked_or_reported_unread() {
         event(&classes_dir, ChangeKind::Created),
     ];
     let stage = vfs.prepare_disk_stage(&events).read();
-    assert!(stage.reads().is_empty());
     let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
 
     #[cfg(unix)]
@@ -222,28 +222,17 @@ fn duplicate_created_dir_events_deduplicate_unread() {
     let mut vfs = Vfs::new();
     let _id = loaded(&mut vfs, &file);
 
-    let shared_walk = Arc::new(Walk {
-        files: Vec::new(),
-        complete: false,
-        unread: vec![unread.clone()],
-    });
-    let stage = DiskStage::from_observations(
-        vfs.disk_reader(),
-        vec![
-            Staged::Rescan {
-                dir: root.clone(),
-                walk: Arc::clone(&shared_walk),
-            },
-            Staged::Rescan {
-                dir: root,
-                walk: shared_walk,
-            },
-        ],
-        FxHashMap::default(),
-        FxHashSet::default(),
-    );
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    source.unread_walk(&root, &unread);
+    let stage = vfs
+        .prepare_disk_stage(&[
+            event(&root, ChangeKind::Created),
+            event(&root, ChangeKind::Created),
+        ])
+        .read_from(&source);
     let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
     assert_eq!(result.unread, std::slice::from_ref(&unread));
+    assert_eq!(source.walk_count(&root), 1);
 
     #[cfg(unix)]
     {
@@ -263,4 +252,182 @@ fn duplicate_created_dir_events_deduplicate_unread() {
             assert_eq!(res.unread, std::slice::from_ref(&unread));
         }
     }
+}
+
+#[test]
+fn a_read_failure_retires_a_file_only_for_confirmed_absence() {
+    let root = Vfs::canonical_path(Path::new("vfs-observations"));
+    let path = root.join("A.kt");
+    for (kind, absent) in [
+        (ErrorKind::NotFound, true),
+        (ErrorKind::NotADirectory, true),
+        (ErrorKind::PermissionDenied, false),
+        (ErrorKind::InvalidInput, false),
+    ] {
+        let mut vfs = Vfs::new();
+        let id = vfs.intern_known_canonical(path.clone(), FileLanguage::Kotlin, None);
+        let loaded = vfs.disk_reader().decode_bytes(&path, b"class A");
+        vfs.install(id, loaded);
+        let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+        source.file(&path, Err(kind));
+        let stage = vfs
+            .prepare_disk_stage(&[event(&path, ChangeKind::Modified)])
+            .read_from(&source);
+        let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+        assert_eq!(vfs.is_deleted(id), absent, "{kind:?}");
+        assert_eq!(vfs.lookup_canonical(&path), Some(id), "{kind:?}");
+        if absent {
+            assert!(result.unread.is_empty(), "{kind:?}");
+            assert_eq!(result.changes.len(), 1, "{kind:?}");
+            assert_eq!(result.changes[0].kind, ChangeKind::Deleted, "{kind:?}");
+            assert_eq!(result.changes[0].new_content.as_ref(), "", "{kind:?}");
+        } else {
+            assert_eq!(result.unread, std::slice::from_ref(&path), "{kind:?}");
+            assert!(result.changes.is_empty(), "{kind:?}");
+            assert_eq!(vfs.content(id).as_ref(), "class A", "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn disk_stage_source_mock_and_disk_reader_obey_same_contract() {
+    fn contract(source: &impl DiskStageSource, root: &Path) {
+        let source_path = root.join("A.kt");
+        let large = root.join("Large.java");
+        let missing = root.join("Missing.kt");
+        assert!(source.is_directory(root));
+        assert!(!source.is_directory(&source_path));
+        assert!(!source.is_directory(&missing));
+        let walk = source.walk_sources(root);
+        assert!(walk.complete);
+        assert!(walk.unread.is_empty());
+        let mut files = walk.files;
+        files.sort();
+        assert_eq!(files, vec![source_path.clone(), large.clone()]);
+        assert!(
+            matches!(source.read_source(&source_path).unwrap(), vlie_vfs::DiskRead::Loaded { content, .. } if content.as_ref() == "class A")
+        );
+        assert_eq!(
+            source.read_source(&large).unwrap(),
+            vlie_vfs::DiskRead::TooLarge
+        );
+        assert_eq!(
+            source.read_source(&missing).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        assert!(source.read_source(root).is_err());
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Vfs::canonical_path(tmp.path());
+    let vfs = Vfs::new().with_max_file_size(8);
+    let reader = vfs.disk_reader();
+    let mut memory = MemoryDiskStageSource::new(reader.clone());
+    for (name, text) in [
+        ("A.kt", "class A"),
+        ("Large.java", "class Large {}"),
+        ("notes.txt", "not source"),
+        (".git/X.java", "class X {}"),
+    ] {
+        let path = java(&root, name, text);
+        memory.file(path, Ok(text.as_bytes().to_vec()));
+    }
+    contract(&memory, &root);
+    contract(&reader, &root);
+}
+
+#[test]
+fn a_source_deleted_between_walk_and_read_is_not_interned() {
+    let root = Vfs::canonical_path(Path::new("vfs-observations"));
+    let path = root.join("Gone.java");
+    let keep = root.join("Keep.kt");
+    let mut vfs = Vfs::new();
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    source.file(&path, Err(ErrorKind::NotFound));
+    source.file(&keep, Ok(b"class Keep".to_vec()));
+    let stage = vfs
+        .prepare_disk_stage(&[event(&root, ChangeKind::Created)])
+        .read_from(&source);
+    let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+    assert!(result.unread.is_empty());
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(vfs.lookup_canonical(&path), None);
+    assert_eq!(vfs.lookup_canonical(&keep), Some(result.changes[0].file));
+    assert_eq!(source.read_count(&path), 1);
+}
+
+#[test]
+fn settled_directories_filter_old_unread_observations_by_component() {
+    let root = Vfs::canonical_path(Path::new("vfs-observations"));
+    let settled = root.join("src");
+    let ignored = settled.join("inner");
+    let sibling = root.join("src2");
+    let mut vfs = Vfs::new();
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    source.unread_walk(&root, &ignored);
+    source.unread_walk(&root, &sibling);
+    let mut stage = vfs
+        .prepare_disk_stage(&[event(&root, ChangeKind::Created)])
+        .read_from(&source);
+    stage.leave(&settled);
+    let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+    assert_eq!(result.unread, [sibling]);
+    assert!(result.changes.is_empty());
+}
+
+#[test]
+fn empty_disk_stage_has_no_reads_or_changes() {
+    let mut vfs = Vfs::new();
+    let source = MemoryDiskStageSource::new(vfs.disk_reader());
+    let stage = vfs.prepare_disk_stage(&[]).read_from(&source);
+    let result = vfs.apply_disk_stage(stage, |_| panic!("empty stage requests no durability"));
+    assert_eq!(result.deduplicated, 0);
+    assert!(result.unread.is_empty());
+    assert!(result.changes.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn rescans_ignore_symlinked_source_files_and_direct_broken_links_are_absent() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Vfs::canonical_path(tmp.path());
+    let external = tempfile::tempdir().unwrap();
+    let real = java(external.path(), "Real.java", "class Real {}");
+    let link = root.join("Alias.java");
+    symlink(&real, &link).unwrap();
+    let missing = root.join("Broken.kt");
+    symlink(root.join("Missing.kt"), &missing).unwrap();
+    let present = java(&root, "Real.kt", "class Real");
+    let mut vfs = Vfs::new();
+    let result = vfs.validate_disk_events(
+        &[
+            event(&root, ChangeKind::Created),
+            event(&missing, ChangeKind::Created),
+            event(&missing, ChangeKind::Modified),
+        ],
+        |_| FileDurability::Medium,
+    );
+    assert!(result.unread.is_empty());
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(vfs.lookup(&present), Some(result.changes[0].file));
+    assert!(vfs.lookup(&link).is_none());
+    assert!(vfs.lookup(&missing).is_none());
+}
+
+#[test]
+fn a_held_created_file_requires_only_one_directory_observation() {
+    let mut vfs = Vfs::new();
+    let path = Vfs::canonical_path(Path::new("Held.java"));
+    let file = vfs.intern_known_canonical(path.clone(), FileLanguage::Java, None);
+    let mut source = MemoryDiskStageSource::new(vfs.disk_reader());
+    source.file(&path, Ok(b"class Held {}".to_vec()));
+    let stage = vfs
+        .prepare_disk_stage(&[event(&path, ChangeKind::Created)])
+        .read_from(&source);
+    assert_eq!(source.directory_queries(&path), 1);
+    assert_eq!(source.read_count(&path), 1);
+    let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(result.changes[0].file, file);
 }

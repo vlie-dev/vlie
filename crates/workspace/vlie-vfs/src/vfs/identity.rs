@@ -5,7 +5,6 @@
 
 use std::ops::Bound;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use vlie_core::{ContentHash, FileId, SnapshotIdentityNamespace};
 
@@ -14,28 +13,6 @@ use crate::types::{FileContent, FileLanguage, VfsEntry};
 use super::{StoredFile, Vfs};
 
 impl Vfs {
-    /// Number of physical file slots, including deleted entries.
-    pub fn physical_entry_count(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Next primary or view identity candidate.
-    pub fn next_file_id_candidate(&self) -> u32 {
-        self.next_id.load(Ordering::Relaxed)
-    }
-
-    /// Arrange allocator boundary or occupied-candidate recovery tests.
-    #[cfg(feature = "test-utils")]
-    pub fn test_set_file_id_candidate(&self, candidate: u32) {
-        self.next_id.store(candidate, Ordering::Relaxed);
-    }
-
-    /// Exercise the allocator boundary without allocating a file.
-    #[cfg(feature = "test-utils")]
-    pub fn test_allocate_id(&mut self) -> FileId {
-        self.alloc_id()
-    }
-
     /// Adds a view of `file`: a second id for the same file on disk, which a
     /// file several compilations compile gets for each compilation after its
     /// first.
@@ -49,61 +26,24 @@ impl Vfs {
     /// Panics if `file` is not registered in this VFS or if the 31-bit
     /// [`FileId`] namespace is exhausted.
     pub fn add_view(&mut self, file: FileId) -> FileId {
-        let file = self.file_of(file);
-        assert!(
-            self.contains_file(file),
-            "invariant: add_view requires a registered file id ({file})"
-        );
-        let view = self.alloc_id();
-        self.view_of.insert(view, file);
-        self.views.entry(file).or_default().push(view);
-        view
+        self.entries.add_view(file)
     }
 
     /// The file `id` is a view of, or `id` itself when it is no view.
     pub fn file_of(&self, id: FileId) -> FileId {
-        self.view_of.get(&id).copied().unwrap_or(id)
+        self.entries.file_of(id)
     }
 
     /// `file` and each of its views, the file first.
     pub fn ids_of(&self, file: FileId) -> Vec<FileId> {
-        let file = self.file_of(file);
-        let views = self.views.get(&file);
-        let mut ids = Vec::with_capacity(1 + views.map_or(0, Vec::len));
-        ids.push(file);
-        if let Some(views) = views {
-            ids.extend(views.iter().copied());
-        }
-        ids
-    }
-
-    fn alloc_id(&mut self) -> FileId {
-        loop {
-            let current = self.next_id.load(Ordering::Relaxed);
-            assert!(
-                current <= FileId::MAX_INDEX,
-                "invariant: VFS FileId namespace exhausted (next_id={current})"
-            );
-            let next = current + 1;
-            if self
-                .next_id
-                .compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed)
-                .is_ok()
-            {
-                let id = FileId::new(current);
-                if self.id_is_free(id) {
-                    return id;
-                }
-            }
-        }
+        self.entries.ids_of(file)
     }
 
     /// The canonical path of a file or one of its compilation views, or an
     /// empty path if `file` is not registered.
     pub fn file_path(&self, file: FileId) -> &Path {
-        let primary = self.file_of(file);
         self.entries
-            .get(&primary)
+            .entry(file)
             .map_or(Path::new(""), |stored| stored.path.as_path())
     }
 
@@ -161,8 +101,7 @@ impl Vfs {
     /// newly allocated files and compilation views never steal preferred
     /// [`FileId`]s reserved for files interned later in the same scan.
     pub fn reserve_snapshot_namespace(&mut self, namespace: &SnapshotIdentityNamespace) {
-        self.next_id
-            .fetch_max(namespace.next_free_id(), Ordering::Relaxed);
+        self.entries.reserve_snapshot_namespace(namespace);
     }
 
     /// Pre-allocate path-interner storage for `total` files so large
@@ -187,19 +126,9 @@ impl Vfs {
             return id;
         }
 
-        let allocated_end = self.next_id.load(Ordering::Relaxed);
-        let id = match preferred {
-            Some(pref)
-                if pref.is_valid() && pref.index() < allocated_end && self.id_is_free(pref) =>
-            {
-                pref
-            }
-            _ => self.alloc_id(),
-        };
         let entry = VfsEntry::new(FileContent::Lazy, ContentHash::UNKNOWN, language);
-
-        self.entries.insert(
-            id,
+        let id = self.entries.insert(
+            preferred,
             StoredFile {
                 path: canonical.clone(),
                 entry,
@@ -209,10 +138,6 @@ impl Vfs {
         self.path_interner.insert(canonical, id);
 
         id
-    }
-
-    fn id_is_free(&self, id: FileId) -> bool {
-        id.is_valid() && !self.view_of.contains_key(&id) && !self.entries.contains_key(&id)
     }
 
     /// [`Self::intern_file`] for a path already in the form

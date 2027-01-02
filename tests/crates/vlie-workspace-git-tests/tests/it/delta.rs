@@ -717,3 +717,52 @@ fn circular_symlink_is_treated_as_absent_and_git_config_comments_work() {
         "{delta:?}"
     );
 }
+
+#[test]
+fn decodable_index_with_unsafe_path_entries_falls_back_to_walk() {
+    use gix_index::hash::{Kind, hasher};
+
+    let fixture = fixture(false, "2");
+    let index = fixture.base.join(".git/index");
+    let changed = "src/Edit.java";
+    write(
+        &fixture.target,
+        changed,
+        "class Edited { int different; }\n",
+    );
+    for name in [
+        b"src/../Escaped.java".as_slice(),
+        b"src/./Dot.java",
+        b"src//Empty.java",
+        b"src/Null\0Name.java",
+    ] {
+        // A v2 index with one ordinary file entry. Explicit path length
+        // admits even an embedded NUL to the decoder's path storage.
+        let mut bytes = b"DIRC".to_vec();
+        bytes.extend_from_slice(&2_u32.to_be_bytes());
+        bytes.extend_from_slice(&1_u32.to_be_bytes());
+        let start = bytes.len();
+        for word in [0_u32, 0, 0, 0, 0, 0, 0o100644, 0, 0, 0] {
+            bytes.extend_from_slice(&word.to_be_bytes());
+        }
+        bytes.extend_from_slice(&[0x11; 20]);
+        bytes.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(name);
+        let padding = 8 - (bytes.len() - start) % 8;
+        bytes.resize(bytes.len() + padding, 0);
+        let mut hash = hasher(Kind::Sha1);
+        hash.update(&bytes);
+        let hash = hash.try_finalize().unwrap();
+        bytes.extend_from_slice(hash.as_slice());
+        fs::write(&index, bytes).unwrap();
+        // Confirm this case reaches Vlie's admission check after decoding.
+        let decoded = gix_index::File::at(&index, Kind::Sha1, false, Default::default()).unwrap();
+        assert_eq!(decoded.entries().len(), 1);
+        assert_eq!(decoded.entries()[0].path(&decoded), name);
+        let delta = worktree_delta(&fixture.base, &fixture.target, &[]).unwrap();
+        assert_eq!(delta.method, DeltaMethod::Walk, "{name:?}");
+        assert_eq!(delta.modified, [PathBuf::from(changed)]);
+        assert!(delta.added.is_empty());
+        assert!(delta.deleted.is_empty());
+    }
+}

@@ -91,6 +91,7 @@ fn vfs_overlay() {
     std::fs::write(&path, "original").unwrap();
     let id = vfs.intern_file(&path, FileLanguage::Unknown);
 
+    assert!(!vfs.has_overlay(id));
     vfs.set_overlay(id, "modified");
     assert_eq!(vfs.content(id).as_ref(), "modified");
     assert!(vfs.has_overlay(id));
@@ -109,21 +110,6 @@ fn vfs_remove_overlay() {
     let removed = vfs.remove_overlay(id).unwrap();
     assert_eq!(removed, OverlayRemoval::Reloaded);
     assert!(!vfs.has_overlay(id));
-}
-
-#[test]
-fn file_language_from_extension() {
-    assert_eq!(FileLanguage::from_extension("java"), FileLanguage::Java);
-    assert_eq!(FileLanguage::from_extension("kt"), FileLanguage::Kotlin);
-    assert_eq!(
-        FileLanguage::from_extension("kts"),
-        FileLanguage::KotlinScript
-    );
-    assert_eq!(FileLanguage::from_extension("groovy"), FileLanguage::Groovy);
-    assert_eq!(
-        FileLanguage::from_extension("unknown"),
-        FileLanguage::Unknown
-    );
 }
 
 #[test]
@@ -198,20 +184,6 @@ fn vfs_language() {
     let id = vfs.intern_file(&path, FileLanguage::Java);
 
     assert_eq!(vfs.language(id), FileLanguage::Java);
-}
-
-#[test]
-fn vfs_has_overlay() {
-    let mut vfs = Vfs::new();
-    let tmp = TempDir::new().unwrap();
-    let path = tmp.path().join("test.txt");
-
-    std::fs::write(&path, "original").unwrap();
-    let id = vfs.intern_file(&path, FileLanguage::Unknown);
-
-    assert!(!vfs.has_overlay(id));
-    vfs.set_overlay(id, "modified".to_string());
-    assert!(vfs.has_overlay(id));
 }
 
 #[test]

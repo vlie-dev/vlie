@@ -1963,8 +1963,8 @@ LSP 3.18 sections:
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs,
@@ -2428,8 +2428,8 @@ LSP 3.18 sections:
   tests/crates/vlied-tests/tests/it/scope_lookup_contract.rs,
   tests/crates/vlied-tests/tests/it/scope_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
-  crates/workspace/vlie-workspace-git/src/attach.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_working_set_attach.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_working_set_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
@@ -3202,9 +3202,9 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_watcher_event_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
-  crates/workspace/vlie-vfs/src/watcher.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs]
 
 When the `.vlie.toml` file that the LSP server reads changes on disk,
 the server MUST reload and apply the updated configuration to every

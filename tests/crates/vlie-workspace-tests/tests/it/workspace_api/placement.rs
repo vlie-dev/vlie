@@ -195,3 +195,292 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
         "allocator must not advance to unreserved sparse id, got {allocated}"
     );
 }
+
+/// The discovery callback preserves workspace-root order, leaves out copies
+/// and pruned resources, and walks afresh on every invocation.
+#[test]
+fn discover_sources_rewalks_roots_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    for directory in [first.join("src/main/resources"), second.clone()] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let java = first.join("A.java");
+    let duplicate = first.join("B.java");
+    let kotlin = second.join("K.kt");
+    std::fs::write(&java, "class A {}").unwrap();
+    std::fs::write(&duplicate, "class A {}").unwrap();
+    std::fs::write(
+        first.join("src/main/resources/Fixture.java"),
+        "class Fixture {}",
+    )
+    .unwrap();
+    std::fs::write(&kotlin, "class K").unwrap();
+
+    let mut discover =
+        vlie_workspace::discover_sources(vec![second, first], Vfs::new().disk_reader());
+    assert_eq!(discover(), [kotlin.clone(), java.clone()]);
+    std::fs::remove_file(java).unwrap();
+    assert_eq!(discover(), [kotlin, duplicate]);
+}
+
+/// A reconciliation over a database with no workspace has nothing to place;
+/// it must not allocate source inputs even for an admissible disk file.
+#[test]
+fn reconcile_membership_without_workspace_has_no_effect() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap();
+    let path = root.join("A.kt");
+    std::fs::write(&path, "class A").unwrap();
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let file = vfs.intern_file(path, FileLanguage::Kotlin);
+    let discovery = vlie_workspace::Discovery::of(&[root], &vfs.disk_reader());
+    assert_eq!(
+        vlie_workspace::reconcile_membership(&mut db, &mut vfs, &discovery, &[file]),
+        vlie_workspace::ChangeSummary::default(),
+    );
+    assert!(db.workspace().is_none());
+    assert!(db.lookup_file(file).is_none());
+    assert_eq!(vfs.file_count(), 1);
+}
+
+/// A reconciliation accepts newly selected sources and retires absent
+/// members directly, even when no events were supplied by a watcher.
+#[test]
+fn reconcile_membership_adds_and_retires_without_watcher_events() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap();
+    let removed = root.join("Old.java");
+    let kept = root.join("Keep.kt");
+    let new = root.join("Fresh.java");
+    std::fs::write(&removed, "class Old {}").unwrap();
+    std::fs::write(&kept, "class Keep").unwrap();
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let old_id = vfs.lookup(&removed).unwrap();
+    let kept_id = vfs.lookup(&kept).unwrap();
+    std::fs::remove_file(&removed).unwrap();
+    std::fs::write(&new, "class Fresh {}").unwrap();
+
+    let discovery = vlie_workspace::Discovery::of(&[root], &vfs.disk_reader());
+    let summary = vlie_workspace::reconcile_membership(&mut db, &mut vfs, &discovery, &[]);
+    let fresh_id = vfs.lookup(&new).unwrap();
+    assert_eq!(summary.added, [fresh_id]);
+    assert_eq!(summary.removed, [old_id]);
+    assert!(summary.changed_membership());
+    assert!(db.lookup_file(old_id).is_none());
+    assert_eq!(
+        db.lookup_file(fresh_id).unwrap().content(&db).as_ref(),
+        "class Fresh {}"
+    );
+    assert_eq!(
+        db.workspace().unwrap().files(&db).as_ref(),
+        [fresh_id, kept_id]
+    );
+    assert_eq!(
+        vlie_workspace::reconcile_membership(&mut db, &mut vfs, &discovery, &[]),
+        vlie_workspace::ChangeSummary::default(),
+    );
+}
+
+/// The temporary-source API rejects missing membership without invoking
+/// analysis, even for an empty batch.
+#[test]
+fn temporary_sources_require_workspace_membership() {
+    let db = vlie_salsa::VlieDatabase::new();
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
+    let result: Result<(), _> = with_temporary_sources(
+        &mut draft,
+        &Vfs::new(),
+        &vlie_workspace::SourceLayout::default(),
+        &[],
+        |_, _, _| panic!("a missing workspace cannot be analyzed"),
+    );
+    assert!(matches!(
+        result,
+        Err(TemporarySourceError::MissingWorkspace)
+    ));
+}
+
+/// A failed temporary batch restores an earlier staged edit, both on
+/// an absent source and when a creation targets an existing source.
+#[test]
+fn temporary_source_failures_restore_earlier_staged_edits() {
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let file = vfs.intern_file("A.java", FileLanguage::Java);
+    let path = vlie_core::logical_path(vfs.file_path(file));
+    let before: Arc<str> = Arc::from("class A {}");
+    vlie_salsa::apply_vfs_changes(
+        &mut db,
+        &[vlie_salsa::VfsChange::create(
+            file,
+            Arc::clone(&before),
+            vlie_core::Language::Java,
+            path.clone(),
+            salsa::Durability::MEDIUM,
+        )],
+    );
+    let workspace = vlie_salsa::Workspace::new(&db, Arc::from([file]));
+    db.set_workspace(workspace);
+    let missing = vfs.intern_file("Missing.kt", FileLanguage::Kotlin);
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
+    for (failure, occupied) in [
+        (TemporarySource::Delete(missing), false),
+        (
+            TemporarySource::Create {
+                path: path.clone(),
+                text: Arc::from("class B {}"),
+                file: None,
+            },
+            true,
+        ),
+    ] {
+        let changes = [
+            TemporarySource::Edit {
+                file,
+                path: path.clone(),
+                text: Arc::from("class Edited {}"),
+            },
+            failure,
+        ];
+        let result: Result<(), _> = with_temporary_sources(
+            &mut draft,
+            &vfs,
+            &vlie_workspace::SourceLayout::default(),
+            &changes,
+            |_, _, _| panic!("a failed temporary batch cannot be analyzed"),
+        );
+        if occupied {
+            assert!(matches!(
+                result,
+                Err(TemporarySourceError::OccupiedTarget(_))
+            ));
+        } else {
+            assert!(
+                matches!(result, Err(TemporarySourceError::MissingSource(id)) if id == missing)
+            );
+        }
+        assert_eq!(
+            draft
+                .lookup_file(file)
+                .unwrap()
+                .content(draft.database())
+                .as_ref(),
+            before.as_ref()
+        );
+        assert_eq!(
+            draft.workspace().unwrap().files(draft.database()).as_ref(),
+            [file]
+        );
+    }
+}
+
+/// A snapshot's validated content identities decide copy membership. A
+/// newly observed duplicate is removed only when a fresh discovery sees it.
+#[test]
+fn discovery_from_snapshot_reuses_the_validated_source_hashes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let first = root.join("A.java");
+    let second = root.join("B.java");
+    std::fs::write(&first, "class A {}").unwrap();
+    std::fs::write(&second, "class B {}").unwrap();
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let first_id = vfs.lookup(&first).unwrap();
+    let second_id = vfs.lookup(&second).unwrap();
+    let snapshot = vfs.snapshot_for_scanner();
+    std::fs::write(&second, "class A {}").unwrap();
+
+    let captured = vlie_workspace::Discovery::from_snapshot(&root, &snapshot);
+    let result = vlie_workspace::reconcile_membership(&mut db, &mut vfs, &captured, &[]);
+    assert!(result.removed.is_empty());
+    assert_eq!(
+        db.workspace().unwrap().files(&db).as_ref(),
+        [first_id, second_id]
+    );
+    let fresh = vlie_workspace::Discovery::of(&[root], &vfs.disk_reader());
+    let result = vlie_workspace::reconcile_membership(&mut db, &mut vfs, &fresh, &[]);
+    assert_eq!(result.removed, [second_id]);
+    assert_eq!(db.workspace().unwrap().files(&db).as_ref(), [first_id]);
+}
+
+/// A successful staged source revision persists for the draft lifetime,
+/// including a newly created source; it cannot change the owning workspace.
+#[test]
+fn staged_temporary_sources_persist_in_the_draft_only() {
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let file = vfs.intern_file("A.java", FileLanguage::Java);
+    let path = vlie_core::logical_path(vfs.file_path(file));
+    let text: Arc<str> = Arc::from("class A {}");
+    vlie_salsa::apply_vfs_changes(
+        &mut db,
+        &[vlie_salsa::VfsChange::create(
+            file,
+            Arc::clone(&text),
+            vlie_core::Language::Java,
+            path.clone(),
+            salsa::Durability::MEDIUM,
+        )],
+    );
+    let workspace = vlie_salsa::Workspace::new(&db, Arc::from([file]));
+    db.set_workspace(workspace);
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
+    let new_path = vlie_core::logical_path(&std::env::current_dir().unwrap().join("New.kt"));
+    let changes = [
+        TemporarySource::Edit {
+            file,
+            path,
+            text: Arc::from("class Changed {}"),
+        },
+        TemporarySource::Create {
+            path: new_path,
+            text: Arc::from("class New"),
+            file: None,
+        },
+    ];
+    let (trial_vfs, new_ids) = vlie_workspace::stage_temporary_sources(
+        &mut draft,
+        &vfs,
+        &vlie_workspace::SourceLayout::default(),
+        &changes,
+    )
+    .unwrap();
+    let [created] = new_ids.as_slice() else {
+        panic!("expected one new source")
+    };
+    assert_eq!(trial_vfs.content(*created).as_ref(), "class New");
+    assert_eq!(
+        draft
+            .lookup_file(*created)
+            .unwrap()
+            .content(draft.database())
+            .as_ref(),
+        "class New"
+    );
+    assert_eq!(
+        draft
+            .lookup_file(file)
+            .unwrap()
+            .content(draft.database())
+            .as_ref(),
+        "class Changed {}"
+    );
+    assert_eq!(
+        draft.workspace().unwrap().files(draft.database()).as_ref(),
+        [file, *created]
+    );
+    assert_eq!(
+        db.lookup_file(file).unwrap().content(&db).as_ref(),
+        text.as_ref()
+    );
+    assert!(db.lookup_file(*created).is_none());
+    assert!(vfs.lookup(trial_vfs.file_path(*created)).is_none());
+}

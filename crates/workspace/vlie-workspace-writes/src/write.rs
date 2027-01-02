@@ -13,17 +13,18 @@
 //! atomically, rolls back on any failure, and provides [`restore`] and
 //! [`discard`] recovery entry points.
 
-/// Transaction apply operations.
-pub mod apply;
+mod apply;
 /// Transaction fs ops operations.
-pub mod fs_ops;
+mod fs_ops;
 /// Transaction git operations.
-pub mod git;
+mod git;
 /// Transaction manifest operations.
-pub mod manifest;
-/// Transaction preflight operations.
-pub mod preflight;
+mod manifest;
+mod preflight;
 mod recovery;
+mod storage;
+
+pub use storage::{NativeTransactionStorage, TransactionStorage};
 
 use std::fmt;
 use std::io;
@@ -32,13 +33,21 @@ use std::path::{Path, PathBuf};
 use vlie_core::ContentHash;
 use vlie_vfs::SourceEncoding;
 
-pub use git::{GitDirtyStatus, git_dirty_files_with_trust_dir};
-pub use manifest::TRANSACTIONS_DIR;
+pub use fs_ops::{ERROR_SHARING_VIOLATION, retry_on_sharing_violation, sibling_temp_path};
+pub use git::{
+    GitDirtyStatus, git_dirty_files_with_runner, git_dirty_files_with_trust_dir,
+    normalize_for_dirty_check, parse_porcelain_z,
+};
+pub use manifest::{
+    Manifest, ManifestEntry, TRANSACTIONS_DIR, generate_run_id, init_run_dir, read_manifest,
+    write_manifest_and_flush_tree,
+};
 pub use preflight::check_dirty_paths;
 
 use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
 use manifest::{
-    acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir, transactions_root,
+    WorkspaceLock, acquire_lock, init_run_dir_with_storage, list_runs, run_dir, transactions_root,
+    validate_run_id,
 };
 use preflight::{check_unfinished_runs, check_unsaved_buffers, preflight_checks};
 use recovery::{discard_unlocked, restore_unlocked};
@@ -408,47 +417,6 @@ fn format_paths(paths: &[PathBuf]) -> String {
     out
 }
 
-/// Fault-injection and durability-observation hook used by unit tests.
-pub trait FaultHook {
-    fn on_backup_synced(&mut self, _path: &Path) {}
-    fn on_dir_flush(&mut self, _dir: &Path) {}
-    fn on_mutation_start(&mut self, _path: &Path) {}
-    fn after_open_temp(&mut self, _index: usize, _temp_path: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_rename(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn after_open_create(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_delete(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_rollback_restore(&mut self, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_rollback_temp_remove(&mut self, _temp_path: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_rollback_flush(&mut self, _dir: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-pub struct NoFault;
-impl FaultHook for NoFault {}
-
-struct StopBeforeCleanup;
-impl FaultHook for StopBeforeCleanup {
-    fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
-        Err(io::Error::other("injected stop before run cleanup"))
-    }
-}
-
 /// Check the disk part of a prospective transaction without modifying source
 /// files. The eventual writer repeats these checks under its exclusive lock.
 /// # Errors
@@ -462,9 +430,11 @@ pub fn preflight_batch(
     if batch.is_empty() {
         return Ok(());
     }
-    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
-        path: transactions_root(workspace_root),
-        source,
+    let _lock = acquire_lock(workspace_root, &mut NativeTransactionStorage).map_err(|source| {
+        WriteError::Io {
+            path: transactions_root(workspace_root),
+            source,
+        }
     })?;
     check_unfinished_runs(workspace_root)?;
     preflight_checks(workspace_root, batch, options).map(drop)
@@ -493,37 +463,7 @@ pub fn write_batch(
     options: &WriteOptions,
     unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
 ) -> Result<WriteOutcome, WriteError> {
-    write_batch_with_hook(
-        workspace_root,
-        batch,
-        options,
-        unsaved_buffers,
-        &mut NoFault,
-    )
-}
-
-/// Exercise interrupted-run recovery by stopping after edits are committed and
-/// before `.vlie/transactions/<run>/` is removed, returning
-/// [`WriteError::CleanupFailed`] with the real run ID and backups intact.
-///
-/// # Errors
-///
-/// Always returns [`WriteError`] on non-empty batches (either a pre-flight
-/// refusal, write failure, or [`WriteError::CleanupFailed`] at the injected
-/// stop).
-#[doc(hidden)]
-pub fn write_batch_stopping_after_commit(
-    workspace_root: &Path,
-    batch: &WriteBatch,
-    options: &WriteOptions,
-) -> Result<WriteOutcome, WriteError> {
-    write_batch_with_hook(
-        workspace_root,
-        batch,
-        options,
-        |_| Ok(Vec::new()),
-        &mut StopBeforeCleanup,
-    )
+    commit_batch(workspace_root, batch, options, unsaved_buffers)?.finish()
 }
 
 /// List unfinished transaction run IDs under
@@ -553,11 +493,27 @@ pub fn list_unfinished_runs(workspace_root: &Path) -> Result<Vec<String>, WriteE
 /// [`WriteError::RestoreIncomplete`] if restoring a file fails (keeping the
 /// backup copies intact), or [`WriteError::Io`] if the manifest cannot be read.
 pub fn restore(workspace_root: &Path, run_id: &str) -> Result<RestoreOutcome, WriteError> {
-    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+    restore_with_storage(workspace_root, run_id, &mut NativeTransactionStorage)
+}
+
+/// Restore an interrupted run with the supplied durable storage adapter.
+///
+/// # Errors
+/// Returns the same validation, I/O, and recovery errors as [`restore`].
+pub fn restore_with_storage(
+    workspace_root: &Path,
+    run_id: &str,
+    storage: &mut impl TransactionStorage,
+) -> Result<RestoreOutcome, WriteError> {
+    validate_run_id(run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, run_id),
+        source,
+    })?;
+    let _lock = acquire_lock(workspace_root, storage).map_err(|source| WriteError::Io {
         path: transactions_root(workspace_root),
         source,
     })?;
-    restore_unlocked(workspace_root, run_id, &mut NoFault)
+    restore_unlocked(workspace_root, run_id, storage)
 }
 
 /// Delete the backup copies and manifest for `run_id` under
@@ -568,25 +524,131 @@ pub fn restore(workspace_root: &Path, run_id: &str) -> Result<RestoreOutcome, Wr
 /// Returns [`WriteError::RunNotFound`] if `run_id` does not exist, or
 /// [`WriteError::Io`] if removing the run directory fails.
 pub fn discard(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
-    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+    discard_with_storage(workspace_root, run_id, &mut NativeTransactionStorage)
+}
+
+/// Discard a run using the supplied durable storage adapter.
+///
+/// # Errors
+/// Returns the same validation and I/O errors as [`discard`].
+pub fn discard_with_storage(
+    workspace_root: &Path,
+    run_id: &str,
+    storage: &mut impl TransactionStorage,
+) -> Result<(), WriteError> {
+    validate_run_id(run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, run_id),
+        source,
+    })?;
+    let _lock = acquire_lock(workspace_root, storage).map_err(|source| WriteError::Io {
         path: transactions_root(workspace_root),
         source,
     })?;
-    discard_unlocked(workspace_root, run_id)
+    discard_unlocked(workspace_root, run_id, storage)
 }
 
-pub fn write_batch_with_hook<H: FaultHook>(
+/// A durable commit whose journal still needs cleanup. The workspace lock
+/// remains held until this value is finished or dropped, so recovery cannot
+/// race with cleanup. Dropping it leaves the committed journal available.
+#[must_use = "finish the committed transaction or explicitly retain its journal"]
+pub struct CommittedWrite {
+    outcome: WriteOutcome,
+    journal: Option<CommittedJournal>,
+}
+
+struct CommittedJournal {
+    _lock: WorkspaceLock,
+    dir: PathBuf,
+    run_id: String,
+}
+
+impl CommittedWrite {
+    /// Remove the committed journal and return the write outcome.
+    ///
+    /// # Errors
+    /// Returns [`WriteError::CleanupFailed`] if the journal cannot be removed.
+    pub fn finish(self) -> Result<WriteOutcome, WriteError> {
+        self.finish_with_storage(&mut NativeTransactionStorage)
+    }
+
+    /// Retain the committed journal after an interruption at the cleanup
+    /// boundary. A batch that was empty has no recovery journal.
+    ///
+    /// # Errors
+    /// Returns [`WriteError::CleanupFailed`] for an interrupted committed run.
+    pub fn interrupt_cleanup(self, source: io::Error) -> Result<WriteOutcome, WriteError> {
+        if let Some(journal) = self.journal {
+            return Err(WriteError::CleanupFailed {
+                path: journal.dir,
+                run_id: journal.run_id,
+                source,
+            });
+        }
+        Ok(self.outcome)
+    }
+
+    fn finish_with_storage(
+        self,
+        storage: &mut impl TransactionStorage,
+    ) -> Result<WriteOutcome, WriteError> {
+        if let Some(journal) = &self.journal
+            && let Err(source) = storage.remove_directory_tree(&journal.dir)
+        {
+            return self.interrupt_cleanup(source);
+        }
+        Ok(self.outcome)
+    }
+}
+
+/// Apply a batch durably, holding its journal and lock through the commit
+/// boundary so the caller can finish or retain the journal.
+///
+/// # Errors
+/// Returns the same refusal, execution, and rollback errors as [`write_batch`].
+pub fn commit_batch(
     workspace_root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,
     unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
-    hook: &mut H,
+) -> Result<CommittedWrite, WriteError> {
+    commit_batch_with_storage(
+        workspace_root,
+        batch,
+        options,
+        unsaved_buffers,
+        &mut NativeTransactionStorage,
+    )
+}
+
+/// Apply the same atomic transaction with a supplied durable I/O adapter.
+/// # Errors
+/// Returns the preflight, execution, rollback, or cleanup failures of `write_batch`.
+pub fn write_batch_with_storage<H: TransactionStorage>(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+    unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
+    storage: &mut H,
 ) -> Result<WriteOutcome, WriteError> {
+    commit_batch_with_storage(workspace_root, batch, options, unsaved_buffers, storage)?
+        .finish_with_storage(storage)
+}
+
+fn commit_batch_with_storage<H: TransactionStorage>(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+    unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
+    storage: &mut H,
+) -> Result<CommittedWrite, WriteError> {
     if batch.is_empty() {
-        return Ok(WriteOutcome::default());
+        return Ok(CommittedWrite {
+            outcome: WriteOutcome::default(),
+            journal: None,
+        });
     }
 
-    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+    let lock = acquire_lock(workspace_root, storage).map_err(|source| WriteError::Io {
         path: transactions_root(workspace_root),
         source,
     })?;
@@ -598,36 +660,53 @@ pub fn write_batch_with_hook<H: FaultHook>(
 
     // Step 1: durably back up touched files and flush manifest + backup tree.
     let run_id = generate_run_id();
-    let dir = init_run_dir(workspace_root, &run_id).map_err(|source| WriteError::Io {
-        path: run_dir(workspace_root, &run_id),
-        source,
+    let dir = init_run_dir_with_storage(workspace_root, &run_id, storage).map_err(|error| {
+        let path = run_dir(workspace_root, &run_id);
+        if error.journal_retained {
+            WriteError::RestoreIncomplete {
+                path,
+                run_id: run_id.clone(),
+                source: error.source,
+            }
+        } else {
+            WriteError::Io {
+                path,
+                source: error.source,
+            }
+        }
     })?;
 
-    let manifest =
-        match stage_backups_and_manifest(workspace_root, &dir, &run_id, batch, &prepared, hook) {
-            Ok(manifest) => manifest,
-            Err(err) => {
-                if let Err(source) = vlie_runtime::filesystem::remove_directory_tree(&dir)
-                    && source.kind() != io::ErrorKind::NotFound
-                {
-                    return Err(WriteError::RestoreIncomplete {
-                        path: dir,
-                        run_id,
-                        source,
-                    });
-                }
-                return Err(err);
+    let manifest = match stage_backups_and_manifest(
+        workspace_root,
+        &dir,
+        &run_id,
+        batch,
+        &prepared,
+        storage,
+    ) {
+        Ok(manifest) => manifest,
+        Err(err) => {
+            if let Err(source) = storage.remove_directory_tree(&dir)
+                && source.kind() != io::ErrorKind::NotFound
+            {
+                return Err(WriteError::RestoreIncomplete {
+                    path: dir,
+                    run_id,
+                    source,
+                });
             }
-        };
+            return Err(err);
+        }
+    };
 
     // Steps 2 & 3: write sibling temporaries, rename, create, move, delete, flush.
     let mut state = ApplyState::default();
-    if let Err(err) = execute_write(batch, &prepared, &mut state, hook) {
-        rollback(&dir, &run_id, &manifest, &state, hook)?;
+    if let Err(err) = execute_write(batch, &prepared, &mut state, storage) {
+        rollback(&dir, &run_id, &manifest, &state, storage)?;
         // Full rollback succeeded; remove the run directory so future writes
         // are not blocked. If cleanup fails, report RestoreIncomplete so the
         // leftover directory is not silently ignored.
-        if let Err(source) = vlie_runtime::filesystem::remove_directory_tree(&dir) {
+        if let Err(source) = storage.remove_directory_tree(&dir) {
             return Err(WriteError::RestoreIncomplete {
                 path: dir,
                 run_id,
@@ -639,23 +718,18 @@ pub fn write_batch_with_hook<H: FaultHook>(
         });
     }
 
-    // Step 4: remove the run's directory on success. If removal fails after
-    // edits are already committed, report CleanupFailed without rolling back.
-    if let Err(source) = hook
-        .before_cleanup_run_dir(&dir)
-        .and_then(|()| vlie_runtime::filesystem::remove_directory_tree(&dir))
-    {
-        return Err(WriteError::CleanupFailed {
-            path: dir,
+    // Step 4 is owned by CommittedWrite. Edits are durable at this boundary.
+    Ok(CommittedWrite {
+        outcome: WriteOutcome {
+            replaced: batch.replacements.len(),
+            created: batch.creates.len(),
+            moved: batch.moves.len(),
+            deleted: batch.deletes.len(),
+        },
+        journal: Some(CommittedJournal {
+            _lock: lock,
+            dir,
             run_id,
-            source,
-        });
-    }
-
-    Ok(WriteOutcome {
-        replaced: batch.replacements.len(),
-        created: batch.creates.len(),
-        moved: batch.moves.len(),
-        deleted: batch.deletes.len(),
+        }),
     })
 }

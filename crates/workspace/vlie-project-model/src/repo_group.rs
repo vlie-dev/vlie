@@ -199,3 +199,31 @@ fn device(path: &Path) -> Option<u64> {
 fn device(_path: &Path) -> Option<u64> {
     None
 }
+
+/// Construct a read-only Git request bound to a discovered worktree.
+/// The caller checks workspace trust before executing the request.
+/// Inherited repository selectors cannot redirect the operation.
+pub fn git_read_request(root: &Path, worktree_top: &Path) -> vlie_core::ProcessRequest {
+    let mut request = vlie_core::ProcessRequest::new("git")
+        .current_dir(root)
+        .arg("-c")
+        .arg("core.fsmonitor=false")
+        .arg("--no-optional-locks")
+        .arg("--work-tree")
+        .arg(worktree_top.as_os_str())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_NO_LAZY_FETCH", "1");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+        "GIT_CEILING_DIRECTORIES",
+    ] {
+        request = request.env_remove(name);
+    }
+    request
+}

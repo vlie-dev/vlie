@@ -104,6 +104,10 @@ name = "Workspace, Git and VFS"
 packages = ["vlie-workspace-tests", "vlie-workspace-git-tests", "vlie-workspace-extensions-tests", "vlie-vfs-tests", "vlie-sync-inputs-tests"]
 
 [[group]]
+name = "Workspace writes"
+packages = ["vlie-workspace-writes-tests"]
+
+[[group]]
 name = "Extension interface and runtimes"
 packages = ["vlie-extension-abi-tests", "vlie-extension-starlark-tests", "vlie-extension-wasm-tests"]
 

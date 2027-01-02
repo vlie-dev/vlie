@@ -519,7 +519,8 @@ Published binaries and benchmark measurements MUST be built with the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/lib.rs]
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs]
 
 When the analyzer checks that a sealed type's inheritors live in the
 same module, it MUST know the module each file belongs to.
@@ -965,7 +966,7 @@ or copied tree can mislead.
 - elaborates: [REQ-7200]
 - tests:
   [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
-  crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_source_path_negative.java]

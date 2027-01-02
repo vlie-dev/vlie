@@ -238,6 +238,167 @@ fn assert_process_runner_contract(
     assert_eq!(fail.code, Some(7));
 }
 
+const PROCESS_CONTRACT_MODE: &str = "VLIE_PORTS_PROCESS_CONTRACT_MODE";
+const PROCESS_CONTRACT_REMOVE: &str = "VLIE_PORTS_PROCESS_CONTRACT_REMOVE";
+const PROCESS_CONTRACT_OVERRIDE: &str = "VLIE_PORTS_PROCESS_CONTRACT_OVERRIDE";
+
+struct PipedProcessCase {
+    request: ProcessRequest,
+    input: Vec<u8>,
+    expected: ProcessOutput,
+}
+
+fn assert_piped_process_contract(runner: &dyn ProcessRunner, cases: &[PipedProcessCase]) {
+    for case in cases {
+        let output = runner
+            .output_with_input(&case.request, &case.input)
+            .expect("captured process result");
+        assert_eq!(output.success, case.expected.success);
+        assert_eq!(output.code, case.expected.code);
+        assert_eq!(output.stdout, case.expected.stdout);
+        assert_eq!(output.stderr, case.expected.stderr);
+    }
+}
+
+fn process_contract_request(mode: &str) -> ProcessRequest {
+    let probe = std::env::var_os("NEXTEST_BIN_EXE_process-contract-probe")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_process-contract-probe").into());
+    ProcessRequest::new(probe).env(PROCESS_CONTRACT_MODE, mode)
+}
+
+#[test]
+fn piped_process_contract_holds_for_mock_and_os_adapter() {
+    let mode = std::env::var(PROCESS_CONTRACT_MODE).unwrap_or_default();
+    if mode != "contract" {
+        // Seed the inherited environment in an isolated launcher instead of
+        // changing this parallel test process's environment.
+        let request = ProcessRequest::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("ports::piped_process_contract_holds_for_mock_and_os_adapter")
+            .arg("--nocapture")
+            .env(PROCESS_CONTRACT_MODE, "contract")
+            .env(PROCESS_CONTRACT_REMOVE, "ambient")
+            .env(PROCESS_CONTRACT_OVERRIDE, "ambient");
+        let output = OsProcessRunner.output(&request).unwrap();
+        assert!(
+            output.success && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "contract subprocess failed: stdout={:?}, stderr={:?}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    assert_eq!(std::env::var(PROCESS_CONTRACT_REMOVE).unwrap(), "ambient");
+    assert_eq!(std::env::var(PROCESS_CONTRACT_OVERRIDE).unwrap(), "ambient");
+    let payload = b"first\nsecond\0\xff".to_vec();
+    let mut echoed = b"port:absent:override\n".to_vec();
+    echoed.extend_from_slice(&payload);
+    let readded_payload = b"other\0input".to_vec();
+    let mut readded = b"port:restored:override\n".to_vec();
+    readded.extend_from_slice(&readded_payload);
+    let cases = [
+        PipedProcessCase {
+            request: process_contract_request("echo")
+                .env_remove(PROCESS_CONTRACT_REMOVE)
+                .env(PROCESS_CONTRACT_OVERRIDE, "override"),
+            input: Vec::new(),
+            expected: ProcessOutput {
+                success: true,
+                code: Some(0),
+                stdout: b"port:absent:override\n".to_vec(),
+                stderr: b"child diagnostic\0".to_vec(),
+            },
+        },
+        PipedProcessCase {
+            request: process_contract_request("echo")
+                .env(PROCESS_CONTRACT_REMOVE, "discarded")
+                .env_remove(PROCESS_CONTRACT_REMOVE)
+                .env(PROCESS_CONTRACT_OVERRIDE, "override"),
+            input: payload,
+            expected: ProcessOutput {
+                success: true,
+                code: Some(0),
+                stdout: echoed,
+                stderr: b"child diagnostic\0".to_vec(),
+            },
+        },
+        PipedProcessCase {
+            request: process_contract_request("echo")
+                .env_remove(PROCESS_CONTRACT_REMOVE)
+                .env(PROCESS_CONTRACT_REMOVE, "restored")
+                .env(PROCESS_CONTRACT_OVERRIDE, "override"),
+            input: readded_payload,
+            expected: ProcessOutput {
+                success: true,
+                code: Some(0),
+                stdout: readded,
+                stderr: b"child diagnostic\0".to_vec(),
+            },
+        },
+        PipedProcessCase {
+            request: process_contract_request("fail")
+                .env_remove(PROCESS_CONTRACT_REMOVE)
+                .env(PROCESS_CONTRACT_OVERRIDE, "override"),
+            // Larger than a pipe buffer: the child may fail while the runner
+            // is writing. Its status and captured streams must survive.
+            input: vec![b'x'; 4 * 1024 * 1024],
+            expected: ProcessOutput {
+                success: false,
+                code: Some(7),
+                stdout: b"port:absent:override\n".to_vec(),
+                stderr: b"child failed".to_vec(),
+            },
+        },
+    ];
+
+    let mock = MockProcessRunner::new();
+    for case in &cases {
+        mock.script_input(
+            case.request.clone(),
+            case.input.clone(),
+            case.expected.clone(),
+        );
+    }
+    assert_piped_process_contract(&mock, &cases);
+    assert_piped_process_contract(&OsProcessRunner, &cases);
+    assert_eq!(
+        mock.recorded_requests(),
+        cases
+            .iter()
+            .map(|case| case.request.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        mock.recorded_inputs(),
+        cases
+            .iter()
+            .map(|case| case.input.clone())
+            .collect::<Vec<_>>()
+    );
+
+    // An unscripted variant must fail, even if an executable-wide fallback
+    // has been provided. Otherwise a lost input or environment override
+    // could accidentally make the mock return the expected output.
+    mock.script_ok(&cases[0].request.program, cases[0].expected.clone());
+    assert_eq!(
+        mock.output_with_input(&cases[0].request, b"wrong bytes")
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    let wrong_environment = cases[0]
+        .request
+        .clone()
+        .env(PROCESS_CONTRACT_REMOVE, "unexpected");
+    assert_eq!(
+        mock.output_with_input(&wrong_environment, &cases[0].input)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}
+
 #[test]
 fn process_runner_contract_holds_for_mock_and_os_adapter() {
     // Pure in-memory mock substitute.

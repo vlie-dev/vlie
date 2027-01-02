@@ -15,10 +15,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_binary_archives::{CompositeArchive, PlatformResolution};
 use vlie_core::{KmpMetadataVisibility, TargetPlatform};
+use vlie_project_model::refinement::depending_platforms;
 use vlie_project_model::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
 
 /// The composite metadata archives bootstrap has opened, by path: `None`
@@ -179,47 +180,6 @@ fn platform_has_concrete_library<'a>(
             .iter()
             .any(|path| composites.get(Path::new(path)).is_none())
     })
-}
-
-/// The platform compilations of `compilations` that compile `compilation`,
-/// as the Kotlin Gradle plugin's platform compilations do: the default
-/// source sets of target compilations
-/// ([`CompilationConfig::kmp_default_source_set`]) whose target isn't
-/// common and whose `kmp_depends_on` closure holds it. The plugin links
-/// every source set of a compilation, such as `androidMain` beside
-/// `androidDebug`, to `commonMain` directly, so a source set no other one
-/// refines is not therefore a compilation of its own.
-pub fn depending_platforms<'a>(
-    compilations: &'a [CompilationConfig],
-    compilation: &CompilationConfig,
-) -> Vec<&'a CompilationConfig> {
-    let by_name: FxHashMap<&str, &CompilationConfig> =
-        compilations.iter().map(|c| (c.name.as_str(), c)).collect();
-    compilations
-        .iter()
-        .filter(|c| {
-            c.kmp_default_source_set
-                && c.target_platform != TargetPlatform::Common
-                && c.name != compilation.name
-        })
-        .filter(|c| {
-            // The project model rejects a refinement cycle; the visited set
-            // bounds the walk all the same.
-            let mut visited: FxHashSet<&str> = FxHashSet::default();
-            let mut stack: Vec<&str> = c.kmp_depends_on.iter().map(String::as_str).collect();
-            while let Some(name) = stack.pop() {
-                if name == compilation.name {
-                    return true;
-                }
-                if visited.insert(name)
-                    && let Some(parent) = by_name.get(name)
-                {
-                    stack.extend(parent.kmp_depends_on.iter().map(String::as_str));
-                }
-            }
-            false
-        })
-        .collect()
 }
 
 /// The `(group, artifact, "group:artifact")` of each dependency archive of

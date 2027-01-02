@@ -599,7 +599,7 @@ with exit `2`.
 | `--dry-run`                 |       | off        | Requires `--fix`. Print proposed edits as a unified diff on stdout (or `--output`) without writing files, and exit `1` when any fix would apply or any remaining diagnostic reaches `--fail-on`.                                                                                                                                                                                                                                                                 |
 | `--include <GLOB>`          |       | all        | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) restricting which files `--fix` modifies.                                                                                                                                                                                                                                                                                                                              |
 | `--exclude <GLOB>`          |       | none       | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) excluding matching files from `--fix`.                                                                                                                                                                                                                                                                                                                                 |
-| `--allow-dirty`             |       | off        | Requires `--fix`. Forwarded to `vlie_workspace::write::WriteOptions::allow_dirty` so files with uncommitted changes or workspaces outside version control can be written (`REQ-0656`).                                                                                                                                                                                                                                                                           |
+| `--allow-dirty`             |       | off        | Requires `--fix`. Forwarded to `vlie_workspace_writes::write::WriteOptions::allow_dirty` so files with uncommitted changes or workspaces outside version control can be written (`REQ-0656`).                                                                                                                                                                                                                                                                    |
 
 `--strict` adds CST and HIR structural validation for every checked
 file, including Java and Kotlin nested functions, initializers,
@@ -720,10 +720,10 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   untouched.
 - **Atomic write and dry-run (`REQ-0656`, `REQ-8883`):** After the loop
   converges, normal `--fix` writes all changed files in one atomic batch
-  through `vlie_workspace::write::write_batch` (passing `--allow-dirty`
-  when set), renders remaining diagnostics to stdout (or `--output`,
-  leaving output empty when no remaining diagnostics, skipped-extension
-  notices, or text-source records exist), prints
+  through `vlie_workspace_writes::write::write_batch` (passing
+  `--allow-dirty` when set), renders remaining diagnostics to stdout (or
+  `--output`, leaving output empty when no remaining diagnostics,
+  skipped-extension notices, or text-source records exist), prints
   `Fixed <F> diagnostic(s), <R> remaining.` on stderr (unless
   `--quiet`), and exits `0` when no remaining diagnostic reaches
   `--fail-on` or `1` when one does. `--dry-run` writes nothing, prints
@@ -854,14 +854,14 @@ their plain output independently of the environment filter.
   `files_indexed` regardless of `working_set`. A path matching no
   indexed file analyzes nothing and exits `0`.
 - With no scope option (working-tree changes) or `--staged` (index
-  changes): reads the change set via `vlie_workspace::GitScope` and
+  changes): reads the change set via `vlie_workspace_git::GitScope` and
   computes dependents via `vlie_ide_invalidation::dependent_files`,
   intersecting the changed files still in the workspace and their
   dependents with the working set. Falls back to the working set and
   prints the reason on stderr when a sync ran or when the Git reader or
   dependent search returns a whole-workspace reason.
 - With `--changed-since <REF>`: reads the merge-base change set via
-  `vlie_workspace::GitScope::changed_since` and selects only those
+  `vlie_workspace_git::GitScope::changed_since` and selects only those
   changed files, with no dependents (falling back to the working set
   with the reason on stderr on a Git fallback).
 
@@ -961,23 +961,23 @@ configuration as `vlie check` does, then runs an initial check for the
 selected scope. A native watcher and a periodic scanner submit disk
 events to the same debounced pipeline. With no scope option, each change
 batch recomputes the working-tree change set and its dependents via
-`vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files`
-(falling back to the working set with the reason on stderr when a
-whole-workspace reason applies). With `--all`, `[PATHS...]`, or
-`--file`, changes to declarations or workspace membership recheck the
-selected scope. Each report honors `--format`, `--output`, `--quiet`,
-and `--limit`, which cuts each report by itself (`SPC-0760`). Stdout is
-flushed after each batch. SARIF and GitLab write one compact JSON
-document followed by a newline per batch, including batches with no
-diagnostics. With `--output`, each batch atomically replaces the report
-file with the complete rendered payload, with SARIF and GitLab
-pretty-printed. A single-pass check uses the same atomic replacement.
-Failure to publish the report exits `2` with `Error:` on stderr.
-`--min-severity` sets the diagnostics floor, `--jobs` sets the worker
-count (over `VLIE_JOBS` and `[analysis].jobs`), and `--file` or
-`[PATHS...]` limits the initial check and every batch while the
-workspace stays fully indexed. Exact file paths match even outside the
-working set, while directory targets match their working-set
+`vlie_workspace_git::GitScope` and
+`vlie_ide_invalidation::dependent_files` (falling back to the working
+set with the reason on stderr when a whole-workspace reason applies).
+With `--all`, `[PATHS...]`, or `--file`, changes to declarations or
+workspace membership recheck the selected scope. Each report honors
+`--format`, `--output`, `--quiet`, and `--limit`, which cuts each report
+by itself (`SPC-0760`). Stdout is flushed after each batch. SARIF and
+GitLab write one compact JSON document followed by a newline per batch,
+including batches with no diagnostics. With `--output`, each batch
+atomically replaces the report file with the complete rendered payload,
+with SARIF and GitLab pretty-printed. A single-pass check uses the same
+atomic replacement. Failure to publish the report exits `2` with
+`Error:` on stderr. `--min-severity` sets the diagnostics floor,
+`--jobs` sets the worker count (over `VLIE_JOBS` and `[analysis].jobs`),
+and `--file` or `[PATHS...]` limits the initial check and every batch
+while the workspace stays fully indexed. Exact file paths match even
+outside the working set, while directory targets match their working-set
 descendants. A working-set transition publishes a batch even when its
 scope becomes empty. Ctrl+C stops the watcher and scanner and exits the
 check. Each watch owns its process interrupt handler until it ends, and
@@ -1144,11 +1144,11 @@ identifier (`REQ-0732`, `SPC-0370`). It never triggers automatic build
 sync, so preview and missing-fix invocations are strictly read-only.
 Without `--apply`, it prints a unified diff to stdout and modifies
 nothing on disk. With `--apply`, it writes the validated transaction
-atomically through `vlie_workspace::write::write_batch` (`SPC-0350`),
-preserving each affected file's source encoding and BOM. A fix that
-would edit a generated, library or decompiled file is refused by
-`vlie_ide_edit::transaction::admit` with exit `2`; its preview is still
-printed.
+atomically through `vlie_workspace_writes::write::write_batch`
+(`SPC-0350`), preserving each affected file's source encoding and BOM. A
+fix that would edit a generated, library or decompiled file is refused
+by `vlie_ide_edit::transaction::admit` with exit `2`; its preview is
+still printed.
 
 - **Targets**: `<path>:<line>:<column>` (1-indexed line and UTF-16
   column, matching `vlie check` text output) selects a `quickfix` code
@@ -1981,9 +1981,8 @@ Workspace file discovery is implemented in
    `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`, `*.war`) while
    explicitly admitting generated-source subtrees
    (`target/generated-sources/`, `target/generated-test-sources/`,
-   `build/generated/`, `build/generated-src/`). Workspace discovery does
-   not yet load `.gitignore` or `.vlieignore` files or apply
-   `[project].exclude` (`REQ-1090`, tracked by `#484`).
+   `build/generated/`, `build/generated-src/`). Workspace discovery uses
+   the built-in exclusions and generated-source exceptions above.
 
 ### Exit codes
 

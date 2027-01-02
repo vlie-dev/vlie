@@ -344,11 +344,6 @@ fn synced_model(workspace_root: &Path) -> SyncedModel {
     SyncedModel { config, warning }
 }
 
-/// The synced modules of the model at `workspace_root`, when it loads.
-pub fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
-    let config = synced_model(workspace_root).config?;
-    synced_modules(workspace_root, &config, None)
-}
 /// The build descriptor visible before syncing, when the build has one.
 fn build_descriptor(root: &Path) -> Option<PathBuf> {
     vlie_project_model::ProjectConfig::build_descriptor(root, None).or_else(|| {
@@ -468,7 +463,7 @@ fn resolve_convention_modules(
 }
 
 /// The modules to walk for source files: the synced project model's modules
-/// (see `resolve_synced_modules`) first, then convention-detected modules,
+/// (from `synced_modules`) first, then convention-detected modules,
 /// then an unconditional whole-`workspace_root` catch-all last.
 ///
 /// All three sources are *unioned*, not one preferred over the others

@@ -386,3 +386,27 @@ fn symlink_in_head_replaced_by_regular_file_has_no_head_blob() {
         "symlink target text must not be treated as HEAD Java source"
     );
 }
+
+#[test]
+fn git_fallback_exposes_each_differing_build_input() {
+    use std::path::PathBuf;
+    use vlie_workspace_git::GitFallback;
+
+    let error = GitFallback::BuildFilesChanged(vec![
+        PathBuf::from("build.gradle.kts"),
+        PathBuf::from("settings.gradle.kts"),
+    ]);
+    assert_eq!(
+        error.to_string(),
+        "build files differ from the working tree: build.gradle.kts, \
+         settings.gradle.kts; check out a separate worktree or match build files before comparing"
+    );
+    assert_eq!(
+        GitFallback::BuildInputChanged(PathBuf::from("pom.xml")).to_string(),
+        "build or configuration input changed: pom.xml"
+    );
+    assert_eq!(
+        GitFallback::GitFailed("bad revision".into()).to_string(),
+        "git failed: bad revision"
+    );
+}

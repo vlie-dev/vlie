@@ -27,6 +27,30 @@ pub struct ResolvedJar {
     pub source_path: Option<PathBuf>,
 }
 
+impl ResolvedJar {
+    /// Open a resolved dependency through the active filesystem scope.
+    /// A class directory has no archive file to inspect.
+    ///
+    /// # Errors
+    /// An unreadable or removed dependency yields an unreadable-archive
+    /// warning naming the resolved path.
+    pub fn open(&self) -> Result<Option<std::fs::File>, UnresolvedArchive> {
+        match vlie_runtime::filesystem::open_read(&self.path) {
+            Ok(file) => Ok(Some(file)),
+            Err(_)
+                if vlie_runtime::filesystem::read_metadata(&self.path)
+                    .is_ok_and(|metadata| metadata.is_dir()) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(UnresolvedArchive::Unreadable {
+                path: self.path.clone(),
+                reason: error.to_string(),
+            }),
+        }
+    }
+}
+
 /// An archive a project model names that resolution leaves off the
 /// classpath, and why, for the caller to report where its user reads
 /// warnings.
@@ -44,7 +68,7 @@ pub enum UnresolvedArchive {
         /// The path the model names.
         path: PathBuf,
     },
-    /// The archive is there but couldn't be read to fingerprint it.
+    /// The archive could not be read while fingerprinting or reopening it.
     Unreadable {
         /// The path the model names.
         path: PathBuf,

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, SyncSender};
-use vlie_vfs::channel::{DiskItem, disk_channel};
-use vlie_vfs::{ChangeKind, Vfs, scanner::*};
+use std::time::Duration;
+use vlie_vfs::{
+    BackgroundScanner, ChangeKind, ScanTrigger, SnapshotRequest, Vfs, disk_channel,
+    scan_known_files_with_errors,
+};
 
 fn idle_scanner(snap_tx: SyncSender<SnapshotRequest>) -> BackgroundScanner {
     let (disk_tx, _disk_rx) = disk_channel(8);
@@ -12,47 +14,36 @@ fn idle_scanner(snap_tx: SyncSender<SnapshotRequest>) -> BackgroundScanner {
 }
 
 #[test]
-fn background_walk_logs_roots_and_discovered_count() {
-    let dir = tempfile::tempdir().unwrap();
-    let roots = vec![dir.path().join("java"), dir.path().join("kotlin")];
-    let paths = vec![roots[0].join("A.java"), roots[1].join("B.kt")];
-    for path in &paths {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "").unwrap();
-    }
-    let mut vfs = Vfs::new();
-    let known = vfs.intern_file(paths[0].clone(), vlie_vfs::FileLanguage::Java);
-    vfs.load_file(known).unwrap();
-    let snapshot = vfs.snapshot_for_scanner();
-    let (disk_tx, _disk_rx) = disk_channel(8);
-    let (snap_tx, _snap_rx) = mpsc::sync_channel(1);
-    let mut scanner =
-        BackgroundScanner::new(move || paths.clone(), disk_tx, snap_tx).with_roots(roots.clone());
-    let log = tempfile::NamedTempFile::new().unwrap();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.reopen().unwrap())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .with_span_events(tracing_subscriber::fmt::format::FmtSpan::CLOSE)
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        assert!(scanner.walk(&snapshot, &AtomicBool::new(false)));
-    });
-    let stderr = std::fs::read_to_string(log.path()).unwrap();
-    let fields = format!("background_walk{{stage=\"vfs_scan\" root={roots:?} file_count=2}}");
-    assert!(
-        stderr
-            .lines()
-            .any(|line| line.contains(&fields) && line.contains("close")),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn walk_every_n_cycles_clamps_zero_to_one() {
-    let (snap_tx, _snap_rx) = mpsc::sync_channel(8);
-    let scanner = idle_scanner(snap_tx).with_walk_every_n_cycles(0);
-    assert_eq!(scanner.walk_interval_cycles(), 1);
+    for (interval, expected) in [(0, 1), (2, 2), (3, 3)] {
+        let (snap_tx, snap_rx) = mpsc::sync_channel(8);
+        let (walked, walks) = mpsc::channel();
+        let trigger = ScanTrigger::new();
+        let (disk, _rx) = disk_channel(8);
+        let handle = BackgroundScanner::new(
+            move || {
+                walked.send(()).unwrap();
+                Vec::new()
+            },
+            disk,
+            snap_tx,
+        )
+        .with_walk_every_n_cycles(interval)
+        .with_trigger(trigger.clone())
+        .spawn()
+        .unwrap();
+        for cycle in 1..=expected {
+            assert!(trigger.scan_now());
+            let reply = snap_rx.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert!(
+                walks.try_recv().is_err(),
+                "discovery ran before cycle {cycle}"
+            );
+            reply.send(Vfs::new().snapshot_for_scanner()).unwrap();
+        }
+        walks.recv_timeout(Duration::from_secs(60)).unwrap();
+        handle.stop();
+    }
 }
 
 /// REQ-1095: an edit that keeps the file's modification time is found by
@@ -68,12 +59,9 @@ fn a_pass_reports_an_edit_that_kept_its_modification_time() {
     let snapshot = vfs.snapshot_for_scanner();
     let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
 
-    let (disk_tx, disk_rx) = disk_channel(8);
-    let (snap_tx, _snap_rx) = mpsc::sync_channel(1);
-    let scanner = BackgroundScanner::new(Vec::new, disk_tx, snap_tx);
-    let running = AtomicBool::new(false);
-    assert!(scanner.verify_known_files(&snapshot, &running));
-    assert!(matches!(disk_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    let scan = scan_known_files_with_errors(&snapshot);
+    assert!(scan.events.is_empty());
+    assert!(scan.unread.is_empty());
 
     std::fs::write(&path, "class A { int x; }").unwrap();
     std::fs::File::options()
@@ -82,21 +70,27 @@ fn a_pass_reports_an_edit_that_kept_its_modification_time() {
         .unwrap()
         .set_modified(mtime)
         .unwrap();
-    assert!(scanner.verify_known_files(&snapshot, &running));
-    let Ok(DiskItem::Event(event)) = disk_rx.try_recv() else {
-        panic!("the preserved-mtime edit must be reported");
-    };
+    let scan = scan_known_files_with_errors(&snapshot);
+    assert!(scan.unread.is_empty());
+    assert_eq!(scan.events.len(), 1);
+    let event = &scan.events[0];
     assert_eq!(event.kind, ChangeKind::Modified);
 }
 
 #[test]
 fn scan_now_never_blocks_when_control_channel_is_full() {
     let trigger = ScanTrigger::new();
-    let (tx, rx) = mpsc::sync_channel::<Control>(1);
-    trigger.listen(tx);
+    let (tx, rx) = mpsc::sync_channel(1);
+    let handle = idle_scanner(tx)
+        .with_trigger(trigger.clone())
+        .spawn()
+        .unwrap();
+    assert!(trigger.scan_now());
+    let held_reply = rx.recv_timeout(Duration::from_secs(60)).unwrap();
     for _ in 0..16 {
         assert!(trigger.scan_now());
     }
-    drop(rx);
+    handle.stop();
+    drop(held_reply);
     assert!(!trigger.scan_now());
 }

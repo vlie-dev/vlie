@@ -236,3 +236,88 @@ fn a_nul_in_the_first_8_kib_marks_a_binary_file() {
 fn an_empty_file_decodes_to_nothing() {
     assert_eq!(SourceEncoding::utf8().decode(b""), Decoded::default());
 }
+
+#[test]
+fn new_file_encoding_rejects_unsupported_charsets() {
+    use std::io::ErrorKind;
+
+    for name in ["unknown", "IBM037"] {
+        assert_eq!(
+            EditableSource::for_new(SourceEncoding::javac(Some(name)))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData,
+            "{name}"
+        );
+    }
+    let source = EditableSource::for_new(SourceEncoding::javac(None)).unwrap();
+    assert_eq!(source.encode("Ω").unwrap(), b"\xce\xa9");
+}
+
+#[test]
+fn new_file_encoding_preserves_explicit_byte_order_without_inserting_bom() {
+    for (name, expected) in [
+        ("UTF-16", b"\x00A\xd8\x3c\xdf\x0d".as_slice()),
+        ("UTF-16BE", b"\x00A\xd8\x3c\xdf\x0d"),
+        ("UTF-16LE", b"A\x00\x3c\xd8\x0d\xdf"),
+    ] {
+        let source = EditableSource::for_new(SourceEncoding::javac(Some(name))).unwrap();
+        assert_eq!(source.encode("A🌍").unwrap(), expected, "{name}");
+    }
+}
+
+#[test]
+fn new_file_encoding_rejects_unrepresentable_text_and_binary_output() {
+    use std::io::ErrorKind;
+
+    for (name, allowed, rejected) in [
+        ("US-ASCII", "A", "é"),
+        ("ISO-8859-1", "é", "€"),
+        ("windows-1252", "€", "Ω"),
+        ("Shift_JIS", "あ", "🌍"),
+        ("UTF-8", "é", "\0"),
+    ] {
+        let source = EditableSource::for_new(SourceEncoding::javac(Some(name))).unwrap();
+        assert!(source.encode(allowed).is_ok(), "{name}: {allowed:?}");
+        assert_eq!(
+            source.encode(rejected).unwrap_err().kind(),
+            ErrorKind::InvalidData,
+            "{name}: {rejected:?}"
+        );
+    }
+}
+
+#[test]
+fn fixed_endian_utf16_retains_bom_as_text_and_round_trips() {
+    for (name, bytes, prefix, suffix) in [
+        (
+            "UTF-16LE",
+            b"\xff\xfeA\0".as_slice(),
+            "\u{feff}A",
+            b"B\0".as_slice(),
+        ),
+        ("UTF-16BE", b"\xfe\xff\0A", "\u{feff}A", b"\0B"),
+        ("UTF-16LE", b"A\0", "A", b"B\0"),
+        ("UTF-16BE", b"\0A", "A", b"\0B"),
+    ] {
+        let source = EditableSource::decode(SourceEncoding::javac(Some(name)), bytes).unwrap();
+        assert_eq!(source.text, prefix, "{name}");
+        assert_eq!(source.encode(&source.text).unwrap(), bytes, "{name}");
+        let expected = [bytes, suffix].concat();
+        assert_eq!(
+            source.encode(&format!("{}B", source.text)).unwrap(),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn shift_jis_edit_rejects_standalone_u0080_but_preserves_valid_trail_byte() {
+    let source = EditableSource::for_new(SourceEncoding::javac(Some("Shift_JIS"))).unwrap();
+    assert_eq!(source.encode("÷").unwrap(), [0x81, 0x80]);
+    assert_eq!(
+        source.encode("\u{0080}").unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+}

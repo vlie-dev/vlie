@@ -103,14 +103,7 @@ impl vlie_core::ProcessRunner for TimedProcessRunner<'_> {
         &self,
         request: &vlie_core::ProcessRequest,
     ) -> std::io::Result<vlie_core::ProcessOutput> {
-        let mut command = Command::new(&request.program);
-        command.args(&request.args);
-        if let Some(dir) = &request.current_dir {
-            command.current_dir(dir);
-        }
-        for (key, value) in &request.envs {
-            command.env(key, value);
-        }
+        let mut command = request.command();
         match run_within(&mut command, self.limit, self.options) {
             Ok(Some(output)) => Ok(vlie_core::ProcessOutput {
                 success: output.status.success(),

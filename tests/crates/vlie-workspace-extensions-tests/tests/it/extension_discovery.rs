@@ -153,3 +153,33 @@ fn an_extension_that_fails_to_evaluate_is_refused_and_named() {
         assert!(refused[0].location.ends_with("hostile"), "{refused:?}");
     }
 }
+
+#[test]
+fn skipped_extension_notice_matches_each_trust_policy() {
+    use std::path::PathBuf;
+    use vlie_project_model::TrustPolicy;
+    use vlie_workspace_extensions::skipped_extensions_notice;
+
+    let skipped = [PathBuf::from("first\nline"), PathBuf::from("second")];
+    for (policy, advice) in [
+        (
+            TrustPolicy::UserList,
+            " Run `vlie trust --grant` in the workspace.",
+        ),
+        (
+            TrustPolicy::ClientUntrusted,
+            " Grant workspace trust in your editor.",
+        ),
+        (TrustPolicy::ClientTrusted, ""),
+    ] {
+        assert_eq!(
+            skipped_extensions_notice(&skipped, policy),
+            format!(
+                "Workspace extensions skipped until trusted: first\\nline, second.{advice} \
+             Diagnostics about generated members may be wrong until then."
+            )
+        );
+    }
+    assert_eq!(ExtensionTrust::from(true), ExtensionTrust::Trusted);
+    assert_eq!(ExtensionTrust::from(false), ExtensionTrust::Untrusted);
+}

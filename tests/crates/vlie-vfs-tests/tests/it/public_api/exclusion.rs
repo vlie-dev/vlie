@@ -312,3 +312,70 @@ fn walk_unignored_sources_lets_the_nearest_ignore_rule_decide() {
         .collect();
     assert_eq!(found, vec![PathBuf::from("sub/Kept.java")]);
 }
+
+#[test]
+fn nested_generated_source_descendants_remain_walkable() {
+    let exclusions = ExclusionSet::new();
+    for path in [
+        "/p/build/generated/ksp/main/kotlin",
+        "/p/target/generated-test-sources/annotations",
+        "/p/target/generated-sources/apt/sub",
+    ] {
+        assert!(!exclusions.prunes_dir(Path::new(path)), "{path}");
+    }
+    for path in [
+        "/p/build/generated-backup/ksp",
+        "/p/target/generated-source/apt",
+        "/p/build/classes/java",
+    ] {
+        assert!(exclusions.prunes_dir(Path::new(path)), "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn source_walk_does_not_follow_file_or_directory_symlinks() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let external = outside.path().join("External.kt");
+    std::fs::write(&external, "class External").unwrap();
+    std::os::unix::fs::symlink(&external, root.path().join("Alias.kt")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("dir")).unwrap();
+    let own = root.path().join("Own.java");
+    std::fs::write(&own, "class Own {}").unwrap();
+    let paths = vlie_vfs::walk_unignored_sources(root.path()).unwrap();
+    assert_eq!(paths, [(own, vlie_vfs::FileLanguage::Java)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_nested_directory_returns_its_io_error_when_access_is_denied() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let nested = tmp.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let original = nested.metadata().unwrap().permissions();
+    std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o0)).unwrap();
+    let denied = std::fs::read_dir(&nested).is_err();
+    let result = walk_unignored_sources(tmp.path());
+    std::fs::set_permissions(&nested, original).unwrap();
+    if denied {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    } else {
+        // Privileged test runners can read mode-000 directories. Verify
+        // that the permitted walk still succeeds under that policy.
+        assert!(result.unwrap().is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_path_components_apply_exclusions_and_generated_exceptions() {
+    let exclusions = ExclusionSet::new();
+    assert!(exclusions.prunes_dir(Path::new(r"C:\w\target\classes")));
+    assert!(!exclusions.prunes_dir(Path::new(r"C:\w\target\generated-sources\apt")));
+    assert!(!exclusions.is_excluded(Path::new(r"C:\w\targeting\A.java")));
+}

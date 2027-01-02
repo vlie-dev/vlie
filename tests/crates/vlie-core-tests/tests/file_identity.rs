@@ -136,3 +136,102 @@ fn content_hash_empty_string() {
     let hash = ContentHash::of("");
     assert!(!hash.is_unknown());
 }
+
+#[test]
+fn allocator_issues_max_once_and_panics_at_reserved_boundary() {
+    let allocator = vlie_core::FileIdAllocator::new(FileId::MAX);
+    let last = allocator.allocate();
+    assert_eq!(last, FileId::MAX);
+    assert!(last.is_valid());
+    assert_eq!(allocator.allocated_end(), FileId::RESERVED_BIT);
+    let exhausted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| allocator.allocate()));
+    assert!(exhausted.is_err());
+    assert_eq!(allocator.allocated_end(), FileId::RESERVED_BIT);
+}
+
+#[test]
+fn allocator_rejects_reserved_initial_id() {
+    for id in [FileId::INVALID, FileId::new(FileId::RESERVED_BIT)] {
+        assert!(std::panic::catch_unwind(|| vlie_core::FileIdAllocator::new(id)).is_err());
+    }
+}
+
+#[test]
+fn sparse_file_table_has_four_physical_slots_and_views_share_the_primary_slot() {
+    use vlie_core::{FileTable, SnapshotIdentityNamespace};
+
+    let ids = [900, 10, 250, 50].map(FileId::new);
+    let namespace = SnapshotIdentityNamespace::validate(ids.len(), ids).unwrap();
+    let mut table = FileTable::new();
+    table.reserve_snapshot_namespace(&namespace);
+    for id in ids {
+        assert_eq!(table.insert(Some(id), Some(id.index())), id);
+    }
+
+    let primary = FileId::new(250);
+    let view = table.add_view(primary);
+    assert_eq!(view, FileId::new(901));
+    let second_view = table.add_view(view);
+    assert_eq!(second_view, FileId::new(902));
+    // A tombstone is still one physical slot; views never get one.
+    *table.physical_entry_mut(FileId::new(50)).unwrap() = None;
+    assert_eq!(table.physical_entries().len(), 4);
+    assert_eq!(
+        table.physical_entries().keys().copied().collect::<Vec<_>>(),
+        [10, 50, 250, 900].map(FileId::new)
+    );
+    assert_eq!(table.physical_entries().get(&FileId::new(50)), Some(&None));
+    assert!(!table.physical_entries().contains_key(&view));
+    assert!(!table.physical_entries().contains_key(&second_view));
+    assert!(table.physical_entry_mut(view).is_none());
+    assert!(table.physical_entry_mut(second_view).is_none());
+    assert!(std::ptr::eq(
+        table.entry(primary).unwrap(),
+        table.entry(view).unwrap()
+    ));
+    assert!(std::ptr::eq(
+        table.entry(primary).unwrap(),
+        table.entry(second_view).unwrap()
+    ));
+    *table.physical_entry_mut(primary).unwrap() = Some(99);
+    assert_eq!(table.entry(view), Some(&Some(99)));
+    assert_eq!(table.entry(second_view), Some(&Some(99)));
+    assert_eq!(table.ids_of(second_view), [primary, view, second_view]);
+    assert_eq!(table.physical_entries().len(), 4);
+
+    // Preferred IDs occupied by either a primary or a view fall back
+    // to fresh allocation instead of replacing their original payload.
+    let after_primary = table.insert(Some(primary), Some(1));
+    let after_view = table.insert(Some(view), Some(2));
+    assert_eq!(
+        (after_primary, after_view),
+        (FileId::new(903), FileId::new(904))
+    );
+    assert_eq!(table.physical_entries().len(), 6);
+    assert_eq!(table.entry(primary), Some(&Some(99)));
+    assert_eq!(table.entry(view), Some(&Some(99)));
+}
+
+#[test]
+fn file_table_clones_share_allocation_but_keep_their_own_physical_values() {
+    use vlie_core::FileTable;
+
+    let mut live = FileTable::new();
+    let primary = live.insert(None, "live");
+    let mut temporary = live.clone();
+    let view = temporary.add_view(primary);
+    *temporary.physical_entry_mut(primary).unwrap() = "temporary";
+    assert_eq!(live.entry(primary), Some(&"live"));
+    assert_eq!(temporary.entry(view), Some(&"temporary"));
+    assert!(live.entry(view).is_none());
+    assert_eq!(live.physical_entries().len(), 1);
+    assert_eq!(temporary.physical_entries().len(), 1);
+    let temporary_file = temporary.insert(None, "new temporary");
+    let live_file = live.insert(None, "new live");
+    assert_eq!(temporary_file, FileId::new(2));
+    assert_eq!(live_file, FileId::new(3));
+    assert!(live.entry(temporary_file).is_none());
+    assert!(temporary.entry(live_file).is_none());
+    assert_eq!(live.physical_entries().len(), 2);
+    assert_eq!(temporary.physical_entries().len(), 2);
+}

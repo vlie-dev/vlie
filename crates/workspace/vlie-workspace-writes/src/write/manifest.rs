@@ -15,10 +15,7 @@ use vlie_core::ContentHash;
 use vlie_runtime::filesystem;
 use vlie_vfs::SourceEncoding;
 
-use super::FaultHook;
-use super::fs_ops::{
-    atomic_rename, flush_dir, open_exclusive_temp, write_and_sync, write_and_sync_temp,
-};
+use super::{NativeTransactionStorage, TransactionStorage};
 
 /// Relative directory under a workspace root where transaction runs live.
 pub const TRANSACTIONS_DIR: &str = ".vlie/transactions";
@@ -50,25 +47,35 @@ pub(crate) fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Res
 
 /// Acquire the exclusive workspace transaction lock at
 /// `<workspace_root>/.vlie/transactions/.lock`.
-pub(crate) fn acquire_lock(workspace_root: &Path) -> io::Result<WorkspaceLock> {
+pub(crate) fn acquire_lock(
+    workspace_root: &Path,
+    storage: &mut impl TransactionStorage,
+) -> io::Result<WorkspaceLock> {
     let tx_root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &tx_root)?;
-    filesystem::create_directories(&tx_root)?;
-    check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
-    ensure_gitignore(&tx_root)?;
+    storage.create_directories(&tx_root)?;
 
     let lock_path = tx_root.join(LOCK_FILE);
     check_recovery_path(workspace_root, &lock_path)?;
     let file = filesystem::open_write(&lock_path)?;
     file.lock()?;
+    check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
+    ensure_gitignore(&tx_root, storage)?;
     Ok(WorkspaceLock { _file: file })
 }
 
 /// Ensure `<tx_root>/.gitignore` exists and contains `*\n`, synced to disk.
-fn ensure_gitignore(tx_root: &Path) -> io::Result<()> {
+fn ensure_gitignore(tx_root: &Path, storage: &mut impl TransactionStorage) -> io::Result<()> {
     let gitignore = tx_root.join(GITIGNORE_FILE);
-    match filesystem::create_new(&gitignore) {
-        Ok(mut file) => write_and_sync(&mut file, b"*\n"),
+    match storage.create_new(&gitignore) {
+        Ok(mut file) => {
+            let result = storage.write_file(&gitignore, &mut file, b"*\n", None);
+            drop(file);
+            if result.is_err() {
+                storage.remove_file(&gitignore)?;
+            }
+            result
+        }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
     }
@@ -201,59 +208,90 @@ pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
 /// Ensure `.vlie/transactions/`, its `.gitignore` containing `*`, and
 /// `<run>/files/` exist.
 pub fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<PathBuf> {
-    let tx_root = transactions_root(workspace_root);
-    check_recovery_path(workspace_root, &tx_root)?;
-    filesystem::create_directories(&tx_root)?;
-    check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
-    ensure_gitignore(&tx_root)?;
+    validate_run_id(run_id)?;
+    let mut storage = NativeTransactionStorage;
+    let _lock = acquire_lock(workspace_root, &mut storage)?;
+    init_run_dir_with_storage(workspace_root, run_id, &mut storage).map_err(|error| error.source)
+}
 
-    let dir = tx_root.join(run_id);
+pub(crate) struct RunInitError {
+    pub source: io::Error,
+    pub journal_retained: bool,
+}
+
+impl From<io::Error> for RunInitError {
+    fn from(source: io::Error) -> Self {
+        Self {
+            source,
+            journal_retained: false,
+        }
+    }
+}
+
+pub(crate) fn init_run_dir_with_storage(
+    workspace_root: &Path,
+    run_id: &str,
+    storage: &mut impl TransactionStorage,
+) -> Result<PathBuf, RunInitError> {
+    validate_run_id(run_id)?;
+    let dir = transactions_root(workspace_root).join(run_id);
     check_recovery_path(workspace_root, &dir)?;
-    filesystem::create_directories(&files_dir(&dir))?;
+    // Own the run directory before creating its contents. An occupied name
+    // is never a directory this attempt is authorized to clean up.
+    storage.create_directory(&dir)?;
+    if let Err(source) = storage.create_directory(&files_dir(&dir)) {
+        match storage.remove_directory_tree(&dir) {
+            Ok(()) => return Err(source.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(source.into()),
+            Err(source) => {
+                return Err(RunInitError {
+                    source,
+                    journal_retained: true,
+                });
+            }
+        }
+    }
     Ok(dir)
 }
 
 /// Write already-verified `bytes` and `perms` into
 /// `<run_dir>/files/<backup_name>` with `sync_all()` so the backup copy is
 /// durable before source mutation without re-reading disk.
-pub(crate) fn write_backup_bytes<H: FaultHook>(
+pub(crate) fn write_backup_bytes<H: TransactionStorage>(
     bytes: &[u8],
     perms: &std::fs::Permissions,
     dir: &Path,
     backup_name: &str,
-    hook: &mut H,
+    storage: &mut H,
 ) -> io::Result<()> {
     let dst = backup_path(dir, backup_name);
-    let mut file = open_exclusive_temp(&dst)?;
-    write_and_sync_temp(&mut file, bytes, perms)?;
-    hook.on_backup_synced(&dst);
-    Ok(())
+    let mut file = storage.create_new(&dst)?;
+    storage.write_file(&dst, &mut file, bytes, Some(perms))
 }
 
 /// Persist `manifest` atomically into `<run_dir>/manifest.json` and flush the
 /// entire backup directory hierarchy (`<run>/files`, `<run>`,
 /// `.vlie/transactions`, `.vlie`) before any source file is mutated.
-pub fn write_manifest_and_flush_tree<H: FaultHook>(
+pub fn write_manifest_and_flush_tree<H: TransactionStorage>(
     workspace_root: &Path,
     dir: &Path,
     manifest: &Manifest,
-    hook: &mut H,
+    storage: &mut H,
 ) -> io::Result<()> {
     let path = dir.join(MANIFEST_FILE);
     let tmp = dir.join(".manifest.json.vlie-tmp");
     let json = serde_json::to_vec_pretty(manifest).map_err(io::Error::other)?;
     // It stands for no other file, so it keeps what the system gives a new one.
-    let mut file = open_exclusive_temp(&tmp)?;
-    write_and_sync(&mut file, &json)?;
+    let mut file = storage.create_new(&tmp)?;
+    storage.write_file(&tmp, &mut file, &json, None)?;
     drop(file);
-    atomic_rename(&tmp, &path)?;
+    storage.rename(&tmp, &path)?;
 
     let fdir = files_dir(dir);
     let tx_root = transactions_root(workspace_root);
     let vlie_dir = workspace_root.join(".vlie");
     for d in [fdir.as_path(), dir, tx_root.as_path(), vlie_dir.as_path()] {
-        flush_dir(d)?;
-        hook.on_dir_flush(d);
+        storage.flush_directory(d)?;
     }
     Ok(())
 }
@@ -267,10 +305,13 @@ pub fn read_manifest(dir: &Path) -> io::Result<Manifest> {
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))
 }
 
-/// Validate that a caller-supplied `run_id` is a single normal path component
-/// and cannot escape `.vlie/transactions/`.
+/// Validate that a caller-supplied `run_id` is a single unambiguous path
+/// component and cannot escape or alias entries in `.vlie/transactions/`.
 pub(crate) fn validate_run_id(run_id: &str) -> io::Result<()> {
-    if run_id.is_empty() || run_id == "." || run_id == ".." || run_id.contains(['/', '\\', '\0']) {
+    if !is_normal_file_name(run_id)
+        || run_id.eq_ignore_ascii_case(GITIGNORE_FILE)
+        || run_id.eq_ignore_ascii_case(LOCK_FILE)
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("invalid transaction run id: {run_id}"),
@@ -282,11 +323,23 @@ pub(crate) fn validate_run_id(run_id: &str) -> io::Result<()> {
 /// Validate that a manifest `backup` filename is a single normal path component
 /// inside `<run>/files/`.
 pub(crate) fn validate_backup_name(backup: &str) -> io::Result<()> {
-    if backup.is_empty() || backup == "." || backup == ".." || backup.contains(['/', '\\', '\0']) {
+    if !is_normal_file_name(backup) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("invalid manifest backup filename: {backup}"),
         ));
     }
     Ok(())
+}
+
+fn is_normal_file_name(name: &str) -> bool {
+    // Windows strips trailing dots and spaces and interprets colons as
+    // alternate data stream separators. Reject these spellings on every
+    // platform so a journal has the same identity wherever it is opened.
+    !name.contains(['/', '\\', '\0', ':'])
+        && !name.ends_with(['.', ' '])
+        && matches!(
+            Path::new(name).components().next(),
+            Some(std::path::Component::Normal(_))
+        )
 }

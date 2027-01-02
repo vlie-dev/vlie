@@ -517,3 +517,42 @@ fn working_tree_snapshot_skips_unloaded_lazy_files() {
         "unloaded lazy file must be skipped by WorkingTreeSnapshot"
     );
 }
+
+#[test]
+fn direct_ref_overlay_validates_trust_reference_and_build_inputs() {
+    use vlie_workspace_git::bootstrap_ref_overlay;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init_repo(root);
+    std::fs::write(root.join("Source.java"), "class Source {}").unwrap();
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-m", "base"]);
+    let _ = vlie_project_model::revoke_workspace(root).unwrap();
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    assert!(matches!(
+        bootstrap_ref_overlay(&mut db, &mut vfs, root, "HEAD", None),
+        Err(GitFallback::Untrusted)
+    ));
+    trusted_scope(root);
+    assert!(matches!(
+        bootstrap_ref_overlay(&mut db, &mut vfs, root, "missing-ref", None),
+        Err(GitFallback::GitFailed(_))
+    ));
+    std::fs::write(root.join("Source.java"), "class Source { int changed; }").unwrap();
+    let report = bootstrap_ref_overlay(&mut db, &mut vfs, root, "HEAD", None).unwrap();
+    assert_eq!(report.blob_files, 1);
+    let id = vfs.lookup(&root.join("Source.java")).unwrap();
+    assert_eq!(
+        &**db.lookup_file(id).unwrap().content(&db),
+        "class Source {}"
+    );
+    std::fs::write(root.join("build.gradle"), "plugins { id 'java' }").unwrap();
+    let mut refused_db = VlieDatabase::new();
+    let mut refused_vfs = Vfs::new();
+    assert!(
+        matches!(bootstrap_ref_overlay(&mut refused_db, &mut refused_vfs, root, "HEAD", None),
+        Err(GitFallback::BuildFilesChanged(paths)) if paths == [PathBuf::from("build.gradle")])
+    );
+    assert!(refused_vfs.all_files().next().is_none());
+}

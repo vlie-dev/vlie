@@ -3,7 +3,7 @@
 
 use std::io;
 use std::time::Duration;
-use vlie_workspace_writes::write::fs_ops::{ERROR_SHARING_VIOLATION, retry_on_sharing_violation};
+use vlie_workspace_writes::write::{ERROR_SHARING_VIOLATION, retry_on_sharing_violation};
 
 #[test]
 fn sharing_violation_retries_until_success() {

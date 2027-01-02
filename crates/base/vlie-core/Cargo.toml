@@ -12,6 +12,7 @@ description = "Pure foundational types, FileId, ContentHash, Language, language 
 workspace = true
 
 [dependencies]
+rustc-hash = { workspace = true }
 serde = { version = "1", optional = true, features = ["derive"] }
 smol_str = { workspace = true }
 thiserror = "2"

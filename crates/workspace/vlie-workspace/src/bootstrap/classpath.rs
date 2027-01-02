@@ -302,7 +302,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         }
         for jar in resolved.jars {
             if listed.insert(jar.path.clone()) {
-                let file = match open_resolved_archive(&jar.path) {
+                let file = match jar.open() {
                     Ok(file) => file,
                     Err(unresolved) => {
                         if seen_unresolved.insert(unresolved.clone()) {
@@ -330,24 +330,4 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         &vlie_library_index::default_cache_dir(None),
         library_cache,
     )
-}
-
-/// Open a resolved dependency through the scope. A class directory has no
-/// archive file to inspect; an unreadable path becomes a classpath warning.
-pub fn open_resolved_archive(
-    path: &Path,
-) -> Result<Option<std::fs::File>, vlie_sync_core::UnresolvedArchive> {
-    match vlie_runtime::filesystem::open_read(path) {
-        Ok(file) => Ok(Some(file)),
-        Err(_)
-            if vlie_runtime::filesystem::read_metadata(path)
-                .is_ok_and(|metadata| metadata.is_dir()) =>
-        {
-            Ok(None)
-        }
-        Err(error) => Err(vlie_sync_core::UnresolvedArchive::Unreadable {
-            path: path.to_path_buf(),
-            reason: error.to_string(),
-        }),
-    }
 }

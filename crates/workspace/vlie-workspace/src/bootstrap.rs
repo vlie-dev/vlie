@@ -27,28 +27,23 @@ pub use layout::SourceLayout;
 pub(crate) use layout::place_new_file;
 
 mod apply;
-/// Bootstrap archives operations.
-pub mod archives;
-/// Bootstrap classpath operations.
-pub mod classpath;
-/// Bootstrap dedup operations.
-pub mod dedup;
+mod archives;
+mod classpath;
+mod dedup;
 /// Bootstrap discovery operations.
 pub mod discovery;
 mod inputs;
-/// Bootstrap model operations.
-pub mod model;
+mod model;
 /// Bootstrap platform operations.
 pub mod platform;
 mod scan;
 mod synced;
-/// Bootstrap walk operations.
-pub mod walk;
+mod walk;
 
 pub use apply::{
     apply_workspace_scan, apply_workspace_scan_with_interner, intern_into_db_with_shared,
 };
-pub use archives::processor_archives;
+use archives::processor_archives;
 use archives::{
     ArchiveMetadataCache, after_boot_companions, compute_authorized_file_hash, compute_file_hash,
     gradle_module_path, missing_manifest_class_path, module_path_archives, parse_javac,

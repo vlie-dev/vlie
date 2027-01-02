@@ -29,7 +29,7 @@ const UTF_16LE_BOM: &[u8] = &[0xFF, 0xFE];
 const UTF_16BE_BOM: &[u8] = &[0xFE, 0xFF];
 
 /// The character U+FFFD that stands for each sequence decoding can't map.
-pub const REPLACEMENT: char = '\u{FFFD}';
+const REPLACEMENT: char = '\u{FFFD}';
 
 /// The encoding a source file decodes with, and the name javac prints for
 /// it.
@@ -77,7 +77,7 @@ enum Charset {
 /// WHATWG label for the same character set. A label whose WHATWG encoding is
 /// another character set is absent: WHATWG's `iso-8859-1` and `iso-8859-9`
 /// are windows-1252 and windows-1254.
-pub const WHATWG: &[(&str, &Encoding)] = &[
+const WHATWG: &[(&str, &Encoding)] = &[
     ("Big5", encoding_rs::BIG5),
     ("EUC-JP", encoding_rs::EUC_JP),
     ("EUC-KR", encoding_rs::EUC_KR),

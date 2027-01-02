@@ -58,7 +58,7 @@ pub(super) fn shares_copy(
 /// The first file discovery found with some content, which it keeps, and
 /// the compilation that compiles it.
 #[derive(Clone)]
-pub struct CopyKeeper {
+pub(super) struct CopyKeeper {
     /// Physical path of the retained source.
     pub(super) path: PathBuf,
     /// Compilation that owns the retained source, when known.
@@ -68,7 +68,7 @@ pub struct CopyKeeper {
 /// The file that kept an earlier copy of `path` that decodes to the same text, or `None`
 /// when `path` is the first file with its content, which `compilation` now
 /// keeps.
-pub fn earlier_copy_owner(
+pub(super) fn earlier_copy_owner(
     fingerprint: &crate::layout::SourceFingerprint,
     path: &Path,
     placement: Option<&vlie_project_model::JavaModulePlacement>,

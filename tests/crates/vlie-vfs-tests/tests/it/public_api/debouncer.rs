@@ -127,3 +127,54 @@ fn coalesce_keeps_one_event_per_path() {
         ]
     );
 }
+
+#[test]
+fn coalesced_events_cover_every_transition_and_reset_between_batches() {
+    use ChangeKind::{Created, Deleted, Modified};
+    use vlie_vfs::CoalescedEvents;
+    for (previous, next, expected) in [
+        (Created, Created, Created),
+        (Created, Modified, Created),
+        (Created, Deleted, Deleted),
+        (Modified, Created, Created),
+        (Modified, Modified, Modified),
+        (Modified, Deleted, Deleted),
+        (Deleted, Created, Created),
+        (Deleted, Modified, Modified),
+        (Deleted, Deleted, Deleted),
+    ] {
+        let mut events = CoalescedEvents::default();
+        assert!(events.is_empty());
+        events.push(event("A.kt", previous));
+        events.push(event("B.java", Created));
+        events.push(event("A.kt", next));
+        assert_eq!(events.len(), 2, "{previous:?} then {next:?}");
+        let retained = events.events();
+        assert_eq!(retained[0].kind, expected, "{previous:?} then {next:?}");
+        assert_eq!(retained[1].path, std::path::Path::new("B.java"));
+        let taken = events.take();
+        assert_eq!(taken[0].path, std::path::Path::new("A.kt"));
+        assert_eq!(taken[0].kind, expected);
+        assert!(events.is_empty());
+        events.push(event("A.kt", Deleted));
+        assert_eq!(events.events()[0].kind, Deleted);
+        events.clear();
+        assert!(events.events().is_empty());
+        events.push(event("A.kt", Modified));
+        assert_eq!(events.events()[0].kind, Modified);
+    }
+}
+
+#[test]
+fn zero_window_and_first_event_bulk_threshold_close_at_exact_boundary() {
+    let now = Instant::now();
+    let mut immediate = Debouncer::new(Duration::ZERO, 0, ms(100), ms(1000)).batch();
+    immediate.push(event("A.java", ChangeKind::Modified), now);
+    assert_eq!(immediate.deadline(), Some(now));
+    assert!(immediate.is_due(now));
+    let mut bulk = Debouncer::new(Duration::ZERO, 1, ms(100), ms(1000)).batch();
+    bulk.push(event("A.java", ChangeKind::Modified), now);
+    assert_eq!(bulk.deadline(), Some(now + ms(100)));
+    assert!(!bulk.is_due(now + ms(99)));
+    assert!(bulk.is_due(now + ms(100)));
+}

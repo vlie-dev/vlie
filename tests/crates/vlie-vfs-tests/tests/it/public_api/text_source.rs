@@ -224,3 +224,87 @@ fn load_reports_unreadable_file_without_deleting() {
     let event = rx.try_recv_event().unwrap();
     assert_eq!((event.path, event.kind), (path, ChangeKind::Modified));
 }
+
+#[test]
+fn invalid_expected_hash_requests_a_single_modified_event_without_reading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Missing.java");
+    let hash = ContentHash::of("class A {}");
+    let mut vfs = Vfs::new();
+    let id = vfs
+        .intern_lazy(&path, FileLanguage::Java, hash, None)
+        .unwrap();
+    let (tx, rx) = disk_channel(2);
+    let source = vfs.text_source(id, hash, tx).unwrap();
+    for wrong in [ContentHash::UNKNOWN, ContentHash::of("other")] {
+        assert!(
+            matches!(source.load_expected(wrong), TextLoad::HashMismatch { actual } if actual == ContentHash::UNKNOWN)
+        );
+    }
+    let event = rx.try_recv_event().unwrap();
+    assert_eq!(event.kind, ChangeKind::Modified);
+    assert_eq!(event.path, Vfs::canonical_path(&path));
+    assert!(rx.try_recv_event().is_err());
+}
+
+#[test]
+fn tombstone_text_source_reports_absence_and_mid_lifetime_disconnect_is_safe() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Gone.kt");
+    let mut vfs = Vfs::new();
+    let hash = ContentHash::of("class Gone");
+    let id = vfs
+        .intern_lazy(&path, FileLanguage::Kotlin, hash, None)
+        .unwrap();
+    vfs.mark_deleted(id);
+    let (tx, rx) = disk_channel(1);
+    let source = vfs.text_source(id, hash, tx.clone()).unwrap();
+    assert!(matches!(source.load(), TextLoad::Deleted));
+    assert_eq!(rx.try_recv_event().unwrap().kind, ChangeKind::Deleted);
+    let unreported = vfs.text_source(id, hash, tx.clone()).unwrap();
+    drop(rx);
+    assert!(tx.is_disconnected());
+    assert!(matches!(source.load(), TextLoad::Deleted));
+    assert!(matches!(unreported.load(), TextLoad::Deleted));
+    assert!(matches!(unreported.load(), TextLoad::Deleted));
+    assert_eq!(tx.dropped(), 0);
+    let debug = format!("{source:?}");
+    assert!(debug.contains("DiskTextSource"));
+    assert!(debug.contains("disconnected: true"));
+}
+
+#[test]
+fn empty_and_binary_lazy_files_decode_to_empty_without_events() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hash = ContentHash::of("");
+    let mut vfs = Vfs::new();
+    for (name, bytes) in [("Empty.kt", b"".as_slice()), ("Binary.java", b"a\0b")] {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let id = vfs
+            .intern_lazy(&path, FileLanguage::from_path(&path), hash, None)
+            .unwrap();
+        let (tx, rx) = disk_channel(1);
+        let source = vfs.text_source(id, hash, tx).unwrap();
+        assert!(
+            matches!(source.load(), TextLoad::Loaded { content, undecodable: None } if content.is_empty())
+        );
+        assert!(rx.try_recv_event().is_err());
+    }
+}
+
+#[test]
+fn lazy_errors_have_distinct_actionable_messages() {
+    assert_eq!(
+        LazyTextError::UnknownHash.to_string(),
+        "lazy source file requires a known content hash"
+    );
+    assert_eq!(
+        LazyTextError::MissingFile.to_string(),
+        "file id is not registered in the VFS"
+    );
+    assert_eq!(
+        LazyTextError::DisconnectedPipeline.to_string(),
+        "lazy text change pipeline channel is disconnected"
+    );
+}

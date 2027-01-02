@@ -16,6 +16,8 @@ test-crate = true
 workspace = true
 
 [features]
+vfs = ["dep:vlie-vfs", "dep:notify"]
+workspace-writes = ["dep:vlie-workspace-writes"]
 default = ["analysis", "ide", "mcp", "script", "inference"]
 analysis = ["dep:vlie-analysis"]
 ide = ["dep:vlie-ide-declaration-rendering"]
@@ -36,6 +38,9 @@ vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree", optional = 
 vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", optional = true }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", optional = true }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries", optional = true }
+notify = { version = "8", optional = true }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", optional = true }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs", optional = true }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", optional = true }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }

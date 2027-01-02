@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates / modules | `vlie-extension-abi` (data model and `API_VERSION`), `vlie-extension-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-extension-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-declaration-index::extensions`, `vlie-analysis-modules` (`class_files.rs`), `vlie-lsp-protocol` (`diagnostics.rs`), `vlie-lsp-session` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied_check::Session` (`crates/app/vlied-check/src/session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crates / modules | `vlie-extension-abi` (data model and `API_VERSION`), `vlie-extension-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-extension-wasm`, `vlie-workspace-extensions::extensions`, `vlie-workspace-extensions::rules`, `vlie-extension-declarations::extensions`, `vlie-analysis-modules` (`class_files.rs`), `vlie-lsp-protocol` (`diagnostics.rs`), `vlie-lsp-session` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied_check::Session` (`crates/app/vlied-check/src/session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
@@ -62,7 +62,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ```mermaid
 flowchart TD
  SRC["Source files (Java / Kotlin)"] --> CORE["Rust core Salsa queries (vlie-parse-queries, vlie-declaration-index, vlie-inference-bodies, vlie-cfg-queries, vlie-analysis)"]
- LOMBOK["Bundled / project Starlark plugin (vlie-extension-starlark, kinds = ['plugin'])"] -->|"Java synthetic members + diagnostics"| DEF["vlie-declaration-index::extensions"]
+ LOMBOK["Bundled / project Starlark plugin (vlie-extension-starlark, kinds = ['plugin'])"] -->|"Java synthetic members + diagnostics"| DEF["vlie-extension-declarations::extensions"]
  WASM["Admitted WebAssembly component (vlie-extension-wasm)"] -->|"call failure"| DEF
  DEF --> CORE
  CORE --> DIAG["Incremental diagnostics via all_diagnostics (vlie check, vlie lsp)"]
@@ -139,11 +139,11 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 - `crates/frontend/vlie-extension-declarations/src/extensions.rs`
   activates plugins per Java compilation via `[enable].processor`
   (matching `META-INF/services/javax.annotation.processing.Processor`)
-  or `[enable].always`. `vlie-declaration-index` calls the database’s
-  `ExtensionHost` through `vlie-extension-abi`. `vlie-workspace`
-  installs the Starlark and Wasmtime implementations together. The
-  Wasmtime runtime admits pinned binary components to the import-only
-  WIT world (`SPC-0333`).
+  or `[enable].always`. `vlie-extension-declarations` calls the
+  database’s `ExtensionHost` through `vlie-extension-abi`.
+  `vlie-workspace-extensions` installs the Starlark and Wasmtime
+  implementations together. The Wasmtime runtime admits pinned binary
+  components to the import-only WIT world (`SPC-0333`).
 - `Manifest::parse` validates the optional
   `[enable].library = "group:artifact"` and `library_versions` metadata.
   Activation reads only `[enable].processor` and `[enable].always`.

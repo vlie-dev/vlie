@@ -150,9 +150,11 @@ moves must project cross-language JVM names consistently.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-writes/src/write.rs,
-  tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
-  tests/crates/vlie-workspace-tests/tests/it/write.rs]
+- tests:
+  [tests/crates/vlie-workspace-writes-tests/tests/confined_writer.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/workspace_write_recovery_contract.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/write_batch.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
 Vlie MUST leave every file touched by the script unchanged on disk.
@@ -167,8 +169,10 @@ broken, uncompilable state.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
-  tests/crates/vlie-workspace-tests/tests/it/write.rs,
+- tests:
+  [tests/crates/vlie-workspace-writes-tests/tests/confined_writer.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/write_batch.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   tests/crates/vlied-tests/tests/it/script.rs]
 
@@ -188,8 +192,8 @@ silently overwritten.
 - tests: [tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
-  tests/crates/vlie-workspace-tests/tests/it/write.rs,
   tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs]
 
@@ -304,7 +308,8 @@ transform leaves its own output unchanged on repeated runs.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-tests/tests/it/write.rs,
+- tests: [tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/it/workspace_write_git_status.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs]
 
 Applying a script's edits from the CLI MUST NOT write to a file that has
@@ -355,9 +360,9 @@ preview a proposed change.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
-  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
-  tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
-  tests/crates/vlie-workspace-tests/tests/it/write.rs]
+  tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
+  tests/crates/vlie-workspace-writes-tests/tests/confined_writer.rs,
+  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.

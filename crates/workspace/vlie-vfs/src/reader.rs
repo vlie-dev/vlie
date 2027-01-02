@@ -44,25 +44,15 @@ pub enum DiskRead {
 /// above it, and with UTF-8 under none; any other file decodes as UTF-8,
 /// because kotlinc reads no javac option (REQ-8268, REQ-8270).
 #[derive(Clone, Default)]
-pub struct SourceEncodings {
+struct SourceEncodings {
     roots: Arc<FxHashMap<PathBuf, SourceEncoding>>,
 }
 
 impl SourceEncodings {
-    /// Number of registered path spellings.
-    pub fn len(&self) -> usize {
-        self.roots.len()
-    }
-
-    /// Whether there are any registered encodings.
-    pub fn is_empty(&self) -> bool {
-        self.roots.is_empty()
-    }
-
     /// Registers every root of `roots` with its encoding, a root already
     /// registered taking the new one, copying the map only when a reader
     /// clone still holds the old registrations.
-    pub fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
+    fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
         let all = Arc::make_mut(&mut self.roots);
         for (root, encoding) in roots {
             // A path reaches the reader as the walk produced it or
@@ -73,7 +63,7 @@ impl SourceEncodings {
         }
     }
 
-    pub fn of(&self, path: &Path) -> SourceEncoding {
+    fn of(&self, path: &Path) -> SourceEncoding {
         if self.roots.is_empty() || FileLanguage::from_path(path) != FileLanguage::Java {
             return SourceEncoding::utf8();
         }
@@ -243,8 +233,25 @@ impl DiskReader {
         }
         // Metadata may become stale while a writer grows the file. Bound the
         // actual read to one extra byte so growing files cannot exhaust memory.
-        let bytes = read_limited(file, self.max_file_size, metadata.len())?;
-        Ok(self.decode_bytes_with_mtime(path, &bytes, metadata.modified().ok()))
+        self.read_contents(path, file, metadata.len(), metadata.modified().ok())
+    }
+
+    /// Decode an already opened byte stream using this reader's source
+    /// encoding and limit. The reported size is only a capacity hint; the
+    /// actual stream cannot exceed the limit regardless of that hint.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if reading the stream fails.
+    pub fn read_contents(
+        &self,
+        path: &Path,
+        stream: impl Read,
+        size_hint: u64,
+        mtime: Option<std::time::SystemTime>,
+    ) -> std::io::Result<DiskRead> {
+        let bytes = read_limited(stream, self.max_file_size, size_hint)?;
+        Ok(self.decode_bytes_with_mtime(path, &bytes, mtime))
     }
 
     /// Decode raw file bytes for `path` using its source root's encoding and
@@ -274,7 +281,7 @@ impl DiskReader {
 
 /// Read no more than one byte past the limit, including from a source
 /// that keeps producing bytes after its reported size.
-pub fn read_limited(reader: impl Read, limit: u64, size_hint: u64) -> std::io::Result<Vec<u8>> {
+fn read_limited(reader: impl Read, limit: u64, size_hint: u64) -> std::io::Result<Vec<u8>> {
     let cap = usize::try_from(size_hint.min(limit).min(16 * 1024 * 1024)).unwrap_or(0);
     let mut bytes = Vec::with_capacity(cap);
     reader

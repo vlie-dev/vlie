@@ -77,3 +77,46 @@ fn extension_config_files_carries_medium_durability() {
     assert_eq!(read_active_ext(&db), 1);
     assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
 }
+
+#[test]
+fn reapplying_collected_extensions_updates_existing_configuration_input() {
+    use vlie_workspace_extensions::{apply_collected_extensions, collect_extensions};
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let first_root = first.path().canonicalize().unwrap();
+    let second_root = second.path().canonicalize().unwrap();
+    std::fs::write(first_root.join("lombok.config"), "from = first\n").unwrap();
+    std::fs::write(second_root.join("lombok.config"), "import local.config\n").unwrap();
+    std::fs::write(second_root.join("local.config"), "from = imported\n").unwrap();
+    let mut db = VlieDatabase::new();
+    let config = Config::default();
+    apply_collected_extensions(
+        &mut db,
+        &config,
+        &first_root,
+        collect_extensions(&first_root, ExtensionTrust::Untrusted),
+    );
+    let input = db.extension_config_files().unwrap();
+    assert_eq!(input.root(&db), &vlie_core::logical_path(&first_root));
+    assert_eq!(&*input.files(&db)[0].text, "from = first\n");
+    assert!(input.imported(&db).is_empty());
+    apply_collected_extensions(
+        &mut db,
+        &config,
+        &second_root,
+        collect_extensions(&second_root, ExtensionTrust::Untrusted),
+    );
+    assert!(db.extension_config_files() == Some(input));
+    assert_eq!(input.root(&db), &vlie_core::logical_path(&second_root));
+    assert_eq!(&*input.files(&db)[0].text, "import local.config\n");
+    assert_eq!(&*input.imported(&db)[0].text, "from = imported\n");
+    std::fs::remove_file(second_root.join("local.config")).unwrap();
+    apply_collected_extensions(
+        &mut db,
+        &config,
+        &second_root,
+        collect_extensions(&second_root, ExtensionTrust::Untrusted),
+    );
+    assert!(db.extension_config_files() == Some(input));
+    assert!(input.imported(&db).is_empty());
+}

@@ -21,7 +21,62 @@ use crate::types::{ChangeKind, RawFileEvent};
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// What the watcher does with each event notify sends it.
-type Handler = Arc<dyn Fn(notify::Result<notify::Event>) + Send + Sync>;
+pub type WatchHandler = Arc<dyn Fn(notify::Result<notify::Event>) + Send + Sync>;
+
+/// The backend operations the watcher needs to maintain a set of registrations.
+pub trait WatchBackend: Send {
+    /// Register a path with the given recursion mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns the backend's registration failure.
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()>;
+
+    /// Remove a path registration.
+    ///
+    /// # Errors
+    ///
+    /// Returns the backend's deregistration failure.
+    fn unwatch(&mut self, path: &Path) -> notify::Result<()>;
+}
+
+impl<T: Watcher + Send> WatchBackend for T {
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        Watcher::watch(self, path, mode)
+    }
+
+    fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        Watcher::unwatch(self, path)
+    }
+}
+
+/// Creates a native or polling watch backend with an event callback.
+pub trait WatchFactory: Send {
+    /// Start a backend in the requested mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns the platform's backend startup error.
+    fn start(&self, handler: &WatchHandler, polling: bool)
+    -> notify::Result<Box<dyn WatchBackend>>;
+}
+
+/// Native filesystem watch adapter using the platform's notify backend.
+pub struct NotifyWatchFactory;
+
+impl WatchFactory for NotifyWatchFactory {
+    fn start(
+        &self,
+        handler: &WatchHandler,
+        polling: bool,
+    ) -> notify::Result<Box<dyn WatchBackend>> {
+        if polling {
+            polling_backend(handler)
+        } else {
+            native(handler)
+        }
+    }
+}
 
 /// A backend registration and the path whose contents may need rereading
 /// if the backend reports lost events.
@@ -46,38 +101,15 @@ struct Registration {
 /// `Created` event for each watched root or file, which a receiver takes
 /// as a walk of the root or a reread of the file.
 pub struct NativeWatcher {
-    backend: Box<dyn Watcher + Send>,
-    handler: Handler,
+    backend: Box<dyn WatchBackend>,
+    handler: WatchHandler,
+    factory: Box<dyn WatchFactory>,
     /// The registrations the polling fallback watches again.
     watched: Arc<Mutex<Vec<Registration>>>,
     polling: bool,
 }
 
 impl NativeWatcher {
-    /// The backend's event callback, for forwarding externally observed events.
-    pub fn forward_event(&self, event: notify::Result<notify::Event>) {
-        (self.handler)(event);
-    }
-
-    /// Current path and recursion-mode registrations.
-    pub fn registrations(&self) -> Vec<(PathBuf, RecursiveMode)> {
-        self.watched
-            .lock()
-            .iter()
-            .map(|r| (r.path.clone(), r.mode))
-            .collect()
-    }
-
-    /// Select polling before registering any paths.
-    pub fn use_polling(&mut self) -> notify::Result<()> {
-        if !self.watched.lock().is_empty() {
-            return Err(notify::Error::generic("already registered watches"));
-        }
-        self.backend = polling_backend(&self.handler)?;
-        self.polling = true;
-        Ok(())
-    }
-
     /// Create a new watcher. Events are filtered by `exclusions` and forwarded
     /// to `tx`. The `tx` is a bounded sender — events are dropped on backpressure.
     pub fn new(tx: DiskSender, exclusions: Arc<ExclusionSet>) -> notify::Result<Self> {
@@ -91,9 +123,23 @@ impl NativeWatcher {
         tx: DiskSender,
         keep: impl Fn(&Path) -> bool + Send + Sync + 'static,
     ) -> notify::Result<Self> {
+        Self::with_factory(tx, keep, NotifyWatchFactory)
+    }
+
+    /// Create a forwarding watcher using a backend provider. Both startup
+    /// fallback and registration-time fallback use the same provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the polling startup error when neither backend can start.
+    pub fn with_factory(
+        tx: DiskSender,
+        keep: impl Fn(&Path) -> bool + Send + Sync + 'static,
+        factory: impl WatchFactory + 'static,
+    ) -> notify::Result<Self> {
         let watched: Arc<Mutex<Vec<Registration>>> = Arc::default();
         let roots = watched.clone();
-        let handler: Handler = Arc::new(move |result: notify::Result<notify::Event>| {
+        let handler: WatchHandler = Arc::new(move |result: notify::Result<notify::Event>| {
             let event = match result {
                 Ok(event) if !event.need_rescan() => event,
                 other => {
@@ -179,11 +225,11 @@ impl NativeWatcher {
                 _ => {}
             }
         });
-        let (backend, polling) = match native(&handler) {
+        let (backend, polling) = match factory.start(&handler, false) {
             Ok(backend) => (backend, false),
             Err(e) => {
                 warn!("the file watcher polls, because the platform's didn't start: {e}");
-                (polling_backend(&handler)?, true)
+                (factory.start(&handler, true)?, true)
             }
         };
         Ok(Self {
@@ -191,6 +237,7 @@ impl NativeWatcher {
             handler,
             watched,
             polling,
+            factory: Box::new(factory),
         })
     }
 
@@ -270,7 +317,7 @@ impl NativeWatcher {
         match self.backend.watch(path, mode) {
             Err(e) if !self.polling && out_of_watches(&e) => {
                 warn!("the file watcher polls, because it ran out of watches: {e}");
-                let mut polling = polling_backend(&self.handler)?;
+                let mut polling = self.factory.start(&self.handler, true)?;
                 let roots = self.watched.lock().clone();
                 let mut rewatched: FxHashSet<&Path> = FxHashSet::default();
                 let mut vanished: FxHashSet<&Path> = FxHashSet::default();
@@ -330,7 +377,7 @@ impl NativeWatcher {
     }
 }
 
-fn native(handler: &Handler) -> notify::Result<Box<dyn Watcher + Send>> {
+fn native(handler: &WatchHandler) -> notify::Result<Box<dyn WatchBackend>> {
     let handler = handler.clone();
     let watcher = RecommendedWatcher::new(
         move |result: notify::Result<notify::Event>| handler(result),
@@ -339,7 +386,7 @@ fn native(handler: &Handler) -> notify::Result<Box<dyn Watcher + Send>> {
     Ok(Box::new(watcher))
 }
 
-fn polling_backend(handler: &Handler) -> notify::Result<Box<dyn Watcher + Send>> {
+fn polling_backend(handler: &WatchHandler) -> notify::Result<Box<dyn WatchBackend>> {
     let handler = handler.clone();
     let watcher = PollWatcher::new(
         move |result: notify::Result<notify::Event>| handler(result),
@@ -355,7 +402,7 @@ fn is_path_not_found(error: &notify::Error) -> bool {
 
 /// Whether `error` says the platform's watcher can watch nothing more, as
 /// inotify says past `max_user_watches`.
-pub fn out_of_watches(error: &notify::Error) -> bool {
+fn out_of_watches(error: &notify::Error) -> bool {
     match &error.kind {
         ErrorKind::MaxFilesWatch => true,
         ErrorKind::Io(io) => {

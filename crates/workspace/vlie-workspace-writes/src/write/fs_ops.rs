@@ -7,12 +7,10 @@
 //! sharing-violation retries, and Unix directory flushes.
 
 use std::ffi::OsString;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-#[cfg(any(windows, feature = "test-utils"))]
 use std::thread;
-#[cfg(any(windows, feature = "test-utils"))]
 use std::time::{Duration, Instant};
 
 use vlie_core::ContentHash;
@@ -28,7 +26,6 @@ pub(crate) const SHARING_VIOLATION_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const SHARING_VIOLATION_POLL: Duration = Duration::from_millis(25);
 
 /// Windows `ERROR_SHARING_VIOLATION` raw OS error code (32).
-#[cfg(any(windows, feature = "test-utils"))]
 pub const ERROR_SHARING_VIOLATION: i32 = 32;
 
 /// Compute the sibling temporary path `.<name>.vlie-tmp` for `target`.
@@ -107,30 +104,6 @@ pub(crate) fn symlink_target(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
-/// Open a brand-new sibling temporary file with `create_new(true)` so an
-/// existing file at `temp_path` is never overwritten.
-pub fn open_exclusive_temp(temp_path: &Path) -> io::Result<File> {
-    filesystem::create_new(temp_path)
-}
-
-/// Write `bytes` to an already-opened temporary file with `permissions` and
-/// flush it to disk.
-pub fn write_and_sync_temp(
-    file: &mut File,
-    bytes: &[u8],
-    permissions: &Permissions,
-) -> io::Result<()> {
-    file.set_permissions(permissions.clone())?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    Ok(())
-}
-
-/// Open a brand-new target file with `create_new(true)` semantics (`REQ-0677`).
-pub fn open_create_new(path: &Path) -> io::Result<File> {
-    filesystem::create_new(path)
-}
-
 /// Write `bytes` to an already-opened file and flush it to disk.
 pub(crate) fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
@@ -170,7 +143,6 @@ pub fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Retry `op` while it fails with `ERROR_SHARING_VIOLATION`, up to `timeout`.
-#[cfg(any(windows, feature = "test-utils"))]
 pub fn retry_on_sharing_violation<F>(mut op: F, timeout: Duration, poll: Duration) -> io::Result<()>
 where
     F: FnMut() -> io::Result<()>,
@@ -209,30 +181,34 @@ pub(crate) fn flush_dir(_dir: &Path) -> io::Result<()> {
 
 /// Copy `backup` to `target` via a sibling temp file and atomic rename so a
 /// backup restore never leaves a truncated target file on disk.
-pub(crate) fn restore_copy(backup: &Path, target: &Path) -> io::Result<()> {
+pub(crate) fn restore_copy(
+    storage: &mut impl super::TransactionStorage,
+    backup: &Path,
+    target: &Path,
+) -> io::Result<()> {
     let mut backup = filesystem::open_workspace_read(backup)?;
     let perms = backup.metadata()?.permissions();
     let mut bytes = Vec::new();
     backup.read_to_end(&mut bytes)?;
     if let Some(parent) = target.parent() {
-        filesystem::create_directories(parent)?;
+        storage.create_directories(parent)?;
     }
     let tmp = sibling_restore_temp_path(target)?;
-    match filesystem::remove_file(&tmp) {
+    match storage.remove_file(&tmp) {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => return Err(err),
     }
-    let mut file = open_exclusive_temp(&tmp)?;
-    if let Err(err) = write_and_sync_temp(&mut file, &bytes, &perms) {
-        drop(file);
-        let _ = filesystem::remove_file(&tmp);
-        return Err(err);
-    }
+    let mut file = storage.create_new(&tmp)?;
+    let result = storage.write_file(&tmp, &mut file, &bytes, Some(&perms));
     drop(file);
-    if let Err(err) = atomic_rename(&tmp, target) {
-        let _ = filesystem::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
+    let result = result.and_then(|()| storage.rename(&tmp, target));
+    result.map_err(|error| match storage.remove_file(&tmp) {
+        Ok(()) => error,
+        Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => error,
+        Err(cleanup) => io::Error::new(
+            error.kind(),
+            format!("{error}; removing {} failed: {cleanup}", tmp.display()),
+        ),
+    })
 }

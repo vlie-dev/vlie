@@ -11,7 +11,7 @@ use vlie_core::ContentHash;
 use vlie_runtime::filesystem;
 use vlie_workspace_writes::write::{
     FileCreate, FileReplacement, WriteBatch, WriteError, WriteOptions, list_unfinished_runs,
-    restore, write_batch, write_batch_stopping_after_commit,
+    restore, write_batch, write_batch_with_storage,
 };
 
 #[test]
@@ -87,9 +87,16 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
     fs::rename(&parked, &parent).unwrap();
 
     // A real interrupted transaction can still restore the original state.
-    let Err(WriteError::CleanupFailed { run_id, .. }) =
-        write_batch_stopping_after_commit(&root, &batch, &options)
-    else {
+    let Err(WriteError::CleanupFailed { run_id, .. }) = write_batch_with_storage(
+        &root,
+        &batch,
+        &options,
+        |_| Ok(Vec::new()),
+        &mut vlie_test_mocks::writes::ScriptedFault::new([vlie_test_mocks::writes::Fault::under(
+            vlie_test_mocks::writes::Operation::RemoveDirectoryTree,
+            root.join(".vlie/transactions"),
+        )]),
+    ) else {
         panic!("expected an interrupted committed run");
     };
     assert_eq!(fs::read_to_string(&source).unwrap(), "new");
@@ -98,95 +105,6 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
     assert!(outcome.skipped.is_empty());
     assert_eq!(fs::read_to_string(&source).unwrap(), "old");
     assert!(!target.exists());
-
-    // Extension and fingerprint readers share the same boundary.
-    assert_eq!(
-        vlie_workspace_extensions::read_source_file(&source).unwrap(),
-        "old"
-    );
-    assert!(
-        vlie_workspace_extensions::read_source_file(&root)
-            .unwrap_err()
-            .contains("isn't a regular file")
-    );
-    let external = outside.join("outside.star");
-    fs::write(&external, "secret").unwrap();
-    assert!(vlie_workspace_extensions::read_source_file(&external).is_err());
-    assert!(vlie_runtime::hash_authorized_classpath_entry_cached(&external).is_err());
-    assert_eq!(
-        vlie_runtime::hash_authorized_classpath_entry_cached(&source).unwrap(),
-        ContentHash::of("old"),
-    );
-    let link = root.join("linked");
-    link_dir(outside_temp.path(), &workspace.path().join("linked")).unwrap();
-    assert!(vlie_workspace_extensions::read_source_file(&link.join("outside.star")).is_err());
-    fs::write(
-        outside.join("lombok.config"),
-        "lombok.addLombokGeneratedAnnotation = true",
-    )
-    .unwrap();
-    fs::write(
-        root.join("lombok.config"),
-        format!("import {}", external.display()),
-    )
-    .unwrap();
-    let config = vlie_workspace_extensions::read_extension_config(
-        &root,
-        &vlie_workspace_extensions::ConfigNames::bundled(),
-    );
-    assert_eq!(config.files.len(), 1);
-    assert!(config.imported.is_empty());
-    let mut db = vlie_salsa::VlieDatabase::new();
-    let javac = std::sync::Arc::new(vlie_salsa::JavacOptions {
-        processor_path: Some(vec![external]),
-        ..Default::default()
-    });
-    let compiler_options = vlie_salsa::CompilerOptions::builder(
-        Default::default(),
-        Default::default(),
-        javac,
-        Default::default(),
-        Default::default(),
-    )
-    .new(&db);
-    db.set_compiler_options(compiler_options);
-    let missing_archive = outside.join("outside.jar");
-    fs::write(&missing_archive, b"outside archive").unwrap();
-
-    let generated = root.join("generated");
-    let generated_class = generated.join("p").join("G.class");
-    let external_class = outside.join("p").join("G.class");
-    fs::create_dir_all(generated_class.parent().unwrap()).unwrap();
-    fs::create_dir_all(external_class.parent().unwrap()).unwrap();
-    fs::write(&generated_class, b"generated").unwrap();
-    fs::write(&external_class, b"generated").unwrap();
-    let hash = vlie_runtime::hash_authorized_classpath_entry_cached(&generated_class).unwrap();
-    let captured = vlie_salsa::ExternalDiagnostics::builder(
-        Default::default(),
-        vec![vlie_salsa::GeneratedClassFile {
-            module: None,
-            name: "p.G".into(),
-            root: vlie_salsa::JarEntry::new(generated.clone(), *hash.as_bytes()),
-            class_path: "p/G.class".into(),
-        }]
-        .into(),
-    )
-    .new(&db);
-    db.set_external_diagnostics(captured);
-    let stamps = vlie_workspace::ArchiveStamp::of(&db, &[missing_archive], Default::default());
-    assert_eq!(stamps.len(), 3);
-    assert!(
-        stamps.iter().all(vlie_workspace::ArchiveStamp::is_current),
-        "refused archive paths must retain absent fingerprints"
-    );
-    fs::rename(&generated, root.join("parked-generated")).unwrap();
-    link_dir(outside_temp.path(), &workspace.path().join("generated")).unwrap();
-    assert_eq!(
-        stamps.iter().filter(|stamp| !stamp.is_current()).count(),
-        1,
-        "an identical class behind a substituted parent is not an authorized generated class"
-    );
-    assert_eq!(fs::read(external_class).unwrap(), b"generated");
 }
 
 #[cfg(unix)]

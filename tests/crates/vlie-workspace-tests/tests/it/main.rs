@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Public workspace bootstrap, classpath, VFS bridge, writes, and
-//! project lifecycle tests.
+//! Public workspace bootstrap, classpath, VFS bridge, and project
+//! lifecycle tests.
 
 use vlie_test_support as _;
 
@@ -26,7 +26,3 @@ mod workspace_layout_claims;
 mod workspace_model_discovery;
 mod workspace_platform_selection;
 mod workspace_source_walk;
-mod workspace_write_git_status;
-mod workspace_write_recovery_contract;
-mod workspace_write_sharing_retry;
-mod write;

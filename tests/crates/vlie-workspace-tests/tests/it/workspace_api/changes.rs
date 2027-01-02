@@ -9,65 +9,70 @@ use vlie_vfs::{ChangeEvent, ChangePipeline, RawFileEvent, SourceRootId, SourceRo
 use vlie_vfs::{ChangeKind, FileDurability, ValidatedChange};
 use vlie_workspace::{ChangeSummary, PendingChanges, apply_validated_changes};
 
+/// REQ-8540: the validated-change adapter synchronizes the input list and
+/// texts from one already-validated batch, without starting a change pipeline.
 #[test]
-fn applies_creation_modification_and_deletion_and_syncs_workspace() {
+fn validated_batch_synchronizes_creation_modification_and_deletion() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let kept_path = tmp.path().join("Kept.java");
-    let deleted_path = tmp.path().join("Deleted.java");
+    let root = tmp.path().canonicalize().unwrap();
+    let kept_path = root.join("Kept.java");
+    let deleted_path = root.join("Deleted.java");
     std::fs::write(&kept_path, "class Kept {}").unwrap();
     std::fs::write(&deleted_path, "class Deleted {}").unwrap();
 
     let mut db = VlieDatabase::new();
     let mut vfs = vlie_vfs::Vfs::new();
-    let layout = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, tmp.path()).layout;
+    let layout = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root).layout;
     let kept_id = vfs.lookup(&kept_path).unwrap();
     let deleted_id = vfs.lookup(&deleted_path).unwrap();
-    // Canonicalize while the files still exist: a watcher reports the canonical
-    // path it was watching, but `Path::canonicalize` fails once a file is gone, so
-    // a deletion event built from a non-canonical path would fail VFS lookup.
-    let kept_path = kept_path.canonicalize().unwrap();
-    let deleted_path = deleted_path.canonicalize().unwrap();
-
-    let mut registry = SourceRootRegistry::new();
-    registry.add(
-        tmp.path().to_path_buf(),
-        SourceRootId::new(0),
-        FileDurability::Medium,
+    let new_path = root.join("New.java");
+    let language = vlie_vfs::FileLanguage::Java;
+    let new_id = vfs.intern_file(&new_path, language);
+    let updated = "class Kept { int x; }";
+    let created = "class New {}";
+    for (file, text) in [(kept_id, updated), (new_id, created)] {
+        vfs.install(
+            file,
+            vlie_vfs::DiskRead::Loaded {
+                content: Arc::from(text),
+                hash: vlie_core::ContentHash::of(text),
+                mtime: None,
+                undecodable: None,
+            },
+        );
+    }
+    vfs.mark_deleted(deleted_id);
+    let change = |file, kind, text: &str| ValidatedChange {
+        file,
+        kind,
+        language,
+        new_content: Arc::from(text),
+        new_hash: vlie_core::ContentHash::of(text),
+        path: vlie_core::logical_path(vfs.file_path(file)),
+        durability: FileDurability::Medium,
+        undecodable: None,
+    };
+    let changes = vec![
+        change(kept_id, ChangeKind::Modified, updated),
+        change(deleted_id, ChangeKind::Deleted, ""),
+        change(new_id, ChangeKind::Created, created),
+    ];
+    let summary = apply_validated_changes(&mut db, &mut vfs, &layout, changes);
+    assert_eq!(summary.removed, [deleted_id]);
+    assert_eq!(summary.modified, [kept_id]);
+    assert_eq!(summary.added, [new_id]);
+    assert_eq!(
+        db.workspace().unwrap().files(&db).as_ref(),
+        [kept_id, new_id]
     );
-    let (mut pipeline, _senders) = ChangePipeline::new(vfs, registry);
-
-    // Modify an existing file, delete another, and create a new one.
-    std::fs::write(&kept_path, "class Kept { int x; }").unwrap();
-    std::fs::remove_file(&deleted_path).unwrap();
-    let new_path = tmp.path().join("New.java");
-    std::fs::write(&new_path, "class New {}").unwrap();
-
-    pipeline.submit(ChangeEvent::Disk(RawFileEvent {
-        path: kept_path,
-        kind: ChangeKind::Modified,
-    }));
-    pipeline.submit(ChangeEvent::Disk(RawFileEvent {
-        path: deleted_path,
-        kind: ChangeKind::Deleted,
-    }));
-    pipeline.submit(ChangeEvent::Disk(RawFileEvent {
-        path: new_path,
-        kind: ChangeKind::Created,
-    }));
-
-    let changes = pipeline.drain();
-    let summary = apply_validated_changes(&mut db, pipeline.vfs_mut(), &layout, changes);
-
-    assert_eq!(summary.removed, vec![deleted_id]);
-    assert_eq!(summary.added.len(), 1);
-    let new_id = summary.added[0];
-
-    // REQ-8540: the kept file stays ahead of the added one.
-    let workspace = db.workspace().unwrap();
-    assert_eq!(workspace.files(&db).as_ref(), [kept_id, new_id]);
-
-    let kept_sf = db.lookup_file(kept_id).unwrap();
-    assert_eq!(kept_sf.content(&db).as_ref(), "class Kept { int x; }");
+    assert_eq!(
+        db.lookup_file(kept_id).unwrap().content(&db).as_ref(),
+        updated
+    );
+    assert_eq!(
+        db.lookup_file(new_id).unwrap().content(&db).as_ref(),
+        created
+    );
     assert!(db.lookup_file(deleted_id).is_none());
 }
 
@@ -384,4 +389,81 @@ fn coalesced_create_then_delete_leaves_no_dangling_file_id_and_merge_clears_regr
     };
     first.merge(ChangeSummary::default());
     assert!(!first.regrouped);
+}
+
+/// Only membership-affecting flags trigger reconciliation or invalidate a
+/// consumer of the complete membership list.
+#[test]
+fn change_summary_distinguishes_reconciliation_and_membership_flags() {
+    let file = vlie_salsa::FileId::new(1);
+    for (summary, reconcile, membership) in [
+        (ChangeSummary::default(), false, false),
+        (
+            ChangeSummary {
+                added: vec![file],
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            ChangeSummary {
+                modified: vec![file],
+                ..Default::default()
+            },
+            false,
+            false,
+        ),
+        (
+            ChangeSummary {
+                removed: vec![file],
+                ..Default::default()
+            },
+            true,
+            true,
+        ),
+        (
+            ChangeSummary {
+                arrived: vec![file],
+                ..Default::default()
+            },
+            true,
+            false,
+        ),
+        (
+            ChangeSummary {
+                rejected: vec![file],
+                ..Default::default()
+            },
+            false,
+            false,
+        ),
+        (
+            ChangeSummary {
+                regrouped: true,
+                ..Default::default()
+            },
+            true,
+            false,
+        ),
+        (
+            ChangeSummary {
+                rearranged: true,
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            ChangeSummary {
+                unread: vec!["A.java".into()],
+                ..Default::default()
+            },
+            false,
+            false,
+        ),
+    ] {
+        assert_eq!(summary.needs_reconcile(), reconcile, "{summary:?}");
+        assert_eq!(summary.changed_membership(), membership, "{summary:?}");
+    }
 }
