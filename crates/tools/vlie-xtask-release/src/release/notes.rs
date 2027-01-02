@@ -6,18 +6,21 @@
 mod skill;
 use super::commands::{self, Commands, SystemCommands};
 use super::{universal_newlines, version};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use regex::Regex;
 use semver::{Prerelease, Version};
 use serde_json::Value;
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
     process::Command,
 };
-use vlie_xtask_core::filesystem::{OsFiles, ReadFileSystem, effects::FileSystem};
+use vlie_xtask_core::filesystem::{
+    OsFiles, ReadFileSystem,
+    effects::{EntryKind, FileSystem},
+};
 
 const SECTIONS: [&str; 7] = [
     "Breaking",
@@ -362,11 +365,20 @@ pub fn prepare_with(
         .map(|(path, _)| {
             let path = root.join(path);
             let bytes = files.read_bytes(&path)?;
-            Ok((path, bytes))
+            Ok((path, Some(bytes)))
         })
         .collect::<Result<Vec<_>>>()?;
     let lock = root.join("Cargo.lock");
-    let lock_bytes = files.read_bytes(&lock)?;
+    let lock_bytes = match files.entry_kind(&lock) {
+        Ok(EntryKind::File) => Some(
+            files
+                .read_bytes(&lock)
+                .with_context(|| format!("reading {}", lock.display()))?,
+        ),
+        Ok(_) => bail!("{} is not a regular file", lock.display()),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("reading {}", lock.display())),
+    };
     let mut attempted = 0;
     let mut cargo_attempted = false;
     let result = (|| -> Result<()> {
@@ -390,7 +402,14 @@ pub fn prepare_with(
         }
         let mut failures = Vec::new();
         for (path, bytes) in originals {
-            if let Err(failure) = files.write(&path, &bytes) {
+            let restored = match bytes {
+                Some(bytes) => files.write(&path, &bytes),
+                None => match files.remove_file(&path) {
+                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                    result => result,
+                },
+            };
+            if let Err(failure) = restored {
                 failures.push(format!("{}: {failure}", path.display()));
             }
         }

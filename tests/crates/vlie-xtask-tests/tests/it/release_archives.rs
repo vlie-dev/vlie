@@ -55,6 +55,15 @@ fn targets() -> Result<BTreeMap<String, String>> {
     Ok(targets)
 }
 
+fn signing_status(platform: &str) -> &'static str {
+    match platform.split('-').next() {
+        Some("darwin") => "signed and notarized\n",
+        Some("win32") => "signed\n",
+        Some("linux") => "unsigned\n",
+        _ => panic!("unknown platform {platform}"),
+    }
+}
+
 fn package_archive(
     platform: &str,
     about_output: &str,
@@ -73,7 +82,7 @@ fn package_archive(
         fs::write(&binary, name.as_bytes())?;
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o644))?;
     }
-    fs::write(binaries.join("signing"), "signed and notarized\n")?;
+    fs::write(binaries.join("signing"), signing_status(platform))?;
     let out = root.join("dist");
     fs::write(root.join("NOTICE"), "upstream attribution\n")?;
 
@@ -250,7 +259,7 @@ fn release_archive_windows_is_zip_of_executables_and_license() -> Result<()> {
             "win32-arm64.signing",
         ]
     );
-    assert_eq!(pkg.record, "signed and notarized\n");
+    assert_eq!(pkg.record, "signed\n");
     let keys: Vec<&str> = pkg.entries.keys().map(String::as_str).collect();
     assert_eq!(
         keys,
@@ -272,6 +281,7 @@ fn release_archive_packages_the_complete_eight_target_matrix() -> Result<()> {
     assert_eq!(targets.len(), 8);
     for platform in targets.keys() {
         let pkg = package_archive(platform, DEFAULT_ABOUT)?.unwrap();
+        assert_eq!(pkg.record, signing_status(platform));
         let suffix = if platform.starts_with("win32-") {
             ".exe"
         } else {

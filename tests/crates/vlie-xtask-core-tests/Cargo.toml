@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Contracts of shared development tooling."
+description = "Shared filesystem, process, report, workspace and resource coordination contracts."
 
 [package.metadata.vlie]
 test-crate = true

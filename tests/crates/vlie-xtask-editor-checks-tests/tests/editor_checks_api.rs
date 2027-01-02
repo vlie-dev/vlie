@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Editor verification contracts exercised without installed editor clients.
+//! Editor configuration checks, test protocol, and subprocess
+//! contracts.
 
 use vlie_test_support as _;
 

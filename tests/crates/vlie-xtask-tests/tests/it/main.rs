@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Development automation, public verification planner, workflow and
-//! release contract tests, and executable substitutes.
+//! Development dispatcher, CI and nightly contracts, repository
+//! workflow checks, and executable substitutes.
 
 use vlie_test_support as _;
 

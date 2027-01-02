@@ -9876,6 +9876,7 @@ name = "vlie-xtask-test-stores-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
+ "tempfile",
  "vlie-test-mocks",
  "vlie-test-support",
  "vlie-xtask-core",

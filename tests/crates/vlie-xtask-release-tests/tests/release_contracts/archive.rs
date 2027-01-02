@@ -484,12 +484,19 @@ fn archive_packaging_stages_only_expected_files_and_writes_signing_after_invento
 
 #[test]
 fn archive_packaging_stops_on_bad_signing_notices_missing_source_or_serialization() {
-    let platform = Platform::find("linux-x64-glibc").unwrap();
-    for signing in ["", "signed"] {
+    for (name, signing) in [
+        ("linux-x64-glibc", ""),
+        ("linux-x64-glibc", "signed"),
+        ("linux-x64-glibc", "signed and notarized"),
+        ("darwin-x64", "signed"),
+        ("win32-x64", "signed and notarized"),
+    ] {
+        let platform = Platform::find(name).unwrap();
         let mut io = ArchiveMock::new(platform, [], []);
         assert!(package_with(&mut io, &package_input(platform, signing)).is_err());
         assert!(io.commands.calls().is_empty());
     }
+    let platform = Platform::find("linux-x64-glibc").unwrap();
     let mut io = ArchiveMock::new(platform, [], []);
     io.fs.remove_file(Path::new("binaries/vlied")).unwrap();
     assert!(package_with(&mut io, &package_input(platform, "unsigned")).is_err());

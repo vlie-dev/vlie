@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Development automation, public verification planner, workflow and release contract tests, and executable substitutes."
+description = "Development dispatcher, CI and nightly contracts, repository workflow checks, and executable substitutes."
 
 [package.metadata.vlie]
 test-crate = true

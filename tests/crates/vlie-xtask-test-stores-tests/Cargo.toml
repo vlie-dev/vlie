@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public contract tests for vlie-xtask-test-stores."
+description = "Gradle and Maven test-store preparation contracts."
 
 [package.metadata.vlie]
 test-crate = true
@@ -16,6 +16,7 @@ workspace = true
 
 [dev-dependencies]
 anyhow = "1"
+tempfile = "3"
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-test-stores = { path = "../../../crates/tools/vlie-xtask-test-stores" }

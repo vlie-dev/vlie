@@ -35,6 +35,8 @@
 //! | Failed warming preserves the existing environment | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::failed_warming_never_appends_the_offline_environment` |
 //! | The offline environment update appends to existing settings | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::offline_environment_append_preserves_earlier_settings` |
 //! | Failed publication restores the old store and permits a retry | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::failed_replacement_restores_the_original_and_a_retry_publishes_the_new_store` |
+//! | Sealed store publication and backup moves use same-parent renames | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::a_sealed_directory_can_be_published_only_within_the_same_parent` |
+//! | The native filesystem publishes and replaces a sealed Gradle store | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::native_publication_and_replacement_keep_the_gradle_store_read_only` |
 //! | Unsuccessful restoration retains both stores | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::failed_restoration_retains_both_stores_for_recovery` |
 //! | Backup move or validation failure preserves the previous store | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::a_failed_backup_move_and_failed_backup_validation_preserve_the_store` |
 //! | Staging collisions are refused without modifying existing entries | port contract | — | `tests/crates/vlie-xtask-test-stores-tests/tests/test_stores_api.rs::an_existing_staging_entry_never_gets_overwritten` |

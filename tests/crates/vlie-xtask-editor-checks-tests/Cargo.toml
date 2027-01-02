@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public contract tests for vlie-xtask-editor-checks."
+description = "Editor configuration checks, test protocol, and subprocess contracts."
 
 [package.metadata.vlie]
 test-crate = true

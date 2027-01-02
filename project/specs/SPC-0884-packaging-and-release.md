@@ -419,9 +419,11 @@ and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
 lockfiles. It fails before it writes anything when the changelog already
 has a section for the version, has duplicate Unreleased headings, or
 when one of these files holds no version where the command updates it.
-If a manifest write or the offline Cargo lockfile update fails, the
-command restores the original contents of all attempted writes and the
-lockfile, and reports any restoration failure.
+An existing Cargo lockfile must be a regular file. If a manifest write
+or the offline Cargo lockfile update fails, the command restores the
+original contents of all attempted writes and the lockfile, and reports
+any restoration failure. If the lockfile was absent, Cargo can create it
+during an update and rollback restores its original absence.
 
 The release publishes the body of its version's changelog section, and
 fails if the section is absent, empty, or duplicated. The release
@@ -486,7 +488,9 @@ commits publishes nothing.
   stopped upload regardless of the number of completed builds. It counts
   and deletes only tags that are `nightly-` followed by a valid
   eight-digit calendar date. It rejects duplicate release identities
-  before deletion.
+  before deletion. It deletes releases before tags, with completed
+  releases and tags each ordered from newest to oldest regardless of
+  inventory order.
 
 The job `track`, the one with `issues: write`, runs
 `mise run nightly:track` after every run on `main`. A run with a failed

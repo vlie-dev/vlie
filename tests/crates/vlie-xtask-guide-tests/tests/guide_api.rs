@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Public guide verification and support-page consistency contracts.
+//! Verified guide parsing, shell-block execution decisions, and
+//! support-page consistency.
 
 use vlie_test_support as _;
 

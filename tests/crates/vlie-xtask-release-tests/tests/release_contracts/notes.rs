@@ -436,4 +436,81 @@ mod preparation {
                 .contains("0.2.0-alpha")
         );
     }
+
+    #[test]
+    fn preparation_allows_missing_lock_and_restores_absence_on_failed_cargo_update() {
+        use std::io::ErrorKind;
+
+        let lock = Path::new("/repo/Cargo.lock");
+        let manifest = Path::new("/repo/Cargo.toml");
+        for code in [0, 1] {
+            let mut files = fixture();
+            files.remove_file(lock).unwrap();
+            let original = files.read_text(manifest).unwrap();
+            let mut commands = ScriptedCommands::new([
+                output(0, "v0.2.0-alpha", ""),
+                output(0, "", ""),
+                output(0, "", ""),
+                output(0, "", ""),
+                output(code, "", "cargo"),
+            ]);
+            let result = prepare(&mut files, &mut commands, &args(true));
+            assert_eq!(
+                commands.calls()[4].args,
+                ["update", "--workspace", "--offline"]
+            );
+            if code == 0 {
+                assert!(result.unwrap().contains("Prepared 0.2.1-alpha"));
+                assert!(files.read_text(manifest).unwrap().contains("0.2.1-alpha"));
+            } else {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("cargo update failed")
+                );
+                assert_eq!(files.read_text(manifest).unwrap(), original);
+            }
+            assert_eq!(
+                files.entry_kind(lock).unwrap_err().kind(),
+                ErrorKind::NotFound
+            );
+        }
+    }
+
+    #[test]
+    fn preparation_rejects_nonregular_or_unreadable_lock_before_writing() {
+        use std::io::ErrorKind;
+        use vlie_test_mocks::xtask_effects::FileOperation;
+        use vlie_xtask_core::filesystem::effects::EntryKind;
+
+        let lock = Path::new("/repo/Cargo.lock");
+        let manifest = Path::new("/repo/Cargo.toml");
+        for kind in [EntryKind::Directory, EntryKind::Symlink, EntryKind::File] {
+            let mut files = fixture();
+            match kind {
+                EntryKind::Directory => {
+                    files.remove_file(lock).unwrap();
+                    files.put_directory(lock);
+                }
+                EntryKind::Symlink => files.put_symlink(lock, "missing-lock"),
+                EntryKind::File => {
+                    files.set_failure(FileOperation::Read, lock, ErrorKind::PermissionDenied)
+                }
+                EntryKind::Other => unreachable!(),
+            }
+            let original = files.read_text(manifest).unwrap();
+            let mut commands = ScriptedCommands::new([
+                output(0, "v0.2.0-alpha", ""),
+                output(0, "", ""),
+                output(0, "", ""),
+                output(0, "", ""),
+            ]);
+            let error = prepare(&mut files, &mut commands, &args(true)).unwrap_err();
+            assert!(error.to_string().contains("Cargo.lock"), "{error}");
+            assert_eq!(commands.calls().len(), 4);
+            assert_eq!(files.entry_kind(lock).unwrap(), kind);
+            assert_eq!(files.read_text(manifest).unwrap(), original);
+        }
+    }
 }

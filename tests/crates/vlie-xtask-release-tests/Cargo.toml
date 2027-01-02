@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Release packaging, profile-guided optimization, and release workflow contracts."
+description = "Release packaging, publishing, version and PGO contracts."
 
 [package.metadata.vlie]
 test-crate = true

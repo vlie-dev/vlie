@@ -232,35 +232,37 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   its isolated home. Before starting the Gradle compiler, preparation
   refuses an unrelated destination. Replacement requires a real marked
   store directory; linked roots and markers are refused and permissions
-  are not changed through nested symbolic links. The new read-only store
-  is staged before replacing the old one. A failed extraction leaves the
-  old store in place, and a failed restoration retains the backup. The
-  Maven compile capture tests in `vlie-sync-dispatch` sync offline,
-  once. `cargo xtask maven-test-repository`
-  (`mise run maven-test-repository`) downloads the plugins their fixture
-  POM pins, falling back to Central's Google-hosted mirror, and proves
-  that they serve an offline run; the job of each crate that names
-  `maven` runs it before the tests. When the local Maven repository
-  lacks a plugin, those tests skip, and fail on CI. Those jobs restore
-  the repository from a cache, and a run on `main` saves it after the
-  fill succeeds. The Maven private-network fixtures pin the same plugins
-  and read the warmed repository as a local tail. Their Central mirror
-  names an empty local repository with the original Central repository
-  id, so neither plugin lookup nor a refused private parent dependency
-  depends on an external repository. The fixture proxy accepts tunnels
-  only to its own private HTTPS repository, whose real authentication
-  and certificate are exercised by both clients. Bazel sync tests share
-  a content-addressed repository cache, and the Android fixture's
-  dependencies are prepared before the test deadline in
-  `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
-  (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
-  unchanged runs reuse compiled `rules_android` tool outputs without
-  recompiling them. The runner's Bazel downloader tries Central's
-  Google-hosted mirror and retains the official repositories as fallback
-  URLs for the same verified artifacts. Every test job that reads a JDK
-  exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib` jar, which CI
-  checks against the SHA-256 of `tests/oracle/reference.toml`
-  (`REQ-7908`).
+  are not changed through nested symbolic links. The new store is sealed
+  before publication. Its reserved staging directory and the backup are
+  siblings of the output, so publication, replacement, and restoration
+  use same-parent renames without changing the sealed roots' modes. A
+  failed extraction leaves the old store in place, and a failed
+  restoration retains the backup. The Maven compile capture tests in
+  `vlie-sync-dispatch` sync offline, once.
+  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
+  downloads the plugins their fixture POM pins, falling back to
+  Central's Google-hosted mirror, and proves that they serve an offline
+  run; the job of each crate that names `maven` runs it before the
+  tests. When the local Maven repository lacks a plugin, those tests
+  skip, and fail on CI. Those jobs restore the repository from a cache,
+  and a run on `main` saves it after the fill succeeds. The Maven
+  private-network fixtures pin the same plugins and read the warmed
+  repository as a local tail. Their Central mirror names an empty local
+  repository with the original Central repository id, so neither plugin
+  lookup nor a refused private parent dependency depends on an external
+  repository. The fixture proxy accepts tunnels only to its own private
+  HTTPS repository, whose real authentication and certificate are
+  exercised by both clients. Bazel sync tests share a content-addressed
+  repository cache, and the Android fixture's dependencies are prepared
+  before the test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a
+  Bazel disk cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture
+  and `mise.toml` so unchanged runs reuse compiled `rules_android` tool
+  outputs without recompiling them. The runner's Bazel downloader tries
+  Central's Google-hosted mirror and retains the official repositories
+  as fallback URLs for the same verified artifacts. Every test job that
+  reads a JDK exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib`
+  jar, which CI checks against the SHA-256 of
+  `tests/oracle/reference.toml` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -302,10 +304,11 @@ individual package arguments. It refuses fixture executables that
 nextest cannot build for each mutation. Tests run with exact-build
 enforcement, so they cannot silently rebuild or execute a stale external
 program. It publishes the outcomes, surviving mutants, and logs in
-`mutation-report`. The workflow runs in a disposable checkout and is
-independent of CI and the merge queue. The milestone report procedure in
-`TESTING_GUIDELINES.md` records mutation results and the exact commit's
-CI unit-test coverage findings (REQ-9443, REQ-9969).
+`mutation-report`, retained for 14 days. The workflow runs in a
+disposable checkout and is independent of CI and the merge queue. The
+milestone report procedure in `TESTING_GUIDELINES.md` records mutation
+results and the exact commit's CI unit-test coverage findings (REQ-9443,
+REQ-9969).
 
 ### Test jobs of a CI run
 

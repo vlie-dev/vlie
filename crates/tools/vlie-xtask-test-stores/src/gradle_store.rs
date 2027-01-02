@@ -48,15 +48,12 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
     let scratch = tempfile::Builder::new()
         .prefix("vlie-gradle-store-")
         .tempdir()?;
-    let parent = args
-        .output
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+    let parent = parent_directory(&args.output);
     fs::create_dir_all(parent)?;
     let staging = tempfile::Builder::new()
         .prefix(".vlie-gradle-store-")
         .tempdir_in(parent)?;
+    let backup = backup_path(staging.path())?;
     let result = GradleStore::new(&args.output).prepare(
         &mut OsFiles,
         root,
@@ -65,14 +62,87 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
         find_on_path("gradle").as_deref(),
         |_, command| command.output(),
     );
-    if result.is_err()
-        && (staging.path().join("old").exists() || staging.path().join("new").exists())
-    {
+    if result.is_ok() {
+        // The temporary directory now has the output's name. Do not remove
+        // an entry that might subsequently occupy its former name.
+        drop(staging.keep());
+    } else if directory_has_entries(staging.path()) || entry_remains(&backup) {
         let saved = staging.keep();
-        return result
-            .with_context(|| format!("Gradle store staging retained at {}", saved.display()));
+        return result.with_context(|| {
+            format!(
+                "Gradle store staging retained at {} or {}",
+                saved.display(),
+                backup.display()
+            )
+        });
     }
     result
+}
+
+fn parent_directory(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn backup_path(staged: &Path) -> Result<PathBuf> {
+    let mut name = staged
+        .file_name()
+        .context("the staging directory has a name")?
+        .to_owned();
+    name.push(".old");
+    Ok(staged.with_file_name(name))
+}
+
+fn directory_has_entries(path: &Path) -> bool {
+    match fs::read_dir(path) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+fn entry_remains(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Validates the reserved sibling and its backup name before any extraction.
+fn staging_backup(files: &dyn FileSystem, output: &Path, staged: &Path) -> Result<PathBuf> {
+    // Moving a sealed directory between parents needs write permission to
+    // update its `..` entry on Linux. Both renames must be between siblings.
+    let parent = files.canonicalize(parent_directory(output))?;
+    let staging_parent = files.canonicalize(parent_directory(staged))?;
+    anyhow::ensure!(
+        parent == staging_parent,
+        "the Gradle staging directory and output must have the same parent"
+    );
+    let backup = backup_path(staged)?;
+    anyhow::ensure!(
+        staged.file_name() != output.file_name() && backup.file_name() != output.file_name(),
+        "the staging directory and backup must be distinct from the output"
+    );
+    anyhow::ensure!(
+        files.entry_kind(staged)? == EntryKind::Directory,
+        "the staging entry {} is not a real directory",
+        staged.display()
+    );
+    anyhow::ensure!(
+        files.children(staged)?.is_empty(),
+        "a staging entry already exists inside {}",
+        staged.display()
+    );
+    require_absent(files, &backup)?;
+    Ok(backup)
+}
+
+fn require_absent(files: &dyn FileSystem, path: &Path) -> Result<()> {
+    match files.entry_kind(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => bail!("staging entry {} already exists", path.display()),
+    }
 }
 
 /// Compiles the bundled init script in a fresh Gradle user home and returns
@@ -213,8 +283,9 @@ impl<'a> GradleStore<'a> {
     }
 
     /// Extract reusable caches from a Gradle user home into a staged store,
-    /// then publish it. The staging directory must be fresh and on the same
-    /// filesystem as the output.
+    /// then publish it. The staging directory must be a reserved, empty
+    /// sibling of the output. The previous store, if any, is renamed to
+    /// the sibling with the staging name and `.old` suffix.
     ///
     /// # Errors
     /// Returns an error on an invalid target, an incomplete cache, or any
@@ -226,46 +297,41 @@ impl<'a> GradleStore<'a> {
         staging: &Path,
     ) -> Result<()> {
         existing_target(files, self.path)?;
-        let staged = staging.join("new");
-        let backup = staging.join("old");
-        for path in [&staged, &backup] {
-            match files.entry_kind(path) {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-                Ok(_) => bail!("staging entry {} already exists", path.display()),
-            }
-        }
-        if let Err(error) = extract_reusable_store(files, raw_home, &staged)
-            .and_then(|()| make_tree_readonly(files, &staged))
+        let staged = staging;
+        let backup = staging_backup(files, self.path, staged)?;
+        if let Err(error) = extract_reusable_store(files, raw_home, staged)
+            .and_then(|()| make_tree_readonly(files, staged))
         {
-            return Err(discard_after_failure(files, &staged, error));
+            return Err(discard_after_failure(files, staged, error));
         }
         // Validate again after preparing the replacement, and validate the
         // actual moved entry before discarding it. A concurrent change can
         // never turn an unrelated directory into a disposable backup.
         let existing = existing_target(files, self.path)
-            .map_err(|error| discard_after_failure(files, &staged, error))?;
+            .map_err(|error| discard_after_failure(files, staged, error))?;
         if existing {
+            require_absent(files, &backup)
+                .map_err(|error| discard_after_failure(files, staged, error))?;
             files
                 .rename(self.path, &backup)
                 .with_context(|| format!("staging existing {}", self.path.display()))
-                .map_err(|error| discard_after_failure(files, &staged, error))?;
+                .map_err(|error| discard_after_failure(files, staged, error))?;
             if let Err(error) = existing_target(files, &backup).and_then(|present| {
                 anyhow::ensure!(present, "staged existing store is missing");
                 Ok(())
             }) {
                 return Err(restore_after_failure(
-                    files, &staged, &backup, self.path, error,
+                    files, staged, &backup, self.path, error,
                 ));
             }
         }
-        if let Err(error) = files.rename(&staged, self.path) {
+        if let Err(error) = files.rename(staged, self.path) {
             let error =
                 anyhow::Error::new(error).context(format!("publishing {}", self.path.display()));
             return Err(if existing {
-                restore_after_failure(files, &staged, &backup, self.path, error)
+                restore_after_failure(files, staged, &backup, self.path, error)
             } else {
-                discard_after_failure(files, &staged, error)
+                discard_after_failure(files, staged, error)
             });
         }
         if existing {

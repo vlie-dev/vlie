@@ -289,6 +289,7 @@ fn retention(name: &str) -> Option<&'static [u64]> {
                 "kotlin-probes-",
                 "lsp-",
                 "memory-",
+                "mutation-report",
                 "nightly-",
                 "oracle-",
             ],

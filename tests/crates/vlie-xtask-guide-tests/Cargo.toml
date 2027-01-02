@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public contract tests for vlie-xtask-guide."
+description = "Verified guide parsing, shell-block execution decisions, and support-page consistency."
 
 [package.metadata.vlie]
 test-crate = true

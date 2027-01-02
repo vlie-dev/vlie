@@ -455,7 +455,17 @@ impl FileSystem for MemoryFileSystem {
         }
         self.writable_parent(&source)?;
         self.writable_parent(&destination)?;
-        let source_kind = self.entry(&source)?.kind();
+        let source_entry = self.entry(&source)?;
+        let source_kind = source_entry.kind();
+        // Linux requires write access to a directory when changing its parent
+        // because the rename changes the directory's `..` entry. Model this
+        // nonprivileged behavior on every host so store tests catch it.
+        if source_kind == EntryKind::Directory
+            && source_entry.readonly
+            && source.parent() != destination.parent()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if let Ok(existing) = self.entry(&destination) {
             match (
                 source_kind == EntryKind::Directory,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Public Gradle store lifecycle and Maven preparation orchestration.
+//! Gradle and Maven test-store preparation contracts.
 
 use vlie_test_support as _;
 
@@ -862,7 +862,7 @@ mod gradle {
         let error = populate(&mut files, "store", "staging").unwrap_err();
         assert!(error.to_string().contains("link.so"));
         assert!(files.entry_kind(Path::new("store")).is_err());
-        assert!(files.entry_kind(Path::new("staging/new")).is_err());
+        assert!(files.entry_kind(Path::new("staging")).is_err());
     }
 
     #[test]
@@ -925,7 +925,7 @@ mod gradle {
                 .is_err()
         );
         assert!(files.readonly(Path::new("store")));
-        assert!(files.entry_kind(Path::new("staging5/old")).is_err());
+        assert!(files.entry_kind(Path::new("staging5.old")).is_err());
     }
 
     #[test]
@@ -935,7 +935,7 @@ mod gradle {
         files.put_file("raw/caches/9.9.3/groovy-dsl/abc/init.class", "new");
         files.set_failure(
             FileOperation::Copy,
-            "staging2/new/caches/9.9.3/groovy-dsl/abc/init.class",
+            "staging2/caches/9.9.3/groovy-dsl/abc/init.class",
             std::io::ErrorKind::PermissionDenied,
         );
         assert!(populate(&mut files, "store", "staging2").is_err());
@@ -946,7 +946,7 @@ mod gradle {
             "class"
         );
         assert!(files.readonly(Path::new("store")));
-        assert!(files.entry_kind(Path::new("staging2/new")).is_err());
+        assert!(files.entry_kind(Path::new("staging2")).is_err());
     }
 
     #[test]
@@ -959,7 +959,7 @@ mod gradle {
         );
         assert!(populate(&mut files, "store", "staging").is_err());
         assert!(files.entry_kind(Path::new("store")).is_err());
-        assert!(files.entry_kind(Path::new("staging/new")).is_err());
+        assert!(files.entry_kind(Path::new("staging")).is_err());
     }
     #[test]
     fn failed_replacement_restores_the_original_and_a_retry_publishes_the_new_store() {
@@ -980,8 +980,8 @@ mod gradle {
             "class"
         );
         assert!(files.readonly(Path::new("store")));
-        assert!(files.entry_kind(Path::new("staging2/old")).is_err());
-        assert!(files.entry_kind(Path::new("staging2/new")).is_err());
+        assert!(files.entry_kind(Path::new("staging2.old")).is_err());
+        assert!(files.entry_kind(Path::new("staging2")).is_err());
         populate(&mut files, "store", "staging3").unwrap();
         assert_eq!(
             files
@@ -1006,29 +1006,29 @@ mod gradle {
         assert_eq!(
             files
                 .read_text(Path::new(
-                    "staging2/old/caches/9.9.3/groovy-dsl/abc/init.class"
+                    "staging2.old/caches/9.9.3/groovy-dsl/abc/init.class"
                 ))
                 .unwrap(),
             "class"
         );
         assert_eq!(
             files
-                .read_text(Path::new(
-                    "staging2/new/caches/9.9.3/groovy-dsl/abc/init.class"
-                ))
+                .read_text(Path::new("staging2/caches/9.9.3/groovy-dsl/abc/init.class"))
                 .unwrap(),
             "new"
         );
         assert!(files.entry_kind(Path::new("store")).is_err());
+        assert!(files.readonly(Path::new("staging2")));
+        assert!(files.readonly(Path::new("staging2.old")));
     }
 
     #[test]
     fn a_failed_backup_move_and_failed_backup_validation_preserve_the_store() {
         for (operation, path) in [
-            (FileOperation::Rename, "staging2/old"),
+            (FileOperation::Rename, "staging2.old"),
             (
                 FileOperation::Metadata,
-                "staging2/old/.vlie-gradle-test-store",
+                "staging2.old/.vlie-gradle-test-store",
             ),
         ] {
             let mut files = raw_store();
@@ -1047,13 +1047,13 @@ mod gradle {
                     .unwrap(),
                 "class"
             );
-            assert!(files.entry_kind(Path::new("staging2/new")).is_err());
+            assert!(files.entry_kind(Path::new("staging2")).is_err());
         }
     }
 
     #[test]
     fn an_existing_staging_entry_never_gets_overwritten() {
-        for path in ["staging/new", "staging/old"] {
+        for path in ["staging/keep", "staging.old"] {
             let mut files = raw_store();
             files.put_file(path, "keep");
             assert!(
@@ -1118,11 +1118,93 @@ mod gradle {
         populate(&mut files, "store", "staging1").unwrap();
         files.fail_once(
             FileOperation::Permissions,
-            "staging2/new",
+            "staging2",
             std::io::ErrorKind::PermissionDenied,
         );
         assert!(populate(&mut files, "store", "staging2").is_err());
         assert!(files.readonly(Path::new("store")));
-        assert!(files.entry_kind(Path::new("staging2/new")).is_err());
+        assert!(files.entry_kind(Path::new("staging2")).is_err());
+    }
+
+    #[test]
+    fn a_sealed_directory_can_be_published_only_within_the_same_parent() {
+        let mut files = raw_store();
+        files.put_directory("elsewhere");
+        populate(&mut files, "store", "staging").unwrap();
+        let error = files
+            .rename(Path::new("store"), Path::new("elsewhere/store"))
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(files.readonly(Path::new("store")));
+        files
+            .rename(Path::new("store"), Path::new("previous"))
+            .unwrap();
+        assert!(files.readonly(Path::new("previous")));
+        files
+            .rename(Path::new("previous"), Path::new("store"))
+            .unwrap();
+        // An existing sealed store also survives a refused cross-parent staging plan.
+        let error = populate(&mut files, "store", "elsewhere/stage").unwrap_err();
+        assert!(error.to_string().contains("same parent"));
+        assert!(files.readonly(Path::new("store")));
+        assert_eq!(
+            files
+                .read_text(Path::new("store/caches/9.9.3/groovy-dsl/abc/init.class"))
+                .unwrap(),
+            "class"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_publication_and_replacement_keep_the_gradle_store_read_only() {
+        use std::{fs, path::Path};
+        use vlie_xtask_core::filesystem::OsFiles;
+
+        // The native adapter runs against the real permission and rename rules.
+        // Reopen directories on teardown so TempDir can remove a sealed store.
+        struct Fixture(tempfile::TempDir);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let mut files = OsFiles;
+                let mut dirs = vec![self.0.path().to_path_buf()];
+                while let Some(dir) = dirs.pop() {
+                    let _ = files.set_readonly(&dir, false);
+                    if let Ok(children) = files.children(&dir) {
+                        dirs.extend(children.into_iter().filter(|path| {
+                            files
+                                .entry_kind(path)
+                                .is_ok_and(|kind| kind == EntryKind::Directory)
+                        }));
+                    }
+                }
+            }
+        }
+        let fixture = Fixture(tempfile::tempdir().unwrap());
+        let root = fixture.0.path();
+        let raw_home = root.join("raw");
+        let cache = Path::new("caches/9.9.3/groovy-dsl/abc/init.class");
+        fs::create_dir_all(raw_home.join(cache).parent().unwrap()).unwrap();
+        let output = root.join("store");
+        let store = GradleStore::new(&output);
+        for (stage, content) in [("first", "class"), ("second", "replacement")] {
+            let staging = root.join(stage);
+            fs::create_dir(&staging).unwrap();
+            fs::write(raw_home.join(cache), content).unwrap();
+            store
+                .populate_from(&mut OsFiles, &raw_home, &staging)
+                .unwrap();
+            assert_eq!(fs::read_to_string(output.join(cache)).unwrap(), content);
+            for path in [
+                output.clone(),
+                output.join("caches"),
+                output.join(cache),
+                output.join(STORE_MARKER),
+            ] {
+                assert!(fs::metadata(path).unwrap().permissions().readonly());
+            }
+            assert!(!staging.exists());
+            assert!(!root.join(format!("{stage}.old")).exists());
+        }
     }
 }

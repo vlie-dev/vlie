@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verification and code generation contracts through their public APIs.
+//! Repository verification, code generation, policy and test-selection
+//! contracts.
 
 use vlie_test_support as _;
 

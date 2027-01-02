@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public contract tests of repository verification and code generation."
+description = "Repository verification, code generation, policy and test-selection contracts."
 
 [package.metadata.vlie]
 test-crate = true

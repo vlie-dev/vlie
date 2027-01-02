@@ -23,16 +23,19 @@ mod cases {
             release(3, "nightly-20261231"),
             release(4, "nightly-20261130"),
         ];
-        let refs = releases
+        let mut refs = releases
             .iter()
             .map(|release| tag(release["tag_name"].as_str().unwrap()))
             .collect::<Vec<_>>();
-        let outdated = outdated(&releases, &refs, 2).unwrap();
-        assert_eq!(
-            outdated.releases,
-            [(1, "nightly-20261229"), (4, "nightly-20261130")]
-        );
-        assert_eq!(outdated.tags, ["nightly-20261229", "nightly-20261130"]);
+        for _ in 0..2 {
+            let result = outdated(&releases, &refs, 2).unwrap();
+            assert_eq!(
+                result.releases,
+                [(1, "nightly-20261229"), (4, "nightly-20261130")]
+            );
+            assert_eq!(result.tags, ["nightly-20261229", "nightly-20261130"]);
+            refs.reverse();
+        }
     }
 
     #[test]

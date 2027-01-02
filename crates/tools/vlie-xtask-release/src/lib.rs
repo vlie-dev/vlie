@@ -137,6 +137,8 @@
 //! | Draft release notes organize sections, retain reviewed notes, and filter references | port contract | — | `tests/release_contracts/notes.rs::draft_orders_sections_retains_reviewed_notes_and_filters_references` |
 //! | Preparation before a tag uses reviewed changes and enforces the version policy | port contract | — | `tests/release_contracts/notes.rs::prep_without_a_tag_uses_reviewed_changes_and_checks_version_policy` |
 //! | Preparation verifies cleanliness and rolls versioned files back after failed Cargo | error path | — | `tests/release_contracts/notes.rs::preparation_checks_cleanliness_stamps_every_file_and_rolls_back_if_cargo_fails` |
+//! | Preparation permits a missing lockfile and preserves its absence on failure | error path | — | `tests/release_contracts/notes.rs::preparation_allows_missing_lock_and_restores_absence_on_failed_cargo_update` |
+//! | Preparation refuses nonregular or unreadable lockfiles before writing | error path | — | `tests/release_contracts/notes.rs::preparation_rejects_nonregular_or_unreadable_lock_before_writing` |
 //! | CLI training uses one file of each language and BOLT one check | port contract | — | `tests/release_contracts/pgo_train.rs::cli_training_uses_one_file_of_each_language_and_bolt_uses_a_single_check` |
 //! | Editor training initializes, indexes, reads, edits, and shuts down | port contract | — | `tests/release_contracts/pgo_train.rs::editor_training_initializes_indexes_reads_edits_and_shuts_down` |
 //! | Agent training runs read-only scripts and Java signature dry-run | port contract | — | `tests/release_contracts/pgo_train.rs::agent_training_runs_read_scripts_and_only_java_signature_in_dry_run_mode` |

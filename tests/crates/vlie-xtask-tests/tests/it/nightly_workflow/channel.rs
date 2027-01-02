@@ -183,8 +183,8 @@ fn prune_deletes_only_nightly_builds_past_the_newest_seven() -> Result<()> {
         [
             "releases/9",
             "releases/8",
-            "git/refs/tags/nightly-20261220",
             "git/refs/tags/nightly-20261221",
+            "git/refs/tags/nightly-20261220",
             "git/refs/tags/nightly-20250101",
         ]
     );
