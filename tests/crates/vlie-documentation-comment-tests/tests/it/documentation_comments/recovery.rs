@@ -540,7 +540,10 @@ fn markdown_reader_rejects_invalid_token_runs() {
     assert!(parse_markdown(&[lines[1].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[lines[0].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[]).is_none());
-    let empty = vlie_documentation_comment::AttachedComment::Markdown(Vec::new());
-    assert!(empty.first_token().is_none());
-    assert!(empty.parse().is_none());
+    let invalid = vlie_documentation_comment::AttachedComment::Markdown {
+        first: lines[0].clone(),
+        rest: vec![lines[2].clone()],
+    };
+    assert_eq!(invalid.first_token(), &lines[0]);
+    assert!(invalid.parse().is_none());
 }

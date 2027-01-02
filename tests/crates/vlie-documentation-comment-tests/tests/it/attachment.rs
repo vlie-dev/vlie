@@ -28,7 +28,14 @@ fn markdown_runs_join_only_across_one_line_break() {
         assert!(!starts_doc_comment(&lines[1]));
         assert!(comment_starting_at(&lines[1]).is_none());
         let comment = comment_starting_at(&lines[0]).unwrap();
-        assert_eq!(comment, AttachedComment::Markdown(lines));
+        assert_eq!(
+            comment,
+            AttachedComment::Markdown {
+                first: lines[0].clone(),
+                rest: lines[1..].to_vec(),
+            }
+        );
+        assert_eq!(comment.first_token(), &lines[0]);
         assert!(comment.parse().unwrap().has_main_description());
     }
     for separator in ["\n\n", "\n// ordinary\n", "\n/** block */\n"] {
@@ -43,17 +50,14 @@ fn markdown_runs_join_only_across_one_line_break() {
         for line in &lines {
             assert!(starts_doc_comment(line));
             assert!(
-                matches!(comment_starting_at(line), Some(AttachedComment::Markdown(run)) if run.len() == 1)
+                matches!(comment_starting_at(line), Some(AttachedComment::Markdown { first, rest }) if &first == line && rest.is_empty())
             );
         }
         let class = root
             .descendants()
             .find(|node| node.kind() == SyntaxKind::CLASS_DECL)
             .unwrap();
-        assert_eq!(
-            attached_comment(&class).unwrap().first_token(),
-            Some(&lines[1])
-        );
+        assert_eq!(attached_comment(&class).unwrap().first_token(), &lines[1]);
     }
 }
 
@@ -95,7 +99,7 @@ fn only_documentable_declarations_are_visited_in_source_order() {
         assert_eq!(
             attached
                 .as_ref()
-                .and_then(AttachedComment::first_token)
+                .map(AttachedComment::first_token)
                 .map(|token| token.text()),
             expected
         );
@@ -212,11 +216,7 @@ fn block_and_mixed_comment_attachment_respects_the_first_declaration_token() {
         }
     }
     assert_eq!(
-        attached_comment(&declaration)
-            .unwrap()
-            .first_token()
-            .unwrap()
-            .text(),
+        attached_comment(&declaration).unwrap().first_token().text(),
         "/// latest"
     );
     assert!(vlie_documentation_comment::deprecated_by_doc_comment(
