@@ -32,12 +32,12 @@ fn counters_track_full_and_incremental_lexes_separately() {
     let files_before = FILES_LEXED.get();
     let tokens_before = TOKENS_LEXED.get();
     let out = java::token_stream("int a = 1;");
-    assert!(FILES_LEXED.get() >= files_before + 1);
+    assert!(FILES_LEXED.get() > files_before);
     assert!(TOKENS_LEXED.get() >= tokens_before + out.tokens.len() as u64);
 
     let kt_files_before = FILES_LEXED.get();
     let kt_out = kotlin::token_stream("val a = 1");
-    assert!(FILES_LEXED.get() >= kt_files_before + 1);
+    assert!(FILES_LEXED.get() > kt_files_before);
     assert!(!kt_out.tokens.is_empty());
 
     // Build a multi-token cache and perform a single-token incremental edit:
@@ -72,8 +72,8 @@ fn counters_track_full_and_incremental_lexes_separately() {
         .iter()
         .filter(|&&off| off >= new_range.start && off < new_range.end)
         .count();
-    assert!(!new_range.is_empty() && (new_range.len() as usize) < src.len());
-    assert!((old_range.len() as usize) < src.len());
+    assert!(!new_range.is_empty() && new_range.len() < src.len());
+    assert!(old_range.len() < src.len());
     assert!(relexed_tokens > 0 && relexed_tokens < total_tokens);
     assert!(TOKENS_LEXED.get() >= tok_before + relexed_tokens as u64);
 }

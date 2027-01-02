@@ -264,8 +264,8 @@ fn token_stream_in_range_handles_valid_invalid_kts_and_unsupported_languages() {
     assert_eq!(sub.tokens, vec![Token::new(SyntaxKind::IDENT, 4)]);
     assert!(sub.diagnostics.is_empty());
 
-    for bad in [0..99, 8..4, 5..8, 4..7] {
-        assert!(token_stream_in_range(Java, src, bad).is_none());
+    for (start, end) in [(0, 99), (8, 4), (5, 8), (4, 7)] {
+        assert!(token_stream_in_range(Java, src, start..end).is_none());
     }
     assert_eq!(
         token_stream_in_range(KotlinScript, "val x = 1", 0..9),

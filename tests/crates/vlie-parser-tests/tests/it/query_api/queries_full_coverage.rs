@@ -1381,8 +1381,8 @@ proptest! {
             parse_java(&java_src, ParseMode::Diet),
             parse_java(&java_src, ParseMode::Full),
         );
-        prop_assert_eq!(java_diet.tree().syntax().text().to_string(), java_src.clone());
-        prop_assert_eq!(java_full.tree().syntax().text().to_string(), java_src);
+        prop_assert_eq!(java_diet.tree().syntax().text(), java_src.as_str());
+        prop_assert_eq!(java_full.tree().syntax().text(), java_src.as_str());
         let mut java_stubs = 0;
         assert_diet_matches_full_outside_stubs(
             java_diet.tree().syntax(),
@@ -1401,8 +1401,8 @@ proptest! {
             parse_kotlin(&kotlin_src, ParseMode::Diet),
             parse_kotlin(&kotlin_src, ParseMode::Full),
         );
-        prop_assert_eq!(kt_diet.tree().syntax().text().to_string(), kotlin_src.clone());
-        prop_assert_eq!(kt_full.tree().syntax().text().to_string(), kotlin_src);
+        prop_assert_eq!(kt_diet.tree().syntax().text(), kotlin_src.as_str());
+        prop_assert_eq!(kt_full.tree().syntax().text(), kotlin_src.as_str());
         let mut kt_stubs = 0;
         assert_diet_matches_full_outside_stubs(
             kt_diet.tree().syntax(),

@@ -190,7 +190,7 @@ fn run_probe<T: Send + 'static>(
         languages,
         kinds,
         on_visit: move |node: &SyntaxNode, ctx: &SyntaxContext| {
-            on_visit(node, ctx, &mut out_ref.lock())
+            on_visit(node, ctx, &mut out_ref.lock());
         },
     });
     let _ = run_checks(
@@ -712,7 +712,7 @@ fn kind_scoped_check_and_default_visit_with_context_forward_metadata_and_visits(
             languages: &[Language::Java],
             kinds: &[],
             on_visit: move |n: &SyntaxNode, ctx: &SyntaxContext| {
-                ctx_ref.lock().push((n.kind(), ctx.java_enclosing_type()))
+                ctx_ref.lock().push((n.kind(), ctx.java_enclosing_type()));
             },
         },
         &[SyntaxKind::METHOD_DECL],

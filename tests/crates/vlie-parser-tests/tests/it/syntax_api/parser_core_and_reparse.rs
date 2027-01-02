@@ -146,7 +146,7 @@ fn run_raw_handles_unread_tokens_and_counts_parse_events() {
             },
             &[],
         );
-        assert!(PARSE_EVENTS.get() >= before + 5 && res.cst().text().to_string() == src);
+        assert!(PARSE_EVENTS.get() >= before + 5 && res.cst().text() == src);
         let kinds: Vec<_> = res.errors.iter().map(|d| d.kind).collect();
         match unread {
             Some(k) => assert_eq!(kinds, [k, k]),
@@ -197,7 +197,7 @@ fn markers_complete_unless_empty_abandon_precede_change_kind_and_chains() {
 
     root.complete(&mut p, K::SOURCE_FILE);
     let (tree, errors) = finish_tree(src, &lexed, p);
-    assert!(errors.is_empty() && tree.text().to_string() == src);
+    assert!(errors.is_empty() && tree.text() == src);
     let outer = tree.first_child().unwrap();
     let middle = outer.first_child().unwrap();
     assert_eq!(
@@ -365,7 +365,7 @@ fn tree_sink_error_spans_expected_reported_at_and_split_tokens() {
         assert!(p.at_end());
         m.complete(&mut p, K::SOURCE_FILE);
         let (tree, errs) = finish_tree(tri, &tri_lex, p);
-        assert!(errs.is_empty() && tree.text().to_string() == tri);
+        assert!(errs.is_empty() && tree.text() == tri);
         tree.children_with_tokens()
             .filter_map(rowan::NodeOrToken::into_token)
             .map(|t| (t.kind(), t.text().to_owned()))
@@ -496,7 +496,7 @@ fn parser_navigation_fuel_limits_remaps_body_context_outer_node_and_rollback() {
     p.bump();
     tm.complete(&mut p, K::ERROR);
     p.rollback(cp);
-    assert!(ROLLBACKS.get() >= rb_before + 1 && EVENTS_DISCARDED.get() >= disc_before + 3);
+    assert!(ROLLBACKS.get() > rb_before && EVENTS_DISCARDED.get() >= disc_before + 3);
 }
 
 #[test]
@@ -532,7 +532,7 @@ fn diet_mode_full_bodies_skip_blocks_and_java_state_defaults() {
     root.complete(&mut p, K::SOURCE_FILE);
 
     let (tree, errors) = finish_tree(src, &lexed, p);
-    assert!(errors.is_empty() && tree.text().to_string() == src);
+    assert!(errors.is_empty() && tree.text() == src);
     let stubs: Vec<_> = tree
         .children()
         .map(|n| (n.kind(), n.text().to_string()))
@@ -1082,7 +1082,8 @@ fn speculation_type_args_missing_braces_property_parts_and_state_keys() {
 
 #[test]
 fn reparse_brace_interior_and_incremental_rejection_paths() {
-    let brace_cases: &[(&[(K, &str)], Option<(u32, u32)>)] = &[
+    type BraceCase<'a> = (&'a [(K, &'a str)], Option<(u32, u32)>);
+    let brace_cases: &[BraceCase<'_>] = &[
         (
             &[
                 (K::WHITESPACE, "  "),

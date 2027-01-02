@@ -253,7 +253,8 @@ public @interface Config {
 
 #[test]
 fn missing_type_declaration_names_and_extends_recovery() {
-    let cases: &[(&str, D, &[(K, usize)])] = &[
+    type Case<'a> = (&'a str, D, &'a [(K, usize)]);
+    let cases: &[Case<'_>] = &[
         (
             "interface 42 { void f(); }",
             D::JExpectedIdent,
@@ -699,7 +700,8 @@ fn module_info_full_directives_and_entry_points() {
 
 #[test]
 fn module_info_missing_module_keyword_after_open_recovery() {
-    let cases: &[(&str, D, &[(K, usize)], &[&str])] = &[
+    type Case<'a> = (&'a str, D, &'a [(K, usize)], &'a [&'a str]);
+    let cases: &[Case<'_>] = &[
         (
             "open m { requires a; }",
             D::JUnexpectedInDeclaration,
@@ -790,7 +792,8 @@ fn module_info_directive_errors_trailing_tokens_and_trailing_dot_regression() {
         assert_eq!(node_texts(&directive, K::NAME_REF), expected_names, "{src}");
     }
 
-    let cases: &[(&str, D, &[(K, usize)])] = &[
+    type Case<'a> = (&'a str, D, &'a [(K, usize)]);
+    let cases: &[Case<'_>] = &[
         (
             "module m { bogus foo; requires a; }",
             D::JExpectedModuleDirective,
@@ -827,7 +830,8 @@ fn module_info_directive_errors_trailing_tokens_and_trailing_dot_regression() {
 
 #[test]
 fn recovery_resync_across_type_decls_body_open_members_and_statements() {
-    let cases: &[(&str, D, &[(K, usize)])] = &[
+    type Case<'a> = (&'a str, D, &'a [(K, usize)]);
+    let cases: &[Case<'_>] = &[
         // ResyncStops::TYPE_DECLARATIONS skips junk up to `class`.
         (
             "int garbage 123 class Ok {}",
