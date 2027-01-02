@@ -245,13 +245,23 @@ fn elvis_through_outer_cast_preserves_original_receiver_facts_once() {
     let db = fixture.db();
     let mut ctx = context(db, sf, 1);
     let chain = expr(&ctx, |e| matches!(e, Expr::SafeCall { .. }));
-    let Expr::SafeCall { receiver: inner, .. } = ctx.bwsm.body.exprs[chain] else {
+    let Expr::SafeCall {
+        receiver: inner, ..
+    } = ctx.bwsm.body.exprs[chain]
+    else {
         panic!("safe call");
     };
-    let outer = expr(&ctx, |e| matches!(e, Expr::Cast { expr, safe: true, .. } if *expr == chain));
+    let outer = expr(
+        &ctx,
+        |e| matches!(e, Expr::Cast { expr, safe: true, .. } if *expr == chain),
+    );
     let c = named(&ctx, "", "C", Nullability::NotNull);
     let string = named(&ctx, "kotlin", "String", Nullability::Nullable);
-    record(&mut ctx, inner, c.with_top_nullability(db, Nullability::Nullable));
+    record(
+        &mut ctx,
+        inner,
+        c.with_top_nullability(db, Nullability::Nullable),
+    );
     record(&mut ctx, outer, string);
     let x = local(&ctx, "x");
     ctx.refinements.defer_continuation();
@@ -279,10 +289,17 @@ fn safe_cast_to_modeled_builtin_keeps_its_type_but_missing_user_class_does_not()
         let x = local(&ctx, "x");
         let mut expected = Vec::new();
         if resolves {
-            expected.push((x.clone(), Narrowing::IsType(ty.with_top_nullability(db, Nullability::NotNull))));
+            expected.push((
+                x.clone(),
+                Narrowing::IsType(ty.with_top_nullability(db, Nullability::NotNull)),
+            ));
         }
         expected.push((x, Narrowing::NotNull));
-        assert_eq!(non_null_facts::<InferenceWalk>(&ctx, cast), expected, "{name}");
+        assert_eq!(
+            non_null_facts::<InferenceWalk>(&ctx, cast),
+            expected,
+            "{name}"
+        );
     }
 }
 
@@ -299,22 +316,38 @@ fn implication_diamond_deduplicates_and_does_not_follow_nullable_type_facts() {
     let e = local(&ctx, "e");
     let nullable = named(&ctx, "kotlin", "String", Nullability::Nullable);
     for (name, facts) in [
-        ("a", vec![(b.clone(), Narrowing::NotNull), (c.clone(), Narrowing::NotNull)]),
+        (
+            "a",
+            vec![
+                (b.clone(), Narrowing::NotNull),
+                (c.clone(), Narrowing::NotNull),
+            ],
+        ),
         ("b", vec![(d.clone(), Narrowing::NotNull)]),
         ("c", vec![(d.clone(), Narrowing::NotNull)]),
         ("d", vec![(e.clone(), Narrowing::IsType(nullable))]),
         ("e", vec![(a.clone(), Narrowing::Null)]),
     ] {
         let id = binding(&ctx, name);
-        ctx.refinements.record_implications(id, VariableImplications {
-            on_not_null: facts, ..Default::default()
-        });
+        ctx.refinements.record_implications(
+            id,
+            VariableImplications {
+                on_not_null: facts,
+                ..Default::default()
+            },
+        );
     }
     let root = ctx.bwsm.body.body_expr.expect("local read");
-    assert_eq!(non_null_facts::<InferenceWalk>(&ctx, root), [
-        (a, Narrowing::NotNull), (b, Narrowing::NotNull), (c, Narrowing::NotNull),
-        (d, Narrowing::NotNull), (e, Narrowing::IsType(nullable)),
-    ]);
+    assert_eq!(
+        non_null_facts::<InferenceWalk>(&ctx, root),
+        [
+            (a, Narrowing::NotNull),
+            (b, Narrowing::NotNull),
+            (c, Narrowing::NotNull),
+            (d, Narrowing::NotNull),
+            (e, Narrowing::IsType(nullable)),
+        ]
+    );
 }
 
 #[test]
@@ -324,12 +357,21 @@ fn elvis_without_cast_uses_only_recorded_safe_call_result_and_call_contracts() {
     fixture.seal_workspace();
     let mut ctx = context(fixture.db(), sf, 1);
     let chain = expr(&ctx, |e| matches!(e, Expr::SafeCall { .. }));
-    let Expr::SafeCall { call: selector, .. } = ctx.bwsm.body.exprs[chain] else { panic!("safe call"); };
+    let Expr::SafeCall { call: selector, .. } = ctx.bwsm.body.exprs[chain] else {
+        panic!("safe call");
+    };
     let y = local(&ctx, "y");
-    ctx.call_contract_narrowings.insert(selector, CallContractNarrowings {
-        on_not_null: vec![(y.clone(), Narrowing::NotNull)], ..Default::default()
-    });
-    assert_eq!(elvis_non_null_facts::<InferenceWalk>(&ctx, chain), [(y, Narrowing::NotNull)]);
+    ctx.call_contract_narrowings.insert(
+        selector,
+        CallContractNarrowings {
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        elvis_non_null_facts::<InferenceWalk>(&ctx, chain),
+        [(y, Narrowing::NotNull)]
+    );
 }
 
 #[test]
@@ -379,11 +421,17 @@ fn safe_cast_to_nullable_target_proves_only_non_null_target_on_success() {
         },
     );
     record(&mut ctx, cast, ty);
-    assert_eq!(non_null_facts::<InferenceWalk>(&ctx, cast), [
-        (x.clone(), Narrowing::IsType(ty.with_top_nullability(ctx.db, Nullability::NotNull))),
-        (x.clone(), Narrowing::NotNull),
-        (y.clone(), Narrowing::NotNull),
-    ]);
+    assert_eq!(
+        non_null_facts::<InferenceWalk>(&ctx, cast),
+        [
+            (
+                x.clone(),
+                Narrowing::IsType(ty.with_top_nullability(ctx.db, Nullability::NotNull))
+            ),
+            (x.clone(), Narrowing::NotNull),
+            (y.clone(), Narrowing::NotNull),
+        ]
+    );
     assert!(!ctx.refinements.has_narrowing(&x));
     assert!(!ctx.refinements.has_narrowing(&y));
 }

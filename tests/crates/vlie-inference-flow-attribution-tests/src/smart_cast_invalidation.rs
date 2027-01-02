@@ -8,8 +8,8 @@ use vlie_hir_queries::{Expr, ReturnScope, WhenCase};
 use vlie_inference_context::context::{CallContractNarrowings, Expected};
 use vlie_inference_flow_attribution::smart_cast_invalidation::{
     alias_assigned, begin_lambda_body, check_unsafe_implicit_invoke, clear_assigned_narrowings,
-    clear_loop_narrowings, clear_narrowings_for_target, invalidate_callback_writes,
-    extension_accepts_nullable_receiver, record_local_implications, record_ruled_out,
+    clear_loop_narrowings, clear_narrowings_for_target, extension_accepts_nullable_receiver,
+    invalidate_callback_writes, record_local_implications, record_ruled_out,
 };
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing, VariableImplications};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
@@ -212,7 +212,6 @@ fn repeatedly_invoked_lambda_clears_its_written_facts_before_body_entry() {
 
 #[test]
 fn exclusions_of_stable_when_subjects_are_recorded_only_in_supported_versions() {
-
     for (version, enabled) in [(KotlinVersion::V2_2, false), (KotlinVersion::V2_3, true)] {
         let (mut fixture, sf) = TestDb::single_kotlin("fun f(x: Boolean) = when(x) { true -> 1 }");
         fixture.seal_workspace();
@@ -281,9 +280,8 @@ fn candidate_receiver_nullability_comes_from_the_declared_extension_receiver() {
 
 #[test]
 fn extension_function_value_requires_an_appropriate_receiver() {
-    let (mut fixture, sf) = TestDb::single_kotlin(
-        "class C\nfun f(x: C?, g: C?.() -> Unit) = x.g()",
-    );
+    let (mut fixture, sf) =
+        TestDb::single_kotlin("class C\nfun f(x: C?, g: C?.() -> Unit) = x.g()");
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 1);
@@ -294,10 +292,19 @@ fn extension_function_value_requires_an_appropriate_receiver() {
     let candidate = Reached::declared(ResolvedName::Local(binding));
     for (receiver, accepts) in [(Some(actual), true), (Some(nonnull), false), (None, false)] {
         let callee = vlie_test_mocks::inference::function_type(
-            db, receiver, &[], Type::new_unit(db), false, Nullability::NotNull,
+            db,
+            receiver,
+            &[],
+            Type::new_unit(db),
+            false,
+            Nullability::NotNull,
         );
         ctx.binding_types.insert(binding, InferTy::Resolved(callee));
-        assert_eq!(extension_accepts_nullable_receiver(&ctx, call, &candidate, actual), accepts, "{receiver:?}");
+        assert_eq!(
+            extension_accepts_nullable_receiver(&ctx, call, &candidate, actual),
+            accepts,
+            "{receiver:?}"
+        );
     }
 }
 
@@ -434,7 +441,6 @@ fn delegated_local_cannot_alias_an_initializer_or_keep_a_callee_smart_cast() {
 
 #[test]
 fn immutable_copy_inherits_value_implications_without_self_reference() {
-
     let source =
         "fun f(source: String?, other: String?) { val value = source; var mutable = source }";
     let (mut fixture, sf) = TestDb::single_kotlin(source);
@@ -492,7 +498,6 @@ fn immutable_copy_inherits_value_implications_without_self_reference() {
 
 #[test]
 fn captured_when_subject_records_one_deferred_identity_check_and_clears_stale_facts() {
-
     let (mut fixture, sf) = TestDb::single_kotlin(
         "fun f(input: Boolean) { var x = input; val change = { x = false }; when(x) { true -> 1 }; when { true -> 1 } }",
     );
@@ -605,19 +610,35 @@ fn non_null_supertype_narrowed_to_function_defers_capture_stability() {
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 0);
-    let call = expr(&ctx, |e| matches!(e, Expr::Call { method_name, .. } if method_name == "g"));
+    let call = expr(
+        &ctx,
+        |e| matches!(e, Expr::Call { method_name, .. } if method_name == "g"),
+    );
     let owner = ctx.func;
     let g = binding(&ctx, "g");
     let base = crate::fixture::named(&ctx, "kotlin", "Any", Nullability::NotNull);
     let function = vlie_test_mocks::inference::function_type(
-        db, None, &[], Type::new_unit(db), false, Nullability::NotNull,
+        db,
+        None,
+        &[],
+        Type::new_unit(db),
+        false,
+        Nullability::NotNull,
     );
     ctx.binding_types.insert(g, InferTy::Resolved(base));
-    ctx.refinements.narrow_target(&NarrowTarget::Local(g), Narrowing::IsType(function));
+    ctx.refinements
+        .narrow_target(&NarrowTarget::Local(g), Narrowing::IsType(function));
     assert!(ctx.has_capture_candidates(owner, g));
     check_unsafe_implicit_invoke(&mut ctx, call, owner, g);
-    let pending = ctx.in_progress.pending_local_smartcasts.get(&call).expect("capture stability");
-    assert_eq!(pending.kind, DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver);
+    let pending = ctx
+        .in_progress
+        .pending_local_smartcasts
+        .get(&call)
+        .expect("capture stability");
+    assert_eq!(
+        pending.kind,
+        DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver
+    );
     assert_eq!(pending.declared, base);
     assert_eq!(pending.narrowed, function);
     assert!(ctx.in_progress.diagnostics.is_empty());
@@ -640,7 +661,9 @@ fn kotlin_loop_prepass_preserves_operator_and_property_writes() {
     let y = local(&ctx, "y");
     let z = local(&ctx, "z");
     let property = NarrowTarget::qualified(local(&ctx, "c"), ["p".into()]);
-    for key in [&x, &y, &z, &property] { ctx.refinements.narrow_target(key, Narrowing::NotNull); }
+    for key in [&x, &y, &z, &property] {
+        ctx.refinements.narrow_target(key, Narrowing::NotNull);
+    }
     clear_loop_narrowings(&mut ctx, loop_id);
     assert!(ctx.refinements.has_narrowing(&x));
     assert!(ctx.refinements.has_narrowing(&y));
@@ -650,7 +673,6 @@ fn kotlin_loop_prepass_preserves_operator_and_property_writes() {
 
 #[test]
 fn typed_safe_call_initializer_retains_receiver_and_null_contract_but_not_selector() {
-
     let source = "class C(val p: String?)\nfun f(x: C?, y: String?) { val value: String? = x?.p }";
     let (mut fixture, sf) = TestDb::single_kotlin(source);
     fixture.seal_workspace();
@@ -663,14 +685,24 @@ fn typed_safe_call_initializer_retains_receiver_and_null_contract_but_not_select
     ctx.refinements.narrow_target(&x, Narrowing::NotNull);
     ctx.refinements.narrow_target(&selector, Narrowing::NotNull);
     ctx.refinements.join_safe_call(init);
-    ctx.call_contract_narrowings.insert(init, CallContractNarrowings {
-        on_null: vec![(y.clone(), Narrowing::Null)], ..Default::default()
-    });
+    ctx.call_contract_narrowings.insert(
+        init,
+        CallContractNarrowings {
+            on_null: vec![(y.clone(), Narrowing::Null)],
+            ..Default::default()
+        },
+    );
     let value = binding(&ctx, "value");
-    InferenceWalk::with_narrowings_of(|_, _| (Vec::new(), Vec::new()), || {
-        record_local_implications::<InferenceWalk>(&mut ctx, value, init, true, false);
-    });
-    let imp = ctx.refinements.implications_for(&NarrowTarget::Local(value)).expect("implications");
+    InferenceWalk::with_narrowings_of(
+        |_, _| (Vec::new(), Vec::new()),
+        || {
+            record_local_implications::<InferenceWalk>(&mut ctx, value, init, true, false);
+        },
+    );
+    let imp = ctx
+        .refinements
+        .implications_for(&NarrowTarget::Local(value))
+        .expect("implications");
     assert_eq!(imp.on_not_null, [(x, Narrowing::NotNull)]);
     assert_eq!(imp.on_null, [(y, Narrowing::Null)]);
     assert!(imp.on_true.is_empty() && imp.on_false.is_empty());
@@ -678,17 +710,25 @@ fn typed_safe_call_initializer_retains_receiver_and_null_contract_but_not_select
 
 #[test]
 fn java_lambda_return_scope_and_implicit_invoke_use_java_rules() {
-
     let source = "class C { void f(Runnable g) { Runnable r = () -> {}; g(); } }";
     let (mut fixture, sf) = TestDb::single_java(source);
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 0);
     let lambda = expr(&ctx, |e| matches!(e, Expr::Lambda { .. }));
-    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else { panic!("lambda"); };
+    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+        panic!("lambda");
+    };
     let call = expr(&ctx, |e| matches!(e, Expr::Call { .. }));
     let g = binding(&ctx, "g");
-    let declared = vlie_test_mocks::inference::function_type(db, None, &[], Type::new_unit(db), false, Nullability::Nullable);
+    let declared = vlie_test_mocks::inference::function_type(
+        db,
+        None,
+        &[],
+        Type::new_unit(db),
+        false,
+        Nullability::Nullable,
+    );
     ctx.binding_types.insert(g, InferTy::Resolved(declared));
     let owner = ctx.func;
     check_unsafe_implicit_invoke(&mut ctx, call, owner, g);
@@ -707,11 +747,25 @@ fn kotlin_lambda_body_uses_implicit_call_label_when_no_written_label_exists() {
     fixture.seal_workspace();
     let mut ctx = context(fixture.db(), sf, 0);
     let lambda = expr(&ctx, |e| matches!(e, Expr::Lambda { .. }));
-    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else { panic!("lambda"); };
+    let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+        panic!("lambda");
+    };
     ctx.implicit_lambda_labels.insert(lambda, "caller".into());
-    begin_lambda_body(&mut ctx, lambda, body, Some(InvocationKind::Optional), Expected::Nothing);
+    begin_lambda_body(
+        &mut ctx,
+        lambda,
+        body,
+        Some(InvocationKind::Optional),
+        Expected::Nothing,
+    );
     let frame = ctx.lambda_return_frames.last().expect("return frame");
-    assert_eq!(frame.scope, vlie_hir_queries::ReturnScope::KotlinLambda { label: None, call_label: Some("caller".into()) });
+    assert_eq!(
+        frame.scope,
+        vlie_hir_queries::ReturnScope::KotlinLambda {
+            label: None,
+            call_label: Some("caller".into())
+        }
+    );
     assert_eq!(frame.invocation, Some(InvocationKind::Optional));
     assert!(frame.returns.is_empty());
 }
@@ -726,12 +780,22 @@ fn implicit_invoke_ignores_non_functions_and_unprintable_nullable_functions() {
     let g = binding(&ctx, "g");
     let owner = ctx.func;
     let any = crate::fixture::named(&ctx, "kotlin", "Any", Nullability::NotNull);
-    let unprintable = vlie_test_mocks::inference::function_type(db, None, &[], Type::new_error(db), false, Nullability::Nullable);
+    let unprintable = vlie_test_mocks::inference::function_type(
+        db,
+        None,
+        &[],
+        Type::new_error(db),
+        false,
+        Nullability::Nullable,
+    );
     for ty in [any, unprintable] {
         ctx.binding_types.insert(g, InferTy::Resolved(ty));
         check_unsafe_implicit_invoke(&mut ctx, call, owner, g);
         assert!(ctx.in_progress.diagnostics.is_empty(), "{ty:?}");
-        assert!(ctx.in_progress.pending_local_smartcasts.is_empty(), "{ty:?}");
+        assert!(
+            ctx.in_progress.pending_local_smartcasts.is_empty(),
+            "{ty:?}"
+        );
     }
 }
 

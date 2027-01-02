@@ -98,10 +98,20 @@ fn structural_equality_depends_on_the_effective_equals_declaration() {
         ("class Plain", 1, "Plain", true),
         ("enum class Mode { ON, OFF }", 1, "Mode", true),
         ("expect enum class Mode { ON, OFF }", 1, "Mode", false),
-        ("expect interface Marker\nclass Plain : Marker", 2, "Plain", true),
+        (
+            "expect interface Marker\nclass Plain : Marker",
+            2,
+            "Plain",
+            true,
+        ),
         ("value class Value(val n: Int)", 1, "Value", false),
         ("expect class Expect", 1, "Expect", false),
-        ("class Extension { fun String.equals(other: Any?) = true }", 1, "Extension", true),
+        (
+            "class Extension { fun String.equals(other: Any?) = true }",
+            1,
+            "Extension",
+            true,
+        ),
         (
             "class Overloaded { fun equals(other: Overloaded) = true }",
             1,
@@ -186,15 +196,20 @@ fn type_parameter_equality_depends_on_the_compiler_and_the_parameter_bound() {
         };
         let parameter = Type::new(
             db,
-            TypeKind::TypeParam { owner: *owner, index: 0 },
+            TypeKind::TypeParam {
+                owner: *owner,
+                index: 0,
+            },
             Nullability::NotNull,
         );
         let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
         record(&mut ctx, lhs, parameter);
         record(&mut ctx, rhs, any);
         let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
-        let expected = narrows.then_some((local(&ctx, "b"), Narrowing::IsType(parameter)))
-            .into_iter().collect::<Vec<_>>();
+        let expected = narrows
+            .then_some((local(&ctx, "b"), Narrowing::IsType(parameter)))
+            .into_iter()
+            .collect::<Vec<_>>();
         assert_eq!(yes, expected, "{compiler:?}, {bound}");
         assert!(no.is_empty(), "{compiler:?}, {bound}");
     }
@@ -225,8 +240,10 @@ fn java_reference_equality_does_not_transfer_kotlin_equal_type_facts() {
         record(&mut ctx, lhs, b);
         record(&mut ctx, rhs, a);
         let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
-        let expected = (!java).then_some((local(&ctx, "a"), Narrowing::IsType(b)))
-            .into_iter().collect::<Vec<_>>();
+        let expected = (!java)
+            .then_some((local(&ctx, "a"), Narrowing::IsType(b)))
+            .into_iter()
+            .collect::<Vec<_>>();
         assert_eq!(yes, expected, "java={java}");
         assert!(no.is_empty(), "java={java}");
     }
@@ -234,14 +251,15 @@ fn java_reference_equality_does_not_transfer_kotlin_equal_type_facts() {
 
 #[test]
 fn equality_refines_non_null_left_with_nullable_right_type_without_propagating_nullability() {
-    let (mut fixture, sf) = TestDb::single_kotlin(
-        "open class A\nclass B: A()\nfun f(a: A, b: B?) = a === b",
-    );
+    let (mut fixture, sf) =
+        TestDb::single_kotlin("open class A\nclass B: A()\nfun f(a: A, b: B?) = a === b");
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 2);
     let id = ctx.bwsm.body.body_expr.expect("comparison");
-    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
+        panic!("comparison");
+    };
     let a = named(&ctx, "", "A", Nullability::NotNull);
     let b = named(&ctx, "", "B", Nullability::Nullable);
     record(&mut ctx, lhs, a);
@@ -249,9 +267,17 @@ fn equality_refines_non_null_left_with_nullable_right_type_without_propagating_n
     let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
     let a_place = local(&ctx, "a");
     let b_place = local(&ctx, "b");
-    assert_eq!(yes, [(b_place.clone(), Narrowing::NotNull),
-        (a_place, Narrowing::IsType(b.with_top_nullability(db, Nullability::NotNull))),
-        (b_place, Narrowing::IsType(a))]);
+    assert_eq!(
+        yes,
+        [
+            (b_place.clone(), Narrowing::NotNull),
+            (
+                a_place,
+                Narrowing::IsType(b.with_top_nullability(db, Nullability::NotNull))
+            ),
+            (b_place, Narrowing::IsType(a))
+        ]
+    );
     assert!(no.is_empty());
 }
 
@@ -263,8 +289,18 @@ fn right_operand_write_drops_left_equal_type_fact() {
     fixture.seal_workspace();
     let db = fixture.db();
     let mut ctx = context(db, sf, 2);
-    let id = expr(&ctx, |e| matches!(e, Expr::BinaryOp { op: vlie_hir_queries::BinaryOp::RefEq, .. }));
-    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let id = expr(&ctx, |e| {
+        matches!(
+            e,
+            Expr::BinaryOp {
+                op: vlie_hir_queries::BinaryOp::RefEq,
+                ..
+            }
+        )
+    });
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
+        panic!("comparison");
+    };
     let a = named(&ctx, "", "A", Nullability::NotNull);
     let b = named(&ctx, "", "B", Nullability::NotNull);
     record(&mut ctx, lhs, a);
@@ -284,13 +320,18 @@ fn numeric_literal_identity_and_ordinary_numeric_equality_do_not_transfer_types(
         let db = fixture.db();
         let mut ctx = context(db, sf, 0);
         let id = ctx.bwsm.body.body_expr.expect("comparison");
-        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+        let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
+            panic!("comparison");
+        };
         let number = named(&ctx, "kotlin", "Int", Nullability::NotNull);
         let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
         record(&mut ctx, lhs, number);
         record(&mut ctx, rhs, any);
         let (yes, no) = extract_narrowings::<InferenceWalk>(&ctx, id, |_| None);
-        let expected = literal.then_some((local(&ctx, "b"), Narrowing::NotNull)).into_iter().collect::<Vec<_>>();
+        let expected = literal
+            .then_some((local(&ctx, "b"), Narrowing::NotNull))
+            .into_iter()
+            .collect::<Vec<_>>();
         assert_eq!(yes, expected, "{condition}");
         assert!(no.is_empty(), "{condition}");
     }
@@ -311,7 +352,9 @@ fn kotlin_equality_of_final_java_class_ignores_static_equals_method() {
     let db = fixture.db();
     let mut ctx = context(db, sf, 0);
     let id = ctx.bwsm.body.body_expr.expect("comparison");
-    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else { panic!("comparison"); };
+    let Expr::BinaryOp { lhs, rhs, .. } = ctx.bwsm.body.exprs[id] else {
+        panic!("comparison");
+    };
     let j = named(&ctx, "", "J", Nullability::NotNull);
     let any = named(&ctx, "kotlin", "Any", Nullability::NotNull);
     record(&mut ctx, lhs, j);

@@ -250,10 +250,9 @@ that can occur after the closure is declared.
 When a bare Kotlin call invokes a local var whose smart cast REQ-6405
 judges unstable at the call, and its narrowing is required for the
 callee to have a non-null function type, the type inference MUST report
-K17006
-SmartcastImpossibleOnImplicitInvokeReceiver. Invoking the non-null
-result of an explicit assertion (`g!!()`) MUST remain valid when the
-call otherwise satisfies the function type.
+K17006 SmartcastImpossibleOnImplicitInvokeReceiver. Invoking the
+non-null result of an explicit assertion (`g!!()`) MUST remain valid
+when the call otherwise satisfies the function type.
 
 ## REQ-6407
 

@@ -21,12 +21,12 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                              |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                      |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                            |
-| Gold fixtures     | `260` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
+| Metric            | Value                                                                                                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                                                                                                                                      |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                                                                                                                                              |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                                                                                                                                    |
+| Gold fixtures     | `260` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                                                                                                                                          |
 | Emitting crate    | `vlie-inference-flow-attribution` (`smart_cast_application.rs`, `smart_cast_invalidation.rs`), `vlie-inference-type-attribution` (`member_type_projection.rs`), `vlie-inference-context` (`context/fixup.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
 
 ## Scope
@@ -41,10 +41,10 @@ reason.
 
 - Every code in this theme is a model by-product of
   `vlie-inference-bodies`, emitted during the inference walk
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`
-  and `smart_cast_invalidation.rs`) or settled in
-  `vlie-inference-context`, `context/fixup.rs`, and
-  `vlie-inference-call-selection`, `unstable_smartcast.rs`.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs` and
+  `smart_cast_invalidation.rs`) or settled in `vlie-inference-context`,
+  `context/fixup.rs`, and `vlie-inference-call-selection`,
+  `unstable_smartcast.rs`.
 - `kotlinc` reports member and captured-local stability failures through
   FIR `SMARTCAST_IMPOSSIBLE` (distinguished by reason description) plus
   `SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER`; Vlie assigns each
@@ -100,13 +100,12 @@ lint category, and `Counterpart::Kotlinc` in
   explicit reads of a single receiver, including labeled `this`
   (`SPC-0560`). Facts transferred from a non-null safe-call or safe-cast
   result use these same keys and stability checks.
-- `member_smartcast`
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`), invoked
-  for `ResolvedName::Member` and `ResolvedName::Extension`
-  single-segment paths and (through `field_smartcast`) for
-  field-access reads, `this.x` and qualified paths `a.x` and `a.b.x`
-  (`SPC-0560`), checks for an active narrowing first and only then
-  queries `member_property_stability` or
+- `member_smartcast` (`vlie-inference-flow-attribution`,
+  `smart_cast_application.rs`), invoked for `ResolvedName::Member` and
+  `ResolvedName::Extension` single-segment paths and (through
+  `field_smartcast`) for field-access reads, `this.x` and qualified
+  paths `a.x` and `a.b.x` (`SPC-0560`), checks for an active narrowing
+  first and only then queries `member_property_stability` or
   `narrow_places::receiver_chain_stability`. It narrows a `Nullable` or
   platform (`Unknown`) member property and records any stability error
   (naming the offending intermediate or leaf property) in
@@ -122,11 +121,11 @@ lint category, and `Counterpart::Kotlinc` in
   narrowing applies. Re-attribution clears the earlier expression's
   smart-cast marker, lowering type record, and deferred member stability
   demands before computing new ones.
-- `apply_local_smartcast`
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`), invoked
-  for `Path` (`infer_path`) and `LocalRef` (`walk::expr::eval_one`)
-  reads, defers `K17005` stability checks for bindings with candidate
-  closure writes (`pending_local_smartcasts`, keyed by the read) until
+- `apply_local_smartcast` (`vlie-inference-flow-attribution`,
+  `smart_cast_application.rs`), invoked for `Path` (`infer_path`) and
+  `LocalRef` (`walk::expr::eval_one`) reads, defers `K17005` stability
+  checks for bindings with candidate closure writes
+  (`pending_local_smartcasts`, keyed by the read) until
   `InferenceContext::fixup`, where `captured_mutable_locals` judges
   every recorded read against the body's complete `in_place_closures`
   set and grounded stored-value types, clears
@@ -141,19 +140,18 @@ lint category, and `Counterpart::Kotlinc` in
   local-looking representation, including mutable primary constructor
   properties read in member initializers and `init` blocks. Constructor
   header reads remain parameter reads.
-- `check_unsafe_implicit_invoke`
-  (`vlie-inference-flow-attribution`, `smart_cast_invalidation.rs`)
-  checks a bare-call local callee (`g`), reporting `K12006` when the
-  narrowed type stays `Nullable` and deferring `K17006` to `fixup` via
-  `pending_local_smartcasts` when the base type is nullable or is not
-  a function type, the narrowing reaches a non-null function type
-  (including an explicit Kotlin function-class type), and the binding
-  has candidate closure writes. A local-looking property
-  invokes with its appropriate property stability diagnostic instead.
+- `check_unsafe_implicit_invoke` (`vlie-inference-flow-attribution`,
+  `smart_cast_invalidation.rs`) checks a bare-call local callee (`g`),
+  reporting `K12006` when the narrowed type stays `Nullable` and
+  deferring `K17006` to `fixup` via `pending_local_smartcasts` when the
+  base type is nullable or is not a function type, the narrowing reaches
+  a non-null function type (including an explicit Kotlin function-class
+  type), and the binding has candidate closure writes. A local-looking
+  property invokes with its appropriate property stability diagnostic
+  instead.
 
-- `member_callee_cast`
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`) and
-  `invoke_member_callee`
+- `member_callee_cast` (`vlie-inference-flow-attribution`,
+  `smart_cast_application.rs`) and `invoke_member_callee`
   (`crates/infer/vlie-inference-candidate-mapping/src/property_invoke_candidates.rs`)
   check a member property called as a value, bare (`f()`), through
   `this` (`this.f()`), or through a qualified receiver (`c.f()`). A
@@ -300,8 +298,8 @@ kotlinc does, and the first that applies names the code:
   stability report is dropped, so an unstable property read cannot prove
   another receiver non-null through a comparison. (REQ-6401)
 - **Stage and range**: type inference
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
-  on the property-read expression.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`);
+  anchored on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that."`
 - **Counterpart**:
@@ -315,8 +313,8 @@ kotlinc does, and the first that applies names the code:
   property among them, or on a delegated property of a class file.
   (REQ-6402)
 - **Stage and range**: type inference
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
-  on the property-read expression.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`);
+  anchored on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that."`
 - **Counterpart**:
@@ -332,8 +330,8 @@ kotlinc does, and the first that applies names the code:
   version before 2.3 a class-delegated property reports nothing, as
   kotlinc only warns there. (REQ-6403)
 - **Stage and range**: type inference
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
-  on the property-read expression.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`);
+  anchored on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that."`
 - **Counterpart**:
@@ -350,8 +348,8 @@ kotlinc does, and the first that applies names the code:
   and so is any of these read through a value of a final type, such as a
   final subclass or an object. (REQ-6404)
 - **Stage and range**: type inference
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
-  on the property-read expression.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`);
+  anchored on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is an open property that a subclass could override. Copy it to a local 'val' first, then use that."`
 - **Counterpart**:
@@ -368,8 +366,8 @@ kotlinc does, and the first that applies names the code:
   or anonymous class is source in its enclosing body's module.
   (REQ-6407)
 - **Stage and range**: type inference
-  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`); anchored
-  on the property-read expression.
+  (`vlie-inference-flow-attribution`, `smart_cast_application.rs`);
+  anchored on the property-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that."`
 - **Counterpart**:
@@ -542,20 +540,19 @@ kotlinc does, and the first that applies names the code:
 
 #### K17006 SmartcastImpossibleOnImplicitInvokeReceiver
 
-- **Trigger**: in `check_unsafe_implicit_invoke`, a bare call
-  (`g`) invokes a local binding whose narrowing is needed to reach a
-  non-null function type or explicit Kotlin function-class type, at a
-  call that the `K17005` capture scan
-  and position rule judge unstable. A member-property callee reports its
-  member-property code instead (`member_callee_cast`). (REQ-6406,
-  REQ-8517)
+- **Trigger**: in `check_unsafe_implicit_invoke`, a bare call (`g`)
+  invokes a local binding whose narrowing is needed to reach a non-null
+  function type or explicit Kotlin function-class type, at a call that
+  the `K17005` capture scan and position rule judge unstable. A
+  member-property callee reports its member-property code instead
+  (`member_callee_cast`). (REQ-6406, REQ-8517)
 - **Structural separation**: `K17006` stays separate from `K17005`
   because `Expr::Call` carries no callee `ExprId` for a bare
   implicit-invoke call (`g`), so stability is checked in
-  `check_unsafe_implicit_invoke` rather than
-  `apply_local_smartcast`. An explicit assertion followed by
-  invocation (`g!!()`) uses the assertion result as its receiver and
-  needs no implicit non-null refinement of the captured local.
+  `check_unsafe_implicit_invoke` rather than `apply_local_smartcast`. An
+  explicit assertion followed by invocation (`g!!()`) uses the assertion
+  result as its receiver and needs no implicit non-null refinement of
+  the captured local.
 - **Stage and range**: type inference
   (`vlie-inference-flow-attribution`, `smart_cast_invalidation.rs`);
   anchored on the call expression.
@@ -711,7 +708,7 @@ nothing. A row with `-` names a kind of condition the code cannot have.
 | `K17006` | `read-in-earlier-closure`                          | fires     | an implicit invoke in a lambda, local function or member resolved before the capturing write                                                                                                      |
 | `K17006` | `read-before-closure`                              | near-miss | an implicit invoke before the lambda that reassigns the callee local                                                                                                                              |
 | `K17006` | `read-in-in-place-closure`                         | near-miss | an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                                                                                 |
-| `K17006` | `non-function-supertype`                           | fires     | an unstable non-null local declared as a non-function supertype and narrowed by a test to an invokable Kotlin function type or function class |
+| `K17006` | `non-function-supertype`                           | fires     | an unstable non-null local declared as a non-function supertype and narrowed by a test to an invokable Kotlin function type or function class                                                     |
 | `K17006` | `type-preserving-write`                            | near-miss | every escaping write stores a non-null function of the narrowed type                                                                                                                              |
 | `K17006` | `type-breaking-write`                              | fires     | an escaping write stores a nullable function value                                                                                                                                                |
 | `K17006` | `explicit-null-assertion`                          | near-miss | an explicit non-null assertion on a captured nullable function followed by invocation                                                                                                             |

@@ -304,7 +304,9 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     let non_null = equality_non_null_subject(ctx, &subject, value);
                     all.matched_non_null = non_null == Some(subject);
                     if non_null == Some(*value) {
-                        all.value.matched.extend(non_null_facts::<Walk>(ctx, *value));
+                        all.value
+                            .matched
+                            .extend(non_null_facts::<Walk>(ctx, *value));
                     }
                     let (of_subject, of_value) = crate::equality::equal_type_facts::<Walk>(
                         ctx,

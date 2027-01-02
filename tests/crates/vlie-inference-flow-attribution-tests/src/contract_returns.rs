@@ -148,12 +148,18 @@ fn invalid_argument_mapping_does_not_apply_selected_contract() {
     let args = args.clone();
     ctx.in_progress.path_resolutions.insert(
         call,
-        ResolvedName::TopLevelFn { file: ctx.file, item_index: 0 },
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 0,
+        },
     );
     let x = local(&ctx, "x");
     ctx.refinements.narrow_target(&x, Narrowing::Null);
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-    assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), [(x, Narrowing::Null)]);
+    assert_eq!(
+        ctx.refinements.facts().collect::<Vec<_>>(),
+        [(x, Narrowing::Null)]
+    );
     assert!(!ctx.call_contract_narrowings.contains_key(&call));
 }
 
@@ -267,48 +273,87 @@ fn null_return_contract_transfers_local_and_argument_null_implications() {
     let y = local(&ctx, "y");
     let z = local(&ctx, "z");
     let binding = crate::fixture::binding(&ctx, "x");
-    ctx.refinements.record_implications(binding, VariableImplications {
-        on_null: vec![(y.clone(), Narrowing::Null)],
-        ..Default::default()
-    });
-    ctx.call_contract_narrowings.insert(args[0], CallContractNarrowings {
-        on_null: vec![(z.clone(), Narrowing::Null)],
-        ..Default::default()
-    });
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-        file: ctx.file, item_index: 0,
-    });
+    ctx.refinements.record_implications(
+        binding,
+        VariableImplications {
+            on_null: vec![(y.clone(), Narrowing::Null)],
+            ..Default::default()
+        },
+    );
+    ctx.call_contract_narrowings.insert(
+        args[0],
+        CallContractNarrowings {
+            on_null: vec![(z.clone(), Narrowing::Null)],
+            ..Default::default()
+        },
+    );
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 0,
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-    let facts = ctx.call_contract_narrowings.get(&call).expect("conditional facts");
-    assert_eq!(facts.on_true, [(y, Narrowing::Null), (x, Narrowing::Null), (z, Narrowing::Null)]);
+    let facts = ctx
+        .call_contract_narrowings
+        .get(&call)
+        .expect("conditional facts");
+    assert_eq!(
+        facts.on_true,
+        [
+            (y, Narrowing::Null),
+            (x, Narrowing::Null),
+            (z, Narrowing::Null)
+        ]
+    );
     assert!(facts.on_false.is_empty());
 }
 
 #[test]
 fn invocation_only_and_mixed_contracts_apply_only_return_effects() {
     for mixed in [false, true] {
-        let extra = if mixed { "; returns() implies (x != null)" } else { "" };
-        let source = format!(r#"
+        let extra = if mixed {
+            "; returns() implies (x != null)"
+        } else {
+            ""
+        };
+        let source = format!(
+            r#"
             import kotlin.contracts.*
             inline fun guard(x: String?, block: () -> Unit) {{
                 contract {{ callsInPlace(block, InvocationKind.EXACTLY_ONCE){extra} }}
                 block()
             }}
             fun f(a: String?) = guard(a) {{}}
-        "#);
+        "#
+        );
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
         fixture.seal_workspace();
         let mut ctx = context(fixture.db(), sf, 1);
         let call = ctx.bwsm.body.body_expr.expect("call");
-        let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+        let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+            panic!("call");
+        };
         let args = args.clone();
-        ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-            file: ctx.file, item_index: 0,
-        });
+        ctx.in_progress.path_resolutions.insert(
+            call,
+            ResolvedName::TopLevelFn {
+                file: ctx.file,
+                item_index: 0,
+            },
+        );
         let a = local(&ctx, "a");
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-        let expected = mixed.then_some((a, Narrowing::NotNull)).into_iter().collect::<Vec<_>>();
-        assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), expected, "mixed={mixed}");
+        let expected = mixed
+            .then_some((a, Narrowing::NotNull))
+            .into_iter()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ctx.refinements.facts().collect::<Vec<_>>(),
+            expected,
+            "mixed={mixed}"
+        );
         assert!(ctx.call_contract_narrowings.is_empty(), "mixed={mixed}");
     }
 }
@@ -331,17 +376,39 @@ fn selected_member_path_maps_value_parameters_and_negated_conjunction_proves_not
     let db = fixture.db();
     let mut ctx = context(db, sf, 1);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, receiver, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let Expr::Call { args, receiver, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
     let args = args.clone();
     let receiver = *receiver;
     let ty = crate::fixture::named(&ctx, "", "C", vlie_type_model::Nullability::NotNull);
-    let vlie_type_model::TypeKind::Applied { base: owner, .. } = ty.kind(db) else { panic!("class"); };
-    let member_index = ctx.type_decl(*owner).members(db).iter().find(|m| m.name.as_str() == "probe").expect("member").member_index;
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Member { owner: *owner, member_index });
+    let vlie_type_model::TypeKind::Applied { base: owner, .. } = ty.kind(db) else {
+        panic!("class");
+    };
+    let member_index = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|m| m.name.as_str() == "probe")
+        .expect("member")
+        .member_index;
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::Member {
+            owner: *owner,
+            member_index,
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, receiver, &args, &[]);
     let facts = ctx.call_contract_narrowings.get(&call).expect("contract");
     assert!(facts.on_true.is_empty());
-    assert_eq!(facts.on_false, [(local(&ctx, "y"), Narrowing::NotNull), (local(&ctx, "x"), Narrowing::NotNull)]);
+    assert_eq!(
+        facts.on_false,
+        [
+            (local(&ctx, "y"), Narrowing::NotNull),
+            (local(&ctx, "x"), Narrowing::NotNull)
+        ]
+    );
 }
 
 #[test]
@@ -358,29 +425,54 @@ fn facade_contract_uses_named_parameter_after_vararg_and_resolves_type_conclusio
     let db = fixture.db();
     let mut ctx = context(db, sf, 1);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
     let args = args.clone();
     let owner = vlie_declaration_index::source_facade(db, sf).expect("facade");
-    ctx.in_progress.call_resolutions.insert(call, Some((owner, 0)));
-    let string = crate::fixture::named(&ctx, "kotlin", "String", vlie_type_model::Nullability::NotNull);
+    ctx.in_progress
+        .call_resolutions
+        .insert(call, Some((owner, 0)));
+    let string = crate::fixture::named(
+        &ctx,
+        "kotlin",
+        "String",
+        vlie_type_model::Nullability::NotNull,
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-    assert_eq!(ctx.refinements.facts().collect::<Vec<_>>(), [(local(&ctx, "a"), Narrowing::IsType(string))]);
+    assert_eq!(
+        ctx.refinements.facts().collect::<Vec<_>>(),
+        [(local(&ctx, "a"), Narrowing::IsType(string))]
+    );
     assert!(ctx.call_contract_narrowings.is_empty());
 }
 
 #[test]
 fn java_call_does_not_apply_selected_kotlin_return_contract() {
     let (mut fixture, sf) = TestDb::single_java("class J { void f(String x) { guard(x); } }");
-    let (_, contract_file) = fixture.add_kotlin(r#"
+    let (_, contract_file) = fixture.add_kotlin(
+        r#"
         import kotlin.contracts.*
         fun guard(a: String?) { contract { returns() implies (a != null) } }
-    "#);
+    "#,
+    );
     fixture.seal_workspace();
     let mut ctx = context(fixture.db(), sf, 0);
-    let call = expr(&ctx, |e| matches!(e, Expr::Call { method_name, .. } if method_name == "guard"));
-    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let call = expr(
+        &ctx,
+        |e| matches!(e, Expr::Call { method_name, .. } if method_name == "guard"),
+    );
+    let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
+        panic!("call");
+    };
     let args = args.clone();
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn { file: contract_file, item_index: 0 });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: contract_file,
+            item_index: 0,
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
     assert!(ctx.refinements.facts().next().is_none());
     assert!(ctx.call_contract_narrowings.is_empty());
@@ -415,15 +507,22 @@ fn selected_overload_wins_over_the_prior_path_resolution() {
     let x = local(&ctx, "x");
     let y = local(&ctx, "y");
     let owner = vlie_declaration_index::source_facade(db, sf).expect("facade");
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-        file: ctx.file, item_index: 0,
-    });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 0,
+        },
+    );
     for (selected, expected) in [(Some((owner, 1)), true), (None, false)] {
         ctx.in_progress.call_resolutions.insert(call, selected);
         ctx.call_contract_narrowings.remove(&call);
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
         if expected {
-            let facts = ctx.call_contract_narrowings.get(&call).expect("selected overload");
+            let facts = ctx
+                .call_contract_narrowings
+                .get(&call)
+                .expect("selected overload");
             assert_eq!(facts.on_true, [(x.clone(), Narrowing::Null)]);
             assert_eq!(facts.on_false, [(y.clone(), Narrowing::NotNull)]);
             assert!(facts.on_null.is_empty());
@@ -464,20 +563,36 @@ fn normal_and_conditional_contracts_keep_their_outcomes_separate() {
     let x = local(&ctx, "x");
     let y = local(&ctx, "y");
     let z = local(&ctx, "z");
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-        file: ctx.file, item_index: 0,
-    });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 0,
+        },
+    );
     ctx.refinements.narrow_target(&y, Narrowing::NotNull);
-    ctx.call_contract_narrowings.insert(args[2], CallContractNarrowings {
-        on_not_null: vec![(x.clone(), Narrowing::NotNull)],
-        ..Default::default()
-    });
+    ctx.call_contract_narrowings.insert(
+        args[2],
+        CallContractNarrowings {
+            on_not_null: vec![(x.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-    let facts = ctx.call_contract_narrowings.get(&call).expect("conditional facts");
+    let facts = ctx
+        .call_contract_narrowings
+        .get(&call)
+        .expect("conditional facts");
     assert_eq!(facts.on_true, [(y.clone(), Narrowing::Null)]);
     assert_eq!(facts.on_false, [(y.clone(), Narrowing::NotNull)]);
     assert_eq!(facts.on_null, [(z.clone(), Narrowing::Null)]);
-    assert_eq!(facts.on_not_null, [(x.clone(), Narrowing::NotNull), (z.clone(), Narrowing::NotNull)]);
+    assert_eq!(
+        facts.on_not_null,
+        [
+            (x.clone(), Narrowing::NotNull),
+            (z.clone(), Narrowing::NotNull)
+        ]
+    );
     let normal = ctx.refinements.facts().collect::<Vec<_>>();
     assert_eq!(normal.len(), 2);
     assert!(normal.contains(&(x, Narrowing::NotNull)));
@@ -504,18 +619,28 @@ fn unmapped_default_parameter_drops_only_its_own_condition() {
     let db = fixture.db();
     let mut ctx = context(db, sf, 2);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, type_args, .. } = &ctx.bwsm.body.exprs[call] else {
+    let Expr::Call {
+        args, type_args, ..
+    } = &ctx.bwsm.body.exprs[call]
+    else {
         panic!("call");
     };
     let args = args.clone();
     let type_args = type_args.clone();
     let payload = crate::fixture::named(&ctx, "", "Payload", vlie_type_model::Nullability::NotNull);
     let a = local(&ctx, "a");
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-        file: ctx.file, item_index: 0,
-    });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 0,
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &type_args);
-    let facts = ctx.call_contract_narrowings.get(&call).expect("mapped facts");
+    let facts = ctx
+        .call_contract_narrowings
+        .get(&call)
+        .expect("mapped facts");
     assert_eq!(facts.on_true, [(a.clone(), Narrowing::IsType(payload))]);
     assert_eq!(facts.on_false, [(a, Narrowing::IsNotType(payload))]);
     assert!(facts.on_null.is_empty());
@@ -546,28 +671,51 @@ fn return_contract_on_safe_cast_result_transfers_only_non_null_outcome_to_cast_o
         panic!("call");
     };
     let args = args.clone();
-    let Expr::Cast { expr: operand, safe: true, .. } = ctx.bwsm.body.exprs[args[0]] else {
+    let Expr::Cast {
+        expr: operand,
+        safe: true,
+        ..
+    } = ctx.bwsm.body.exprs[args[0]]
+    else {
         panic!("safe cast");
     };
     let x = local(&ctx, "x");
     let y = local(&ctx, "y");
     let payload = crate::fixture::named(&ctx, "", "Payload", vlie_type_model::Nullability::NotNull);
-    let any = crate::fixture::named(&ctx, "kotlin", "Any", vlie_type_model::Nullability::Nullable);
+    let any = crate::fixture::named(
+        &ctx,
+        "kotlin",
+        "Any",
+        vlie_type_model::Nullability::Nullable,
+    );
     crate::fixture::record(&mut ctx, operand, any);
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::TopLevelFn {
-        file: ctx.file, item_index: 1,
-    });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::TopLevelFn {
+            file: ctx.file,
+            item_index: 1,
+        },
+    );
     // The safe expression itself can establish call-result facts, but a
     // failed cast does not establish that its operand was null.
-    ctx.call_contract_narrowings.insert(args[0], CallContractNarrowings {
-        on_not_null: vec![(y.clone(), Narrowing::NotNull)],
-        ..Default::default()
-    });
-    for (cast_type, expected) in [(payload.or_null(db), true), (vlie_type_model::Type::new_error(db), false)] {
+    ctx.call_contract_narrowings.insert(
+        args[0],
+        CallContractNarrowings {
+            on_not_null: vec![(y.clone(), Narrowing::NotNull)],
+            ..Default::default()
+        },
+    );
+    for (cast_type, expected) in [
+        (payload.or_null(db), true),
+        (vlie_type_model::Type::new_error(db), false),
+    ] {
         crate::fixture::record(&mut ctx, args[0], cast_type);
         ctx.call_contract_narrowings.remove(&call);
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-        let facts = ctx.call_contract_narrowings.get(&call).expect("non-null result contract");
+        let facts = ctx
+            .call_contract_narrowings
+            .get(&call)
+            .expect("non-null result contract");
         let mut wanted = vec![(y.clone(), Narrowing::NotNull)];
         if expected {
             wanted.push((x.clone(), Narrowing::IsType(payload)));

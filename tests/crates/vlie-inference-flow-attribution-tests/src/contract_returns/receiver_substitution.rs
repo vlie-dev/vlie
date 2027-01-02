@@ -255,12 +255,33 @@ fn implicit_extension_receiver_contract_proves_null_and_type_outcomes_for_its_pl
     assert!(!ctx.refinements.has_narrowing(&receiver));
     assert!(!ctx.refinements.has_narrowing(&other));
     let facade = vlie_declaration_index::source_facade(db, sf).expect("facade");
-    let member_index = ctx.type_decl(facade).members(db).iter().find(|m| m.name.as_str() == "check").expect("extension").member_index;
+    let member_index = ctx
+        .type_decl(facade)
+        .members(db)
+        .iter()
+        .find(|m| m.name.as_str() == "check")
+        .expect("extension")
+        .member_index;
     ctx.call_contract_narrowings.remove(&call);
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Extension { receiver: facade, member_index });
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::Extension {
+            receiver: facade,
+            member_index,
+        },
+    );
     apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &[], &[]);
-    let conditional = ctx.call_contract_narrowings.get(&call).expect("extension-path facts");
-    assert_eq!(conditional.on_true, [(receiver.clone(), Narrowing::NotNull), (receiver, Narrowing::IsType(sub))]);
+    let conditional = ctx
+        .call_contract_narrowings
+        .get(&call)
+        .expect("extension-path facts");
+    assert_eq!(
+        conditional.on_true,
+        [
+            (receiver.clone(), Narrowing::NotNull),
+            (receiver, Narrowing::IsType(sub))
+        ]
+    );
 }
 
 #[test]
@@ -353,27 +374,72 @@ fn member_contract_substitutes_outer_receiver_arguments_or_rejects_leaked_parame
     let db = fixture.db();
     let mut ctx = context(db, sf, 3);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, receiver: Some(receiver), .. } = &ctx.bwsm.body.exprs[call] else { panic!("call"); };
+    let Expr::Call {
+        args,
+        receiver: Some(receiver),
+        ..
+    } = &ctx.bwsm.body.exprs[call]
+    else {
+        panic!("call");
+    };
     let args = args.clone();
     let receiver = *receiver;
     let outer_ty = crate::fixture::named(&ctx, "", "Outer", Nullability::NotNull);
     let leaf_ty = crate::fixture::named(&ctx, "", "Leaf", Nullability::NotNull);
     let payload = crate::fixture::named(&ctx, "", "Payload", Nullability::NotNull);
-    let TypeKind::Applied { base: outer, .. } = outer_ty.kind(db) else { panic!("outer"); };
-    let TypeKind::Applied { base: leaf, .. } = leaf_ty.kind(db) else { panic!("leaf"); };
-    let inner = TypeId::new(db, outer.origin(db), FqName::from_segments("", &["Outer", "Inner"]));
-    let applied = |base| Type::new(db, TypeKind::Applied { base, outer: None,
-        args: Box::new([TypeArg::Invariant(payload)]) }, Nullability::NotNull);
-    let member_index = ctx.type_decl(inner).members(db).iter().find(|m| m.name.as_str() == "check").expect("member").member_index;
-    ctx.in_progress.call_resolutions.insert(call, Some((inner, member_index)));
+    let TypeKind::Applied { base: outer, .. } = outer_ty.kind(db) else {
+        panic!("outer");
+    };
+    let TypeKind::Applied { base: leaf, .. } = leaf_ty.kind(db) else {
+        panic!("leaf");
+    };
+    let inner = TypeId::new(
+        db,
+        outer.origin(db),
+        FqName::from_segments("", &["Outer", "Inner"]),
+    );
+    let applied = |base| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                outer: None,
+                args: Box::new([TypeArg::Invariant(payload)]),
+            },
+            Nullability::NotNull,
+        )
+    };
+    let member_index = ctx
+        .type_decl(inner)
+        .members(db)
+        .iter()
+        .find(|m| m.name.as_str() == "check")
+        .expect("member")
+        .member_index;
+    ctx.in_progress
+        .call_resolutions
+        .insert(call, Some((inner, member_index)));
     for (enclosing, resolves) in [(Some(applied(*outer)), true), (None, false)] {
-        let ty = Type::new(db, TypeKind::Applied { base: inner, outer: enclosing, args: Box::new([]) }, Nullability::NotNull);
+        let ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: inner,
+                outer: enclosing,
+                args: Box::new([]),
+            },
+            Nullability::NotNull,
+        );
         crate::fixture::record(&mut ctx, receiver, ty);
         ctx.call_contract_narrowings.remove(&call);
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, Some(receiver), &args, &[]);
         if resolves {
-            assert_eq!(ctx.call_contract_narrowings.get(&call).expect("substituted outer parameter").on_true,
-                [(local(&ctx, "x"), Narrowing::IsType(applied(*leaf)))]);
+            assert_eq!(
+                ctx.call_contract_narrowings
+                    .get(&call)
+                    .expect("substituted outer parameter")
+                    .on_true,
+                [(local(&ctx, "x"), Narrowing::IsType(applied(*leaf)))]
+            );
         } else {
             assert!(!ctx.call_contract_narrowings.contains_key(&call));
         }
@@ -410,7 +476,12 @@ fn member_contract_keeps_rigid_enclosing_class_parameter_in_lexical_body() {
         .expect("member body");
     let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, function);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, receiver: None, .. } = &ctx.bwsm.body.exprs[call] else {
+    let Expr::Call {
+        args,
+        receiver: None,
+        ..
+    } = &ctx.bwsm.body.exprs[call]
+    else {
         panic!("implicit receiver call");
     };
     let args = args.clone();
@@ -424,17 +495,31 @@ fn member_contract_keeps_rigid_enclosing_class_parameter_in_lexical_body() {
     };
     let t = Type::new(
         db,
-        TypeKind::TypeParam { owner: *owner, index: 0 },
+        TypeKind::TypeParam {
+            owner: *owner,
+            index: 0,
+        },
         Nullability::NotNull,
     );
     let expected = Type::new(
         db,
-        TypeKind::Applied { base: *leaf, outer: None, args: Box::new([TypeArg::Invariant(t)]) },
+        TypeKind::Applied {
+            base: *leaf,
+            outer: None,
+            args: Box::new([TypeArg::Invariant(t)]),
+        },
         Nullability::NotNull,
     );
-    let member_index = ctx.type_decl(*owner).members(db).iter()
-        .find(|member| member.name.as_str() == "check").expect("check method").member_index;
-    ctx.in_progress.call_resolutions.insert(call, Some((*owner, member_index)));
+    let member_index = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|member| member.name.as_str() == "check")
+        .expect("check method")
+        .member_index;
+    ctx.in_progress
+        .call_resolutions
+        .insert(call, Some((*owner, member_index)));
     let x = local(&ctx, "x");
 
     // Without a recorded dispatch receiver, this@Owner supplies the
@@ -442,15 +527,27 @@ fn member_contract_keeps_rigid_enclosing_class_parameter_in_lexical_body() {
     for dispatch in [None, Some(owner_type), Some(Type::new_error(db))] {
         ctx.call_contract_narrowings.remove(&call);
         if let Some(dispatch) = dispatch {
-            ctx.in_progress.dispatch_receiver_types.insert(call, dispatch);
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(call, dispatch);
         } else {
             ctx.in_progress.dispatch_receiver_types.remove(&call);
         }
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-        let facts = ctx.call_contract_narrowings.get(&call)
+        let facts = ctx
+            .call_contract_narrowings
+            .get(&call)
             .unwrap_or_else(|| panic!("missing rigid parameter for dispatch {dispatch:?}"));
-        assert_eq!(facts.on_true, [(x.clone(), Narrowing::IsType(expected))], "{dispatch:?}");
-        assert_eq!(facts.on_false, [(x.clone(), Narrowing::IsNotType(expected))], "{dispatch:?}");
+        assert_eq!(
+            facts.on_true,
+            [(x.clone(), Narrowing::IsType(expected))],
+            "{dispatch:?}"
+        );
+        assert_eq!(
+            facts.on_false,
+            [(x.clone(), Narrowing::IsNotType(expected))],
+            "{dispatch:?}"
+        );
         assert!(facts.on_null.is_empty(), "{dispatch:?}");
         assert!(facts.on_not_null.is_empty(), "{dispatch:?}");
         assert!(ctx.refinements.facts().next().is_none(), "{dispatch:?}");
@@ -478,7 +575,12 @@ fn receiverless_inherited_contract_uses_lexical_extension_receiver_type() {
     let db = fixture.db();
     let mut ctx = context(db, sf, 5);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { args, receiver: None, .. } = &ctx.bwsm.body.exprs[call] else {
+    let Expr::Call {
+        args,
+        receiver: None,
+        ..
+    } = &ctx.bwsm.body.exprs[call]
+    else {
         panic!("receiverless call");
     };
     let args = args.clone();
@@ -492,24 +594,49 @@ fn receiverless_inherited_contract_uses_lexical_extension_receiver_type() {
     let TypeKind::Applied { base: leaf, .. } = leaf_type.kind(db) else {
         panic!("leaf class");
     };
-    let expected = Type::new(db, TypeKind::Applied {
-        base: *leaf, outer: None, args: Box::new([TypeArg::Invariant(payload)]),
-    }, Nullability::NotNull);
-    let member_index = ctx.type_decl(*owner).members(db).iter()
-        .find(|member| member.name.as_str() == "check").expect("inherited method").member_index;
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Member { owner: *owner, member_index });
+    let expected = Type::new(
+        db,
+        TypeKind::Applied {
+            base: *leaf,
+            outer: None,
+            args: Box::new([TypeArg::Invariant(payload)]),
+        },
+        Nullability::NotNull,
+    );
+    let member_index = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|member| member.name.as_str() == "check")
+        .expect("inherited method")
+        .member_index;
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::Member {
+            owner: *owner,
+            member_index,
+        },
+    );
     let x = local(&ctx, "x");
     // The fallback and the recorded subtype must each recover the
     // inherited Owner<Payload> arguments, independently of previous facts.
     for dispatch in [None, Some(concrete)] {
         ctx.call_contract_narrowings.remove(&call);
         if let Some(dispatch) = dispatch {
-            ctx.in_progress.dispatch_receiver_types.insert(call, dispatch);
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(call, dispatch);
         }
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, None, &args, &[]);
-        let facts = ctx.call_contract_narrowings.get(&call)
+        let facts = ctx
+            .call_contract_narrowings
+            .get(&call)
             .unwrap_or_else(|| panic!("missing inherited contract for dispatch {dispatch:?}"));
-        assert_eq!(facts.on_true, [(x.clone(), Narrowing::IsType(expected))], "{dispatch:?}");
+        assert_eq!(
+            facts.on_true,
+            [(x.clone(), Narrowing::IsType(expected))],
+            "{dispatch:?}"
+        );
         assert!(facts.on_false.is_empty(), "{dispatch:?}");
         assert!(ctx.refinements.facts().next().is_none(), "{dispatch:?}");
     }
@@ -536,12 +663,20 @@ fn member_extension_call_substitutes_class_parameter_from_selected_dispatch_rece
     fixture.seal_workspace();
     let db = fixture.db();
     let tree = vlie_item_tree::queries::item_tree(db, sf);
-    let function = vlie_hir_queries::file_functions(db, sf).into_iter()
-        .find(|func| func.function_item(db, tree).is_some_and(|item| item.name.as_str() == "f"))
+    let function = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .find(|func| {
+            func.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
         .expect("member body");
     let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, function);
     let call = ctx.bwsm.body.body_expr.expect("call");
-    let Expr::Call { receiver: Some(receiver), .. } = ctx.bwsm.body.exprs[call] else {
+    let Expr::Call {
+        receiver: Some(receiver),
+        ..
+    } = ctx.bwsm.body.exprs[call]
+    else {
         panic!("member extension call");
     };
     let owner_type = crate::fixture::named(&ctx, "", "Owner", Nullability::NotNull);
@@ -549,28 +684,63 @@ fn member_extension_call_substitutes_class_parameter_from_selected_dispatch_rece
     let leaf_type = crate::fixture::named(&ctx, "", "Leaf", Nullability::NotNull);
     let dispatch = crate::fixture::named(&ctx, "", "Concrete", Nullability::NotNull);
     let payload = crate::fixture::named(&ctx, "", "Payload", Nullability::NotNull);
-    let TypeKind::Applied { base: owner, .. } = owner_type.kind(db) else { panic!("owner"); };
-    let TypeKind::Applied { base: value, .. } = value_type.kind(db) else { panic!("value"); };
-    let TypeKind::Applied { base: leaf, .. } = leaf_type.kind(db) else { panic!("leaf"); };
-    let applied = |base| Type::new(db, TypeKind::Applied {
-        base, outer: None, args: Box::new([TypeArg::Invariant(payload)]),
-    }, Nullability::NotNull);
+    let TypeKind::Applied { base: owner, .. } = owner_type.kind(db) else {
+        panic!("owner");
+    };
+    let TypeKind::Applied { base: value, .. } = value_type.kind(db) else {
+        panic!("value");
+    };
+    let TypeKind::Applied { base: leaf, .. } = leaf_type.kind(db) else {
+        panic!("leaf");
+    };
+    let applied = |base| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                outer: None,
+                args: Box::new([TypeArg::Invariant(payload)]),
+            },
+            Nullability::NotNull,
+        )
+    };
     crate::fixture::record(&mut ctx, receiver, applied(*value));
-    let member_index = ctx.type_decl(*owner).members(db).iter()
-        .find(|member| member.name.as_str() == "verified").expect("extension function").member_index;
-    ctx.in_progress.path_resolutions.insert(call, ResolvedName::Extension { receiver: *owner, member_index });
-    ctx.in_progress.call_resolutions.insert(call, Some((*owner, member_index)));
+    let member_index = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|member| member.name.as_str() == "verified")
+        .expect("extension function")
+        .member_index;
+    ctx.in_progress.path_resolutions.insert(
+        call,
+        ResolvedName::Extension {
+            receiver: *owner,
+            member_index,
+        },
+    );
+    ctx.in_progress
+        .call_resolutions
+        .insert(call, Some((*owner, member_index)));
     for selected_dispatch in [Some(dispatch), None] {
         ctx.call_contract_narrowings.remove(&call);
         if let Some(dispatch) = selected_dispatch {
-            ctx.in_progress.dispatch_receiver_types.insert(call, dispatch);
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(call, dispatch);
         } else {
             ctx.in_progress.dispatch_receiver_types.remove(&call);
         }
         apply_return_contracts::<InferenceWalk>(&mut ctx, call, Some(receiver), &[], &[]);
-        let facts = ctx.call_contract_narrowings.get(&call)
+        let facts = ctx
+            .call_contract_narrowings
+            .get(&call)
             .unwrap_or_else(|| panic!("member extension contract for {selected_dispatch:?}"));
-        assert_eq!(facts.on_true, [(local(&ctx, "x"), Narrowing::IsType(applied(*leaf)))], "{selected_dispatch:?}");
+        assert_eq!(
+            facts.on_true,
+            [(local(&ctx, "x"), Narrowing::IsType(applied(*leaf)))],
+            "{selected_dispatch:?}"
+        );
         assert!(ctx.refinements.facts().next().is_none());
     }
 }

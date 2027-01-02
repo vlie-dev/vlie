@@ -918,29 +918,28 @@ return the property's type with receiver arguments substituted.
   substitutes the owner class parameters from its selected dispatch
   receiver, or an owner-compatible implicit receiver when no dispatch
   was recorded. A member extension's written receiver supplies its
-  extension parameters. Resolution retains modeled
-  Kotlin builtin types without a library declaration and completes bare
-  generic targets from the narrowed argument through
-  `vlie-inference-type-lookup`, `bare_type.rs`, and walks `&&`/`||`/`!`
-  conclusions with an explicit worklist (`REQ-2257`, `REQ-9889`). Reads
-  of resolved source and bytecode Kotlin properties use the selected
-  getter's effects through the same return-effect transfer with no value
-  arguments. The labelled extension receiver (`this@property`) or member
-  receiver maps to the receiver expression, and target types resolve in
-  the property's declaration scope, canonicalized in the caller's
-  compilation view, with extension, dispatch, and enclosing receiver
-  type arguments substituted. The property read establishes facts only
-  about the receiver it reads, on the matching result branch.
-  Unconditional `returns() implies` effects narrow `ctx.refinements`
-  immediately after the call or getter read (including null-result
-  implications of a mapped local argument and non-null argument
-  transfers through `non_null_facts` for `requireNotNull`/`checkNotNull`
-  and boolean parameter arguments such as `require(cond)` and
-  `check(cond)`, which apply `narrowings_of(cond)`). Conditional
-  `returns(true)`, `returns(false)`, `returns(null)`, and
-  `returnsNotNull()` effects are recorded in
-  `InferenceContext::call_contract_narrowings` and consumed by
-  `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
+  extension parameters. Resolution retains modeled Kotlin builtin types
+  without a library declaration and completes bare generic targets from
+  the narrowed argument through `vlie-inference-type-lookup`,
+  `bare_type.rs`, and walks `&&`/`||`/`!` conclusions with an explicit
+  worklist (`REQ-2257`, `REQ-9889`). Reads of resolved source and
+  bytecode Kotlin properties use the selected getter's effects through
+  the same return-effect transfer with no value arguments. The labelled
+  extension receiver (`this@property`) or member receiver maps to the
+  receiver expression, and target types resolve in the property's
+  declaration scope, canonicalized in the caller's compilation view,
+  with extension, dispatch, and enclosing receiver type arguments
+  substituted. The property read establishes facts only about the
+  receiver it reads, on the matching result branch. Unconditional
+  `returns() implies` effects narrow `ctx.refinements` immediately after
+  the call or getter read (including null-result implications of a
+  mapped local argument and non-null argument transfers through
+  `non_null_facts` for `requireNotNull`/`checkNotNull` and boolean
+  parameter arguments such as `require(cond)` and `check(cond)`, which
+  apply `narrowings_of(cond)`). Conditional `returns(true)`,
+  `returns(false)`, `returns(null)`, and `returnsNotNull()` effects are
+  recorded in `InferenceContext::call_contract_narrowings` and consumed
+  by `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
   `!`, `== null`, `!= null`, boolean literal comparisons, subjectless
   `when`, and nested boolean contracts), `assume_expr_non_null` (`?.`,
   `?:` with a diverging fallback, and `!!`), `assume_expr_null` (Elvis
@@ -1251,13 +1250,12 @@ pub(crate) enum Narrowing<'db> {
   synthetic literal text parts distinguish a string literal from an
   interpolation. Interpolated templates follow the typed rule.
   Subject-based `when` entries use the same rule for both their subject
-  and their condition value. An
-  explicitly nullable type or unresolved expression supplies no such
-  fact. Equality accepts nullable operands, so a read with an unstable
-  smart cast keeps its declared type for the comparison, including the
-  nullability of a safe-call result. Writes in the right operand
-  invalidate facts about the left operand's affected places (`REQ-2251`,
-  `REQ-2252`).
+  and their condition value. An explicitly nullable type or unresolved
+  expression supplies no such fact. Equality accepts nullable operands,
+  so a read with an unstable smart cast keeps its declared type for the
+  comparison, including the nullability of a safe-call result. Writes in
+  the right operand invalidate facts about the left operand's affected
+  places (`REQ-2251`, `REQ-2252`).
 - A published type approximates a captured one to its bound.
   `vlie-inference-constraints`'s `captured_type` tells for each `when`
   subject, or the initializer of one that the `when` declares, whether
@@ -1291,33 +1289,34 @@ pub(crate) enum Narrowing<'db> {
   outcome of `===`, `==`, their negations and a `when` condition, whose
   subject is the left operand. Equality with a non-null subject also
   establishes that a nullable condition value is non-null on a match.
-  The redundancy check treats the operands' type parameters as rigid, so distinct parameterizations of a generic
-  type contribute their respective types to the intersection. `===`
-  always does. `==` does when the `equals` of the left operand accepts
-  no value of another class: its type, or a bound or component of it, is
-  `String`, an enum or a final class whose `equals` is that of `Any`; a
-  function of that name with other parameters or a receiver replaces
-  none. A data, value or `expect` class, a number, `Char`, `Boolean`, an
-  open class and a class that inherits another `equals` don't count. For
-  a compiler before 2.4.0 a left operand of a type parameter's type
-  always counts (SPC-0180). Two operands that are both marked nullable,
-  a right operand that is a literal and an unresolved operand give no
-  type, and a write to the left operand's place in the right operand
-  ends its fact (`REQ-2251`).
+  The redundancy check treats the operands' type parameters as rigid, so
+  distinct parameterizations of a generic type contribute their
+  respective types to the intersection. `===` always does. `==` does
+  when the `equals` of the left operand accepts no value of another
+  class: its type, or a bound or component of it, is `String`, an enum
+  or a final class whose `equals` is that of `Any`; a function of that
+  name with other parameters or a receiver replaces none. A data, value
+  or `expect` class, a number, `Char`, `Boolean`, an open class and a
+  class that inherits another `equals` don't count. For a compiler
+  before 2.4.0 a left operand of a type parameter's type always counts
+  (SPC-0180). Two operands that are both marked nullable, a right
+  operand that is a literal and an unresolved operand give no type, and
+  a write to the left operand's place in the right operand ends its fact
+  (`REQ-2251`).
 - `non_null_facts` transfers a proven non-null Kotlin expression result
   to the place it reads and through its safe calls and safe casts. Only
   a safe cast applied directly to a place, including a safe-call
   selector's place, establishes its non-null target type through
   `IsType`. An outer cast of a cast result proves that the inner result
-  is non-null. A resolved modeled Kotlin builtin can give the same
-  type fact without a classpath declaration. Safe-call facts come from
-  the chain's last selector's
-  exit, so writes invalidate earlier facts about the written place or
-  its descendants. The transfer applies ordinary stability checks at
-  each read. A null result gives no fact about the cast's success. On a
-  diverging Elvis continuation `elvis_non_null_facts` also establishes
-  the fact from a safe cast of the source receiver across selector
-  writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
+  is non-null. A resolved modeled Kotlin builtin can give the same type
+  fact without a classpath declaration. Safe-call facts come from the
+  chain's last selector's exit, so writes invalidate earlier facts about
+  the written place or its descendants. The transfer applies ordinary
+  stability checks at each read. A null result gives no fact about the
+  cast's success. On a diverging Elvis continuation
+  `elvis_non_null_facts` also establishes the fact from a safe cast of
+  the source receiver across selector writes, as kotlinc does
+  (`REQ-2251`, `REQ-2252`, `REQ-2257`).
 - **Local variable dataflow implications (`VariableImplications`,
   `post_let`)**: The flow stores condition and null implications
   (`on_true`, `on_false`, `on_not_null`, `on_null`) on the value's
@@ -1634,13 +1633,12 @@ pub(crate) enum Narrowing<'db> {
   proves the left operand non-null on the opposite Boolean outcome,
   including when it is a safe call. Writes by the left operand remove
   non-null implication facts about the affected places. An Elvis in an
-  already dead context
-  also joins both paths, including fallback writes, even when the
-  fallback returns or has type non-null `Nothing`. A null-only left
-  operand closes the non-null bypass. When the left operand's return
-  type depends on a postponed callback, its bypass remains possible
-  during branch attribution. Completing the Elvis with non-null
-  `Nothing` ends its normal exit in that case as well.
+  already dead context also joins both paths, including fallback writes,
+  even when the fallback returns or has type non-null `Nothing`. A
+  null-only left operand closes the non-null bypass. When the left
+  operand's return type depends on a postponed callback, its bypass
+  remains possible during branch attribution. Completing the Elvis with
+  non-null `Nothing` ends its normal exit in that case as well.
 - A lambda or anonymous function that runs in place joins its normal
   exits with its entry for value facts. The graph records the lexical
   creation point separately from the invocation at the owning call. The
@@ -1734,11 +1732,11 @@ pub(crate) enum Narrowing<'db> {
 - A loop prepass uses a worklist to collect written targets, including
   writes in nested expressions. Java collects written local bindings,
   including increment, decrement, and augmented assignment targets.
-  Kotlin's repeatable-scope scan follows FIR's effectively
-  local variable assignment analysis and clears only those bindings at
-  entry (`REQ-2253`, `REQ-8458`). Mutable property reads before an
-  actual write retain the candidate guard and its stability requirement.
-  Kotlin loop exit facts intersect the graph nodes at reachable breaks
+  Kotlin's repeatable-scope scan follows FIR's effectively local
+  variable assignment analysis and clears only those bindings at entry
+  (`REQ-2253`, `REQ-8458`). Mutable property reads before an actual
+  write retain the candidate guard and its stability requirement. Kotlin
+  loop exit facts intersect the graph nodes at reachable breaks
   targeting that loop. A `while` or `for` tests before its body and may
   execute zero times. A `do`-`while` tests after its body; normal body
   completion and continues targeting the loop join before that test.

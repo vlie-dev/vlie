@@ -220,7 +220,12 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if vlie_inference_context::utils::is_java(ctx) {
         return unchanged;
     }
-    let Expr::Call { method_name, receiver, .. } = &ctx.bwsm.body.exprs[call] else {
+    let Expr::Call {
+        method_name,
+        receiver,
+        ..
+    } = &ctx.bwsm.body.exprs[call]
+    else {
         return unchanged;
     };
     let narrowed = member_callee_type::<Walk>(ctx, call, on, declared);
@@ -318,8 +323,12 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let InferTy::Resolved(base) = base else {
         return base;
     };
-    InferTy::Resolved(apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |ctx| {
-        match member_property_stability(ctx, owner, member_index, receiver) {
+    InferTy::Resolved(apply_member_smartcast::<Walk, _>(
+        ctx,
+        expr_id,
+        base,
+        |ctx| {
+            match member_property_stability(ctx, owner, member_index, receiver) {
             Some(Ok(())) => {
                 vlie_inference_contract_attribution_kotlin::narrow_places::ChainStability::Stable {
                     is_kotlin_property: true,
@@ -337,7 +346,8 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 }
             }
         }
-    }))
+        },
+    ))
 }
 
 /// The type at which `call` calls the value `best`, under the smart casts of

@@ -149,8 +149,7 @@ pub fn check_unsafe_implicit_invoke<'db>(
         ctx.smart_casts.remove(&call_expr);
         return;
     }
-    if !is_kotlin_function_type(ctx.db, base) && ctx.has_capture_candidates(owner, binding)
-    {
+    if !is_kotlin_function_type(ctx.db, base) && ctx.has_capture_candidates(owner, binding) {
         let read = vlie_inference_context::refinements::LocalRead {
             body: ctx.func,
             expr: call_expr,

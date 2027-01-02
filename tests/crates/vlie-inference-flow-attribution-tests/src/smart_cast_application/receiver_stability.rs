@@ -18,47 +18,96 @@ use crate::fixture::{binding, context, named};
 fn unwritten_member_callee_uses_dispatch_fact_and_property_stability() {
     for (declaration, unstable) in [
         ("val f: (() -> Unit)? = null", None),
-        ("var f: (() -> Unit)? = null", Some(DiagnosticKind::KMutablePropertySmartcastImpossible)),
-        ("val f: (() -> Unit)? get() = null", Some(DiagnosticKind::KCustomGetterSmartcastImpossible)),
+        (
+            "var f: (() -> Unit)? = null",
+            Some(DiagnosticKind::KMutablePropertySmartcastImpossible),
+        ),
+        (
+            "val f: (() -> Unit)? get() = null",
+            Some(DiagnosticKind::KCustomGetterSmartcastImpossible),
+        ),
     ] {
         let source = format!("class C {{ {declaration}; fun use() = f() }}");
         let (mut fixture, sf) = TestDb::single_kotlin(&source);
         fixture.seal_workspace();
         let db = fixture.db();
         let tree = vlie_item_tree::queries::item_tree(db, sf);
-        let func = vlie_hir_queries::file_functions(db, sf).into_iter().find(|func| {
-            func.function_item(db, tree).is_some_and(|item| item.name.as_str() == "use")
-        }).expect("member body");
+        let func = vlie_hir_queries::file_functions(db, sf)
+            .into_iter()
+            .find(|func| {
+                func.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "use")
+            })
+            .expect("member body");
         let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, func);
         ctx.record_lowering_facts = true;
         let call = ctx.bwsm.body.body_expr.expect("call");
-        assert!(matches!(ctx.bwsm.body.exprs[call], Expr::Call { receiver: None, .. }));
+        assert!(matches!(
+            ctx.bwsm.body.exprs[call],
+            Expr::Call { receiver: None, .. }
+        ));
         let class = named(&ctx, "", "C", Nullability::NotNull);
         let TypeKind::Applied { base: owner, .. } = class.kind(db) else {
             panic!("class");
         };
-        let member = ctx.type_decl(*owner).members(db).iter()
-            .find(|member| member.name.as_str() == "f").expect("member").member_index;
+        let member = ctx
+            .type_decl(*owner)
+            .members(db)
+            .iter()
+            .find(|member| member.name.as_str() == "f")
+            .expect("member")
+            .member_index;
         let dispatch = PropertyReceiver::Dispatch(*owner);
         let on = CalledOn::Implicit(dispatch);
-        let target = NarrowTarget::Property { receiver: dispatch, name: "f".into() };
+        let target = NarrowTarget::Property {
+            receiver: dispatch,
+            name: "f".into(),
+        };
         let declared = vlie_test_mocks::inference::function_type(
-            db, None, &[], Type::new_unit(db), false, Nullability::Nullable,
+            db,
+            None,
+            &[],
+            Type::new_unit(db),
+            false,
+            Nullability::Nullable,
         );
         let narrowed = declared.with_top_nullability(db, Nullability::NotNull);
-        assert_eq!(member_callee_type::<InferenceWalk>(&ctx, call, on, declared), declared);
+        assert_eq!(
+            member_callee_type::<InferenceWalk>(&ctx, call, on, declared),
+            declared
+        );
         ctx.refinements.narrow_target(&target, Narrowing::NotNull);
-        let cast = member_callee_cast::<InferenceWalk>(&mut ctx, call, on, (*owner, member), declared);
+        let cast =
+            member_callee_cast::<InferenceWalk>(&mut ctx, call, on, (*owner, member), declared);
         assert_eq!(cast.declared, declared, "{declaration}");
         assert_eq!(cast.ty, narrowed, "{declaration}");
-        assert_eq!(cast.unstable_report.as_ref().map(|report| report.kind), unstable, "{declaration}");
+        assert_eq!(
+            cast.unstable_report.as_ref().map(|report| report.kind),
+            unstable,
+            "{declaration}"
+        );
         if let Some(report) = cast.unstable_report {
-            assert_eq!(report.range, ctx.expr_diagnostic_range(call), "{declaration}");
-            assert_eq!(report.args.last().map(|name| name.as_str()), Some("f"), "{declaration}");
+            assert_eq!(
+                report.range,
+                ctx.expr_diagnostic_range(call),
+                "{declaration}"
+            );
+            assert_eq!(
+                report.args.last().map(|name| name.as_str()),
+                Some("f"),
+                "{declaration}"
+            );
         }
-        assert_eq!(ctx.smart_casts.contains(&call), unstable.is_none(), "{declaration}");
-        assert_eq!(ctx.smart_cast_declared_types.get(&call),
-            unstable.is_none().then_some(&(declared, narrowed)), "{declaration}");
+        assert_eq!(
+            ctx.smart_casts.contains(&call),
+            unstable.is_none(),
+            "{declaration}"
+        );
+        assert_eq!(
+            ctx.smart_cast_declared_types.get(&call),
+            unstable.is_none().then_some(&(declared, narrowed)),
+            "{declaration}"
+        );
         assert!(ctx.in_progress.diagnostics.is_empty(), "{declaration}");
     }
 }
@@ -71,9 +120,13 @@ fn inherited_java_field_does_not_apply_non_null_property_type_test() {
     fixture.seal_workspace();
     let db = fixture.db();
     let tree = vlie_item_tree::queries::item_tree(db, sf);
-    let func = vlie_hir_queries::file_functions(db, sf).into_iter().find(|func| {
-        func.function_item(db, tree).is_some_and(|item| item.name.as_str() == "use")
-    }).expect("member body");
+    let func = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .find(|func| {
+            func.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "use")
+        })
+        .expect("member body");
     let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, func);
     let read = ctx.bwsm.body.body_expr.expect("field read");
     let class = named(&ctx, "", "C", Nullability::NotNull);
@@ -84,24 +137,51 @@ fn inherited_java_field_does_not_apply_non_null_property_type_test() {
     let TypeKind::Applied { base: dispatch, .. } = class.kind(db) else {
         panic!("dispatch class");
     };
-    let member = ctx.type_decl(*owner).members(db).iter()
-        .find(|member| member.name.as_str() == "p").expect("field").member_index;
-    ctx.in_progress.path_resolutions.insert(read, ResolvedName::Member {
-        owner: *owner,
-        member_index: member,
-    });
+    let member = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|member| member.name.as_str() == "p")
+        .expect("field")
+        .member_index;
+    ctx.in_progress.path_resolutions.insert(
+        read,
+        ResolvedName::Member {
+            owner: *owner,
+            member_index: member,
+        },
+    );
     let target = NarrowTarget::Property {
-        receiver: PropertyReceiver::Dispatch(*dispatch), name: "p".into(),
+        receiver: PropertyReceiver::Dispatch(*dispatch),
+        name: "p".into(),
     };
-    let NarrowTarget::Property { name, .. } = &target else { panic!("property target"); };
+    let NarrowTarget::Property { name, .. } = &target else {
+        panic!("property target");
+    };
     let base = named(&ctx, "kotlin", "Any", Nullability::NotNull);
     let narrowed = named(&ctx, "kotlin", "String", Nullability::NotNull);
-    assert_eq!(resolve_narrow_target::<InferenceWalk>(&ctx, read), Some(target.clone()));
-    ctx.refinements.narrow_target(&target, Narrowing::IsType(narrowed));
+    assert_eq!(
+        resolve_narrow_target::<InferenceWalk>(&ctx, read),
+        Some(target.clone())
+    );
+    ctx.refinements
+        .narrow_target(&target, Narrowing::IsType(narrowed));
     assert!(ctx.refinements.has_narrowing(&target));
-    assert_ne!(ctx.refinements.narrowed_type_target(&target, base, db), base);
-    assert_eq!(member_smartcast::<InferenceWalk>(&mut ctx, read, name, (*owner, class), member,
-        InferTy::Resolved(base)), InferTy::Resolved(base));
+    assert_ne!(
+        ctx.refinements.narrowed_type_target(&target, base, db),
+        base
+    );
+    assert_eq!(
+        member_smartcast::<InferenceWalk>(
+            &mut ctx,
+            read,
+            name,
+            (*owner, class),
+            member,
+            InferTy::Resolved(base)
+        ),
+        InferTy::Resolved(base)
+    );
     assert!(ctx.smart_casts.is_empty());
     assert!(ctx.in_progress.unstable_type_tests.is_empty());
     assert!(ctx.in_progress.unstable_smartcasts.is_empty());
@@ -119,37 +199,85 @@ fn stable_non_null_property_type_test_and_literal_recovery_use_distinct_paths() 
     fixture.seal_workspace();
     let db = fixture.db();
     let tree = vlie_item_tree::queries::item_tree(db, sf);
-    let func = vlie_hir_queries::file_functions(db, sf).into_iter().find(|func| {
-        func.function_item(db, tree).is_some_and(|item| item.name.as_str() == "use")
-    }).expect("member body");
+    let func = vlie_hir_queries::file_functions(db, sf)
+        .into_iter()
+        .find(|func| {
+            func.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "use")
+        })
+        .expect("member body");
     let mut ctx = vlie_test_mocks::inference::context_for_function(db, sf, func);
     let read = ctx.bwsm.body.body_expr.expect("read");
     let class = named(&ctx, "", "C", Nullability::NotNull);
     let TypeKind::Applied { base: owner, .. } = class.kind(db) else {
         panic!("class");
     };
-    let member = ctx.type_decl(*owner).members(db).iter()
-        .find(|member| member.name.as_str() == "p").expect("member").member_index;
-    ctx.in_progress.path_resolutions.insert(read, ResolvedName::Member {
-        owner: *owner,
-        member_index: member,
-    });
+    let member = ctx
+        .type_decl(*owner)
+        .members(db)
+        .iter()
+        .find(|member| member.name.as_str() == "p")
+        .expect("member")
+        .member_index;
+    ctx.in_progress.path_resolutions.insert(
+        read,
+        ResolvedName::Member {
+            owner: *owner,
+            member_index: member,
+        },
+    );
     let dispatch = PropertyReceiver::Dispatch(*owner);
-    let target = NarrowTarget::Property { receiver: dispatch, name: "p".into() };
-    let NarrowTarget::Property { name, .. } = &target else { panic!("property target"); };
-    assert_eq!(resolve_narrow_target::<InferenceWalk>(&ctx, read), Some(target.clone()));
+    let target = NarrowTarget::Property {
+        receiver: dispatch,
+        name: "p".into(),
+    };
+    let NarrowTarget::Property { name, .. } = &target else {
+        panic!("property target");
+    };
+    assert_eq!(
+        resolve_narrow_target::<InferenceWalk>(&ctx, read),
+        Some(target.clone())
+    );
     let base = named(&ctx, "", "A", Nullability::NotNull);
     let narrowed = named(&ctx, "", "B", Nullability::NotNull);
     ctx.refinements.narrow_target(&target, Narrowing::NotNull);
-    assert_eq!(member_smartcast::<InferenceWalk>(&mut ctx, read, name, (*owner, class), member,
-        InferTy::Resolved(base)), InferTy::Resolved(base));
+    assert_eq!(
+        member_smartcast::<InferenceWalk>(
+            &mut ctx,
+            read,
+            name,
+            (*owner, class),
+            member,
+            InferTy::Resolved(base)
+        ),
+        InferTy::Resolved(base)
+    );
     assert!(!ctx.smart_casts.contains(&read));
-    ctx.refinements.narrow_target(&target, Narrowing::IsType(narrowed));
-    assert_eq!(member_smartcast::<InferenceWalk>(&mut ctx, read, name, (*owner, class), member,
-        InferTy::IntLiteral), InferTy::IntLiteral);
+    ctx.refinements
+        .narrow_target(&target, Narrowing::IsType(narrowed));
+    assert_eq!(
+        member_smartcast::<InferenceWalk>(
+            &mut ctx,
+            read,
+            name,
+            (*owner, class),
+            member,
+            InferTy::IntLiteral
+        ),
+        InferTy::IntLiteral
+    );
     assert!(!ctx.smart_casts.contains(&read));
-    assert_eq!(member_smartcast::<InferenceWalk>(&mut ctx, read, name, (*owner, class), member,
-        InferTy::Resolved(base)), InferTy::Resolved(narrowed));
+    assert_eq!(
+        member_smartcast::<InferenceWalk>(
+            &mut ctx,
+            read,
+            name,
+            (*owner, class),
+            member,
+            InferTy::Resolved(base)
+        ),
+        InferTy::Resolved(narrowed)
+    );
     assert!(ctx.smart_casts.contains(&read));
     assert!(ctx.in_progress.unstable_type_tests.is_empty());
     assert!(ctx.in_progress.unstable_smartcasts.is_empty());
@@ -164,15 +292,21 @@ fn java_local_flow_narrowing_has_no_kotlin_smartcast_or_capture_demand() {
     let db = fixture.db();
     let mut ctx = context(db, sf, 0);
     let x = binding(&ctx, "x");
-    let read = ctx.bwsm.body.exprs.iter().find_map(|(id, _)| {
-        (ctx.resolve_local(id) == Some(x)).then_some(id)
-    }).expect("read");
+    let read = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, _)| (ctx.resolve_local(id) == Some(x)).then_some(id))
+        .expect("read");
     let owner = ctx.func;
     let declared = named(&ctx, "java.lang", "Object", Nullability::Unknown);
     let narrowed = named(&ctx, "java.lang", "String", Nullability::NotNull);
     ctx.record_lowering_facts = true;
-    assert_eq!(apply_local_smartcast::<InferenceWalk>(&mut ctx, read, owner, x, declared, narrowed),
-        narrowed);
+    assert_eq!(
+        apply_local_smartcast::<InferenceWalk>(&mut ctx, read, owner, x, declared, narrowed),
+        narrowed
+    );
     assert!(!ctx.smart_casts.contains(&read));
     assert!(!ctx.smart_cast_declared_types.contains_key(&read));
     assert!(ctx.in_progress.pending_local_smartcasts.is_empty());

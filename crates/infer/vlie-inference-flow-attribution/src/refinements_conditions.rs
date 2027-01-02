@@ -202,7 +202,9 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     // come from the non-null left operand.
                     facts.outcome(fallback).clear();
                     let mut proved = ConditionFacts::default();
-                    proved.outcome(!fallback).extend(non_null_facts::<Walk>(ctx, lhs));
+                    proved
+                        .outcome(!fallback)
+                        .extend(non_null_facts::<Walk>(ctx, lhs));
                     proved.clear_written(&facts.writes);
                     facts.outcome(!fallback).append(proved.outcome(!fallback));
                 }
@@ -236,10 +238,9 @@ pub fn extract_narrowings<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         resolve_fact_target::<Walk>(ctx, place_read(&ctx.bwsm.body, subject))
                     && !facts.writes.iter().any(|w| target.is_within(w))
                 {
-                    facts.outcome(!equal).push((
-                        target,
-                        Narrowing::NotEqualTo(WhenCase::Boolean(expected)),
-                    ));
+                    facts
+                        .outcome(!equal)
+                        .push((target, Narrowing::NotEqualTo(WhenCase::Boolean(expected))));
                 }
             }
         }

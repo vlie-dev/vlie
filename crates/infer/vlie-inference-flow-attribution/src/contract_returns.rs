@@ -687,7 +687,7 @@ fn resolve_getter_contract_type<'db>(
     }
     (!vlie_inference_constraints::contains_unresolved_type(ctx.db, ty)
         && own.is_none_or(|own| !ty.mentions_type_param_of(ctx.db, own)))
-        .then_some(ty)
+    .then_some(ty)
 }
 
 fn resolve_top_level_contract_type<'db>(
@@ -734,7 +734,11 @@ fn call_receiver_type<'db>(
     owner: TypeId<'db>,
     receiver: Option<ExprId<'db>>,
 ) -> Option<Type<'db>> {
-    if let Some(dispatch) = ctx.in_progress.dispatch_receiver_types.get(&expr_id).copied()
+    if let Some(dispatch) = ctx
+        .in_progress
+        .dispatch_receiver_types
+        .get(&expr_id)
+        .copied()
         && !vlie_inference_constraints::contains_unresolved_type(ctx.db, dispatch)
     {
         return Some(dispatch);
@@ -746,7 +750,10 @@ fn call_receiver_type<'db>(
         let ty = ctx.expr_ty(recv);
         match ctx.table.shallow_resolve(ty) {
             InferTy::Resolved(t)
-                if !vlie_inference_constraints::contains_unresolved_type(ctx.db, t) => Some(t),
+                if !vlie_inference_constraints::contains_unresolved_type(ctx.db, t) =>
+            {
+                Some(t)
+            }
             _ => None,
         }
     } else {
