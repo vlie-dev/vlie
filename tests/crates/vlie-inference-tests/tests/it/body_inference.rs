@@ -6841,3 +6841,48 @@ fn capture_cycle_invalidation_clears_oscillating_member_write_only() {
         "constant member write must keep its proven type across a 2-cycle: {settled:?}"
     );
 }
+
+#[test]
+fn anonymous_class_preserves_enclosing_type_arguments_of_member_classes() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    let (sf, _) = db.add_java(
+        r#"interface Cursor<E> {
+                E next();
+            }
+            class Container<T> {
+                class Entry {
+                    T value;
+                }
+
+                Cursor<Entry> entries;
+                Entry[] slots;
+
+                Cursor<T> fromCursor() {
+                    return new Cursor<T>() {
+                        final Cursor<Entry> cursor = entries;
+
+                        public T next() {
+                            return cursor.next().value;
+                        }
+                    };
+                }
+
+                Cursor<T> fromArray() {
+                    return new Cursor<T>() {
+                        final Entry[] array = slots;
+
+                        public T next() {
+                            return array[0].value;
+                        }
+                    };
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let diags = type_diagnostics(db.db(), sf);
+    assert!(
+        diags.is_empty(),
+        "JLS 8.1.3 and 6.5.5.1: Entry in both anonymous classes captures Container<T>, got {diags:?}"
+    );
+}
