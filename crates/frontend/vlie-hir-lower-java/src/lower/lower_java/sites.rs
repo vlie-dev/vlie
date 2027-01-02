@@ -38,8 +38,10 @@ pub fn record<'db>(
     let node =
         |id: ExprId<'db>| -> Option<SyntaxNode> { source_map.expr_node(id, root, body_base) };
     let mut sites = JavaSites::default();
-    for (&id, &name) in &source_map.member_names {
-        let name = crate::source_map::to_file_range(name, body_base);
+    for &id in source_map.member_names.keys() {
+        let Some(name) = source_map.member_name_at(&id, body_base) else {
+            continue;
+        };
         let selection = member_selection(root, name);
         if selection != name {
             sites.member_selections.insert(id, selection);
@@ -148,9 +150,7 @@ pub fn record<'db>(
             }
             Expr::ClassLiteral(_) => {
                 let literal = source_map.expr_diagnostic_range_at(body, id, body_base);
-                let last_name = root
-                    .text_range()
-                    .contains_range(literal)
+                let last_name = (!literal.is_empty() && root.text_range().contains_range(literal))
                     .then(|| root.covering_element(literal).into_node())
                     .flatten()
                     .and_then(|n| {
@@ -310,7 +310,7 @@ fn creation(root: &SyntaxNode, node: &SyntaxNode) -> CreationSite {
 /// The method reference written as `node`, which is a method reference
 /// expression or lies in one.
 fn method_ref(root: &SyntaxNode, node: &SyntaxNode) -> MethodRefSite {
-    let qualifier = node.children().find(|c| c.kind() != SyntaxKind::ANNOTATION);
+    let qualifier = super::expr::selection_qualifier(node, SyntaxKind::COLON_COLON);
     let class_type = qualifier
         .as_ref()
         .and_then(|q| {

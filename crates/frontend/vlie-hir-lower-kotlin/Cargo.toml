@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 vlie-hir-model = { path = "../vlie-hir-model" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

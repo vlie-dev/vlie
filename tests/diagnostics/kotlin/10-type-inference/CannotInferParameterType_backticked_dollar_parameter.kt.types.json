@@ -1,0 +1,24 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bf755b66e3cc13d9",
+"files":["CannotInferParameterType_backticked_dollar_parameter.kt"],
+"records":[
+["3:5-12","d","kotlin.Unit!"],
+["3:15-8:2","e","kotlin.Unit!"],
+["4:9-17","d","f(;:error,:error;:error)!"],
+["4:20-67","e","f(;:error,:error;:error)!"],
+["4:22-38","d",":error"],
+["4:40-45","d",":error"],
+["4:49-65","e",":error"],
+["7:31-71","e","f(;kotlin.Int!;kotlin.Int!)!"],
+["7:31-71","x","f(;kotlin.Int!;kotlin.Int!)!"],
+["7:33-49","d","kotlin.Int!"],
+["7:53-69","e","kotlin.Int!"]
+],
+"known_differences":[
+["4:9-17","d",["f(;:error,:error;:error)!"],[":error"],3763,"The erroneous uncontextualized lambda declaration loses the compiler's function descriptor with error parameter and return types."],
+["4:20-67","e",["f(;:error,:error;:error)!"],[":error"],3763,"The erroneous uncontextualized lambda expression loses the compiler's function descriptor with error parameter and return types."],
+["4:49-65","e",[":error"],[],3790,"The erroneous parameter read loses the compiler's recovered value attribution."]
+]
+}

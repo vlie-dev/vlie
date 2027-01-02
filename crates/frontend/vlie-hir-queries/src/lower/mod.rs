@@ -5,7 +5,6 @@
 //! `vlie-hir-lower-kotlin`.
 
 pub(crate) mod annotations;
-pub use annotations::lower_annotation_values;
 mod entry;
 mod inner;
 

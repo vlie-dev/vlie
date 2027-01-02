@@ -213,8 +213,7 @@ other body in the file MUST report what it reports when the file parses.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A reserved diagnostic card MUST NOT be emitted until its emitter reports
 no false positives on valid code.
@@ -237,8 +236,7 @@ gap that blocks it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analyzer MUST NOT emit `K06NNN MissingStdlibClass`, which stays
 permanently reserved because a valid configuration always provides the
@@ -354,6 +352,8 @@ concept name; both concepts are an analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/walk.rs]
 
 The HIR walk MUST visit a node's children in source order, completing
 each child's enter and exit before the next sibling's enter.
@@ -364,6 +364,8 @@ each child's enter and exit before the next sibling's enter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/walk.rs]
 
 The HIR walk MUST fire a node's `exit` callback only after every child
 of that node has been visited.
@@ -622,8 +624,9 @@ MUST be controlled by a setting that is off by default.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
+- tests:
+  [tests/crates/vlie-hir-model-tests/tests/it/scope_index_algorithm.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
@@ -761,7 +764,11 @@ The file import map MUST resolve star imports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-lower-java-tests/tests/it/statements.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/call.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/statements.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/lowering.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/scope_index_algorithm.rs]
 
 HIR lowering MUST record the lexical scopes introduced by lambdas, `for`
 loops, `catch` clauses, try resources, `when` branches, and blocks.
@@ -1746,7 +1753,8 @@ reads of members inherited from a classpath (bytecode-origin) ancestor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests:
+  [tests/crates/vlie-hir-queries-tests/tests/it/query_api/body_members.rs]
 
 A top-level Kotlin function declared after a class with `val` or `var`
 primary-constructor parameters MUST lower to a fully populated body and
@@ -1785,7 +1793,8 @@ subtype lookup behavior.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/scope_tree_algorithm.rs]
+- tests:
+  [tests/crates/vlie-hir-model-tests/tests/it/scope_tree_algorithm.rs]
 
 When a diagnostic pass cannot resolve a construct soundly, as on parts
 of the Kotlin standard library source, it MUST fail closed by emitting
@@ -1797,7 +1806,9 @@ no diagnostic rather than panic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests:
+  [tests/crates/vlie-hir-lower-kotlin-tests/tests/it/declarations.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/body_sites.rs]
 
 A name in a class-level property delegate lambda, such as a constructor
 parameter inside `by lazy { x + 1 }`, MUST resolve against the scopes of
@@ -1827,10 +1838,10 @@ the error type.
 - tests: [tests/crates/vlie-testsuite/tests/body_scaling.rs,
   tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs,
   tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/scope_index_algorithm.rs,
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
-  tests/crates/vlie-inference-call-completion-tests/src/suspension.rs,
-  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
+  tests/crates/vlie-inference-call-completion-tests/src/suspension.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
 large generated parser file does not dominate a project's analysis time.
@@ -1849,10 +1860,11 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
-  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
-  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/flow_skeleton_internals.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/incremental.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/flow.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1982,16 +1994,24 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   crates/base/vlie-runtime/src/depth.rs,
   tests/crates/vlie-runtime-tests/tests/it/depth.rs,
+  tests/crates/vlie-statement-flow-tests/tests/it/reader.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
   tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_id_depth.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_ids.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/kotlin_synthetic_lowering.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/kotlin_synthetic_regions.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/literal_lowering_values.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/walk.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/deep_nesting_default_stack.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/contracts.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
-  tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
-  tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,

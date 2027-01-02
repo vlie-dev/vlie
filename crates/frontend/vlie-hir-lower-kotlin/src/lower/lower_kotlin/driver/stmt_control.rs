@@ -63,7 +63,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     body_inner: None,
                 });
                 self.tasks.push(KtLowerTask::DoWhileAfterBody(state));
-                self.tasks.push(KtLowerTask::StmtOrExpr(statement));
+                self.tasks.push(KtLowerTask::Expr(statement));
             }
             None => {
                 let body = empty_block(self.ctx);
@@ -124,7 +124,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         state.condition = Some(self.pop_expr());
         if let Some(then_node) = state.then_node.take() {
             self.tasks.push(KtLowerTask::IfAfterThen(state));
-            self.tasks.push(KtLowerTask::StmtOrBlock(then_node));
+            self.tasks.push(KtLowerTask::Expr(then_node));
         } else {
             let empty = empty_block(self.ctx);
             self.exprs.push(empty);
@@ -136,7 +136,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         state.then_branch = Some(self.pop_expr());
         if let Some(else_node) = state.else_node.take() {
             self.tasks.push(KtLowerTask::IfAfterElse(state));
-            self.tasks.push(KtLowerTask::StmtOrBlock(else_node));
+            self.tasks.push(KtLowerTask::Expr(else_node));
         } else {
             self.finish_if(&state, None);
         }
@@ -428,7 +428,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 });
                 self.push_expr_or_absent(init, &node);
             }
-            Some(c) => self.tasks.push(KtLowerTask::StmtOrExpr(c)),
+            Some(c) => self.tasks.push(KtLowerTask::Expr(c)),
             None => self.tasks.push(KtLowerTask::AbsentExpr(node)),
         }
     }
@@ -711,7 +711,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         state.guard = guard;
         if let Some(body) = state.body_node.take() {
             self.tasks.push(KtLowerTask::WhenEntryAfterBody(state));
-            self.tasks.push(KtLowerTask::StmtOrBlock(body));
+            self.tasks.push(KtLowerTask::Expr(body));
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);

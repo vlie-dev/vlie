@@ -119,7 +119,8 @@ fn lower_impl<'db>(
     let member = if item_loc.nesting.is_empty() {
         match top_item {
             Item::Class(c) => Some(c.members.get(member_idx)?),
-            Item::Function(_) | Item::Property(_) => None,
+            Item::Function(_) if func.function_item(db, tree).is_some() => None,
+            Item::Property(_) if func.property_item(db, tree).is_some() => None,
             _ => return None,
         }
     } else {
@@ -217,13 +218,7 @@ fn lower_default_constructor<'db>(
     tree: &vlie_item_tree::ItemTree,
     item_loc: &vlie_declaration_types::ItemLoc,
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
-    let language = source_file.language(db);
-    if language != Language::Java
-        || !vlie_extension_declarations::extensions::has_default_constructor(
-            db,
-            source_file,
-            item_loc,
-        )
+    if !vlie_extension_declarations::extensions::has_default_constructor(db, source_file, item_loc)
     {
         return None;
     }
@@ -414,7 +409,24 @@ fn empty_body_with_source_map<'db>() -> Arc<BodyWithSourceMap<'db>> {
 /// or of a local class, [`crate::InnerMember::DefaultConstructor`].
 pub fn is_default_constructor(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
     if let Some(step) = func.inner_step(db) {
-        return step.member == crate::InnerMember::DefaultConstructor;
+        if !db
+            .lookup_file(func.file(db))
+            .is_some_and(|file| file.language(db) == Language::Java)
+        {
+            return false;
+        }
+        let crate::InnerClass::Local(index) = step.class else {
+            return false;
+        };
+        if step.member != crate::InnerMember::DefaultConstructor {
+            return false;
+        }
+        let parent = crate::function_body(db, func.parent(db));
+        return parent
+            .body
+            .local_classes
+            .get(index as usize)
+            .is_some_and(crate::bodies::has_local_default_constructor);
     }
     let Some(source_file) = db.lookup_file(func.file(db)) else {
         return false;

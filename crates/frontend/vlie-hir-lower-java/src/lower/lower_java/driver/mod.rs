@@ -15,6 +15,8 @@ mod stmt_loop;
 mod stmt_try;
 mod switch;
 
+use std::collections::VecDeque;
+
 use la_arena::Idx;
 use rowan::TextRange;
 use smallvec::SmallVec;
@@ -145,7 +147,7 @@ pub(super) struct ForEachLowerState<'db> {
     pub(super) iterable_node: Option<SyntaxNode>,
     pub(super) iterable_expr: Option<ExprId<'db>>,
     pub(super) body_node: Option<SyntaxNode>,
-    pub(super) binding_pat: Option<PatId<'db>>,
+    pub(super) iteration_binding: Option<(BindingId<'db>, PatId<'db>)>,
 }
 
 pub(super) struct TryResourceInfo<'db> {
@@ -205,9 +207,14 @@ pub(super) struct CaseLabelsState<'db> {
     pub(super) pats: Vec<PatId<'db>>,
 }
 
+/// A colon group or arrow rule in the original order of a recovered switch.
+pub(super) enum SwitchPart {
+    Group,
+    Rule(SyntaxNode),
+}
+
 pub(super) struct SwitchColonState<'db> {
     pub(super) node: SyntaxNode,
-    pub(super) arm_parent: SyntaxNode,
     pub(super) is_expression: bool,
     pub(super) kind: SwitchKind,
     pub(super) switch_scope: Idx<ScopeData<'db>>,
@@ -215,6 +222,7 @@ pub(super) struct SwitchColonState<'db> {
     pub(super) children: Vec<SyntaxNode>,
     pub(super) child_index: usize,
     pub(super) raw_cases: Vec<RawGroup<'db>>,
+    pub(super) parts: VecDeque<SwitchPart>,
     pub(super) label_pats: Vec<PatId<'db>>,
     pub(super) pending_bindings: SmallVec<[BindingId<'db>; 4]>,
     pub(super) pending_label_scopes: SmallVec<[Idx<ScopeData<'db>>; 2]>,
@@ -231,9 +239,6 @@ pub(super) struct SwitchColonState<'db> {
     pub(super) opened: usize,
     pub(super) declared: Vec<BindingId<'db>>,
     pub(super) decl_scope_idx: Option<(Idx<ScopeData<'db>>, usize)>,
-    // Phase 2c trailing rules
-    pub(super) trailing_rules: Vec<SyntaxNode>,
-    pub(super) rule_index: usize,
 }
 
 pub(super) enum JavaLowerTask<'db> {
@@ -259,7 +264,7 @@ pub(super) enum JavaLowerTask<'db> {
     },
     FinishAssign {
         node: SyntaxNode,
-        op_kind: Option<SyntaxKind>,
+        op: Option<BinaryOp>,
     },
     TernaryAfterCond(Box<TernaryLowerState<'db>>),
     TernaryAfterThen(Box<TernaryLowerState<'db>>),
@@ -302,10 +307,7 @@ pub(super) enum JavaLowerTask<'db> {
         state: Box<BlockLowerState<'db>>,
         child: SyntaxNode,
     },
-    BlockAfterLocalVar {
-        state: Box<BlockLowerState<'db>>,
-        child: SyntaxNode,
-    },
+    BlockAfterLocalVar(Box<BlockLowerState<'db>>),
     LocalVarContinue(SyntaxNode),
     LocalVarAfterInit {
         state: Box<LocalVarLowerState>,
@@ -408,7 +410,6 @@ pub(super) enum JavaLowerTask<'db> {
         state: Box<SwitchColonState<'db>>,
         child: SyntaxNode,
     },
-    SwitchColonTrailingRulesStep(Box<SwitchColonState<'db>>),
 }
 
 const _: () = assert!(size_of::<JavaLowerTask<'static>>() <= 64);
@@ -476,8 +477,8 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::FinishPostfix { node, is_inc } => {
                     self.step_finish_postfix(&node, is_inc);
                 }
-                JavaLowerTask::FinishAssign { node, op_kind } => {
-                    self.step_finish_assign(&node, op_kind);
+                JavaLowerTask::FinishAssign { node, op } => {
+                    self.step_finish_assign(&node, op);
                 }
                 JavaLowerTask::TernaryAfterCond(state) => self.step_ternary_after_cond(state),
                 JavaLowerTask::TernaryAfterThen(state) => self.step_ternary_after_then(state),
@@ -518,8 +519,8 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::BlockAfterStmt { state, child } => {
                     self.step_block_after_stmt(state, &child);
                 }
-                JavaLowerTask::BlockAfterLocalVar { state, child } => {
-                    self.step_block_after_local_var(state, &child);
+                JavaLowerTask::BlockAfterLocalVar(state) => {
+                    self.step_block_loop(state);
                 }
                 JavaLowerTask::LocalVarContinue(node) => self.continue_local_var_decl(node),
                 JavaLowerTask::LocalVarAfterInit { state, decl, flat } => {
@@ -662,9 +663,6 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::SwitchColonAfterGroupStmt { state, child } => {
                     self.step_switch_colon_after_group_stmt(state, &child);
                 }
-                JavaLowerTask::SwitchColonTrailingRulesStep(state) => {
-                    self.step_switch_colon_trailing_rules(state);
-                }
             }
         }
     }
@@ -679,15 +677,7 @@ pub(crate) fn run_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     d.pop_expr()
 }
 
-/// Lower a detached statement or expression in the supplied context.
-pub fn run_stmt_or_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let mut d = JavaLowerDriver::new(ctx);
-    d.tasks.push(JavaLowerTask::StmtOrExpr(node.clone()));
-    d.run();
-    d.pop_expr()
-}
-
-pub fn run_block_inserting<'db>(
+pub(crate) fn run_block_inserting<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
     insert: Option<&(SyntaxNode, StmtId<'db>)>,

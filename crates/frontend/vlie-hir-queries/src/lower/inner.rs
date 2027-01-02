@@ -344,6 +344,9 @@ pub(super) fn lower_inner_member<'db>(
                 return None;
             };
             let class = parent.body.local_classes.get(index as usize)?;
+            if !crate::bodies::has_local_default_constructor(class) {
+                return None;
+            }
             let class_node = class
                 .declaration_site
                 .node_in_file(&cst_root, parent_base)?;
@@ -362,8 +365,16 @@ pub(super) fn lower_inner_member<'db>(
             let decl = property.cst_ptr.node_in_file(&cst_root, parent_base)?;
             lower_kotlin_member(&mut ctx, &decl, false, None, class_node)
         }
-        (crate::InnerMember::Accessor { property, setter }, _) => {
+        (
+            crate::InnerMember::Accessor { property, setter },
+            Language::Kotlin | Language::KotlinScript,
+        ) => {
             let property = bodies.properties.get(property as usize)?;
+            if setter {
+                property.setter?;
+            } else {
+                property.getter?;
+            }
             let decl = property.cst_ptr.node_in_file(&cst_root, parent_base)?;
             return lower_accessor(db, func, &decl, setter);
         }

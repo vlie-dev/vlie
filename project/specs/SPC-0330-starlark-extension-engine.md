@@ -1333,10 +1333,10 @@ the tracked queries that feed every downstream Java stage:
 - `extension_local_types(db, file)`, `extension_helpers(db, file)`,
   `extension_stripped_elements(db, file)`: per-file slices read by
   `vlie-inference-bodies` and `vlie-analysis`.
-- `has_default_constructor(db, file, loc)`: reads `source_declarations`,
-  ensuring a class whose only constructors come from a plugin has no
-  implicit default constructor in `vlie-hir-queries` or
-  `vlie-cfg-queries` (`REQ-1491`).
+- `has_default_constructor(db, file, loc)`: accepts Java files and reads
+  `source_declarations`, ensuring a class whose only constructors come
+  from a plugin has no implicit default constructor in
+  `vlie-hir-queries` or `vlie-cfg-queries` (`REQ-1491`).
 
 Downstream stage integration:
 

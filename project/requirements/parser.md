@@ -1809,7 +1809,10 @@ directives of a `module-info.java` file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests:
+  [tests/crates/vlie-hir-lower-java-tests/tests/it/expressions.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/call.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/body_invariants.rs]
 
 HIR body lowering MUST register the methods of Java anonymous classes
 and Kotlin object literals.
@@ -1820,7 +1823,8 @@ and Kotlin object literals.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-lower-kotlin-tests/tests/it/call.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/body_invariants.rs]
 
 HIR body lowering MUST register local classes and local functions
 declared in a body.
@@ -1831,10 +1835,11 @@ declared in a body.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
-  tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
-  tests/crates/vlie-hir-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-model-tests/tests/it/lowering.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/lower_misc_tests.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/query_api/body_sites.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/source_locations.rs]
 
 HIR body lowering MUST record a source map from each HIR node to its CST
 node and from each lowered CST node back to its HIR node.

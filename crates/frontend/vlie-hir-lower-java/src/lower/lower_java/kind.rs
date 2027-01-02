@@ -48,31 +48,6 @@ pub(super) fn java_type_ref(node: &SyntaxNode) -> TypeRef {
     vlie_item_tree::java_type_ref(node)
 }
 
-pub(super) fn is_binary_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PLUS
-            | SyntaxKind::MINUS
-            | SyntaxKind::STAR
-            | SyntaxKind::SLASH
-            | SyntaxKind::PERCENT
-            | SyntaxKind::AMP
-            | SyntaxKind::PIPE
-            | SyntaxKind::CARET
-            | SyntaxKind::LT_LT
-            | SyntaxKind::GT_GT
-            | SyntaxKind::GT_GT_GT
-            | SyntaxKind::AMP_AMP
-            | SyntaxKind::PIPE_PIPE
-            | SyntaxKind::EQ_EQ
-            | SyntaxKind::BANG_EQ
-            | SyntaxKind::LT
-            | SyntaxKind::GT
-            | SyntaxKind::LT_EQ
-            | SyntaxKind::GT_EQ
-    )
-}
-
 pub(super) fn binary_op_from_kind(kind: SyntaxKind) -> Option<BinaryOp> {
     Some(match kind {
         SyntaxKind::PLUS => BinaryOp::Add,
@@ -96,23 +71,6 @@ pub(super) fn binary_op_from_kind(kind: SyntaxKind) -> Option<BinaryOp> {
         SyntaxKind::GT_EQ => BinaryOp::Ge,
         _ => return None,
     })
-}
-
-pub(super) fn is_compound_assign_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PLUS_EQ
-            | SyntaxKind::MINUS_EQ
-            | SyntaxKind::STAR_EQ
-            | SyntaxKind::SLASH_EQ
-            | SyntaxKind::PERCENT_EQ
-            | SyntaxKind::AMP_EQ
-            | SyntaxKind::PIPE_EQ
-            | SyntaxKind::CARET_EQ
-            | SyntaxKind::LT_LT_EQ
-            | SyntaxKind::GT_GT_EQ
-            | SyntaxKind::GT_GT_GT_EQ
-    )
 }
 
 pub(super) fn compound_assign_op(kind: SyntaxKind) -> Option<BinaryOp> {

@@ -622,6 +622,10 @@ file.
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-hir-lower-java-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/main.rs,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
@@ -661,6 +665,7 @@ file.
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
+  tests/crates/vlie-statement-flow-tests/tests/it/main.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs]
 
 Full unit-test coverage is independent of gold fixtures: contributors
@@ -688,6 +693,10 @@ fast in isolation.
   tests/crates/vlie-formatter-tests/tests/it/properties.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
   tests/crates/vlie-formatter-tests/tests/it/splice.rs,
+  tests/crates/vlie-hir-lower-java-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-lower-kotlin-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-model-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-queries-tests/tests/it/main.rs,
   tests/crates/vlie-inference-branch-coverage-tests/src/flow_match.rs,
   tests/crates/vlie-inference-call-completion-tests/src/branches.rs,
   tests/crates/vlie-inference-call-completion-tests/src/completion.rs,
@@ -716,6 +725,7 @@ fast in isolation.
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_invocations.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_references.rs,
   tests/crates/vlie-inference-lowering-facts-tests/src/type_records_shapes.rs,
+  tests/crates/vlie-statement-flow-tests/tests/it/main.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/declaration_recovery.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/expressions.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,

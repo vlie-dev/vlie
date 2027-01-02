@@ -137,7 +137,7 @@ type Declaration<'db> = (ScopeIdx<'db>, BindingId<'db>);
 /// The scope tree of one body indexed for lookup by name, built with the
 /// tree and kept beside it in [`crate::BodyScopes`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScopeIndex<'db> {
+pub(super) struct ScopeIndex<'db> {
     /// Each scope's span, by its arena index.
     spans: Box<[Span]>,
     /// For each binding name, the scopes that declare it, each with the one
@@ -155,7 +155,7 @@ impl<'db> ScopeIndex<'db> {
     ///
     /// # Panics
     /// Panics if a scope names a binding outside the supplied arena.
-    pub fn new(scopes: &Arena<ScopeData<'db>>, bindings: &Arena<Binding<'db>>) -> Self {
+    pub(super) fn new(scopes: &Arena<ScopeData<'db>>, bindings: &Arena<Binding<'db>>) -> Self {
         let walk = walk_order(scopes);
         let mut names: FxHashMap<SmolStr, Vec<(Span, Declaration<'db>)>> = FxHashMap::default();
         let mut lambdas = Vec::new();
@@ -200,7 +200,7 @@ impl<'db> ScopeIndex<'db> {
     /// The scopes that are `scope` or enclose it and declare `name`, nearest
     /// first, each with the binding of the name it declares last. The index must
     /// come from this body.
-    pub fn bindings_named(
+    pub(super) fn bindings_named(
         &self,
         scope: ScopeIdx<'db>,
         name: &str,
@@ -213,13 +213,16 @@ impl<'db> ScopeIndex<'db> {
 
     /// The lambda scopes that are `scope` or enclose it, nearest first. The
     /// index must come from this body.
-    pub fn lambda_scopes(&self, scope: ScopeIdx<'db>) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
+    pub(super) fn lambda_scopes(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
         self.enclosing_in(&self.lambdas, scope)
     }
 
     /// The nearest scope that is `scope` or encloses it and opens a block of
     /// its own. The index must come from this body.
-    pub fn block_scope(&self, scope: ScopeIdx<'db>) -> Option<ScopeIdx<'db>> {
+    pub(super) fn block_scope(&self, scope: ScopeIdx<'db>) -> Option<ScopeIdx<'db>> {
         self.enclosing_in(&self.blocks, scope).next()
     }
 
@@ -237,7 +240,7 @@ impl<'db> ScopeIndex<'db> {
     }
 
     /// Whether `outer` is `scope` or encloses it.
-    pub fn encloses(&self, outer: ScopeIdx<'db>, scope: ScopeIdx<'db>) -> bool {
+    pub(super) fn encloses(&self, outer: ScopeIdx<'db>, scope: ScopeIdx<'db>) -> bool {
         match (
             self.spans.get(index_of(outer)),
             self.spans.get(index_of(scope)),

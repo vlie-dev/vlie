@@ -411,12 +411,14 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   part, when a call the lambda is nested in as an argument has an
   expected type
   (`val m: Map<String, (Int) -> Unit> = mapOf("" to { a -> })`), which
-  kotlinc infers the nested calls with, and for synthetic
-  `$destructuredN` bindings. This check inspects explicit deferred
-  lambda parameters. It does not cover extension-function-type receivers
-  or the implicit `it`, which no lambda without an expected function
-  type has (`SPC-0560`). Lambda parameter type annotations are lowered
-  into `Expr::Lambda::param_types` by
+  kotlinc infers the nested calls with, and for synthetic bindings that
+  have no identifier range in the source map. An explicit parameter
+  written with a backticked dollar-prefixed name is eligible for the
+  diagnostic. This check inspects explicit deferred lambda parameters.
+  It does not cover extension-function-type receivers or the implicit
+  `it`, which no lambda without an expected function type has
+  (`SPC-0560`). Lambda parameter type annotations are lowered into
+  `Expr::Lambda::param_types` by
   `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
 - Message:
   `"Cannot infer a type for parameter '{0}'. Declare it explicitly."`
@@ -752,6 +754,8 @@ coverage (`REQ-9433`).
 | `K10006` | `sam-constructor-lambdas-take-the-interfaces-parameters`          | near-miss | Sam Constructor Lambdas Take The Interfaces Parameters.                                                                                                                                                                                                                              |
 | `K10006` | `scope-function-receiver-and-it-chain`                            | near-miss | Scope Function Receiver And It Chain.                                                                                                                                                                                                                                                |
 | `K10006` | `trailing-lambda-after-arguments-infers-return-type`              | near-miss | Trailing Lambda After Arguments Infers Return Type.                                                                                                                                                                                                                                  |
+| `K10006` | `backticked-dollar-parameter`                                     | fires     | Two untyped written lambda parameters, including a dollar-prefixed name, have no expected function type.                                                                                                                                                                             |
+| `K10006` | `typed-destructuring-lambda-parameter`                            | near-miss | The written destructured parameter type supplies the lambda input even without an expected function type.                                                                                                                                                                            |
 | `K10006` | `untyped-local-lambda`                                            | fires     | A local lambda has no declared or expected parameter type.                                                                                                                                                                                                                           |
 | `K10006` | `untyped-member-lambda`                                           | fires     | A local lambda inside a member has no parameter type.                                                                                                                                                                                                                                |
 | `K10006` | `untyped-multiple-lambda-parameters`                              | fires     | Two untyped lambda parameters have no expected function type.                                                                                                                                                                                                                        |

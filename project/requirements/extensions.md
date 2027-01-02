@@ -1864,7 +1864,8 @@ annotation, `val` at the local's name, and `@Cleanup`, `@Helper`, and
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+  [tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A Java class that declares no constructor and gets one from a plugin
 MUST have no implicit default constructor in any stage, so no stage

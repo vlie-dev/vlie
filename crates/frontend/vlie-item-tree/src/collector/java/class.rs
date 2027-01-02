@@ -30,6 +30,20 @@ pub(crate) fn collect_class(
     node: &SyntaxNode,
     kind: ClassKind,
 ) -> Option<ClassItem> {
+    let (mut item, body) = class_header(col, node, kind)?;
+    let members = body
+        .map(|body| collect_class_body(col, &body, kind).into_vec())
+        .unwrap_or_default();
+    finish_class_members(&mut item, members);
+    Some(item)
+}
+
+/// Read a class declaration before visiting any of its members.
+fn class_header(
+    col: &mut ItemTreeCollector,
+    node: &SyntaxNode,
+    kind: ClassKind,
+) -> Option<(ClassItem, Option<SyntaxNode>)> {
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = java_modifiers(node);
     let annotations = java_annotations(node);
@@ -94,19 +108,7 @@ pub(crate) fn collect_class(
         Box::new([])
     };
 
-    let mut members: Vec<MemberItem> = body
-        .map(|body| Vec::from(collect_class_body(col, &body, kind)))
-        .unwrap_or_default();
-
-    if kind == ClassKind::Record {
-        synthesize_record_members(ast_id, &record_components, visibility, &mut members);
-    }
-    if kind == ClassKind::Enum {
-        synthesize_enum_members(ast_id, name.as_ref(), &mut members);
-    }
-    let members = members.into_boxed_slice();
-
-    Some(ClassItem {
+    let item = ClassItem {
         ast_id,
         name,
         kind,
@@ -118,9 +120,26 @@ pub(crate) fn collect_class(
         delegates: Box::default(),
         permits,
         record_components,
-        members,
+        members: Box::new([]),
         annotations,
-    })
+    };
+    Some((item, body))
+}
+
+/// Append compiler-synthesized members after the written ones.
+fn finish_class_members(item: &mut ClassItem, mut members: Vec<MemberItem>) {
+    if item.kind == ClassKind::Record {
+        synthesize_record_members(
+            item.ast_id,
+            &item.record_components,
+            item.visibility,
+            &mut members,
+        );
+    }
+    if item.kind == ClassKind::Enum {
+        synthesize_enum_members(item.ast_id, item.name.as_ref(), &mut members);
+    }
+    item.members = members.into_boxed_slice();
 }
 
 pub(super) fn collect_type_list(node: &SyntaxNode, list_kind: SyntaxKind) -> Box<[TypeRef]> {
@@ -462,9 +481,71 @@ pub(crate) fn collect_class_body(
     body: &SyntaxNode,
     owner_kind: ClassKind,
 ) -> Box<[MemberItem]> {
-    let mut members: Vec<MemberItem> = Vec::new();
+    enum Work {
+        Member(SyntaxNode, ClassKind),
+        FinishType {
+            item: Box<ClassItem>,
+            member_start: usize,
+            owner_kind: ClassKind,
+        },
+        FinishEnumConstant {
+            item: EnumConstantItem,
+            member_start: usize,
+        },
+    }
+    let push_body = |work: &mut Vec<Work>, body: &SyntaxNode, kind: ClassKind| {
+        let start = work.len();
+        work.extend(body.children().map(|child| Work::Member(child, kind)));
+        work[start..].reverse();
+    };
+    let mut work = Vec::new();
+    let mut members = Vec::new();
+    push_body(&mut work, body, owner_kind);
 
-    for child in body.children() {
+    while let Some(task) = work.pop() {
+        let (child, owner_kind) = match task {
+            Work::Member(child, owner_kind) => (child, owner_kind),
+            Work::FinishType {
+                mut item,
+                member_start,
+                owner_kind,
+            } => {
+                finish_class_members(&mut item, members.split_off(member_start));
+                members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
+                    *item, owner_kind,
+                ))));
+                continue;
+            }
+            Work::FinishEnumConstant {
+                mut item,
+                member_start,
+            } => {
+                item.body_members = members.split_off(member_start).into_boxed_slice();
+                members.push(MemberItem::EnumConstant(item));
+                continue;
+            }
+        };
+        let nested_kind = match child.kind() {
+            SyntaxKind::CLASS_DECL => Some(ClassKind::Class),
+            SyntaxKind::INTERFACE_DECL => Some(ClassKind::Interface),
+            SyntaxKind::ENUM_DECL => Some(ClassKind::Enum),
+            SyntaxKind::RECORD_DECL => Some(ClassKind::Record),
+            SyntaxKind::ANNOTATION_DECL => Some(ClassKind::AnnotationDecl),
+            _ => None,
+        };
+        if let Some(kind) = nested_kind {
+            if let Some((item, body)) = class_header(col, &child, kind) {
+                work.push(Work::FinishType {
+                    item: Box::new(item),
+                    member_start: members.len(),
+                    owner_kind,
+                });
+                if let Some(body) = body {
+                    push_body(&mut work, &body, kind);
+                }
+            }
+            continue;
+        }
         match child.kind() {
             SyntaxKind::METHOD_DECL => {
                 if let Some(mut m) = collect_method(col, &child) {
@@ -498,8 +579,24 @@ pub(crate) fn collect_class_body(
                 }
             }
             SyntaxKind::ENUM_CONSTANT => {
-                if let Some(ec) = collect_enum_constant(col, &child) {
-                    members.push(MemberItem::EnumConstant(ec));
+                if let Some(constant) = EnumConstant::cast(child.clone()) {
+                    let body = constant.class_body();
+                    let item = EnumConstantItem {
+                        ast_id: col.alloc_id(),
+                        name: java_name_or_error(&child),
+                        annotations: java_annotations(&child),
+                        body_members: Box::new([]),
+                        has_body: body.is_some(),
+                        deprecated_by_doc:
+                            vlie_parse_queries::doc_comment::deprecated_by_doc_comment(&child),
+                    };
+                    work.push(Work::FinishEnumConstant {
+                        item,
+                        member_start: members.len(),
+                    });
+                    if let Some(body) = body {
+                        push_body(&mut work, body.syntax(), ClassKind::Enum);
+                    }
                 }
             }
             SyntaxKind::INITIALIZER_BLOCK => {
@@ -514,41 +611,6 @@ pub(crate) fn collect_class_body(
             SyntaxKind::ANNOTATION_ELEM => {
                 if let Some(m) = collect_annotation_elem(col, &child) {
                     members.push(MemberItem::Method(m));
-                }
-            }
-            SyntaxKind::CLASS_DECL => {
-                if let Some(item) = collect_class(col, &child, ClassKind::Class) {
-                    members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
-                        item, owner_kind,
-                    ))));
-                }
-            }
-            SyntaxKind::INTERFACE_DECL => {
-                if let Some(item) = collect_class(col, &child, ClassKind::Interface) {
-                    members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
-                        item, owner_kind,
-                    ))));
-                }
-            }
-            SyntaxKind::ENUM_DECL => {
-                if let Some(item) = collect_class(col, &child, ClassKind::Enum) {
-                    members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
-                        item, owner_kind,
-                    ))));
-                }
-            }
-            SyntaxKind::RECORD_DECL => {
-                if let Some(item) = collect_class(col, &child, ClassKind::Record) {
-                    members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
-                        item, owner_kind,
-                    ))));
-                }
-            }
-            SyntaxKind::ANNOTATION_DECL => {
-                if let Some(item) = collect_class(col, &child, ClassKind::AnnotationDecl) {
-                    members.push(MemberItem::Nested(Arc::new(fixup_nested_modifiers(
-                        item, owner_kind,
-                    ))));
                 }
             }
             _ => {}
@@ -782,29 +844,6 @@ pub(crate) fn collect_constructor(
         params,
         annotations,
         throws: collect_throws(node),
-    })
-}
-
-pub(super) fn collect_enum_constant(
-    col: &mut ItemTreeCollector,
-    node: &SyntaxNode,
-) -> Option<EnumConstantItem> {
-    let ec = EnumConstant::cast(node.clone())?;
-    let ast_id = col.alloc_id();
-    let name = java_name_or_error(node);
-    let annotations = java_annotations(node);
-    let body = ec.class_body();
-    let has_body = body.is_some();
-    let body_members = body
-        .map(|b| collect_class_body(col, b.syntax(), ClassKind::Enum))
-        .unwrap_or_default();
-    Some(EnumConstantItem {
-        ast_id,
-        name,
-        annotations,
-        body_members,
-        has_body,
-        deprecated_by_doc: vlie_parse_queries::doc_comment::deprecated_by_doc_comment(node),
     })
 }
 

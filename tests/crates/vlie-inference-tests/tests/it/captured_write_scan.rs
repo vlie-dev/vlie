@@ -39,7 +39,7 @@ fn later_writes_record_exact_routes_and_skip_on_budget_exhaustion() {
         .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
         .expect("lambda");
     let reached = graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
-    assert!(!reached.is_budget_exhausted());
+    assert!(!reached.budget_exhausted);
     let captured = compute_captured_mutated_locals(db, func, &bwsm);
     assert!(
         captured.has_later_writes(),
@@ -63,7 +63,7 @@ fn later_writes_record_exact_routes_and_skip_on_budget_exhaustion() {
         .expect("lambda");
     let reached = graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
     assert!(
-        reached.is_budget_exhausted(),
+        reached.budget_exhausted,
         "17-deep try/finally must exhaust reachability budget"
     );
     let captured = compute_captured_mutated_locals(db, func, &bwsm);

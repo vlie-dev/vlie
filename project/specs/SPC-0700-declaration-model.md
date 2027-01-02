@@ -242,7 +242,7 @@ cross-edit/persistent identity is owned by `SymbolId`.
   compare `DefKind` structurally, every `DefKind` variant must derive
   `PartialEq, Eq, Hash`, and `size_of::<DefId>` stays `<= 16` bytes
   (enforced in
-  `tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs`).
+  `tests/crates/vlie-hir-model-tests/tests/it/model_api.rs`).
 - **Revision-local `DefKind::Local`**: `DefKind::Local` is scoped to a
   single `inference` revision (`REQ-2621`) because re-lowering a body
   can renumber `BindingId` indices. Storing or comparing a

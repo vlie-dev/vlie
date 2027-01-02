@@ -32,6 +32,37 @@ use crate::{ClassParameterRole, WildcardBound};
 
 pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> Option<ClassItem> {
     let class = KtClassDecl::cast(node.clone())?;
+    let (mut result, mut members) = class_with_constructor_members(col, &class);
+    if let Some(body) = class.class_body() {
+        members.extend(collect_class_body(col, body.syntax(), result.kind));
+    }
+    result.members = members.into_boxed_slice();
+    super::synthetic::append(&mut result);
+    Some(result)
+}
+
+/// Allocate the class and its constructor members before visiting body members.
+fn class_with_constructor_members(
+    col: &mut ItemTreeCollector,
+    class: &KtClassDecl,
+) -> (ClassItem, Vec<MemberItem>) {
+    let result = class_header(col, class);
+    let primary_ctor = class
+        .primary_constructor()
+        .map(|n| collect_primary_constructor(col, n.syntax()));
+    let ctor_props = collect_primary_constructor_properties(col, class.syntax());
+    let mut members = Vec::new();
+    if let Some(ctor) = primary_ctor {
+        // A primary-constructor val/var is also a property member.
+        members.push(MemberItem::Constructor(ctor));
+        members.extend(ctor_props);
+    }
+    (result, members)
+}
+
+/// The declaration metadata needed before the members of a class are visited.
+fn class_header(col: &mut ItemTreeCollector, class: &KtClassDecl) -> ClassItem {
+    let node = class.syntax();
     let ast_id = col.alloc_id();
     let (visibility, mut modifiers) = kt_modifiers(node);
     let annotations = kt_annotations(node);
@@ -63,29 +94,8 @@ pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> O
         params.into_boxed_slice()
     };
 
-    let primary_ctor = class
-        .primary_constructor()
-        .map(|n| collect_primary_constructor(col, n.syntax()));
-
-    let ctor_props = collect_primary_constructor_properties(col, node);
     let (superclass, interfaces) = collect_supertypes(node);
-
-    let mut members = class
-        .class_body()
-        .map(|body| collect_class_body(col, body.syntax(), kind))
-        .unwrap_or_default();
-
-    if let Some(ctor) = primary_ctor {
-        // A `val`/`var` primary-constructor parameter is also a property member;
-        // synthesize those so they resolve and type like body-declared properties.
-        let mut new_members = Vec::with_capacity(members.len() + 1 + ctor_props.len());
-        new_members.push(MemberItem::Constructor(ctor));
-        new_members.extend(ctor_props);
-        new_members.extend(members.into_vec());
-        members = new_members.into_boxed_slice();
-    }
-
-    let mut result = ClassItem {
+    ClassItem {
         ast_id,
         name,
         kind,
@@ -97,11 +107,25 @@ pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> O
         delegates: delegated_types(node),
         permits: Box::new([]),
         record_components: Box::new([]),
-        members,
+        members: Box::new([]),
         annotations,
-    };
-    super::synthetic::append(&mut result);
-    Some(result)
+    }
+}
+
+/// The header metadata of a class or object, without collecting its members.
+pub(crate) fn collect_class_header(
+    col: &mut ItemTreeCollector,
+    node: &SyntaxNode,
+) -> Option<ClassItem> {
+    match node.kind() {
+        SyntaxKind::KT_CLASS_DECL => {
+            KtClassDecl::cast(node.clone()).map(|class| class_header(col, &class))
+        }
+        SyntaxKind::KT_OBJECT_DECL => {
+            KtObjectDecl::cast(node.clone()).map(|obj| object_header(col, &obj, ClassKind::Object))
+        }
+        _ => None,
+    }
 }
 
 fn delegated_types(node: &SyntaxNode) -> Box<[TypeRef]> {
@@ -118,17 +142,22 @@ pub(crate) fn collect_object(
     kind: ClassKind,
 ) -> Option<ClassItem> {
     let obj = KtObjectDecl::cast(node.clone())?;
+    let mut result = object_header(col, &obj, kind);
+    result.members = obj
+        .class_body()
+        .map(|body| collect_class_body(col, body.syntax(), kind))
+        .unwrap_or_default();
+    Some(result)
+}
+
+fn object_header(col: &mut ItemTreeCollector, obj: &KtObjectDecl, kind: ClassKind) -> ClassItem {
+    let node = obj.syntax();
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
     let annotations = kt_annotations(node);
     let name = kt_name(node);
 
     let (superclass, interfaces) = collect_supertypes(node);
-    let members = obj
-        .class_body()
-        .map(|body| collect_class_body(col, body.syntax(), kind))
-        .unwrap_or_default();
-
     let is_companion = kind == ClassKind::Object && modifiers.contains(Modifiers::COMPANION);
     let kind = if is_companion {
         ClassKind::CompanionObject
@@ -146,7 +175,7 @@ pub(crate) fn collect_object(
         other => other,
     };
 
-    Some(ClassItem {
+    ClassItem {
         ast_id,
         name,
         kind,
@@ -158,9 +187,9 @@ pub(crate) fn collect_object(
         delegates: delegated_types(node),
         permits: Box::new([]),
         record_components: Box::new([]),
-        members,
+        members: Box::new([]),
         annotations,
-    })
+    }
 }
 
 pub(super) fn collect_supertypes(node: &SyntaxNode) -> (Option<TypeRef>, Box<[TypeRef]>) {
@@ -352,9 +381,54 @@ pub(crate) fn collect_class_body(
     body: &SyntaxNode,
     owner_kind: ClassKind,
 ) -> Box<[MemberItem]> {
-    let mut members: Vec<MemberItem> = Vec::new();
+    // Visit each declaration in source order, recording its ID before
+    // entering its members. Finish tasks collect only that declaration's
+    // members, so nested class and enum entry bodies use a heap stack.
+    enum Work {
+        Member(SyntaxNode, ClassKind),
+        FinishType {
+            item: Box<ClassItem>,
+            member_start: usize,
+            synthesize: bool,
+        },
+        FinishEnumEntry {
+            item: EnumConstantItem,
+            member_start: usize,
+        },
+    }
+    let push_body = |work: &mut Vec<Work>, body: &SyntaxNode, kind: ClassKind| {
+        let start = work.len();
+        work.extend(body.children().map(|child| Work::Member(child, kind)));
+        work[start..].reverse();
+    };
+    let mut work = Vec::new();
+    let mut members = Vec::new();
+    push_body(&mut work, body, owner_kind);
 
-    for child in body.children() {
+    while let Some(task) = work.pop() {
+        let (child, owner_kind) = match task {
+            Work::Member(child, kind) => (child, kind),
+            Work::FinishType {
+                mut item,
+                member_start,
+                synthesize,
+            } => {
+                item.members = members.split_off(member_start).into_boxed_slice();
+                if synthesize {
+                    super::synthetic::append(&mut item);
+                }
+                members.push(MemberItem::Nested(Arc::from(item)));
+                continue;
+            }
+            Work::FinishEnumEntry {
+                mut item,
+                member_start,
+            } => {
+                item.body_members = members.split_off(member_start).into_boxed_slice();
+                members.push(MemberItem::EnumConstant(item));
+                continue;
+            }
+        };
         match child.kind() {
             SyntaxKind::KT_FUN_DECL => {
                 if let Some(mut f) = collect_function(col, &child) {
@@ -376,15 +450,32 @@ pub(crate) fn collect_class_body(
                 }
             }
             SyntaxKind::KT_CLASS_DECL => {
-                if let Some(c) = collect_class(col, &child) {
-                    members.push(MemberItem::Nested(Arc::new(c)));
+                if let Some(class) = KtClassDecl::cast(child) {
+                    let (item, constructor_members) = class_with_constructor_members(col, &class);
+                    let kind = item.kind;
+                    let member_start = members.len();
+                    members.extend(constructor_members);
+                    work.push(Work::FinishType {
+                        item: Box::new(item),
+                        member_start,
+                        synthesize: true,
+                    });
+                    if let Some(body) = class.class_body() {
+                        push_body(&mut work, body.syntax(), kind);
+                    }
                 }
             }
-            // Companion objects are KT_OBJECT_DECL nodes; collect_object upgrades the
-            // ClassKind to CompanionObject when the `companion` modifier is present.
             SyntaxKind::KT_OBJECT_DECL => {
-                if let Some(o) = collect_object(col, &child, ClassKind::Object) {
-                    members.push(MemberItem::Nested(Arc::new(o)));
+                if let Some(object) = KtObjectDecl::cast(child) {
+                    let item = object_header(col, &object, ClassKind::Object);
+                    work.push(Work::FinishType {
+                        item: Box::new(item),
+                        member_start: members.len(),
+                        synthesize: false,
+                    });
+                    if let Some(body) = object.class_body() {
+                        push_body(&mut work, body.syntax(), ClassKind::Object);
+                    }
                 }
             }
             SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
@@ -393,8 +484,23 @@ pub(crate) fn collect_class_body(
                 }
             }
             SyntaxKind::KT_ENUM_ENTRY => {
-                if let Some(ec) = collect_enum_entry(col, &child) {
-                    members.push(MemberItem::EnumConstant(ec));
+                if let Some(entry) = KtEnumEntry::cast(child) {
+                    let body = entry.class_body();
+                    let item = EnumConstantItem {
+                        ast_id: col.alloc_id(),
+                        name: kt_name_or_error(entry.syntax()),
+                        annotations: kt_annotations(entry.syntax()),
+                        has_body: body.is_some(),
+                        body_members: Box::new([]),
+                        deprecated_by_doc: false,
+                    };
+                    work.push(Work::FinishEnumEntry {
+                        item,
+                        member_start: members.len(),
+                    });
+                    if let Some(body) = body {
+                        push_body(&mut work, body.syntax(), ClassKind::Class);
+                    }
                 }
             }
             SyntaxKind::KT_TYPEALIAS_DECL => {
@@ -760,31 +866,6 @@ pub(crate) fn collect_secondary_constructor(
         params,
         annotations,
         throws: Box::new([]),
-    })
-}
-
-// ── Enum entry ────────────────────────────────────────────────────────────────
-
-pub(super) fn collect_enum_entry(
-    col: &mut ItemTreeCollector,
-    node: &SyntaxNode,
-) -> Option<EnumConstantItem> {
-    let entry = KtEnumEntry::cast(node.clone())?;
-    let ast_id = col.alloc_id();
-    let name = kt_name_or_error(node);
-    let annotations = kt_annotations(node);
-    let body = entry.class_body();
-    let has_body = body.is_some();
-    let body_members = body
-        .map(|b| collect_class_body(col, b.syntax(), ClassKind::Class))
-        .unwrap_or_default();
-    Some(EnumConstantItem {
-        ast_id,
-        name,
-        annotations,
-        body_members,
-        has_body,
-        deprecated_by_doc: false,
     })
 }
 

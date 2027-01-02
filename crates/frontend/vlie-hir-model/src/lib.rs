@@ -7,6 +7,87 @@
 //! [`DefId`], [`FunctionLoc`], [`BodySourceMap`], [`BodyScopes`],
 //! [`BodySites`], and shared lowering context for the Vlie platform.
 
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Arena references remain valid and dangling references are rejected. | error path | REQ-2601 | `tests/it/arena_edge_cases.rs::validate_body_checks_nested_ids_and_side_tables` |
+//! | Body owner accessors distinguish member, default constructor and annotation addresses. | pure data structure or algorithm | REQ-9107 | `tests/it/model_api.rs::body_owner_reads_back_from_function_loc` |
+//! | An annotation wrapper preserves a call argument label. | pure data structure or algorithm | — | `tests/it/model.rs::call_argument_labels_follow_annotation_wrappers_and_exclude_explicit_labels` |
+//! | Dangling annotation targets and cycles do not resolve a lambda. | error path | — | `tests/it/model.rs::annotated_lambda_rejects_cycles_and_dangling_inner_expression` |
+//! | A return chooses the nearest label and cannot cross a function boundary. | pure data structure or algorithm | — | `tests/it/model.rs::returns_choose_nearest_label_and_cannot_cross_anonymous_function` |
+//! | Work counters report each name and analysis phase. | pure data structure or algorithm | — | `tests/it/model.rs::lowering_work_counters_report_stable_phase_and_name` |
+//! | Definition identity distinguishes kind, owner and member index. | pure data structure or algorithm | — | `tests/it/model.rs::definition_kind_distinguishes_members_even_with_same_owner_and_index` |
+//! | A binary operation distinguishes its own completion from structural completion. | pure data structure or algorithm | — | `tests/it/model.rs::binary_value_production_distinguishes_operator_calls_from_structural_results` |
+//! | Body addresses intern by owner and inner path. | pure data structure or algorithm | REQ-2604 | `tests/it/model.rs::function_address_interning_distinguishes_owner_and_inner_path` |
+//! | Safe selectors distinguish property, method and invoke shapes. | pure data structure or algorithm | REQ-2603 | `tests/it/model.rs::safe_selector_classifies_property_method_and_function_invoke` |
+//! | Source and report-only expressions preserve forward lookup. | pure data structure or algorithm | REQ-2602 | `tests/it/lowering.rs::absent_and_report_only_expressions_preserve_forward_source_lookup` |
+//! | Declaration scopes publish names while synthetic bindings remain private. | pure data structure or algorithm | REQ-8366 | `tests/it/lowering.rs::declaration_scope_and_synthetic_bindings_have_distinct_lookup_rules` |
+//! | Synthetic lets and loop tests record their corresponding side tables. | pure data structure or algorithm | — | `tests/it/lowering.rs::synthetic_let_and_loop_test_register_side_tables` |
+//! | Integer literals preserve bits and overflow status. | pure data structure or algorithm | — | `tests/it/lowering.rs::kotlin_integer_literals_distinguish_signed_and_unsigned_overflow` |
+//! | Annotation collectors keep header values in order and skip bodies. | pure data structure or algorithm | — | `tests/it/lowering.rs::annotation_collectors_skip_bodies_and_keep_java_nested_values` |
+//! | Qualified narrowing targets have canonical receiver roots. | pure data structure or algorithm | — | `tests/it/narrow_target_identity.rs::narrowing_qualified_and_map_root_canonicalize_consistently` |
+//! | Pattern alternatives detect irrefutability despite cycles and dangling ids. | error path | — | `tests/it/model.rs::irrefutable_patterns_handle_or_alternatives_and_invalid_indices` |
+//! | Name lookup searches only enclosing scopes, nearest first. | pure data structure or algorithm | REQ-8366 | `tests/it/scope_index_algorithm.rs::nearest_enclosing_declaration_wins_and_siblings_are_apart` |
+//! | An invalid scope index finds no declarations. | error path | — | `tests/it/scope_index_algorithm.rs::out_of_bounds_scope_finds_nothing` |
+//! | The empty scope tree has a function root. | pure data structure or algorithm | — | `tests/it/scope_tree_algorithm.rs::empty_body_scopes_has_function_root` |
+//! | A cyclic scope parent chain terminates. | error path | — | `tests/it/scope_tree_algorithm.rs::cyclic_parent_scope_terminates` |
+//! | Java sites rebase both the range and preferred diagnostic position. | pure data structure or algorithm | REQ-2602 | `tests/it/model.rs::javac_sites_rebase_both_range_and_preferred_position` |
+//! | Source pointers outside the supplied root do not resolve. | error path | REQ-2602 | `tests/it/arena_edge_cases.rs::cst_ptr_to_node_returns_none_for_out_of_range_root` |
+//! | Shifting diagnostics keeps related locations anchored. | pure data structure or algorithm | REQ-2602 | `tests/it/model_api.rs::body_diagnostic_projection_preserves_related_location` |
+//! | Sparse maps retain the latest value in key order. | property over generated input | — | `tests/it/model.rs::sparse_map_matches_ordered_last_write_model_for_generated_entries` |
+//! | Sparse sets and expression sets sort and deduplicate keys. | pure data structure or algorithm | — | `tests/it/model.rs::sparse_and_expression_sets_are_sorted_unique_and_handle_absent_keys` |
+//! | A property lookup selects the first declaration and tests exact identity. | pure data structure or algorithm | — | `tests/it/model.rs::property_lookup_returns_first_declaration_and_membership_uses_identity` |
+//! | Parameter defaults are visited before the root. | pure data structure or algorithm | REQ-2909 | `tests/it/walk.rs::default_roots_precede_body_and_unreachable_nodes_are_not_visited` |
+//! | Nested binary expressions complete each child before the next sibling. | pure data structure or algorithm | REQ-2909 | `tests/it/walk.rs::nested_binary_enters_and_exits_in_source_order` |
+//! | A block exits only after each statement and tail exits. | pure data structure or algorithm | REQ-2910 | `tests/it/walk.rs::block_lets_and_tail_complete_before_following_siblings` |
+//! | Call receivers and arguments are visited in order. | pure data structure or algorithm | REQ-2909 | `tests/it/walk.rs::call_receiver_and_arguments_are_ordered` |
+//! | Qualified creations visit their outer instance before arguments. | pure data structure or algorithm | REQ-2909 | `tests/it/walk.rs::qualified_creations_enter_outer_before_arguments` |
+//! | Match conditions precede the guard and arm. | pure data structure or algorithm | REQ-2910 | `tests/it/walk.rs::match_pattern_guard_and_arm_are_ordered` |
+//! | A malformed cyclic pattern visits its literal once. | error path | — | `tests/it/walk.rs::cyclic_pattern_with_dangling_child_visits_literal_once` |
+//! | Pattern expression projection omits foreign literal IDs and retains valid siblings in order. | error path | REQ-2601 | `tests/it/walk.rs::pattern_expression_projection_omits_foreign_literal_ids` |
+//! | A dangling safe selector leaves its valid receiver visible to the walk. | error path | REQ-2603 | `tests/it/walk.rs::dangling_safe_selector_does_not_hide_the_receiver_from_walk` |
+//! | Narrowing prefix replacement preserves a canonical property path. | pure data structure or algorithm | — | `tests/it/narrow_target_identity.rs::narrowing_prefix_replacement_preserves_only_the_remaining_segments` |
+//! | Safe-call and when subjects are visited once. | pure data structure or algorithm | REQ-2603 | `tests/it/walk.rs::safe_call_and_when_subject_are_evaluated_once` |
+//! | Direct children keep operand order throughout expression variants. | pure data structure or algorithm | REQ-2909 | `tests/it/walk.rs::direct_child_order_covers_unary_binary_and_control_operands` |
+//! | Lambda defaults precede the body and annotation arguments follow the owner. | pure data structure or algorithm | REQ-2910 | `tests/it/walk.rs::lambda_defaults_and_annotation_arguments_follow_their_owner` |
+//! | Creation positions and nested diagnostic ranges rebase together. | pure data structure or algorithm | REQ-2602 | `tests/it/sites.rs::creation_rebase_moves_nested_sites_with_optional_braces_and_positions` |
+//! | Written type sites retain their order and type identity after rebasing. | pure data structure or algorithm | REQ-2602 | `tests/it/sites.rs::written_type_sites_keep_order_and_type_identity_during_rebase` |
+//! | Java variable and switch site ranges rebase without changing arena identities. | pure data structure or algorithm | REQ-2602 | `tests/it/sites.rs::java_variable_and_switch_sites_rebase_without_changing_arena_ids` |
+//! | Missing local class sites remain absent for either language. | pure data structure or algorithm | — | `tests/it/sites.rs::local_class_scope_keeps_missing_java_or_kotlin_declarations_absent` |
+//! | A parameterless lambda links to its own or its enclosing body's lambda. | pure data structure or algorithm | — | `tests/it/sites.rs::kotlin_parameterless_lambda_links_distinguish_own_and_enclosing_bodies` |
+//! | Qualified names stop at malformed, cyclic and non-name receivers. | error path | — | `tests/it/sites.rs::qualified_java_names_stop_at_non_names_cycles_and_dangling_indices` |
+//! | Removing inactive scope bindings rebuilds lookup without mutating the original tree. | pure data structure or algorithm | — | `tests/it/scope_tree_algorithm.rs::removing_inactive_scope_bindings_rebuilds_lookup_without_mutating_original` |
+//! | Local functions remain visible to call lookup while variable lookup skips them. | pure data structure or algorithm | — | `tests/it/scope_tree_algorithm.rs::local_function_is_visible_to_calls_but_not_variable_lookup` |
+//! | Literal overflow side tables cannot index foreign expressions. | error path | REQ-2601 | `tests/it/arena_edge_cases.rs::overflowing_literal_side_table_rejects_foreign_expression_ids` |
+//! | Optional expression, pattern, statement and label edges are checked against their arenas. | error path | REQ-2601 | `tests/it/arena_edge_cases.rs::validator_rejects_dangling_optional_expression_and_label_edges` |
+//! | Pattern and statement references are independently validated. | error path | REQ-2601 | `tests/it/arena_edge_cases.rs::validator_checks_pattern_and_statement_references_in_separate_arenas` |
+//! | An invalid file base cannot overflow during pointer resolution. | error path | REQ-2602 | `tests/it/arena_edge_cases.rs::cst_pointer_with_out_of_file_base_and_range_does_not_overflow` |
+//! | Safe-call classification rejects foreign receiver and function IDs. | error path | REQ-2603 | `tests/it/model.rs::safe_selector_rejects_foreign_receivers_and_function_values` |
+//! | Scope indices agree with a generated parent-walk oracle. | property over generated input | REQ-8366 | `tests/it/scope_index_algorithm.rs::indexed_scope_lookup_matches_a_parent_walk_across_branches` |
+//! | Switch label scope nesting preserves preceding declarations. | pure data structure or algorithm | REQ-8366 | `tests/it/lowering.rs::switch_label_scopes_are_nested_under_current_declarations` |
+//! | Unlowered capture names include string template references and escaped identifiers. | pure data structure or algorithm | — | `tests/it/lowering.rs::unlowered_capture_names_include_template_reads_and_escaped_identifiers` |
+//! | Only a final modifier makes a pattern variable immutable. | pure data structure or algorithm | — | `tests/it/lowering.rs::final_pattern_modifier_is_distinct_from_ordinary_or_annotated_patterns` |
+//! | Qualified narrowing roots retain the identity of captured locals and receivers. | pure data structure or algorithm | — | `tests/it/narrow_target_identity.rs::root_identity_distinguishes_captured_places_receivers_and_implicit_parameters` |
+//! | Source lookup round-trips nodes at the current declaration base. | pure data structure or algorithm | REQ-2602 | `tests/it/source_ranges.rs::syntax_mappings_move_with_declaration_and_preserve_missing_entries` |
+//! | All source sites rebase with their declaration. | pure data structure or algorithm | REQ-2602 | `tests/it/source_ranges.rs::source_metadata_rebases_pointers_positions_and_ranges_together` |
+//! | Synthetic diagnostic receivers resolve to written source. | pure data structure or algorithm | REQ-2602 | `tests/it/source_ranges.rs::diagnostics_follow_synthetic_receivers_to_written_origins` |
+//! | Inner body source sites keep their member addresses through rebasing. | pure data structure or algorithm | REQ-2602 | `tests/it/source_ranges.rs::inner_body_sites_rebase_method_field_initializer_accessors_and_annotations` |
+//! | All body-header arena references are checked. | error path | REQ-2601 | `tests/it/body_model_validation.rs::validator_rejects_all_foreign_body_header_references` |
+//! | Java diagnostic positions rebase with their individual source roles. | pure data structure or algorithm | REQ-2602 | `tests/it/sites.rs::java_diagnostic_sites_keep_distinct_selection_argument_throw_and_class_literal_positions` |
+//! | Kotlin syntax sites preserve local-class and lambda identities during rebase. | pure data structure or algorithm | REQ-2602 | `tests/it/sites.rs::kotlin_site_rebase_keeps_qualifiers_and_class_lambda_identity` |
+//! | Top-level body addresses require member zero and the declaration's owner. | error path | REQ-9107 | `tests/it/model.rs::top_level_body_addresses_require_member_zero_and_matching_owner` |
+//! | Block-end recovery uses only the last byte in a nonempty range. | error path | REQ-2602 | `tests/it/source_ranges.rs::final_byte_of_a_recovered_block_never_leaves_its_range` |
+//! | Cyclic edges do not repeat an active node; shared nodes keep their source-order visits. | error path | REQ-2909 | `tests/it/walk.rs::walk_skips_active_cycles_but_preserves_shared_child_occurrences` |
+//! | Dangling HIR edges do not enter a walk. | error path | REQ-2910 | `tests/it/walk.rs::walk_ignores_dangling_expression_and_statement_edges` |
+//! | A zero-width recovery pointer resolves between written tokens. | error path | REQ-2602 | `tests/it/source_ranges.rs::empty_recovery_pointer_resolves_between_written_tokens` |
+//! | Distinct zero-width recovery kinds at one offset resolve individually. | error path | REQ-2602 | `tests/it/source_ranges.rs::empty_recovery_pointers_distinguish_sibling_kinds_at_same_offset` |
+//! | An unrepresentable source offset yields absent or empty file projections. | error path that no source file can reach | REQ-2602 | `tests/it/source_ranges.rs::unrepresentable_source_ranges_do_not_overflow_file_projections` |
+//! | Each narrowing root round-trips through mapping, and absent mappings remain absent. | pure data structure or algorithm | — | `tests/it/narrow_target_identity.rs::narrowing_root_mapping_preserves_every_root_variant_and_rejects_missing_maps` |
+//! | A pointered synthetic binding has source identity without a lexical name. | error path | REQ-8366 | `tests/it/lowering.rs::synthetic_binding_with_pointer_records_syntax_without_publishing_a_name` |
+//! | A dangling safe-call operand produces only the arena violation. | error path | REQ-2601 | `tests/it/model_api.rs::safe_call_validation_reports_only_dangling_operands_when_their_shape_is_unknown` |
+
 pub mod binding;
 pub mod call_labels;
 pub mod counters;
@@ -16,7 +97,7 @@ pub mod function_loc;
 pub mod lower;
 pub mod narrowing;
 pub mod pat;
-pub mod scope_index;
+mod scope_index;
 pub mod scopes;
 pub mod sites;
 pub mod source_map;
@@ -51,7 +132,6 @@ pub use sites::{
 };
 pub use source_map::{
     BodySourceMap, ConventionSite, ConventionSiteKind, CstPtr, ResourceClose, diagnostic_at,
-    range_in_body,
 };
 pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;
@@ -228,6 +308,7 @@ impl<'db> Body<'db> {
             let in_range = (id.into_raw().into_u32() as usize) < self.exprs.len();
             in_range.then(|| &self.exprs[id])
         };
+        expr(receiver)?;
         match expr(call)? {
             Expr::FieldAccess { receiver: read, .. } if *read == receiver => {
                 Some(SafeSelector::Property)
@@ -243,6 +324,7 @@ impl<'db> Body<'db> {
                 args,
                 ..
             } if method_name == "invoke" => {
+                expr(*function)?;
                 let (&first, rest) = args.split_first()?;
                 match expr(first)? {
                     Expr::NotNullAssert(passed) if *passed == receiver => {
@@ -341,9 +423,7 @@ impl<'db> Body<'db> {
             let in_range = (b.into_raw().into_u32() as usize) < self.bindings.len();
             in_range.then(|| (self.bindings[b].name.as_str(), b))
         };
-        let Some(wanted) = key(binding) else {
-            return false;
-        };
+        let wanted = (self.bindings[binding].name.as_str(), binding);
         self.properties
             .binary_search_by(|&b| key(b).cmp(&Some(wanted)))
             .is_ok()
@@ -432,7 +512,7 @@ pub struct InnerBodies {
 
 impl InnerBodies {
     /// Shifts all stored syntax ranges to be relative to `base`.
-    pub fn make_relative(&mut self, base: rowan::TextSize) {
+    fn make_relative(&mut self, base: rowan::TextSize) {
         for field in &mut self.fields {
             field.cst_ptr.make_relative(base);
         }
@@ -496,7 +576,7 @@ impl InnerBodies {
                     .iter()
                     .map(|&annotation| (InnerMember::Annotations, annotation)),
             )
-            .map(move |(member, range)| (member, source_map::to_file_range(range, body_base)))
+            .filter_map(move |(member, range)| Some((member, range.checked_add(body_base)?)))
     }
 }
 
@@ -643,12 +723,8 @@ pub fn ancestors_in_body(
 }
 
 /// Finds the lambda expression beneath any HIR annotation wrappers.
-pub fn unwrap_annotated_lambda<'db>(
-    body: &Body<'db>,
-    mut expr: ExprId<'db>,
-) -> Option<ExprId<'db>> {
-    while let Expr::Annotated { expr: inner, .. } = &body.exprs[expr] {
-        expr = *inner;
-    }
+/// Returns `None` for a non-lambda, a dangling index, or an annotation cycle.
+pub fn unwrap_annotated_lambda<'db>(body: &Body<'db>, expr: ExprId<'db>) -> Option<ExprId<'db>> {
+    let expr = body.unannotated(expr)?;
     matches!(body.exprs[expr], Expr::Lambda { .. }).then_some(expr)
 }

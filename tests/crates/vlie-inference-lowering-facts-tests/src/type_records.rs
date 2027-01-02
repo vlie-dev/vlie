@@ -359,6 +359,39 @@ fn java_control_condition_parentheses_and_ternary_values_keep_distinct_source_ro
 }
 
 #[test]
+fn java_missing_statement_children_do_not_publish_statement_types() {
+    for (text, statement, literal, expected) in [
+        (
+            "class A { void f() { for (int i = 0; i < 10 : i++) {} } }",
+            "for (int i = 0; i < 10",
+            "10",
+            "int",
+        ),
+        (
+            "class A { void f() { while (true) } }",
+            "while (true)",
+            "true",
+            "boolean",
+        ),
+    ] {
+        let observed = records(Language::Java, text);
+        assert!(
+            records_at(&observed, text, statement, TypeRole::Expression).is_empty(),
+            "statement has an expression type: {statement}"
+        );
+        assert_eq!(
+            record_at(&observed, text, literal, TypeRole::Expression)
+                .ty
+                .shape,
+            SemanticShape::Primitive {
+                name: expected.into()
+            },
+            "source: {text}"
+        );
+    }
+}
+
+#[test]
 fn java_negation_preserves_parenthesized_and_octal_operands() {
     for (spelling, child) in [("-017", "017"), ("-(17)", "(17)")] {
         let text = format!("class A {{ int f() {{ return {spelling}; }} }}");

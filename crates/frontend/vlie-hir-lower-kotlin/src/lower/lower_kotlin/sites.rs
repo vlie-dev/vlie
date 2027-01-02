@@ -35,15 +35,11 @@ pub fn record<'db>(
     };
     let template_of = |id| {
         let ptr = source_map.expr_map_back.get(id)?.as_ref()?;
-        let within = ptr.kind == SyntaxKind::STRING_REF
-            && root.text_range().contains_range(ptr.file_range(body_base));
-        within
-            .then(|| {
-                root.covering_element(ptr.file_range(body_base))
-                    .into_token()?
-                    .parent()
-            })
-            .flatten()
+        let range = ptr.range_in_body().checked_add(body_base)?;
+        if ptr.kind != SyntaxKind::STRING_REF || !root.text_range().contains_range(range) {
+            return None;
+        }
+        root.covering_element(range).into_token()?.parent()
     };
     // A lambda literal with no parameter list may take the implicit `it`.
     let parameterless: Vec<(ExprId<'db>, SyntaxNode)> = body

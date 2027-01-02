@@ -872,6 +872,7 @@ When a `yield` statement has no value expression before its terminating
 - tests: [tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_statement.java,
+  tests/diagnostics/java/01-syntax/MixedSwitchStyles_interleaved_groups.java,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_colon_then_arrow.java]
 
 When one switch body holds both colon-style `case...:` arms and

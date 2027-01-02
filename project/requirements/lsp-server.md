@@ -966,8 +966,9 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/poison_tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs]
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/poison_tests.rs]
 
 When the handler of a notification or of a server-internal event panics,
 the LSP server MUST keep running and report the panic through
@@ -2197,7 +2198,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
+- tests: [tests/crates/vlie-hir-queries-tests/tests/it/incremental.rs,
+  tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 An edit to one document MUST NOT recompute any LSP result for another
 document whose inputs the edit didn't change.

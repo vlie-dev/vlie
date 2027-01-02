@@ -161,8 +161,6 @@ pub fn collect_kotlin_args(annotations: &[SyntaxNode]) -> Vec<(Option<SyntaxNode
     let push_arg = |args: &mut Vec<(Option<SyntaxNode>, SyntaxNode)>, arg: SyntaxNode| {
         if let Some(expr) = super::kt_value_arg_expr(&arg) {
             args.push((Some(expr), arg));
-        } else if let Some(error) = arg.children().find(|c| c.kind() == SyntaxKind::ERROR) {
-            args.push((Some(error), arg));
         }
     };
     for annotation in annotations {

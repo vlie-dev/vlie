@@ -748,3 +748,69 @@ fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
     let _ = java_declarations(db.db(), cfg_file);
     assert_eq!(prefilter_counters(), (1, 4));
 }
+
+#[test]
+fn default_constructor_detection_is_specific_to_java_classes() {
+    use vlie_declaration_types::ItemLoc;
+    let (mut java, java_file) =
+        TestDb::single_java("class A {} class B { B() {} } interface C {} enum E { X }");
+    java.seal_workspace();
+    assert!(has_default_constructor(
+        java.db(),
+        java_file,
+        &ItemLoc::top_level(0)
+    ));
+    for index in [1, 2, 3, 4] {
+        assert!(!has_default_constructor(
+            java.db(),
+            java_file,
+            &ItemLoc::top_level(index)
+        ));
+    }
+    let (mut kotlin, kotlin_file) = TestDb::single_kotlin("class A; class B(val x: Int)");
+    kotlin.seal_workspace();
+    for index in [0, 1] {
+        assert!(!has_default_constructor(
+            kotlin.db(),
+            kotlin_file,
+            &ItemLoc::top_level(index)
+        ));
+    }
+}
+
+#[test]
+fn plugin_constructors_replace_the_java_default_constructor() {
+    use vlie_declaration_types::ItemLoc;
+    use vlie_test_mocks::MockExtensionHost;
+    let (mut fixture, file) = TestDb::single_java("@p.Gen class C { final int x; }");
+    fixture.seal_workspace();
+    let loc = ItemLoc::top_level(0);
+    assert!(has_default_constructor(fixture.db(), file, &loc));
+    let host = Arc::new(MockExtensionHost::new(vec![extension_info(
+        "generate",
+        &["p.Gen"],
+    )]));
+    host.script(
+        "generate",
+        "C",
+        Ok(api::PluginOutput {
+            members: vec![api::Member::Constructor(api::ConstructorOut {
+                params: Vec::new(),
+                access: api::Access::Public,
+                annotations: Vec::new(),
+                cause: None,
+                assigns: Some(vec!["x".into()]),
+                origin: Some("p.Gen".into()),
+            })],
+            facts: Vec::new(),
+        }),
+    );
+    fixture
+        .db_mut()
+        .set_extension_host(host.clone(), Default::default(), Default::default());
+    assert!(!has_default_constructor(fixture.db(), file, &loc));
+    assert_eq!(
+        host.recorded_calls(),
+        [("generate".to_owned(), "C".to_owned())]
+    );
+}

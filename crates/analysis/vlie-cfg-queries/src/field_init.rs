@@ -16,7 +16,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
-use vlie_item_tree::{Item, MemberItem, queries::item_tree};
+use vlie_item_tree::{Item, MemberItem};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{FinalViolation, SwitchCoverage, definite_assignment, final_write_violations};
@@ -28,7 +28,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
     let Some(lowering) = JavaFieldInitLowering::new(db, file) else {
         return Vec::new();
     };
-    let tree = item_tree(db, file);
+    let tree = lowering.tree();
     let declarations = vlie_extension_declarations::extensions::java_declarations(db, file);
     let mut classes: Vec<(vlie_declaration_types::ItemLoc, &vlie_item_tree::ClassItem)> = tree
         .items

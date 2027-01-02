@@ -164,6 +164,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_library_type_alias_member_use.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_init_block_sees_constructor_parameters.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_type_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_destructured_lambda_synthetic_parameter.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_primitive_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_local_extension.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_callable_reference_intersection_receiver.kt,

@@ -248,3 +248,43 @@ fn duplicate_package_info_recorded_compilation_does_not_match_unrecorded() {
         );
     }
 }
+
+#[test]
+fn dollar_pattern_variable_redeclarations_are_checked() {
+    let source = "class C {
+        boolean afterLocal(Object value) {
+            String $x = \"\";
+            return value instanceof String $x;
+        }
+        boolean twoPatterns(Object a, Object b) {
+            return a instanceof String $x && b instanceof String $x;
+        }
+        boolean siblingBlocks(Object a, Object b) {
+            if (a instanceof String $x) {}
+            return b instanceof String $x;
+        }
+    }";
+    let (mut db, file) = TestDb::single_java(source);
+    db.seal_workspace();
+    let diagnostics = vlie_analysis::hir_diagnostics(db.db(), file);
+    let mut found: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| {
+            matches!(
+                diagnostic.kind,
+                DiagnosticKind::VariableAlreadyDefined | DiagnosticKind::DuplicatePatternVariable
+            )
+        })
+        .collect();
+    found.sort_by_key(|diagnostic| diagnostic.range.start());
+    let [local, pattern] = found.as_slice() else {
+        panic!("expected exactly the two overlapping redeclarations, got {found:?}");
+    };
+    assert_eq!(local.kind, DiagnosticKind::VariableAlreadyDefined);
+    assert_eq!(pattern.kind, DiagnosticKind::DuplicatePatternVariable);
+    for diagnostic in found {
+        let start = u32::from(diagnostic.range.start()) as usize;
+        let end = u32::from(diagnostic.range.end()) as usize;
+        assert_eq!(&source[start..end], "$x");
+    }
+}

@@ -220,7 +220,8 @@ report J27016.
 - revised: 2027-01-02
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+- tests:
+  [tests/crates/vlie-hir-lower-java-tests/tests/it/lower_java_misc_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/flow.rs,
   tests/crates/vlie-syntax-check-java-tests/src/cases/version_context.rs,

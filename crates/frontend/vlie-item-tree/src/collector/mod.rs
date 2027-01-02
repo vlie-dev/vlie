@@ -161,6 +161,13 @@ pub fn kotlin_primary_constructor_property_names(node: &SyntaxNode) -> Vec<Name>
     kotlin::decl::primary_constructor_property_names(node)
 }
 
+/// Extract the header of a Kotlin class or object declaration. The returned
+/// item has an empty member list. The header uses the same name, kind, type
+/// parameter and supertype extraction as [`class_item_from_node`].
+pub fn kotlin_class_header_from_node(file: FileId, node: &SyntaxNode) -> Option<ClassItem> {
+    kotlin::decl::collect_class_header(&mut ItemTreeCollector::new(file), node)
+}
+
 /// Extract a full [`ClassItem`] — fields, methods, supertypes, everything an
 /// ordinary top-level/nested class's own `ItemTree` entry carries — directly
 /// from a local class's declaration-site CST node, without walking the whole

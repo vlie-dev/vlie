@@ -135,7 +135,7 @@ fn check_typed_edges<'db>(
         )
         .collect();
     for point in points {
-        let typed = infer.typed_successors(skeleton, point);
+        let typed = vlie_hir_queries::TypedFlow::new(skeleton, infer).successors(point);
         let structural = skeleton.successors(point);
         for edge in structural {
             if !typed.iter().any(|next| {
