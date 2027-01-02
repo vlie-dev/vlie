@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-30
+revised: 2027-01-02
 ---
 
 # Type Inference requirements
@@ -2104,10 +2104,11 @@ one on its own source path, MUST NOT give it, because javac 25's
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2027-01-02
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_inner_class_file_override_negative.java,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_inner_class_file_override_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_file_member.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_with_type_parameters.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_inner_class_file_thrown_outer_variable.java,

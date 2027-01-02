@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5721,
@@ -981,14 +981,20 @@ supertype lookup route through `vlie_inference_bodies::supertypes`:
   inferred, and an unchecked creation's type is raw.
 - **Lexical signature scope chain:** Types in signatures of local or
   anonymous class members resolve innermost-first
-  (`supertypes::body_class_scope_name` /
-  `resolve_body_class_signature_type`) across the local class itself,
-  enclosing local/anonymous classes and their inherited member types,
-  enclosing method type parameters, and enclosing named classes via
-  `LocalTypeLookup`. A name written in a body names a local class from
-  its declaration to the end of the innermost block that holds the
-  declaration (`BodySites::local_class_scope_in_body`), in both
-  languages.
+  (`supertypes::body_class_signature_name` /
+  `resolve_body_class_member_type_with_params`) across the local class
+  itself, enclosing local/anonymous classes and their inherited member
+  types, enclosing method type parameters, and enclosing named classes
+  via `LocalTypeLookup`. Fields, methods, constructors and method bounds
+  use the same body-class member signature resolver in
+  `vlie-type-hierarchy`. It supplies the body class as the lexical class
+  for enclosing-instance type resolution, so a simple inner-class name
+  retains the type arguments of the nearest enclosing instance that
+  declares or inherits it (JLS 8.1.3, 6.5.5.1). Header signatures use
+  their distinct header scope. A name written in a body names a local
+  class from its declaration to the end of the innermost block that
+  holds the declaration (`BodySites::local_class_scope_in_body`), in
+  both languages.
 - **Layering trade-off:** Direct supertype edges and inherited nested
   types for local and anonymous classes live in `vlie-name-resolution`'s
   tracked hierarchy queries alongside top-level and nested classes,

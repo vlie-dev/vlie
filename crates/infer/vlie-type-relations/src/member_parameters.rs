@@ -549,25 +549,13 @@ impl<'db> OwnerReading<'db> {
                 self.owner.origin(db),
                 DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
             ) {
-                let local_lookup = |name: &str| {
-                    vlie_type_hierarchy::supertypes::body_class_signature_name(
-                        db,
-                        self.view,
-                        fim,
-                        self.owner,
-                        vlie_type_hierarchy::supertypes::SignatureScope::Members,
-                        name,
-                    )
-                    .map(vlie_type_hierarchy::supertypes::SignatureTypeName::body_type_name)
-                };
-                vlie_type_hierarchy::type_resolve::resolve_type_ref_with_type_params_scoped(
+                vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
                     db,
+                    self.view,
                     fim,
+                    self.owner,
                     r,
-                    names,
-                    owner,
-                    enclosing,
-                    Some(&local_lookup),
+                    method_owner.map(|o| (method_names, o)),
                 )
             } else {
                 resolve_type_ref_with_type_params(db, fim, r, names, owner, enclosing)

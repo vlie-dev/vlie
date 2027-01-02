@@ -703,17 +703,13 @@ impl<'db> Declared<'db> {
                 // `<X> X first(A<X> a)` in a local class finds the sibling
                 // local class `A` (ADR-0700).
                 (Scope::Body, Some(m_owner)) => {
-                    let scope = |name: &str| {
-                        vlie_inference_type_attribution::member_type_projection::body_class_signature_type_name(ctx, owner, name)
-                    };
-                    vlie_inference_context::context::resolve_type_ref_with_type_params_scoped(
+                    vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
                         ctx.db,
+                        ctx.view,
                         ctx.fim(),
+                        owner,
                         r,
-                        &method_names,
-                        m_owner,
-                        None,
-                        Some(&scope),
+                        Some((&method_names, m_owner)),
                     )
                 }
                 (Scope::Body, None) => {
@@ -948,17 +944,13 @@ impl<'db> Declared<'db> {
             .collect();
         let resolve = |r: &TypeRef| {
             let ty = if local.is_some() {
-                let scope = |name: &str| {
-                    vlie_inference_type_attribution::member_type_projection::body_class_signature_type_name(ctx, owner, name)
-                };
-                vlie_inference_context::context::resolve_type_ref_with_type_params_scoped(
+                vlie_type_hierarchy::supertypes::resolve_body_class_member_type_with_params(
                     ctx.db,
+                    ctx.view,
                     ctx.fim(),
+                    owner,
                     r,
-                    &names,
-                    own_owner.unwrap_or(owner),
-                    None,
-                    Some(&scope),
+                    own_owner.map(|o| (names.as_slice(), o)),
                 )
             } else {
                 match own_owner {

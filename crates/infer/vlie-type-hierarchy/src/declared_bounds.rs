@@ -296,29 +296,17 @@ fn inner_method_type_param_bound_types<'db>(
     let sf = db.lookup_file(declaring.file(db))?;
     let fim = vlie_name_resolution::import_map::file_import_map(db, sf);
     let view = vlie_declaration_index::ClassViewKey::of_file(db, fim.file);
-    let scope = |name: &str| {
-        crate::supertypes::body_class_signature_name(
-            db,
-            view,
-            &fim,
-            class,
-            crate::supertypes::SignatureScope::Members,
-            name,
-        )
-        .map(crate::supertypes::SignatureTypeName::body_type_name)
-    };
     Some(
         tp.bounds
             .iter()
             .map(|b| {
-                crate::type_resolve::resolve_type_ref_with_type_params_scoped(
+                crate::supertypes::resolve_body_class_member_type_with_params(
                     db,
+                    view,
                     &fim,
+                    class,
                     b,
-                    &names,
-                    owner,
-                    None,
-                    Some(&scope),
+                    Some((&names, owner)),
                 )
             })
             .collect(),

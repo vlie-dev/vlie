@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-type-compatibility
-revised: 2026-12-31
+revised: 2027-01-02
 ---
 
 # Java Diagnostics Type Compatibility requirements
@@ -10,16 +10,21 @@ revised: 2026-12-31
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2027-01-02
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_array.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_cursor.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_member_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_anonymous_inner_nested_cursor.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_local_inner_signatures.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]

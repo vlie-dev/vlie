@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-7341,
@@ -973,7 +973,12 @@ source function of another file is no candidate.
 - **Lexical nested-type resolution (JLS §6.5.5)**:
   `resolve_type_ref_with_owner` and `resolve_type_ref_with_type_params`
   search the declaring class's nested types and lexically enclosing
-  classes outward before imports and packages (REQ-2324).
+  classes outward before imports and packages (REQ-2324). Body-class
+  signatures use the shared `resolve_body_class_member_type_with_params`
+  resolver. It reads a method's own type parameters before its class's
+  lexical name scope and supplies that class to enclosing-instance type
+  resolution, keeping outer arguments in inner-class parameter and
+  result types.
 
 ### Varargs
 

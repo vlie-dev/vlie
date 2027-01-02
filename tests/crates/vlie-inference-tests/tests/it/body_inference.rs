@@ -6886,3 +6886,24 @@ fn anonymous_class_preserves_enclosing_type_arguments_of_member_classes() {
         "JLS 8.1.3 and 6.5.5.1: Entry in both anonymous classes captures Container<T>, got {diags:?}"
     );
 }
+
+#[test]
+fn object_expression_preserves_enclosing_type_arguments_of_inner_classes() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"interface Reader<T> {
+                fun read(): T
+            }
+            class Container<T> {
+                inner class Cell(val value: T)
+
+                fun reader(cell: Cell): Reader<T> = object : Reader<T> {
+                    val current: Cell = cell
+
+                    override fun read(): T = current.value
+                }
+            }"#,
+    );
+    db.seal_workspace();
+    let diags = type_diagnostics(db.db(), sf);
+    assert!(diags.is_empty(), "object member signature loses enclosing arguments: {diags:?}");
+}

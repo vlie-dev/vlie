@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-5723,
@@ -1531,7 +1531,10 @@ arms.
   non-`inner` member classifier. An unnamed companion contributes the
   `Companion` segment of its declaration path.
   `enclosing_member_type_is_ambiguous` detects a simple member-type name
-  inherited from two distinct supertypes (JLS 8.5, `J06003`).
+  inherited from two distinct supertypes (JLS 8.5, `J06003`). The
+  classifier identity is the input to type attribution. For an
+  unqualified inner class, attribution uses the lexical class to retain
+  the enclosing instance's type arguments (REQ-2324, SPC-0550).
 - **Body declaration lookup (`SemanticContext::resolve_type_ref_at`)**:
   Before indexed class and import lookup, semantic checks walk local
   classes and the members of local and anonymous classes in lexical

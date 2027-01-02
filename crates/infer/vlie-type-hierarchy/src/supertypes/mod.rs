@@ -1156,17 +1156,31 @@ pub fn resolve_body_class_member_type<'db>(
     class: TypeId<'db>,
     type_ref: &vlie_item_tree::TypeRef,
 ) -> Type<'db> {
+    resolve_body_class_member_type_with_params(db, view, fim, class, type_ref, None)
+}
+
+/// Resolve a body-class member signature with the member's own type
+/// parameters in scope ahead of the class's lexical scope.
+pub fn resolve_body_class_member_type_with_params<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    fim: &vlie_name_resolution::FileImportMap<'db>,
+    class: TypeId<'db>,
+    type_ref: &vlie_item_tree::TypeRef,
+    own: crate::type_resolve::EnclosingTypeParams<'_, 'db>,
+) -> Type<'db> {
     let scope = |name: &str| {
         body_class_signature_name(db, view, fim, class, SignatureScope::Members, name)
             .map(SignatureTypeName::body_type_name)
     };
-    crate::type_resolve::resolve_type_ref_with_type_params_scoped(
+    // A classifier found by the name lookup still needs the enclosing
+    // instance's arguments (JLS 8.1.3, 6.5.5.1).
+    crate::type_resolve::resolve_type_ref_with_optional_type_params_scoped(
         db,
         fim,
         type_ref,
-        &[],
-        class,
-        None,
+        own,
+        Some((&[], class)),
         Some(&scope),
     )
 }
